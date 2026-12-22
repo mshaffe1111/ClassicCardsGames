@@ -122,6 +122,14 @@ export async function checkForAppUpdate(versionUrl: string = './version.json'): 
   }
 
   try {
+    // [Stage 7 BUG-LEAD-PWA-01] Proactively nudge any active Service Worker registration
+    // to check for a newly deployed sw.js in parallel with version.json!
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      void navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.update?.().catch(() => undefined))))
+        .catch(() => undefined);
+    }
     const sep = versionUrl.includes('?') ? '&' : '?';
     const bustedUrl = `${versionUrl}${sep}_t=${Date.now()}`;
     const res = await fetch(bustedUrl, {
@@ -181,6 +189,17 @@ export async function checkForAppUpdate(versionUrl: string = './version.json'): 
 export async function applyAppUpdate(): Promise<void> {
   if (typeof window === 'undefined') return;
 
+  // [Stage 7 BUG-LEAD-PWA-01] Unregister EVERY active/waiting Service Worker FIRST so no dying
+  // controller intercepts or re-populates CacheStorage mid-flush on installed Android/iOS PWAs.
+  try {
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((reg) => reg.unregister().catch(() => false)));
+    }
+  } catch {
+    // Continue to cache purge below
+  }
+
   try {
     if ('caches' in window) {
       const keys = await caches.keys();
@@ -190,25 +209,42 @@ export async function applyAppUpdate(): Promise<void> {
     // Continue update even if CacheStorage is restricted
   }
 
-  // Unregister every active/waiting Service Worker so no stale SW intercepts the reload.
-  // (Fixes silent no-op where `registerType: 'autoUpdate'` + `skipWaiting: true` leaves
-  // zero waiting workers and `swUpdateFn(true)` returned without reloading!)
-  try {
-    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-      const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(regs.map((reg) => reg.unregister().catch(() => false)));
-    }
-  } catch {
-    // Continue to clean reload below
-  }
-
+  const stamp = String(Date.now());
+  let nextUrlStr: string | null = null;
   try {
     const loc = window.location;
-    if (loc && typeof loc.href === 'string' && typeof loc.replace === 'function') {
+    if (loc && typeof loc.href === 'string') {
       const nextUrl = new URL(loc.href);
-      nextUrl.searchParams.set('_upd', String(Date.now()));
-      loc.replace(nextUrl.toString());
-      return;
+      nextUrl.searchParams.set('_upd', stamp);
+      nextUrlStr = nextUrl.toString();
+
+      // Force Chrome's HTTP disk cache (GitHub Pages `max-age=600`) to revalidate BOTH the
+      // current entry URL and `./index.html` from the network BEFORE navigating, bounded by
+      // a 1500ms timeout so offline/flaky mobile links never stall the reload.
+      if (typeof fetch === 'function') {
+        const cleanRoot = new URL('./', nextUrl.href).toString();
+        const cleanIndex = new URL('./index.html', nextUrl.href).toString();
+        const reloadOpts: RequestInit = {
+          cache: 'reload',
+          headers: {
+            'Cache-Control': 'no-cache, no-store, must-revalidate',
+            Pragma: 'no-cache',
+          },
+        };
+        const bustFetch = Promise.allSettled([
+          fetch(cleanRoot, reloadOpts),
+          fetch(cleanIndex, reloadOpts),
+        ]);
+        await Promise.race([
+          bustFetch,
+          new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+        ]);
+      }
+
+      if (typeof loc.replace === 'function') {
+        loc.replace(nextUrlStr);
+        return;
+      }
     }
   } catch {
     // Fallback to reload() below

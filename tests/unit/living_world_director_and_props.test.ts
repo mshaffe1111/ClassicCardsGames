@@ -6410,4 +6410,50 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(stageSrc).toContain('public triggerImpactMicroJuice(');
     expect(stageSrc).toContain('const isShowdownHoldPhase =');
   });
+
+  it('49. Stage 7 Major Bug Regression Suite (GFX-BUG-01..22: Crisp 2-Corner Cards, Neutral Rival Backs, Context Recovery, willReadFrequently, Zero Circles, Puck & War Clearance)', () => {
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    const poolSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardInstancedPool.ts'), 'utf8');
+    const atlasSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardAtlasComposer.ts'), 'utf8');
+    const pbrSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/SurfacePbrFactory.ts'), 'utf8');
+    const rigSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/props/PokerBlackjackPropsRig.ts'), 'utf8');
+    const partnerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/partners/LivingPartnerRig.ts'), 'utf8');
+
+    // GFX-BUG-01 + GFX-BUG-19: Neutral upright rival card backs (0 additive orange rim glow, anti-moire +0.14 LOD, unified darkBackDiffuseMask)
+    expect(poolSrc).toContain('texture2D(map, backAtlasUv, 0.14)');
+    expect(poolSrc).toContain('vec3 roomHeldTone = mix(vec3(1.0), vec3(0.60, 0.61, 0.64), uprightHeld);');
+    expect(poolSrc).toContain('const neutralShade = Math.min(1.03, fanDepthShade);');
+    expect(poolSrc).not.toContain('0.045 * fanOrderFrac');
+
+    // GFX-BUG-02 + GFX-BUG-11..13: Slim 1.8mm frame, pure 0.0 face LOD, flatDarkMask restricted to backs
+    expect(poolSrc).toContain('const outerHalfW = (CARD_WIDTH_M + 0.0036) * 0.5;');
+    expect(poolSrc).toContain('vec4 cCenter = texture2D(map, faceAtlasUv, 0.0);');
+    expect(poolSrc).toContain('float flatDarkMask = isBackSurface *');
+
+    // GFX-BUG-03 + GFX-BUG-10: QualityGovernor warmup reset + full WebGL context lost/restored lifecycle
+    expect(stageSrc).toContain('this.governor?.resetWarmup(');
+    expect(stageSrc).toContain("'webglcontextlost'");
+    expect(stageSrc).toContain("'webglcontextrestored'");
+
+    // GFX-BUG-04 + GFX-BUG-22: 2-corner cards locked (zero broken 4-corner squeeze) + compact 224x315 Lobby cells
+    expect(stageSrc).not.toContain('squeezeFourCorner: true');
+    expect(atlasSrc).toContain('const cellW = useCompactAtlas ? 224 : 352;');
+    expect(atlasSrc).toContain('const cellH = useCompactAtlas ? 315 : 494;');
+
+    // GFX-BUG-17 (P0 61s boot freeze): willReadFrequently: true on all 2D readback canvases
+    expect(atlasSrc).toContain("{ willReadFrequently: true }");
+    expect(partnerSrc).toContain("{ willReadFrequently: true }");
+    expect(pbrSrc).toContain("{ willReadFrequently: true }");
+
+    // GFX-BUG-18 + GFX-BUG-21A/B: Portrait Hold'em static rival stack suppression, puck-on-puck > hero/board priority, War DRAW puck clearance
+    expect(rigSrc).toContain('penalty += 7200 + (minPuckClear - d) * 4000;');
+    expect(poolSrc).toContain('new THREE.Vector3(sx - 0.148, BASE_CARD_Y + 0.0088, sz - 0.032)');
+
+    // GFX-BUG-20A/B: Zero blurry 38cm chalk ring on Crazy Eights felt & zero blown-out white felt impact floodlight
+    expect(pbrSrc).not.toContain('float centerRing = smoothstep(0.955, 0.985, rCenter)');
+    expect(pbrSrc).toContain('totalEmissiveRadiance += uFeltImpactColor * impMask * 0.42;');
+
+    // GFX-BUG-15: Uniform Hearts Pass multi-select works for 1, 2, or 3 selected cards without 1.8x blowup
+    expect(poolSrc).toContain('isUniformPassMultiSelect');
+  });
 });

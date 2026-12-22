@@ -1558,7 +1558,9 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
         isFromSplit: false,
       },
     ];
-    expect(bj65.requestStructuredHint().recommendedLabel).toMatch(/Take Even Money/i);
+    // Stage 7 [BUG-S7-06]: Authentic Vegas rules forbid Even Money on 6:5 tables (`canTakeEvenMoney === false`),
+    // so Coach MUST recommend legal `Decline Insurance` on 6:5 and `Decline Even Money` on 3:2!
+    expect(bj65.requestStructuredHint().recommendedLabel).toMatch(/Decline Insurance/i);
     (bj65State.config as Record<string, unknown>).payoutRatio = '3:2';
     expect(bj65.requestStructuredHint().recommendedLabel).toMatch(/Decline Even Money/i);
 

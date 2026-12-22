@@ -623,9 +623,8 @@ export function buildPokerActionStatement(params: {
     targetSeatId: params.targetSeatId,
     targetName: params.targetName,
     targetMascotId: params.targetMascotId,
-    cardLabel: streetBadges,
-    highlightCardIds: streetCards.map((c) => c.id),
-    inlineCardLabels: streetCards.map(formatStatementCard),
+    // Stage 7 [BUG-S7-BC-02]: Keep Check/Call/Bet/Raise/Fold statements razor-clean without repeating
+    // the 3 Flop / Turn / River board cards as inline chips right above the actual 3D board!
     outcomeKind: 'bet',
     phase: 'action',
     tone,
@@ -803,6 +802,16 @@ export function buildBlackjackActionStatement(params: {
       break;
   }
 
+  // Stage 7 [BUG-S7-BJ-02]: Only show an inline card chip on actions that actually drew/flipped a card
+  // (NEVER attach a random opening card like `[9♠]` onto `CLEO STANDS · 13` / `SURRENDER` / `SPLIT`!).
+  const showCardChip =
+    Boolean(cLabel) &&
+    (params.actionKind === 'HIT' ||
+      params.actionKind === 'DOUBLE' ||
+      params.actionKind === 'DOUBLE_FLIP' ||
+      params.actionKind === 'BUST' ||
+      params.actionKind === 'REVEAL');
+
   return createActionStatement({
     seq: params.seq,
     gameId: 'blackjack',
@@ -811,9 +820,9 @@ export function buildBlackjackActionStatement(params: {
     actorName: params.isDealer ? 'Dealer' : params.actorName,
     actorMascotId: params.actorMascotId,
     targetSeatId: params.isDealer ? 'human' : 'dealer',
-    cardLabel: cLabel || undefined,
-    highlightCardIds: params.card ? [params.card.id] : undefined,
-    inlineCardLabels: cLabel ? [cLabel] : undefined,
+    cardLabel: showCardChip ? cLabel : undefined,
+    highlightCardIds: showCardChip && params.card ? [params.card.id] : undefined,
+    inlineCardLabels: showCardChip ? [cLabel] : undefined,
     outcomeKind,
     phase:
       params.actionKind === 'BUST' ||
@@ -1027,29 +1036,7 @@ export function buildCrazyEightsActionStatement(params: {
       postActionHoldMs: 1450,
     });
   }
-  if (params.cardsLeft === 1 && !params.drewCardsCount) {
-    const cLabel = params.card ? formatStatementCard(params.card) : undefined;
-    return createActionStatement({
-      seq: params.seq,
-      gameId: 'crazy_eights',
-      headline: `${actorU}: 1 CARD LEFT!`,
-      actorSeatId: params.actorSeatId,
-      actorName: params.actorName,
-      actorMascotId: params.actorMascotId,
-      targetSeatId: params.targetSeatId,
-      targetName: params.targetName,
-      cardLabel: cLabel,
-      highlightCardIds: params.card ? [params.card.id] : undefined,
-      inlineCardLabels: cLabel ? [cLabel] : undefined,
-      outcomeKind: 'special',
-      phase: 'action',
-      tone: 'crimson',
-      // Stage 6 Sticky Stage: keep 2-Up/3-Up monitor wall locked without mid-turn bounce!
-      triggerDiagonalSplit: false,
-      durationMs: 2150,
-      postActionHoldMs: 1800,
-    });
-  }
+  const oneCardLeft = params.cardsLeft === 1 && !params.drewCardsCount;
   if (params.declaredWildSuit && params.card) {
     const cLabel = formatStatementCard(params.card);
     const verb = isYou ? 'PLAY' : 'PLAYS';
@@ -1057,6 +1044,7 @@ export function buildCrazyEightsActionStatement(params: {
       seq: params.seq,
       gameId: 'crazy_eights',
       headline: `${actorU} ${verb} ${cLabel} — ${formatStatementSuitUpper(params.declaredWildSuit)}`,
+      ...(oneCardLeft ? { responseHeadline: `${actorU}: 1 CARD LEFT!` } : {}),
       actorSeatId: params.actorSeatId,
       actorName: params.actorName,
       actorMascotId: params.actorMascotId,
@@ -1067,7 +1055,7 @@ export function buildCrazyEightsActionStatement(params: {
       inlineCardLabels: [cLabel, SUIT_GLYPHS[params.declaredWildSuit]],
       outcomeKind: 'special',
       phase: 'action',
-      tone: 'gold',
+      tone: oneCardLeft ? 'crimson' : 'gold',
       triggerDiagonalSplit: false,
       durationMs: 2150,
       postActionHoldMs: 1800,
@@ -1080,6 +1068,7 @@ export function buildCrazyEightsActionStatement(params: {
       seq: params.seq,
       gameId: 'crazy_eights',
       headline: `${actorU} ${verb} ${cLabel} · DRAW +${params.drawPenaltyStacked}!`,
+      ...(oneCardLeft ? { responseHeadline: `${actorU}: 1 CARD LEFT!` } : {}),
       actorSeatId: params.actorSeatId,
       actorName: params.actorName,
       actorMascotId: params.actorMascotId,
@@ -1107,6 +1096,7 @@ export function buildCrazyEightsActionStatement(params: {
       seq: params.seq,
       gameId: 'crazy_eights',
       headline: `${actorU} ${verb} ${cLabel} · ${tag}`,
+      ...(oneCardLeft ? { responseHeadline: `${actorU}: 1 CARD LEFT!` } : {}),
       actorSeatId: params.actorSeatId,
       actorName: params.actorName,
       actorMascotId: params.actorMascotId,
@@ -1117,10 +1107,33 @@ export function buildCrazyEightsActionStatement(params: {
       inlineCardLabels: [cLabel],
       outcomeKind: 'special',
       phase: 'action',
-      tone: 'gold',
+      tone: oneCardLeft ? 'crimson' : 'gold',
       triggerDiagonalSplit: false,
       durationMs: 2050,
       postActionHoldMs: 1700,
+    });
+  }
+  if (oneCardLeft) {
+    const cLabel = params.card ? formatStatementCard(params.card) : undefined;
+    return createActionStatement({
+      seq: params.seq,
+      gameId: 'crazy_eights',
+      headline: `${actorU}: 1 CARD LEFT!`,
+      actorSeatId: params.actorSeatId,
+      actorName: params.actorName,
+      actorMascotId: params.actorMascotId,
+      targetSeatId: params.targetSeatId,
+      targetName: params.targetName,
+      cardLabel: cLabel,
+      highlightCardIds: params.card ? [params.card.id] : undefined,
+      inlineCardLabels: cLabel ? [cLabel] : undefined,
+      outcomeKind: 'special',
+      phase: 'action',
+      tone: 'crimson',
+      // Stage 6 Sticky Stage: keep 2-Up/3-Up monitor wall locked without mid-turn bounce!
+      triggerDiagonalSplit: false,
+      durationMs: 2150,
+      postActionHoldMs: 1800,
     });
   }
   if (params.drewCardsCount && params.drewCardsCount > 0) {

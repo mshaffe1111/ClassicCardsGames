@@ -800,13 +800,11 @@ export class SurfacePbrLibrary {
              return length(pa - ba * h);
            }
            float pfSuitWatermarkMask(vec2 xz, float suitCode) {
-             // 1) Crisp unobstructed woven-chalk foreground suit sigil at (0, +0.232m) cleanly BELOW the Crazy Eights prompt line!
-             // 2) Subtle outer chalk compass ring (r = 0.190m) framing the center playfield!
+             // Stage 7 [GFX-BUG-20A]: Remove giant blurry 38cm chalk white circle on Crazy Eights felt (ZERO CIRCLES + clean filigree!)
+             // Keep only a refined subtle woven-chalk suit sigil cleanly below the center playfield while the 3D Suit Medallion leads!
              vec2 u = vec2(xz.x, -(xz.y - 0.232)) / 0.064;
              float rQ = length(u);
-             float rCenter = length(xz) / 0.190;
-             float centerRing = smoothstep(0.955, 0.985, rCenter) * (1.0 - smoothstep(1.015, 1.045, rCenter)) * 0.48;
-             if (rQ > 1.24) return centerRing;
+             if (rQ > 1.24) return 0.0;
              float dSuit = 1.0;
              if (abs(suitCode - 1.0) < 0.4) {
                // Spades
@@ -838,10 +836,8 @@ export class SurfacePbrLibrary {
              }
              // Screen-space derivative anti-aliasing keeps chalk suit emblems buttery-smooth at every zoom level!
              float aaSuit = max(0.032, fwidth(dSuit) * 1.55);
-             float aaRing = max(0.032, fwidth(rQ) * 1.45);
              float fillM = 1.0 - smoothstep(-aaSuit, aaSuit, dSuit);
-             float ringM = smoothstep(0.96 - aaRing, 0.99 + aaRing, rQ) * (1.0 - smoothstep(1.06 - aaRing, 1.09 + aaRing, rQ));
-             return clamp(max(centerRing, fillM * 0.92 + ringM * 0.64), 0.0, 1.0);
+             return clamp(fillM * 0.65, 0.0, 1.0);
            }`,
         )
         .replace(
@@ -1366,8 +1362,8 @@ export class SurfacePbrLibrary {
                  float chalkWeave = 0.82 + 0.18 * (sin(pfXz.x * 360.0) * sin(pfXz.y * 360.0) * 0.5 + 0.5);
                  bool isRedSuit = (abs(uBaizeWatermarkSuit - 2.0) < 0.4 || abs(uBaizeWatermarkSuit - 3.0) < 0.4);
                  vec3 chalkTint = isRedSuit ? vec3(1.0, 0.60, 0.50) : vec3(0.92, 0.96, 0.90);
-                 diffuseColor.rgb = mix(diffuseColor.rgb, chalkTint, wm * chalkWeave * 0.56 * pfUp);
-                 diffuseColor.rgb += chalkTint * wm * 0.09 * pfUp;
+                 diffuseColor.rgb = mix(diffuseColor.rgb, chalkTint, wm * chalkWeave * 0.24 * pfUp);
+                 diffuseColor.rgb += chalkTint * wm * 0.03 * pfUp;
                }
              }
              if (uFeltTacticalBloom > 0.005 && pfUp > 0.01) {
@@ -1462,18 +1458,18 @@ export class SurfacePbrLibrary {
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
-           // Tactile expanding radial 3D felt slam impact shockwave + HDR spark ring (+0 extra draw calls!)
+           // Stage 7 [GFX-BUG-20B]: Refined localized felt slam accent (eliminates blown-out white spotlight ball on Pullman/emerald felt!)
            if (uFeltImpactState.w > 0.005) {
              float impUp = smoothstep(0.45, 0.90, vPlayfieldWorldNormal.y);
              float impDist = length(vPlayfieldDapplePos.xz - uFeltImpactState.xy);
              float impAge = uFeltImpactState.z;
-             float ringR = 0.032 + impAge * 0.30;
-             float ringW = mix(0.014, 0.044, impAge);
+             float ringR = 0.028 + impAge * 0.24;
+             float ringW = mix(0.010, 0.032, impAge);
              float ringWave = exp(-pow((impDist - ringR) / max(0.004, ringW), 2.0));
-             float centerFlash = exp(-pow(impDist / 0.11, 2.0)) * (1.0 - smoothstep(0.0, 0.42, impAge));
+             float centerFlash = exp(-pow(impDist / 0.064, 2.0)) * (1.0 - smoothstep(0.0, 0.34, impAge));
              float edgeKeep = 1.0 - smoothstep(0.36, 0.44, length(vPlayfieldDapplePos.xz));
-             float impMask = (ringWave * 0.72 + centerFlash * 0.56) * uFeltImpactState.w * impUp * edgeKeep;
-             totalEmissiveRadiance += uFeltImpactColor * impMask * 0.85;
+             float impMask = (ringWave * 0.36 + centerFlash * 0.16) * uFeltImpactState.w * impUp * edgeKeep;
+             totalEmissiveRadiance += uFeltImpactColor * impMask * 0.42;
            }
            // Stage 4 C9 Gold Master [01b_park_hector lower-table pitch-black shadow clip 10.2% -> <0.5% FIX]:
            // Physically grounded warm sandstone patio bounce light kissing the shaded front +Z edge lip of Park cedar planks (lum ~55-70, 0% <24 crush!)
@@ -2373,14 +2369,14 @@ export class SurfacePbrLibrary {
         const rc = document.createElement('canvas');
         rc.width = linDim;
         rc.height = linDim;
-        const rctx = rc.getContext('2d')!;
+        const rctx = rc.getContext('2d', { willReadFrequently: true })!;
         rctx.drawImage(roughImg, 0, 0, linDim, linDim);
         const rData = rctx.getImageData(0, 0, linDim, linDim).data;
 
         const ac = document.createElement('canvas');
         ac.width = linDim;
         ac.height = linDim;
-        const actx = ac.getContext('2d')!;
+        const actx = ac.getContext('2d', { willReadFrequently: true })!;
         const img = actx.createImageData(linDim, linDim);
         const height = new Float32Array(linDim * linDim);
 
@@ -2416,7 +2412,7 @@ export class SurfacePbrLibrary {
         const ac = document.createElement('canvas');
         ac.width = outW;
         ac.height = outH;
-        const actx = ac.getContext('2d')!;
+        const actx = ac.getContext('2d', { willReadFrequently: true })!;
         actx.imageSmoothingEnabled = true;
         actx.imageSmoothingQuality = 'high';
         actx.drawImage(albedoImg, 0, 0, outW, outH);
@@ -2469,7 +2465,7 @@ export class SurfacePbrLibrary {
         const nc = document.createElement('canvas');
         nc.width = outW;
         nc.height = outH;
-        const nctx = nc.getContext('2d')!;
+        const nctx = nc.getContext('2d', { willReadFrequently: true })!;
         nctx.imageSmoothingEnabled = true;
         nctx.imageSmoothingQuality = 'high';
         nctx.drawImage(normalImg, 0, 0, outW, outH);
@@ -2505,7 +2501,7 @@ export class SurfacePbrLibrary {
         const rc = document.createElement('canvas');
         rc.width = Math.max(64, Math.round(rNatW * rScale));
         rc.height = Math.max(64, Math.round(rNatH * rScale));
-        const rctx = rc.getContext('2d')!;
+        const rctx = rc.getContext('2d', { willReadFrequently: true })!;
         rctx.imageSmoothingEnabled = true;
         rctx.imageSmoothingQuality = 'high';
         rctx.drawImage(roughImg, 0, 0, rc.width, rc.height);
@@ -3171,7 +3167,7 @@ export class SurfacePbrLibrary {
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
-    const ctx = c.getContext('2d')!;
+    const ctx = c.getContext('2d', { willReadFrequently: true })!;
     ctx.clearRect(0, 0, w, h);
 
     const fringeW = Math.round(w * 0.026);
@@ -3334,7 +3330,7 @@ export class SurfacePbrLibrary {
     const c = document.createElement('canvas');
     c.width = size;
     c.height = size;
-    const ctx = c.getContext('2d')!;
+    const ctx = c.getContext('2d', { willReadFrequently: true })!;
     ctx.clearRect(0, 0, size, size);
 
     // Map world (wx in [-1.30..+1.30], wz in [-1.35..+1.05], plane centered at (0, -0.15)) to [0..256]
@@ -3431,7 +3427,7 @@ export class SurfacePbrLibrary {
     const c = document.createElement('canvas');
     c.width = 128;
     c.height = 128;
-    const ctx = c.getContext('2d')!;
+    const ctx = c.getContext('2d', { willReadFrequently: true })!;
     if (pbr.map?.image) {
       ctx.drawImage(pbr.map.image as CanvasImageSource, 0, 0, 128, 128);
     } else {

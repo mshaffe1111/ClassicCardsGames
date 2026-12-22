@@ -82,28 +82,28 @@ export interface MusicTrackDef {
 }
 
 /**
- * 14-Station All-Genre Prime-Time Radio Jukebox (Stage 4 Eclectic Overhaul):
- * 100% genuine instrumental studio/concert recordings mastered at 160 kbps stereo
- * (zero singing/vocals, zero MIDI/Kontakt presets, ONLY 2 standout jazz tracks — zero trivia-game overlap!)
- * interleaved so NO TWO adjacent tracks ever share a genre family:
- * Bossa Lounge -> Smooth R&B -> '80s Yacht Rock -> '80s New Wave -> Slow Rock -> Big-Band Jazz
- * -> Spanish Guitar -> Classic Rock -> '60s Oldies -> Chamber Waltz -> Elevator Lounge -> Club Jazz
- * -> Funk Groove -> Chamber Quartet.
+ * 14-Station Cozy Parlor Radio Jukebox (Stage 7 Zero-Action-Music Overhaul):
+ * 100% genuine instrumental studio/concert recordings mastered at 128 kbps LAME -q 0 stereo
+ * (zero singing/vocals, zero action-movie trailers, zero distorted rock guitars, zero blaring horns,
+ * zero frantic bebop sax, zero MIDI presets!) interleaved so NO TWO adjacent tracks share a genre family:
+ * Bossa Lounge -> Smooth R&B -> Acoustic Chill -> Retro Soul -> Grand Piano -> Warm Rhodes
+ * -> Spanish Guitar -> Vinyl Lounge -> Parkside Chill -> Neo-Soul -> Elevator Lounge -> Velvet Jazz
+ * -> Tea-House Soul -> Chamber Quartet.
  *
- * Verified Commercial-Safe Credits (100% CC0 / CC-BY / US Gov PD):
+ * Verified Commercial-Safe Credits (100% CC0 / CC-BY / PD):
  * - track_01: "Bossa Nova" by looneybits / CleytonKauffman (OpenGameArt, CC0)
  * - track_02: "Something In the Air" by HoliznaCC0 (Free Music Archive, CC0)
- * - track_03: "Morning Light" by HoliznaCC0 (Free Music Archive, CC0)
+ * - track_03: "Feeling Human" by HoliznaCC0 (Free Music Archive, CC0)
  * - track_04: "Night Life" by HoliznaCC0 (Free Music Archive, CC0)
- * - track_05: "Americana" by HoliznaCC0 (Free Music Archive, CC0)
- * - track_06: "Kellis" by SSG Regan Brough / U.S. Army Blues (US Gov PD)
+ * - track_05: Debussy "Arabesque No. 1" live concert grand piano (PD/CC)
+ * - track_06: "Summer Longer" by HoliznaCC0 (Free Music Archive, CC0)
  * - track_07: Tárrega "Mazurka in G" by Maurizio Oddone (CC0 live classical guitar)
- * - track_08: "Classic" by HoliznaCC0 (Free Music Archive, CC0)
- * - track_09: "Block Island Sound" by Blue Wave Theory (OpenGameArt, CC-BY)
- * - track_10: Borodin String Quartet No. 2 "Notturno" (PD/CC)
- * - track_11: "Green Salon" by Yubatake (OpenGameArt, CC-BY 4.0 breezy vibraphone elevator lounge)
- * - track_12: "Oginiland" by MSG Kenny Rittenhouse / U.S. Army Blues (US Gov PD)
- * - track_13: "Make Funk" by HoliznaCC0 (Free Music Archive, CC0)
+ * - track_08: "Mushrooms" by HoliznaCC0 (Free Music Archive, CC0)
+ * - track_09: "Spring Sight" by HoliznaCC0 (Free Music Archive, CC0)
+ * - track_10: "Rooftops" by HoliznaCC0 (Free Music Archive, CC0)
+ * - track_11: "Green Salon" by Yubatake (OpenGameArt, CC-BY 4.0 breezy vibraphone lounge)
+ * - track_12: "Riverline" solo jazz guitar by Tri-Tachyon (OpenGameArt, CC-BY 4.0 warm clean archtop jazz)
+ * - track_13: "Cup of Tea" by HoliznaCC0 (Free Music Archive, CC0)
  * - track_14: Mozart "Flute & Harp Concerto — Andantino" live chamber quartet (PD/CC)
  */
 export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
@@ -129,43 +129,43 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
   },
   {
     id: 'track_03',
-    title: "Pacific Sunset '84",
-    subtitle: "'80s Yacht & Synth Rock • Shimmering electric piano arpeggios, smooth '80s bass & upbeat studio kit",
-    genre: "'80s Yacht Rock",
+    title: 'Nautilus Acoustic Drift',
+    subtitle: 'Acoustic Chill Lounge • Warm fingerpicked acoustic guitar, mellow keys & soft brushed groove',
+    genre: 'Acoustic Chill',
     url: './audio/music/track_03.mp3',
-    bpm: 96,
-    durationHintSec: 48.0,
-    ensemble: 'lounge_chillhop',
-  },
-  {
-    id: 'track_04',
-    title: "Neon Boulevard '85",
-    subtitle: "'80s New Wave & Retro Soul • Analog synth pads, warm organ, electric guitar licks & gated snare",
-    genre: "'80s New Wave",
-    url: './audio/music/track_04.mp3',
-    bpm: 104,
-    durationHintSec: 48.0,
-    ensemble: 'midnight_lofi',
-  },
-  {
-    id: 'track_05',
-    title: 'Golden Highway Ballad',
-    subtitle: 'Slow Rock Instrumental • Warm electric guitar chords, glowing organ & live slow-rock groove',
-    genre: 'Slow Rock',
-    url: './audio/music/track_05.mp3',
     bpm: 84,
     durationHintSec: 48.0,
     ensemble: 'acoustic_folk_guitar',
   },
   {
-    id: 'track_06',
-    title: 'Blues Alley Brass Swing',
-    subtitle: 'Live Club Big-Band Ensemble • Velvety swing brass, smooth saxophone, walking bass & brushed ride',
-    genre: 'Big-Band Jazz',
-    url: './audio/music/track_06.mp3',
-    bpm: 108,
+    id: 'track_04',
+    title: 'Midnight Rhodes Lounge',
+    subtitle: 'Retro Soul Groove • Warm lounge organ, velvety Rhodes chords & laid-back pocket',
+    genre: 'Retro Soul',
+    url: './audio/music/track_04.mp3',
+    bpm: 96,
     durationHintSec: 48.0,
-    ensemble: 'smooth_archtop_jazz',
+    ensemble: 'midnight_lofi',
+  },
+  {
+    id: 'track_05',
+    title: 'Arabesque by the Hearth',
+    subtitle: 'Impressionist Grand Piano • Live flowing Debussy Arabesque No. 1 parlor recital',
+    genre: 'Grand Piano',
+    url: './audio/music/track_05.mp3',
+    bpm: 82,
+    durationHintSec: 48.0,
+    ensemble: 'impressionist_piano',
+  },
+  {
+    id: 'track_06',
+    title: 'Golden Afternoon Rhodes',
+    subtitle: 'Warm Rhodes Chillhop • Dreamy electric piano harmonies, deep bass & gentle vinyl beat',
+    genre: 'Warm Rhodes',
+    url: './audio/music/track_06.mp3',
+    bpm: 86,
+    durationHintSec: 48.0,
+    ensemble: 'lounge_chillhop',
   },
   {
     id: 'track_07',
@@ -179,23 +179,23 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
   },
   {
     id: 'track_08',
-    title: 'Vinyl Highway Classic',
-    subtitle: 'Classic Rock Instrumental • Driving warm electric guitar riff, tight bass & live rock drums',
-    genre: 'Classic Rock',
+    title: 'Parlor Keys & Vinyl',
+    subtitle: 'Vinyl Lounge Groove • Playful jazzy Rhodes chords, warm upright bass & crisp dusty drums',
+    genre: 'Vinyl Lounge',
     url: './audio/music/track_08.mp3',
-    bpm: 108,
+    bpm: 90,
     durationHintSec: 48.0,
-    ensemble: 'acoustic_folk_guitar',
+    ensemble: 'velvet_jazz_hop',
   },
   {
     id: 'track_09',
-    title: "Boardwalk '63 Oldies",
-    subtitle: "'60s Oldies Surf Instrumental • Spring-reverb electric guitar, vintage bass & retro diner drums",
-    genre: "'60s Oldies",
+    title: 'Parkside Spring Breeze',
+    subtitle: 'Parkside Chill • Sunlit acoustic keys, gentle percussion & relaxed lakeside warmth',
+    genre: 'Parkside Chill',
     url: './audio/music/track_09.mp3',
-    bpm: 108,
+    bpm: 88,
     durationHintSec: 48.0,
-    ensemble: 'solo_jazz_guitar',
+    ensemble: 'lounge_chillhop',
   },
   {
     id: 'track_10',
@@ -219,23 +219,23 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
   },
   {
     id: 'track_12',
-    title: 'Late-Night Oginiland Quartet',
-    subtitle: 'Manhattan Club Quartet • Smoky live jazz saxophone, walking upright bass & crisp swing drums',
-    genre: 'Club Jazz',
+    title: 'Late-Night Riverline Guitar',
+    subtitle: 'Velvet Jazz Guitar • Intimate clean hollow-body archtop guitar chords & midnight lounge warmth',
+    genre: 'Velvet Jazz',
     url: './audio/music/track_12.mp3',
-    bpm: 104,
+    bpm: 82,
     durationHintSec: 48.0,
-    ensemble: 'velvet_jazz_hop',
+    ensemble: 'solo_jazz_guitar',
   },
   {
     id: 'track_13',
-    title: 'Pocket Slap Funk',
-    subtitle: 'Funk & Soul Groove • Punchy slap bass, crisp live funk drums & retro studio keys',
-    genre: 'Funk Groove',
+    title: 'Warm Cup of Tea Lounge',
+    subtitle: 'Tea-House Soul • Silky warm Rhodes, soft mellow groove & unhurried parlor calm',
+    genre: 'Tea-House Soul',
     url: './audio/music/track_13.mp3',
-    bpm: 106,
+    bpm: 84,
     durationHintSec: 48.0,
-    ensemble: 'smooth_archtop_jazz',
+    ensemble: 'midnight_lofi',
   },
   {
     id: 'track_14',
@@ -625,10 +625,10 @@ export const NORTH_STAR_BROADCAST_SFX_URLS = {
 } as const;
 
 export const VENUE_DEFAULT_TRACK_INDEX: Readonly<Record<WorldId, number>> = {
-  park_bench: 8,         // track_09: '60s Oldies (Boardwalk '63 Oldies)
+  park_bench: 8,         // track_09: Parkside Chill (Parkside Spring Breeze)
   kitchen_morning: 0,    // track_01: Bossa Lounge (Morning Bossa Parlor)
-  aquarium_slate: 2,     // track_03: '80s Yacht Rock (Pacific Sunset '84)
-  conservatory_hearth: 4,// track_05: Slow Rock (Golden Highway Ballad)
+  aquarium_slate: 2,     // track_03: Acoustic Chill (Nautilus Acoustic Drift)
+  conservatory_hearth: 4,// track_05: Grand Piano (Arabesque by the Hearth)
   pullman_express: 10,   // track_11: Elevator Lounge (Green Salon Elevator)
   velvet_club: 1,        // track_02: Smooth R&B (Velvet Midnight R&B)
   reef: 2,
@@ -638,17 +638,17 @@ export const VENUE_DEFAULT_TRACK_INDEX: Readonly<Record<WorldId, number>> = {
 };
 
 /**
- * Multi-genre rotating venue playlists covering ALL 14/14 eclectic stations (indices 0..13)
- * so every single genre surfaces naturally across room visits without needing Settings!
+ * Multi-genre rotating venue playlists covering ALL 14/14 cozy parlor stations (indices 0..13)
+ * so every single warm genre surfaces naturally across room visits without needing Settings!
  * Slot [0] matches `VENUE_DEFAULT_TRACK_INDEX` identically on first entry.
  */
 export const VENUE_SIGNATURE_PLAYLISTS: Readonly<Record<WorldId, readonly number[]>> = {
-  park_bench: [8, 7],             // '60s Oldies -> Classic Rock
+  park_bench: [8, 7],             // Parkside Chill -> Vinyl Lounge
   kitchen_morning: [0, 6, 13],    // Bossa Lounge -> Spanish Guitar -> Chamber Quartet
-  aquarium_slate: [2, 3],         // '80s Yacht Rock -> '80s New Wave
-  conservatory_hearth: [4, 9],    // Slow Rock -> Chamber Waltz
-  pullman_express: [10, 5],       // Green Salon Elevator -> Big-Band Jazz
-  velvet_club: [1, 12, 11],       // Smooth R&B -> Funk Groove -> Club Jazz
+  aquarium_slate: [2, 3],         // Acoustic Chill -> Retro Soul
+  conservatory_hearth: [4, 9],    // Grand Piano -> Neo-Soul
+  pullman_express: [10, 5],       // Elevator Lounge -> Warm Rhodes
+  velvet_club: [1, 12, 11],       // Smooth R&B -> Tea-House Soul -> Velvet Jazz
   reef: [2, 3],
   catcafe: [1, 12, 11],
   conservatory: [4, 9],

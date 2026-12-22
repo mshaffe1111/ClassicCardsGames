@@ -1081,6 +1081,9 @@ export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): 
             awardLivePoints,
             mode,
           );
+          if (next.humanJuttedCardId && !actor.hand.some((c) => c.id === next.humanJuttedCardId)) {
+            next.humanJuttedCardId = undefined;
+          }
           const pr = createdPairs[0];
           const ptsSuffix = awardLivePoints ? ' (+5 pts)' : '';
           const msg = `${conjugateSubject(actor.name, 'pluck', 'plucks')} from ${donor.name} and ${isSecondPersonSubject(actor.name) ? 'pair' : 'pairs'} ${getRankPluralLabel(pr.rank)}${ptsSuffix}!`;
@@ -1144,6 +1147,9 @@ export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): 
         awardLivePoints,
         mode,
       );
+      if (actor.isHuman && next.humanJuttedCardId && !actor.hand.some((c) => c.id === next.humanJuttedCardId)) {
+        next.humanJuttedCardId = undefined;
+      }
       if (!actor.isHuman) {
         actor.hand = rng.shuffle(actor.hand);
       }

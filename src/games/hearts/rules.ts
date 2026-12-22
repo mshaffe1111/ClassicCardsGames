@@ -129,10 +129,11 @@ export function getHeartsEndThreshold(targetMode: HeartsConfig['targetMode']): n
   switch (targetMode) {
     case 'quick':
       return 50;
-    case 'standard':
-      return 100;
     case 'grand':
       return 150;
+    case 'standard':
+    default:
+      return 100;
   }
 }
 

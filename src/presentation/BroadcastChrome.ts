@@ -1422,7 +1422,9 @@ function renderShowdownMarkup(
         : 'PUSH';
 
   const resultBeat = showdown.xrayOpen ? 'result_strip' : (showdown.resultStageBeat ?? 'result_strip');
-  const payoutLabelClean = String(showdown.payoutLabel ?? '').trim();
+  const rawPayoutLabel = String(showdown.payoutLabel ?? '').trim();
+  const payoutLabelClean =
+    /^folded$/i.test(rawPayoutLabel) && outcomeTone === 'loss' ? 'YOU FOLDED' : rawPayoutLabel;
   const careerDeltaNum =
     typeof showdown.lastHandCareerDelta === 'number' && Number.isFinite(showdown.lastHandCareerDelta)
       ? Math.round(showdown.lastHandCareerDelta)
@@ -2330,6 +2332,18 @@ function renderSplitContenderCardHtml(params: {
     ? `<span class="bc-split-card__bluff" data-testid="bc-split-${side}-bluff">${esc(bluffLabel)}</span>`
     : '';
   const metaTail = [bluffHtml, bpmHtml].filter(Boolean).join('');
+  // [Stage 7 `BUG-BC-15` — Auditor `[BUG-S7-SPLIT-01]` `d07_holdem_allin_action.png`]:
+  // Deduplicate redundant `RAISED` / `ALL-IN` / `CALLED` stackLabel when top corner `badgeText` already says `RAISE` / `ALL-IN` / `CALL`!
+  const normVerb = (s: string | null | undefined): string =>
+    String(s ?? '')
+      .trim()
+      .toUpperCase()
+      .replace(/(?:ED|D|S)$/, '')
+      .replace(/E$/, '');
+  const badgeVerbNorm = normVerb(badgeText);
+  const stackVerbNorm = normVerb(stackLabel);
+  const dedupedStackLabel =
+    stackLabel && badgeVerbNorm && stackVerbNorm === badgeVerbNorm ? null : stackLabel;
   return `
     <article
       class="bc-split-card bc-split-card--${side}${isLeader ? ' is-leader' : ''}"
@@ -2348,11 +2362,11 @@ function renderSplitContenderCardHtml(params: {
         ${pctHtml}
       </div>
       ${
-        cardsHtml || stackLabel || handLabel
+        cardsHtml || dedupedStackLabel || handLabel
           ? `<div class="bc-split-card__mid">
               ${cardsHtml}
               <div class="bc-split-card__details">
-                ${stackLabel ? `<span class="bc-split-card__stack">${esc(stackLabel)}</span>` : ''}
+                ${dedupedStackLabel ? `<span class="bc-split-card__stack">${esc(dedupedStackLabel)}</span>` : ''}
                 ${handLabel ? `<span class="bc-split-card__hand">${tintRedSuitGlyphsHtml(handLabel)}</span>` : ''}
               </div>
             </div>`
@@ -2781,8 +2795,9 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
       split.gameId === 'blackjack' ||
       split.reason === 'blackjack_dealer_reveal' ||
       /peek/i.test(String(split.reason ?? ''));
+    const isWarClashSplit = split.gameId === 'classic_war' || split.reason === 'war_tie_duel';
     const diagDuelBadgeHtml =
-      resolvedLayout === 'diagonal' && !isBlackjackDealerSplit
+      resolvedLayout === 'diagonal' && !isBlackjackDealerSplit && !isWarClashSplit
         ? (() => {
             const topRatio =
               split.reason === 'old_maid_final_two'
@@ -2805,7 +2820,7 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
         data-split-theme="${esc(split.gameId ?? 'poker_holdem')}"${diagStyleAttr}
         aria-hidden="true"
       >
-        ${resolvedLayout === 'triptych' ? triptychSvgHtml : resolvedLayout === 'diagonal' ? diagSvgHtml : '<span class="bc-split-seam__line bc-split-seam__line--artdeco"></span>'}
+        ${resolvedLayout === 'triptych' ? triptychSvgHtml : resolvedLayout === 'diagonal' ? (isWarClashSplit ? '' : diagSvgHtml) : '<span class="bc-split-seam__line bc-split-seam__line--artdeco"></span>'}
         ${diagDuelBadgeHtml}
         ${liveHeaderHtml}
         ${dismissBtnHtml}
@@ -3230,19 +3245,44 @@ function renderDualMonitorsMarkup(
       // 1. Strip redundant `"FOLDED · "` / `"FOLD"` & `"ALL-IN · "` / `"ALL-IN"` whenever the inline badge already owns it!
       // 2. On narrow Compact Landscape 4-Up/5-Up (`156px` wide), compact multi-segment stats (`$2,450 · CALL $50` -> `CALL $50`,
       //    `$2,475 · ♥64` -> `$2,475`, `$2,500 · FACING BET` -> `$2,500`) so ZERO digits ever clip off the right border!
-      const isNarrowTightTile = Boolean((isCompactLandscape && feedCount >= 3) || (isRedZoneMosaic && idx > 0));
+      const isNarrowTightTile = Boolean(
+        (isCompactLandscape && feedCount >= 3) ||
+          (state.orientation === 'portrait' && feedCount >= 4) ||
+          (isRedZoneMosaic && idx > 0),
+      );
       let cleanedStat = rawCompactStat;
       if (feed.isFolded) {
         cleanedStat = cleanedStat.replace(/^fold(?:ed)?(?:\s*[·•\-:]\s*)?/i, '').trim();
         // [Exec Driver `18b`/`20`/`21` + Graphics `17` + Gameplay `s5c4_11`]:
         // On narrow 4/5-Up Landscape & RedZone right-column mini tiles (`156–164px` wide), omit trailing `$stack`
         // beside `[FOLD]` so `GLIMMER [FOLD]`, `SHELLDON [FOLD]`, `CAMILLE [FOLD]`, `HECTOR [FOLD]` NEVER clip!
-        if (isNarrowTightTile) {
+        if (isNarrowTightTile && (isCompactLandscape || isRedZoneMosaic)) {
           cleanedStat = '';
         }
       }
       if (feed.isAllIn) {
         cleanedStat = cleanedStat.replace(/^all[- ]?in(?:\s*[·•\-:]\s*)?/i, '').trim();
+      }
+      // [Stage 7 `BUG-BC-20` — `s7_02_holdem_6max_park_p448.png`]: On Portrait 4-Up/5-Up `138px`-wide single-row tiles,
+      // strip trailing `· ♥106` BPM suffix when a `$stack` or action is present so `GLIMMER $495` NEVER clips `'6'`!
+      if (state.orientation === 'portrait' && feedCount >= 4 && cleanedStat) {
+        cleanedStat = cleanedStat.replace(/\s*[·•]\s*♥\s*\d+(?:\s*BPM)?/gi, '').trim();
+      }
+      // [Stage 7 `[S7-EXEC-03]` / `BUG-BC-25` — `S7_04_gofish_rocco_p390.png`]: Belt-and-suspenders compaction for
+      // Portrait Go Fish 2-Up/3-Up monitors (including live `448 -> 390` resize!) so `ROCCO`/`SHELLDON`/`GLIMMER`
+      // NEVER clip `"5 CARDS · 0 BOOKS"` against the right antique-brass frame!
+      if (state.orientation === 'portrait' && dual.gameId === 'go_fish' && cleanedStat) {
+        const gfStatMatch = cleanedStat.match(/^(\d+)\s*(?:CARDS?|c)\s*[·•]\s*(\d+)\s*(?:BOOKS?|B)\b/i);
+        if (gfStatMatch) {
+          const cardsNum = gfStatMatch[1];
+          const booksNum = gfStatMatch[2];
+          const vw = state.tableCam?.viewportWidth || 448;
+          if (vw <= 420 || feedCount >= 3 || feedName.length >= 7) {
+            cleanedStat = `${cardsNum}c · ${booksNum}B`;
+          } else {
+            cleanedStat = `${cardsNum}c · ${booksNum} ${Number(booksNum) === 1 ? 'book' : 'books'}`;
+          }
+        }
       }
       if (isNarrowTightTile && cleanedStat) {
         const actionPart = cleanedStat.match(/\b((?:CALL|RAISE|BET)\s*\$[\d,]+|CHECK)\b/i);
@@ -3272,21 +3312,21 @@ function renderDualMonitorsMarkup(
           : !isCompactLandscape && !feed.isFolded && feed.temperament === 'ice_cold'
             ? `<span class="bc-temp-badge bc-temp-badge--ice" data-testid="bc-monitor-temperament">${BC_FROST_ICON_SVG}<span>${esc(feed.temperamentLabel || 'LOCKED IN')}</span></span>`
             : '';
-      const foldBadgeLabel = isNarrowTightTile ? 'FOLD' : 'FOLDED';
-      const isNarrowPortrait3Up = Boolean(
-        state.orientation === 'portrait' &&
-          state.tableCam.viewportWidth > 0 &&
-          state.tableCam.viewportWidth <= 410 &&
-          feedCount >= 3,
-      );
-      const inlineStatusTagHtml = feed.isFolded
+      const foldBadgeLabel = isNarrowTightTile || feedCount >= 4 ? 'FOLD' : 'FOLDED';
+      // [Stage 7 `BUG-BC-01` — `01_poker_4p_main.png` `LIMMER` & `gm_05` `ECTOR`]:
+      // Move `LIVE` (`data-testid="bc-monitor-on-air"`) and status badges (`FOLDED`/`ALL-IN`/`1 CARD!`/showdown)
+      // OUT of `.bc-dual-monitor__name-line` to a crisp top-right corner tally inside `.bc-dual-monitor__window`
+      // so 8-char rival names (`GLIMMER`, `SHELLDON`, `HECTOR`) own 100% of nameplate width with ZERO left-edge clipping!
+      const cornerStatusTagHtml = feed.isFolded
         ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--folded" data-testid="bc-monitor-folded-badge">${foldBadgeLabel}</span>`
         : feed.isAllIn
           ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--allin" data-testid="bc-monitor-allin-badge">ALL-IN</span>`
           : isShowdownStrip && feed.subtitle
             ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--${feed.isSelected ? 'winner' : 'defeated'}" data-testid="bc-monitor-showdown-badge">${esc(feed.subtitle)}</span>`
-            : isActiveSelected && isStudioStrip && !isNarrowLandscapeActiveDot
-              ? `<span class="bc-dual-monitor__on-air" data-testid="bc-monitor-on-air"><span class="bc-live-dot" aria-hidden="true"></span>${isNarrowPortrait3Up ? 'LIVE' : 'ON AIR'}</span>`
+            : isActiveSelected && isStudioStrip
+              ? isNarrowLandscapeActiveDot
+                ? `<span class="bc-dual-monitor__on-air bc-dual-monitor__on-air--dot bc-dual-monitor__compact-dot" data-testid="bc-monitor-on-air" aria-hidden="true"><span class="bc-live-dot"></span></span>`
+                : `<span class="bc-dual-monitor__on-air" data-testid="bc-monitor-on-air"><span class="bc-live-dot" aria-hidden="true"></span>LIVE</span>`
               : feed.isDanger && isStudioStrip
                 ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--danger" data-testid="bc-monitor-danger-badge">1 CARD!</span>`
                 : '';
@@ -3314,14 +3354,11 @@ function renderDualMonitorsMarkup(
             data-testid="bc-dual-monitor-viewport-${idx}"
             ${canAsk ? `data-action="dual-monitor-ask" data-seat-id="${esc(feed.seatId)}"` : ''}
           >
-            <span class="bc-dual-monitor__corner bc-dual-monitor__corner--tl" aria-hidden="true"></span>
-            <span class="bc-dual-monitor__corner bc-dual-monitor__corner--tr" aria-hidden="true"></span>
+            ${cornerStatusTagHtml}
             <div class="bc-dual-monitor__panel">
               <div class="bc-dual-monitor__meta-row">
                 <span class="bc-dual-monitor__name-line">
-                  ${isNarrowLandscapeActiveDot ? '<span class="bc-live-dot bc-dual-monitor__compact-dot" data-testid="bc-monitor-on-air" aria-hidden="true"></span>' : ''}
                   <span class="bc-dual-monitor__name">${esc(feedName.toUpperCase())}</span>
-                  ${inlineStatusTagHtml}
                   ${tempBadgeHtml}
                 </span>
                 ${compactStat ? `<span class="bc-dual-monitor__stats">${tintRedSuitGlyphsHtml(compactStat)}</span>` : ''}
@@ -3353,6 +3390,73 @@ function renderDualMonitorsMarkup(
   const maxY = Math.max(...resolvedRects.map((r) => r.y + r.h));
   const bottomEdgePct = maxY * 100;
   const tripleBoundsStyle = `left:${(minX * 100).toFixed(3)}%;top:${(minY * 100).toFixed(3)}%;width:${((maxX - minX) * 100).toFixed(3)}%;height:${((maxY - minY) * 100).toFixed(3)}%;`;
+  // [Stage 7 `BUG-BC-02` + `[BUG-S7-R1REG-01]`]:
+  // GPU-native SVG `<mask>` starts strictly BELOW `#ui-root .parlor-top-cornice` (`bayTopPx = minY*vh - 6px`)
+  // so the top bar (`[🏠]`, `$25/$50 · POT`, `[📹 TV]`, `[⚙]`) shines at 100% full brightness while every
+  // side margin, inter-monitor crack, 2-row 5-Up gap, and bottom housing lip is sealed cleanly in obsidian!
+  const bayVw = Math.max(
+    320,
+    Math.round(state.tableCam.viewportWidth || (state.orientation === 'landscape' ? 998 : 448)),
+  );
+  const bayVh = Math.max(
+    320,
+    Math.round(state.tableCam.viewportHeight || (state.orientation === 'landscape' ? 448 : 998)),
+  );
+  const bayPadTop = isCompactLandscape ? 4 : 6;
+  const bayPadBottom = isCompactLandscape ? 6 : 10;
+  const liveCorniceBottomPx =
+    typeof document !== 'undefined'
+      ? Math.round(document.querySelector<HTMLElement>('.parlor-top-cornice')?.getBoundingClientRect().bottom ?? 0)
+      : 0;
+  const measuredCorniceBottom =
+    liveCorniceBottomPx > 20
+      ? liveCorniceBottomPx
+      : typeof liveInsets.corniceBottomPx === 'number' && liveInsets.corniceBottomPx > 20
+        ? Math.round(liveInsets.corniceBottomPx)
+        : state.orientation === 'portrait'
+          ? Math.round((liveInsets.safeTopPx ?? 0) + 46)
+          : 0;
+  const defaultBayTopPx = Math.max(0, Math.round(minY * bayVh) - bayPadTop);
+  // [Stage 7 `BUG-BC-18` — Lead `02_poker_4p.png`]: Seal flush (`0px` seam!) right against `.parlor-top-cornice`'s
+  // bottom brass edge so zero Pullman curtain / Aquarium grout strip peeks between top bar and monitors!
+  const bayTopPx =
+    measuredCorniceBottom > 0 && measuredCorniceBottom <= Math.round(minY * bayVh)
+      ? Math.max(0, measuredCorniceBottom - 1)
+      : defaultBayTopPx;
+  const bayBottomPx = Math.min(bayVh, Math.round(maxY * bayVh) + bayPadBottom);
+  const bayHeightPx = Math.max(1, bayBottomPx - bayTopPx);
+  const bayShadowH = isCompactLandscape ? 14 : 22;
+  const bayCutoutRectsHtml = resolvedRects
+    .map((r) => {
+      const rx = (r.x * bayVw).toFixed(2);
+      const ry = (r.y * bayVh).toFixed(2);
+      const rw = (r.w * bayVw).toFixed(2);
+      const rh = (r.h * bayVh).toFixed(2);
+      return `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" rx="10" ry="10" fill="#000000" />`;
+    })
+    .join('');
+  const monitorBayBackdropSvgHtml = !isCornerLoupes
+    ? `<svg class="bc-dual-monitors__bay-svg" data-testid="bc-monitor-bay-backdrop" data-bay-top-px="${bayTopPx}" viewBox="0 0 ${bayVw} ${bayVh}" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="bc-monitor-bay-fill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#0b0e16" stop-opacity="0.98" />
+            <stop offset="58%" stop-color="#101522" stop-opacity="0.96" />
+            <stop offset="100%" stop-color="#090b12" stop-opacity="0.99" />
+          </linearGradient>
+          <linearGradient id="bc-monitor-bay-shadow" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#05070d" stop-opacity="0.62" />
+            <stop offset="100%" stop-color="#05070d" stop-opacity="0" />
+          </linearGradient>
+          <mask id="bc-monitor-bay-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="${bayVw}" height="${bayVh}">
+            <rect x="0" y="${bayTopPx}" width="${bayVw}" height="${bayHeightPx}" fill="#ffffff" />
+            ${bayCutoutRectsHtml}
+          </mask>
+        </defs>
+        <rect x="0" y="${bayTopPx}" width="${bayVw}" height="${bayHeightPx}" fill="url(#bc-monitor-bay-fill)" mask="url(#bc-monitor-bay-mask)" />
+        <rect x="0" y="${Math.max(0, bayBottomPx - 1.5).toFixed(1)}" width="${bayVw}" height="1.5" fill="rgba(226,190,114,0.46)" />
+        <rect x="0" y="${bayBottomPx}" width="${bayVw}" height="${bayShadowH}" fill="url(#bc-monitor-bay-shadow)" />
+      </svg>`
+    : '';
 
   const compactOceanMatch = dual.tickerText ? dual.tickerText.match(/\bOCEAN\s+\d+/i) : null;
   const compactOceanLabel = compactOceanMatch ? compactOceanMatch[0].toUpperCase() : '';
@@ -3379,6 +3483,7 @@ function renderDualMonitorsMarkup(
       style="--bc-dual-window-bottom:${bottomEdgePct.toFixed(2)}%;"
       aria-label="${isStudioStrip ? 'Live Rival Studio Monitors' : 'Choose Rival Target'}"
     >
+      ${monitorBayBackdropSvgHtml}
       ${
         isTriple
           ? `<div class="bc-triple-monitors-bounds" data-testid="bc-triple-monitors" style="${tripleBoundsStyle}" aria-hidden="true"></div>`
@@ -3461,10 +3566,17 @@ function renderActionStatementMarkup(
   // [Stage 6 Law 3 — ONE Unmistakable 20–24px Hero Action Plaque w/ Crisp Inline Card Chips]:
   // Omit redundant secondary context paragraphs ("no reading a book") and append any explicit
   // `inlineCardLabels` (`['7♥', '7♠']`, `['Q♠']`) not already embedded in the headline text!
-  const missingInlineChips = (stmt.inlineCardLabels ?? [])
-    .map((lbl) => String(lbl).trim())
-    .filter((lbl) => lbl.length > 0 && !displayHeadline.includes(lbl))
-    .slice(0, 4);
+  // [Stage 7 `BUG-BC-13` — Auditor `[BUG-S7-BC-02]` `r1_06`]: Never echo redundant Flop cards (`[3♦] [9♦] [J♣]`)
+  // inside routine Hold'em `CHECKS`/`FOLDS`/`CALLS`/`BETS`/`RAISES` action plaques right above the live board!
+  const suppressRedundantPokerBoardChips =
+    stmt.gameId === 'poker_holdem' &&
+    /\b(checks?|folds?|calls?|bets?|raises?|all[- ]?in)\b/i.test(displayHeadline);
+  const missingInlineChips = suppressRedundantPokerBoardChips
+    ? []
+    : (stmt.inlineCardLabels ?? [])
+        .map((lbl) => String(lbl).trim())
+        .filter((lbl) => lbl.length > 0 && !displayHeadline.includes(lbl))
+        .slice(0, 4);
   const trailingChipsHtml =
     missingInlineChips.length > 0
       ? ` <span class="bc-action-statement__chips" data-testid="bc-action-statement-chips">${missingInlineChips
@@ -3665,6 +3777,9 @@ function renderChannelBugMarkup(
   const m = metaByStyle[televisedStyle] ?? metaByStyle.championship_wsop;
   const rows = Array.isArray(standingsTicker) ? standingsTicker.filter((r) => r && r.name && r.stat).slice(0, 3) : [];
   const hasStandings = rows.length > 0;
+  // [Stage 7 `BUG-BC-04` & `BUG-BC-06`]: Kill cluttered floating corner network stickers (`WSOP MAIN EVENT`,
+  // `SHOWTIME PRIME LIVE`, `GRAND SLAM HEARTS`) whenever there are NO live off-PiP standings rows!
+  if (!hasStandings) return '';
   // [C6 Live Eye-Audit Catch `c6_05_style_grand_slam_p448.png`]: Keep `GRAND SLAM` compact (`GRAND SLAM · LIVE`)
   // inside the `<= 210px` Portrait Standings Scorebug so `INVITATIONAL` NEVER overflows the emerald right border!
   const resolvedSub =
@@ -3842,6 +3957,10 @@ export function renderBroadcastChromeMarkup(state: BroadcastChromeState): string
   const suppressLowerThirdForStage4 = Boolean(
     suppressOverlay || state.splitScreen?.active || actionStmtVisible || isNonTvViewModeMarkup,
   );
+  const suppressTvLowerThirdMarkup = Boolean(
+    suppressLowerThirdForStage4 ||
+      (state.dualMonitors?.active && state.tvLowerThird?.cameraId !== 'cam_5_table_rail_pot'),
+  );
   const kpVisibleMarkup = Boolean(
     !suppressOverlay && !isNonTvViewModeMarkup && state.keyPlayBadge?.active && state.keyPlayBadge.label?.trim(),
   );
@@ -3858,11 +3977,11 @@ export function renderBroadcastChromeMarkup(state: BroadcastChromeState): string
     suppressOverlay ||
       isNonTvViewModeMarkup ||
       state.splitScreen?.active ||
+      state.dualMonitors?.active ||
       actionStmtVisible ||
       statCardVisibleMarkup ||
       mbVisibleMarkup ||
-      kpVisibleMarkup ||
-      Boolean(state.dualMonitors?.active && state.dualMonitors.promptTitle?.trim()),
+      kpVisibleMarkup,
   );
 
   return `
@@ -3881,11 +4000,11 @@ export function renderBroadcastChromeMarkup(state: BroadcastChromeState): string
     ${actionStmtVisible ? '' : renderChyronMarkup(chyron, state.oddsMode, state.gameBug?.gameId)}
     ${suppressBanterForStage4 ? '' : renderBanterRailMarkup(banter, state.orientation, pipSameSpeakerMarkup)}
     ${actionStmtVisible ? '' : renderActionStampMarkup(state.actionStamp, suppressOverlay)}
-    ${renderTvLowerThirdMarkup(state.tvLowerThird, suppressLowerThirdForStage4)}
+    ${renderTvLowerThirdMarkup(state.tvLowerThird, suppressTvLowerThirdMarkup)}
     ${renderTvStatCardMarkup(state.tvStatCard, statCardSuppressedMarkup, state.tvChannel?.code, state.gameBug?.gameId ?? state.dualMonitors?.gameId ?? null)}
     ${renderReactionCutawayMarkup(state.reactionCutaway, suppressLowerThirdForStage4 || Boolean(state.dualMonitors?.active))}
     ${renderMatchupBumperMarkup(state.matchupBumper, suppressLowerThirdForStage4)}
-    ${renderKeyPlayBadgeMarkup(state.keyPlayBadge, suppressOverlay || isNonTvViewModeMarkup || actionStmtVisible)}
+    ${renderKeyPlayBadgeMarkup(state.keyPlayBadge, suppressOverlay || isNonTvViewModeMarkup || actionStmtVisible || Boolean(state.splitScreen?.active))}
     ${renderChannelBugMarkup(resolveLiveTelevisedStyle(state.televisedStyle), channelBugSuppressedMarkup, state.standingsTicker, state.gameBug?.gameId ?? state.dualMonitors?.gameId ?? null)}
     ${renderBroadcastWipeMarkup(state.broadcastWipeSeq, state.broadcastWipeTone, resolveLiveTelevisedStyle(state.televisedStyle), state.broadcastTransitionKind)}
     ${renderTableCamButtonMarkup(state)}
@@ -4129,6 +4248,7 @@ export class BroadcastChrome {
               this.lastState.showdown?.active ||
                 this.lastState.tableCam.active ||
                 this.lastState.splitScreen?.active ||
+                this.lastState.dualMonitors?.active ||
                 this.lastState.cameraViewMode === 'classic_seated' ||
                 this.lastState.cameraViewMode === 'head_turn_pov',
             );
@@ -4748,8 +4868,15 @@ export class BroadcastChrome {
     const isNonTvViewMode =
       state.cameraViewMode === 'classic_seated' || state.cameraViewMode === 'head_turn_pov';
     const lt = state.tvLowerThird;
+    const baseLowerSuppressed = Boolean(
+      state.showdown?.active ||
+        state.tableCam.active ||
+        state.splitScreen?.active ||
+        actionStmtActive ||
+        isNonTvViewMode,
+    );
     const ltSuppressed = Boolean(
-      state.showdown?.active || state.tableCam.active || state.splitScreen?.active || actionStmtActive || isNonTvViewMode,
+      baseLowerSuppressed || (dualActive && lt?.cameraId !== 'cam_5_table_rail_pot'),
     );
     const ltKey =
       !ltSuppressed && lt?.active && lt.headline.trim()
@@ -4770,9 +4897,13 @@ export class BroadcastChrome {
         state.keyPlayBadge?.active &&
         state.keyPlayBadge.label?.trim(),
     );
-    const mbActiveNow = Boolean(!ltSuppressed && state.matchupBumper?.active && state.matchupBumper.networkTitle?.trim());
+    const mbActiveNow = Boolean(
+      !baseLowerSuppressed && state.matchupBumper?.active && state.matchupBumper.networkTitle?.trim(),
+    );
     const sc = state.tvStatCard;
-    const scSuppressed = Boolean(ltSuppressed || (lt?.active && lt.headline.trim()) || kpActiveNow || mbActiveNow);
+    const scSuppressed = Boolean(
+      baseLowerSuppressed || (lt?.active && lt.headline.trim()) || kpActiveNow || mbActiveNow,
+    );
     const scActiveNow = Boolean(!scSuppressed && sc?.active && sc.headline?.trim());
     const scKey = scActiveNow
       ? `${sc!.id}|${sc!.eyebrow}|${sc!.headline}|${sc!.tone}|${state.tvChannel?.code ?? ''}`
@@ -4783,7 +4914,7 @@ export class BroadcastChrome {
     }
 
     const rc = state.reactionCutaway;
-    const rcSuppressed = Boolean(ltSuppressed);
+    const rcSuppressed = Boolean(baseLowerSuppressed);
     const rcKey =
       !rcSuppressed && rc?.active && rc.tag?.trim()
         ? `${rc.seatId}|${rc.expression}|${rc.tag}`
@@ -4816,7 +4947,9 @@ export class BroadcastChrome {
     }
 
     const kp = state.keyPlayBadge;
-    const kpSuppressed = Boolean(state.showdown?.active || state.tableCam.active || isNonTvViewMode || actionStmtActive);
+    const kpSuppressed = Boolean(
+      state.showdown?.active || state.tableCam.active || isNonTvViewMode || actionStmtActive || splitActive,
+    );
     const kpKey =
       !kpSuppressed && kp?.active && kp.label?.trim() ? `${kp.kind}|${kp.label}|${kp.tone}` : 'off';
     if (this.keyPlayBadgeSlot && kpKey !== this.lastKeyPlayBadgeKey) {
@@ -4827,17 +4960,16 @@ export class BroadcastChrome {
     // [Exec Driver C5 P0 `03_6max_park_classic`, `03_poker_postcall_flop`, `11_gin_live_draw`]:
     // Hide TV Network Channel Bug in `classic_seated`/`head_turn_pov` AND whenever Action Statement,
     // Stat Card, Bumper, Key Play, or Go Fish Monitor Prompt is live (`0px` collisions guaranteed in DOM + CSS!).
-    const dualPromptActiveNow = Boolean(dualActive && state.dualMonitors?.promptTitle?.trim());
     const cbSuppressed = Boolean(
       state.showdown?.active ||
         state.tableCam.active ||
         splitActive ||
+        dualActive ||
         isNonTvViewMode ||
         actionStmtActive ||
         scActiveNow ||
         mbActiveNow ||
-        kpActiveNow ||
-        dualPromptActiveNow,
+        kpActiveNow,
     );
     const standingsSig =
       !cbSuppressed && Array.isArray(state.standingsTicker) && state.standingsTicker.length > 0

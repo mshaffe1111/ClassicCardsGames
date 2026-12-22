@@ -569,7 +569,7 @@ export function isBoringFillerStatCard(
   // Suppress static Hand-1 / Turn-0 equal-deck / full-shoe / zero-progress filler FIRST (before keep-list!)
   // so `"WBN · TERRITORY — YOU CONTROL 50% OF DECK"` or `"SHOE 312/312 · 100% LEFT"` NEVER slips through!
   if (
-    /\b(312\s*\/\s*312|100%\s*(?:left|shoe|remaining|full)|you\s+control\s+50%|50%\s+of\s+deck|26\s*[–\-v]\s*26|26\s+vs\s+26|0\s+books?\s+laid|0\s+pairs?\s+laid|52\s+cards?\s+left|round\s+1\s*[·•-]\s*0\s*[–-]\s*0|no\s+books?\s+yet|shoe\s+fresh|0\s+pts?\s*[·•-]\s*0\s+pts?|you\s+hold\s+(?:17|20|25|33|50)%\s+of\s+(?:chips|table)|lowest\s+rival\s*[·•:\-]?\s*(?:5|7)\s*c(?:ards?)?)\b/i.test(
+    /\b(312\s*\/\s*312|100%\s*(?:left|shoe|remaining|full)|you\s+control\s+50%|50%\s+of\s+deck|26\s*[–\-v]\s*26|26\s+vs\s+26|0\s+books?\s+laid|0\s+pairs?\s+laid|52\s+cards?\s+left|round\s+1\s*[·•-]\s*0\s*[–-]\s*0|no\s+books?\s+yet|shoe\s+fresh|0\s+pts?\s*[·•-]\s*0\s+pts?|you\s+hold\s+(?:17|20|25|33|50)%\s+of\s+(?:chips|table)|lowest\s+rival\s*[·•:\-]?\s*(?:5|7)\s*c(?:ards?)?|upcard\s+watch|top\s+discard|knock\s*(?:≤|<=)\s*10|hunting\s+first\s+book|ocean\s+report)\b/i.test(
       combined,
     ) ||
     (/\bchip\s+leader\b/i.test(combined) && /\$(?:500|1,000|2,500)\b/.test(combined)) ||
@@ -1034,12 +1034,14 @@ export function solveBroadcastMultiFeedRects(
     monGap = 24;
     monTop = Math.max(54, desktopCorniceBottom + 2);
   } else if (isCompactLandscape) {
-    // [Lead C5 & C6 `18_gofish3p_l998.png`]: Keep crisp zero-squash `16:9` HD studio monitors while tightening height &
-    // lifting top margin (`top=28, h=84 -> bottom=112px`, `+10px` crisp emerald daylight above the Go Fish pond fan!).
+    // [Stage 7 `BUG-BC-08` & `BUG-BC-21` — `07_gofish3p_landscape.png` & `s7_13_gofish_3p_l998.png`]:
+    // `top=46, h=84 -> bottom=130px` clears `[🏠]`, `[📹 TV]`, `[⚙]` (ending at `y=44px`) with `0px` bay-SVG clip,
+    // gives `+18px` daylight below the slim `24px` live-tag banner, stays `+45px` above the Ocean fan, AND delivers
+    // `+48%` taller visible animal portraits paired with `<= 24px` translucent smoked-glass bottom scrim!
     monH = vh <= 420 ? 78 : 84;
-    monW = Math.min(Math.round(vw * 0.26), Math.round(monH * 1.78));
+    monW = Math.min(Math.round(vw * 0.27), Math.round(monH * 1.78));
     monGap = 20;
-    monTop = Math.max(28, safeTopPx + 28);
+    monTop = Math.max(46, safeTopPx + 46);
   } else {
     // Stage 4 Candidate #2 Monumental Tall `~82%`-Portrait Dual Monitors (`208×262px` on 448×998, `190×238px` on 412×915):
     // Fills ~26.3% viewport height matching `08_TARGET` and closes the floor gap above the Action Statement bridge lane!
@@ -1064,11 +1066,11 @@ export function solveBroadcastMultiFeedRects(
     triW = Math.min(Math.round(vw * 0.165), Math.round(triH * 1.18));
     triTop = Math.max(62, desktopCorniceBottom + 6);
   } else if (isCompactLandscape) {
-    // [Lead C1 `C1-12A` (`top >= 58`) + Exec Driver C2 `04_crazy8_action_l998.png` + Auditor `[BUG-C4-P1-02]` `c3_13`]:
-    // `top=58, h=66 -> bottom=124px` (`+8px` clear below cornice AND `-32px` above Crazy 8s `6♥` & North Old Maid pairs!)
+    // [Stage 7 `BUG-BC-09`]: Lift Landscape 3-Up height (`66 -> 78px`, `top=58 -> bottom=136px`) paired with ultra-slim
+    // `<= 19px` translucent gradient scrim so rival chins/shoulders stay unclipped while clearing cornice & felt cards!
     triGap = 12;
-    triH = vh <= 420 ? 62 : 66;
-    triW = Math.min(Math.round(vw * 0.172), Math.round(triH * 2.02));
+    triH = vh <= 420 ? 72 : 78;
+    triW = Math.min(Math.round(vw * 0.185), Math.round(triH * 2.02));
     triTop = Math.max(58, landscapeCorniceBottom + 8);
   } else {
     triGap = 7;
@@ -1101,39 +1103,55 @@ export function solveBroadcastMultiFeedRects(
       h: round4(cardH / vh),
     }));
   };
-  const quadGap = isDesktop ? 16 : isCompactLandscape ? 10 : 6;
+  const quadGap = isDesktop ? 16 : isCompactLandscape ? 10 : 8;
   const quadH = isDesktop
     ? Math.max(158, Math.min(176, Math.round(vh * 0.214)))
     : isCompactLandscape
       ? vh <= 420
         ? 78
-        : 84
-      : triH;
+        : 86
+      : Math.max(96, Math.min(116, Math.round(vh * 0.114)));
   const quadW = isDesktop
     ? Math.min(232, Math.floor((vw - 120 - quadGap * 3) / 4))
     : isCompactLandscape
       ? Math.min(176, Math.floor((vw - 120 - quadGap * 3) / 4))
-      : Math.floor((Math.max(288, vw - 16 - safeLeftPx - safeRightPx) - quadGap * 3) / 4);
-  const quadTop = isDesktop ? Math.max(62, desktopCorniceBottom + 6) : isCompactLandscape ? Math.max(42, safeTopPx + 42) : triTop;
-  const quadRects = buildRowRects(4, quadW, quadH, quadGap, quadTop);
+      : Math.floor((Math.max(288, vw - 22 - safeLeftPx - safeRightPx) - quadGap) / 2);
+  const quadTop = isDesktop ? Math.max(62, desktopCorniceBottom + 6) : isCompactLandscape ? Math.max(44, safeTopPx + 44) : triTop;
+  // [Stage 7 `BUG-BC-10` — `[BUG-S7-6MAX-01]`]: On Portrait phones, lay 4-Up as a clean 2-Top + 2-Bottom
+  // architectural studio grid (never 4 micro-skinny strips!) so all 4 rivals have full crisp `0°` portraits!
+  const quadRects =
+    !isDesktop && !isCompactLandscape
+      ? [
+          ...buildRowRects(2, quadW, quadH, quadGap, quadTop),
+          ...buildRowRects(2, quadW, quadH, quadGap, quadTop + quadH + 6),
+        ]
+      : buildRowRects(4, quadW, quadH, quadGap, quadTop);
 
-  // [Gameplay C7 P0 `c7_08b` + Graphics `live_s6_06` `[P2-C1-6MAX-TV]`]: Compact Landscape 5-Up (`top=46, h=72 -> bottom=118px <= 118px`)
-  // clears top-right `[TV]` button (`y=6..46px`) cleanly while keeping 100% of Flop/Turn/River cards uncovered!
-  const quintGap = isDesktop ? 12 : isCompactLandscape ? 8 : 5;
+  // [Stage 7 `BUG-BC-09` & `BUG-BC-10` — `06_poker6max_landscape.png` & `r1_07_holdem_6max_park.png`]:
+  // - Compact Landscape 5-Up (`top=46, h=86 -> bottom=132px`) kills 46px letterbox slits while staying above Flop!
+  // - Portrait 6-Max 5-Up (`3-Top + 2-Bottom` centered `138×112px` each, `bottom <= 338px`) shows ALL 5 seated
+  //   rivals simultaneously (ZERO vanished Cleo & Sunny!) with full unclipped names & live portraits!
+  const quintGap = isDesktop ? 12 : isCompactLandscape ? 8 : 7;
   const quintH = isDesktop
     ? Math.max(152, Math.min(168, Math.round(vh * 0.205)))
     : isCompactLandscape
       ? vh <= 420
-        ? 66
-        : 72
-      : triH;
+        ? 78
+        : 86
+      : Math.max(96, Math.min(114, Math.round(vh * 0.114)));
   const quintW = isDesktop
     ? Math.min(216, Math.floor((vw - 108 - quintGap * 4) / 5))
     : isCompactLandscape
-      ? Math.min(156, Math.floor((vw - 100 - quintGap * 4) / 5))
-      : Math.floor((Math.max(288, vw - 16 - safeLeftPx - safeRightPx) - quintGap * 4) / 5);
+      ? Math.min(164, Math.floor((vw - 86 - quintGap * 4) / 5))
+      : triW;
   const quintTop = isDesktop ? Math.max(62, desktopCorniceBottom + 6) : isCompactLandscape ? Math.max(46, safeTopPx + 46) : triTop;
-  const quintRects = buildRowRects(5, quintW, quintH, quintGap, quintTop);
+  const quintRects =
+    !isDesktop && !isCompactLandscape
+      ? [
+          ...buildRowRects(3, quintW, quintH, quintGap, quintTop),
+          ...buildRowRects(2, quintW, quintH, quintGap, quintTop + quintH + 6),
+        ]
+      : buildRowRects(5, quintW, quintH, quintGap, quintTop);
 
   // [Plate `18v2` — `18_broadcast_overhead_rect_loupes_TARGET.jpg` — ZERO CIRCLES!]:
   // Twin Chamfered-Rectangular Antique-Brass Corner `0°` Cams pinned top-left & top-right with wide open center gap!
@@ -5078,7 +5096,7 @@ export class BroadcastDirector {
           {
             gameId: req.gameId,
             activeSeatId: null,
-            maxFeeds: resolvedRivalCount >= 3 ? 3 : 2,
+            maxFeeds: Math.min(5, Math.max(2, resolvedRivalCount)) as 2 | 3 | 4 | 5,
           },
           nowMs,
         );
@@ -5668,9 +5686,10 @@ export class BroadcastDirector {
     if (this.isHeartsPlate14StudioWallRequired(gameId, activeRivalCount)) {
       return false;
     }
-    // Landscape 4P Old Maid keeps 3-Up `0°` Studio Monitors mounted so 3 rivals never collapse to empty felt!
-    const tcNow = this.tableCam.getSnapshot();
-    if (gameId === 'old_maid' && activeRivalCount >= 3 && tcNow.orientation === 'landscape') {
+    // [Stage 7 `BUG-BC-05` — `lead_hunt/05_old_maid_3p.png`]: Multi-rival Old Maid (`activeRivalCount >= 2`)
+    // MUST ALWAYS use 2-Up/3-Up Studio Monitors on overhead felt across ALL TV styles (`grand_slam` / `noir` / `showtime` / `wsop`)
+    // so Turn-0 `"Lay N matching pairs first"` NEVER collapses to an empty blurry carpet with `monCount === 0`!
+    if (gameId === 'old_maid' && activeRivalCount >= 2) {
       return false;
     }
     return (
@@ -7610,6 +7629,70 @@ export class BroadcastDirector {
         },
         nowMs,
       );
+    }
+
+    // [Stage 7 `BUG-BC-22` — Auditor `[BUG-S7-R2NEW-02]` `v19_oldmaid_pairs_laid.png` Zero-Side-View 0° Law]:
+    // In `tv_broadcast`, NEVER cut an Old Maid West/East side donor into oblique 3/4 `eyes_over_cards` (which shows
+    // a broken left-chopped table & dangling legs behind Hero's fan)! Frame the pluckable side donor dead-on `0°`
+    // via `iso_actor_0deg` (`TableStage.wantMainIsoStudioFront` renders Cleo straight across with clickable fan!).
+    const useStraightOnOldMaidTvDonor = Boolean(
+      this.activeViewMode === 'tv_broadcast' &&
+        !isClassicPortraitSideHeadTurn &&
+        req.gameId === 'old_maid' &&
+        isSideSeat,
+    );
+    if (useStraightOnOldMaidTvDonor) {
+      if (
+        this.camera.cutawayKind === 'iso_actor_0deg' &&
+        this.camera.focusSeatOrId === req.focusSeatOrId &&
+        this.camera.directorOwned
+      ) {
+        return {
+          accepted: false,
+          reason: 'calm_hold_preserved',
+          tier: this.camera.tier,
+          cutawayKind: 'iso_actor_0deg',
+          directorOwned: true,
+          shotRequest: null,
+          leanDeg: 0,
+          cooldownRemainingMs: 0,
+        };
+      }
+      const isoDonorShot: BroadcastDirectorShotRequest = {
+        preset: 'iso_actor_0deg',
+        focusSeatOrId: req.focusSeatOrId,
+        yawOffsetRad: 0,
+        cameraLanguage: 'tv_control_room_cut',
+        shallowDofBokeh: false,
+        bokehStrength01: 0,
+        blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
+        holdMs: 0,
+      };
+      this.activeSplitScreen = null;
+      this.dualMonitors = null;
+      this.pipFeed = null;
+      this.lastPortraitCutAtMs = nowMs;
+      this.lastPortraitFocusSeatId = req.focusSeatOrId;
+      this.camera = {
+        ...this.camera,
+        tier: 1,
+        cutawayKind: 'iso_actor_0deg',
+        directorOwned: true,
+        focusSeatOrId: req.focusSeatOrId,
+        leanDeg: 0,
+        activeUntilMs: 0,
+        shotRequest: isoDonorShot,
+      };
+      return {
+        accepted: true,
+        reason: 'applied',
+        tier: 1,
+        cutawayKind: 'iso_actor_0deg',
+        directorOwned: true,
+        shotRequest: isoDonorShot,
+        leanDeg: 0,
+        cooldownRemainingMs: 0,
+      };
     }
 
     const isOldMaidNorthDonor = req.gameId === 'old_maid' && cardinalTarget === 'north';
@@ -9598,7 +9681,7 @@ export class BroadcastDirector {
       activeSeatId?: string | null;
       activeActionLabel?: string | null;
       preferredSeatIds?: readonly (string | null | undefined)[];
-      maxFeeds?: 2 | 3;
+      maxFeeds?: 2 | 3 | 4 | 5;
       emitLowerThird?: boolean;
     },
     nowMs: number,
@@ -9614,23 +9697,13 @@ export class BroadcastDirector {
     if (this.dualMonitors?.active && this.dualMonitors.mode === 'interactive_target') {
       return this.dualMonitors;
     }
-    // [Lead Candidate #1 Fix #1 + BUG-S4-M5C 6-Max 5-Up Studio Monitors]:
-    // - On wide screens (`vw >= 900`: Desktop `1280×800` & Landscape `998×448`), render 4-Up (5P) & 5-Up (6-Max)
-    //   so ALL 4..5 seated non-eliminated rivals stay live side-by-side (zero vanished Sunny/Glimmer!).
-    // - On narrow Portrait phones (`vw < 900`), cap at crisp 3-Up and prioritize the active actor so zero acting rivals vanish!
-    const tcNow = this.tableCam.getSnapshot();
-    const isWideMultiMonitorViewport =
-      tcNow.orientation === 'landscape' ||
-      (tcNow.viewportWidth >= 900 && tcNow.viewportWidth > tcNow.viewportHeight);
+    // [Stage 7 `BUG-BC-10` — Auditor `[BUG-S7-6MAX-01]` `r1_07_holdem_6max_park.png`]:
+    // Show ALL seated non-eliminated rivals (up to 5-Up in 6-Max!) on BOTH Portrait (`3-Top + 2-Bottom` studio grid)
+    // AND Landscape/Desktop (`5-Up` strip) so Cleo & Sunny NEVER vanish off a 6-Max table!
     const seatedNonElimCount = this.countAvailableStudioMonitorRivals(req.gameId);
+    const desiredCount = Math.max(seatedNonElimCount, req.maxFeeds ?? this.lastKnownActiveRivalCount);
     const maxCount: 2 | 3 | 4 | 5 =
-      isWideMultiMonitorViewport && seatedNonElimCount >= 5
-        ? 5
-        : isWideMultiMonitorViewport && seatedNonElimCount >= 4
-          ? 4
-          : seatedNonElimCount >= 3
-            ? 3
-            : (req.maxFeeds ?? (this.lastKnownActiveRivalCount >= 3 ? 3 : 2));
+      desiredCount >= 5 ? 5 : desiredCount === 4 ? 4 : desiredCount === 3 ? 3 : 2;
     const elimSet = new Set(this.eliminatedSeatIds.map((e) => e.trim().toLowerCase()));
     const activeKey = String(req.activeSeatId ?? '').trim().toLowerCase();
     // [Auditor `BUG-S6-BASE-04` + Lead `02_holdem`/`05_oldmaid` Actor/Statement Sync Lock]:
@@ -9711,6 +9784,23 @@ export class BroadcastDirector {
             gameStatLine = `${cnt} cards`;
           }
         }
+      } else if (req.gameId === 'go_fish') {
+        // [Stage 7 `BUG-BC-12` — Auditor `[BUG-S7-PIP-02]` `r1_09_gofish_3p_reply_pip.png`]:
+        // Casual Go Fish monitors MUST show card & book counts — NEVER Poker `♥ 97 BPM`!
+        const hasCards = typeof entry.handCount === 'number' && Number.isFinite(entry.handCount);
+        const hasBooks = typeof entry.score === 'number' && Number.isFinite(entry.score);
+        if (hasCards && hasBooks) {
+          const cnt = Math.max(0, Math.round(entry.handCount!));
+          const bks = Math.max(0, Math.round(entry.score!));
+          gameStatLine = `${cnt}c · ${bks} ${bks === 1 ? 'book' : 'books'}`;
+        } else if (hasCards) {
+          gameStatLine = `${Math.max(0, Math.round(entry.handCount!))} cards`;
+        } else if (hasBooks) {
+          const bks = Math.max(0, Math.round(entry.score!));
+          gameStatLine = `${bks} ${bks === 1 ? 'book' : 'books'}`;
+        } else {
+          gameStatLine = 'FISHING';
+        }
       } else if (req.gameId === 'blackjack') {
         const sec = entry.secondaryStatLabel ? String(entry.secondaryStatLabel).trim() : '';
         const hasStack = typeof entry.stackChips === 'number' && Number.isFinite(entry.stackChips);
@@ -9726,7 +9816,7 @@ export class BroadcastDirector {
         ? fitBroadcastText(gameStatLine, 22)
         : isActiveSeat && activeActionClean
           ? activeActionClean
-          : entry.heartRateBpm
+          : req.gameId !== 'go_fish' && entry.heartRateBpm
             ? `♥ ${entry.heartRateBpm} BPM`
             : 'LIVE';
       candidates.push({
@@ -11162,11 +11252,10 @@ export class BroadcastDirector {
     const tvShotVariant = this.activeTvDirectorSpec?.cameraShotVariant;
     const activeRivalTotal = req.activeRivalCount ?? this.lastKnownActiveRivalCount;
     const isForcedHeartsPlate14 = this.isHeartsPlate14StudioWallRequired(req.gameId, activeRivalTotal);
-    const isForcedOldMaidLandscapeWall =
-      req.gameId === 'old_maid' && activeRivalTotal >= 3 && tc.orientation === 'landscape';
+    const isForcedOldMaidWall = req.gameId === 'old_maid' && activeRivalTotal >= 2;
     const tvPrefersSingleFeedShowcase =
       !isForcedHeartsPlate14 &&
-      !isForcedOldMaidLandscapeWall &&
+      !isForcedOldMaidWall &&
       (tvShotVariant === 'iso_tight_0deg' ||
         tvShotVariant === 'iso_macro_eyes' ||
         tvShotVariant === 'corner_pip_reaction' ||
@@ -11191,7 +11280,7 @@ export class BroadcastDirector {
           activeSeatId: !req.isHeroDecision ? (req.actorSeatId ?? null) : null,
           activeActionLabel: !req.isHeroDecision ? (req.actionStampLabel ?? req.reactionStatusLabel ?? null) : null,
           preferredSeatIds: [req.actorSeatId, req.reactionSeatId],
-          maxFeeds: activeRivalTotal >= 3 ? 3 : 2,
+          maxFeeds: Math.min(5, Math.max(2, activeRivalTotal)) as 2 | 3 | 4 | 5,
           emitLowerThird: effectiveKind === 'table_watch_dual',
         },
         nowMs,
@@ -15717,9 +15806,20 @@ export class BroadcastDirector {
       // [Auditor `BUG-S4-C5-23` P0 — `gp02_gofish_beat_t1800ms.png`]: Always sync live `rv.handCount` & `rv.booksCompleted`
       // on EVERY Go Fish tick (both `dual_target_select` AND `tight_pip_ask`!) into `lastSeatTelemetryById` AND
       // cached `lastGoFishInteractiveMonitors` so recovered Turn-2 Dual Monitors NEVER show stale `5 CARDS` after a hit!
+      // [Stage 7 `[S7-EXEC-03]` / `BUG-BC-25` — `S7_04_gofish_rocco_p390.png`]: Keep Portrait Go Fish 2-Up/3-Up stat
+      // lines compact (`5c · 0B` on narrow `<= 420px` phones or 3-Up; `5c · 0 books` on wide Portrait; full words on
+      // Desktop vertical stack) so `ROCCO`/`SHELLDON`/`GLIMMER`/`HECTOR` NEVER clip `'S'` off `BOOKS` at the gold frame!
       const formatGfStatLine = (cards: number, books: number): string => {
         const c = Math.max(0, Math.round(cards));
         const b = Math.max(0, Math.round(books));
+        const tcSnap = this.tableCam.getSnapshot();
+        if (tcSnap.orientation === 'portrait') {
+          const vpW = tcSnap.viewportWidth || 448;
+          if (vpW <= 420 || gfMon.rivals.length >= 3) {
+            return `${c}c · ${b}B`;
+          }
+          return `${c}c · ${b} ${b === 1 ? 'book' : 'books'}`;
+        }
         return `${c} ${c === 1 ? 'CARD' : 'CARDS'} · ${b} ${b === 1 ? 'BOOK' : 'BOOKS'}`;
       };
       for (const rv of gfMon.rivals) {
@@ -16247,7 +16347,10 @@ export class BroadcastDirector {
           ((incomingStmt.actorSeatId === 'human' ||
             Boolean(primaryFocus && !/^(dealer|north)$/i.test(primaryFocus.trim()))) &&
             !/\bdealer\b/i.test(String(incomingStmt.headline || incomingStmt.text || ''))));
-      if (primaryFocus && isDistinctNonHumanRivalId(primaryFocus) && !isNonDealerBjStatement) {
+      // [Stage 7 `BUG-BC-11` — Auditor `[BUG-S7-WAR-01]` `r1_17_war_2p.png`]:
+      // Classic War 2P ALREADY frames Gus + both live War cards straight-on at `0°` — NEVER hijack `"WAR ON KINGS!"`
+      // into a diagonal slash split-screen that stamps a white slash bar, `[VS LIVE DUEL]` over Gus's deck, & a second crest!
+      if (primaryFocus && isDistinctNonHumanRivalId(primaryFocus) && !isNonDealerBjStatement && gId !== 'classic_war') {
         this.lastDiagonalTriggerSeq = incomingStmt.seq;
         const primaryComesFromTarget = !stmtActor && Boolean(stmtTarget && primaryFocus === stmtTarget);
         const primaryMeta = this.resolveContenderTelemetryMeta(
@@ -16258,25 +16361,23 @@ export class BroadcastDirector {
           ? this.resolveContenderTelemetryMeta(stmtTarget!, incomingStmt.targetMascotId)
           : null;
         const inferredReason: SplitScreenDuelReason =
-          gId === 'classic_war'
-            ? 'war_tie_duel'
-            : gId === 'blackjack'
-              ? 'blackjack_dealer_reveal'
-              : gId === 'hearts'
-                ? 'hearts_qspade_faceoff'
-                : gId === 'crazy_eights'
-                  ? 'crazy_wild8_reversal'
-                  : gId === 'gin_rummy'
-                    ? 'gin_knock_duel'
-                    : gId === 'old_maid'
-                      ? 'old_maid_pass_panic'
-                      : gId === 'go_fish'
-                        ? hasTwoRivals
-                          ? 'rival_vs_rival_ask'
-                          : 'go_fish_1v1_steal'
-                        : hasTwoRivals
-                          ? 'poker_reraise_clash'
-                          : 'poker_raise_faceoff';
+          gId === 'blackjack'
+            ? 'blackjack_dealer_reveal'
+            : gId === 'hearts'
+              ? 'hearts_qspade_faceoff'
+              : gId === 'crazy_eights'
+                ? 'crazy_wild8_reversal'
+                : gId === 'gin_rummy'
+                  ? 'gin_knock_duel'
+                  : gId === 'old_maid'
+                    ? 'old_maid_pass_panic'
+                    : gId === 'go_fish'
+                      ? hasTwoRivals
+                        ? 'rival_vs_rival_ask'
+                        : 'go_fish_1v1_steal'
+                      : hasTwoRivals
+                        ? 'poker_reraise_clash'
+                        : 'poker_raise_faceoff';
         const resolvedPrimaryName = primaryComesFromTarget
           ? incomingStmt.targetName || primaryMeta.name
           : stmtActor
@@ -16993,7 +17094,7 @@ export class BroadcastDirector {
           {
             gameId: opts.gameId,
             activeSeatId: opts.isHumanTurn ? null : (this.camera.focusSeatOrId ?? null),
-            maxFeeds: fallbackRivalTotal >= 3 ? 3 : 2,
+            maxFeeds: Math.min(5, Math.max(2, fallbackRivalTotal)) as 2 | 3 | 4 | 5,
           },
           nowMs,
         );

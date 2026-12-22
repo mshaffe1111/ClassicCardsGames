@@ -1507,7 +1507,7 @@ function advanceTurnPointer(state: BlackjackState): void {
       state.activeTablemateIndex = i;
       tm.activeHandIndex = toSplitIndex(nextTmHandIdx);
       state.activeActorId = tm.seatId;
-      state.headline = `${tm.name} Acting`;
+      state.headline = `${tm.name}’s Turn`;
       const tmHand = tm.hands[nextTmHandIdx];
       state.detail = `${tm.name} holds ${tmHand.isSoft ? 'Soft ' : ''}${tmHand.total}`;
       refreshTablemateMoods(state);
@@ -1922,7 +1922,7 @@ export function applyBlackjackAction(
             next.detail = `Dealer shows ${formatCardShort(upcard)} — Insurance costs ${formatUsdChips(humanOpt.insuranceCostChips)} (pays 2:1)`;
           } else {
             next.headline = 'Tablemate Insurance';
-            next.detail = `Dealer shows ${formatCardShort(upcard)} — tablemates deciding Insurance`;
+            next.detail = `Dealer shows ${formatCardShort(upcard)} — Insurance open`;
           }
           refreshTablemateMoods(next);
           return next;

@@ -1057,7 +1057,7 @@ function finishPondDraw(
     if (handedBackToHumanFromCpuMiss) {
       state.bannerActor = nextPlayer.name;
       state.bannerHeadline = 'Your turn — ask for a rank';
-      state.bannerDetail = `${actor.name} drew 1 card from the pond. Your turn.`;
+      state.bannerDetail = 'Your turn.';
     } else {
       state.bannerActor = actor.name;
       state.bannerHeadline = hookMissedBannerPrefix
@@ -1263,9 +1263,7 @@ export function applyGoFishAction(
     state.bannerTone = 'positive';
     state.bannerActor = human.name;
     state.bannerHeadline = `"Go Fish, ${asker.name}!"`;
-    state.bannerDetail = hookMissNote
-      ? `${hookMissNote} ${conjugateSubject(asker.name, 'draw', 'draws')} from the Pond.`
-      : `${conjugateSubject(asker.name, 'reach', 'reaches')} into the Pond.`;
+    state.bannerDetail = hookMissNote ? `${hookMissNote} Go Fish!` : 'Go Fish!';
     bumpSeed(0x72657038);
     assertScoreReconciliation(state.players);
     return state;

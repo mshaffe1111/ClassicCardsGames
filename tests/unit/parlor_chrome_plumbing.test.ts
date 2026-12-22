@@ -1546,7 +1546,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
     expect(mainSrc).toContain('this.broadcastDirector?.setOldMaidHoverTension?.(');
     expect(mainSrc).toContain('this.broadcastDirector?.setOldMaidHoverTension?.(null, 0.5, 0, performance.now())');
-    expect(mainSrc).toContain('Math.max(780, Math.min(1200, wvs.recommendedCollectHoldMs || 850))');
+    expect(mainSrc).toContain('Math.max(780, Math.min(2200, wvs.recommendedCollectHoldMs || 1450))');
   });
 
   it('20. [BUG-054..057] Variant Polish: `"You\'re one card away"` grammar, Oklahoma Gin `Knock ≤ X` + `♠ 2×`, Action Club `↺ CCW`/`↻ CW`, and `Hand: Left` CTA swap', () => {
@@ -6887,7 +6887,13 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     expect(multiBj.startNextHand()).toBeTruthy();
     expect(multiBj.getVisualState().blackjackHud?.phase).toBe('betting');
 
-    // 14g. Poker bankroll persists immediately inside `openPostHandCeremony` (not only on returnToLobby)!
+    // 14g. Poker bankroll persists atomically via `recordUniversalMatchCompletion` inside `openPostHandCeremony`
+    // WITHOUT clobbering Career/Poker bankroll down to a lower Hold'em table buy-in (`[BUG-P0-BANKROLL]`)!
+    const bankrollBefore14g =
+      (stub.save as { career?: { clubBankroll?: number }; stats: { pokerBankroll?: number } }).career
+        ?.clubBankroll ??
+      (stub.save as { stats: { pokerBankroll?: number } }).stats.pokerBankroll ??
+      1000;
     pkStareVis.pokerHud.humanStack = 1875;
     stub.config = { gameId: 'poker_holdem', playerCount: 6, variantId: 'nl_holdem_6max', deckId: 'classic_linen', worldId: 'velvet_club' };
     stub.modalRoot = document.createElement('div');
@@ -6909,6 +6915,13 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
         winnerName: 'You',
         headline: 'You Win!',
         subheadline: '+$875',
+        handOutcome: {
+          heroOutcome: 'win',
+          headline: 'You Win!',
+          reason: 'Pair of Aces',
+          payoutChips: 875,
+          audioCue: 'win_hand',
+        },
         undosUsed: 0,
         standings: [{ playerId: 'human', name: 'You', score: 1875, deltaText: '+$875', detail: '', isWinner: true }],
         highlights: [],
@@ -6928,7 +6941,9 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
       }),
     };
     (stub.openPostHandCeremony as () => void).call(stub);
-    expect((stub.save as { stats: { pokerBankroll?: number } }).stats.pokerBankroll).toBe(1875);
+    expect((stub.save as { stats: { pokerBankroll?: number } }).stats.pokerBankroll).toBeGreaterThanOrEqual(
+      bankrollBefore14g + 875,
+    );
   });
 
   it('P15. Release #7 Real-Phone Plumbing, Collision & Audio Rescue: Photo #2 rank-pill cutaway hide, r6_v3 busted-hero dealer-bust honesty, r6_v2b single double-peel cue, r6_04 raise-caliper peeked cards, 6-Max wing rail & unique testids, 2x Rebet honesty, fresh-boot 50BB venue bankroll, all 6 P2 collisions (r6_07/06/02/11 & Photo #3) & 3 audio double-fire kills', () => {
@@ -11541,8 +11556,11 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
         useBroadcastHud: true,
       });
       const ledger390Staged = host21.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]')!;
-      expect(ledger390Staged.classList.contains('is-staged-yielded')).toBe(true);
+      // [Stage 7 BUG-UI-15 / Auditor BUG-S7-UI-03] Go Fish `You · 0 Books` stays 100% VISIBLE above the bottom rail
+      // (NEVER hidden via `is-staged-yielded`!) whenever a staged CTA / `[Draw Pond ▸]` mounts!
+      expect(ledger390Staged.classList.contains('is-staged-yielded')).toBe(false);
       expect(ledger390Staged.classList.contains('is-rail-embedded')).toBe(false);
+      expect(ledger390Staged.style.bottom).toContain('52px');
       delete document.body.dataset.broadcastDualMonitors;
 
       // 4. Portrait Cam-B Overhead non-casino (`412x915` Go Fish 2P with Gus crown at `minY = 42` & empty cornice):
@@ -13182,6 +13200,269 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
       expect(appCss).toContain("body:has([data-testid='gofish-human-reply-stage']) #broadcast-root .bc-waveform-banner");
       expect(appCss).toContain("body[data-hero-action-plaque='active'] #ui-root .parlor-table-chrome .crazy-suit-medallion");
       expect(appCss).toContain("body[data-hero-action-plaque='active'] #ui-root .parlor-table-chrome[data-game='classic_war'] .seat-medallion-anchor");
+    } finally {
+      resetCasinoChromeTransientState();
+      host.remove();
+    }
+  });
+
+  it('P32. Stage 7 Major Bug-Hunt & Cleanup Lock (`BUG-UI-01..46`): Poker All-In stepper exit, BJ 21+3 bankroll reserve, Hearts live-trick valley clearance, Left-Handed Landscape rail guard, zero duplicate casino sr-coin, zero double safe-top cornice & zero-circles CSS contracts', () => {
+    const host = document.createElement('div');
+    host.id = 'ui-root';
+    document.body.appendChild(host);
+    try {
+      setViewport(448, 998);
+
+      // 1. [BUG-UI-11 & BUG-UI-24] Poker Bet Caliper exits All-In cleanly on `−` tap (never snaps back on re-render)
+      //    AND suppresses duplicate offscreen `sr-coin` on Casino tables!
+      const pkCtrl = makeController('poker_holdem', {
+        variantId: 'nl_holdem_6max',
+        playerCount: 4,
+        opponents: ['barnaby', 'cleo', 'hector'],
+        seed: 7401,
+      });
+      const pkVis = pkCtrl.getVisualState();
+      pkVis.coin = { visible: true, enabled: true, topLabel: 'CALL', subLabel: '$50', tone: 'gold' };
+      pkVis.pokerHud = {
+        ...(pkVis.pokerHud!),
+        canFold: true,
+        canCall: true,
+        canBetOrRaise: true,
+        canAllIn: true,
+        canRebuy: false,
+        toCall: 50,
+        minRaise: 100,
+        maxRaise: 500,
+        potSize: 125,
+        humanStack: 500,
+      };
+      renderParlorTableChrome(
+        host,
+        {
+          visual: pkVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      expect(host.querySelector('[data-testid="sr-coin"]')).toBeNull();
+      host.querySelector<HTMLButtonElement>('[data-testid="poker-btn-raise"]')!.click();
+      host.querySelector<HTMLButtonElement>('[data-testid="poker-preset-all_in"]')!.click();
+      expect(host.querySelector<HTMLElement>('[data-testid="poker-bet-drawer"]')?.classList.contains('is-allin-threshold')).toBe(true);
+      host.querySelector<HTMLButtonElement>('[data-testid="poker-bet-step-down"]')!.click();
+      // Re-render chrome to confirm `isAllInThreshold` stays false (no `scrubPct >= 94` trap!)
+      renderParlorTableChrome(
+        host,
+        {
+          visual: pkVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      expect(host.querySelector<HTMLElement>('[data-testid="poker-bet-drawer"]')?.classList.contains('is-allin-threshold')).toBe(false);
+      resetCasinoChromeTransientState();
+
+      // 2. [BUG-UI-12 & BUG-UI-24] Blackjack `21+3` reserves active side bet out of `maxAllowed` & disables toggle when bankroll exhausted
+      const bjCtrl = makeController('blackjack', {
+        variantId: 'vegas_6deck',
+        playerCount: 4,
+        opponents: ['barnaby', 'cleo', 'hector'],
+        seed: 7402,
+      });
+      const bjVis = bjCtrl.getVisualState();
+      bjVis.coin = { visible: true, enabled: true, topLabel: 'DEAL', subLabel: '$50', tone: 'gold' };
+      bjVis.blackjackHud = {
+        ...(bjVis.blackjackHud!),
+        phase: 'betting',
+        bankroll: 50,
+        currentBet: 50,
+        minBet: 5,
+        maxBet: 500,
+        sideBet21Plus3Chips: 0,
+        canPlaceSideBet: true,
+        canDeal: true,
+      };
+      renderParlorTableChrome(
+        host,
+        {
+          visual: bjVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      expect(host.querySelector('[data-testid="sr-coin"]')).toBeNull();
+      expect(host.querySelector<HTMLButtonElement>('[data-testid="bj-btn-sidebet-21plus3"]')?.disabled).toBe(true);
+
+      // With $10 side bet active on $50 bankroll ($25 main bet -> maxAllowed = $40), the $25 chip would reach $50 > $40 -> disabled!
+      bjVis.blackjackHud.currentBet = 25;
+      bjVis.blackjackHud.sideBet21Plus3Chips = 10;
+      renderParlorTableChrome(
+        host,
+        {
+          visual: bjVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      expect(host.querySelector<HTMLButtonElement>('[data-testid="bj-chip-25"]')?.disabled).toBe(true);
+      expect(host.querySelector<HTMLButtonElement>('[data-testid="bj-chip-5"]')?.disabled).toBe(false);
+
+      // 3. [BUG-UI-45] Hearts Live Trick Prompt clears center trick cards cleanly (`0px` overlap on `2♣`/`5♣`!)
+      const hVis = makeController('hearts', { playerCount: 4, seed: 7403 }).getVisualState();
+      hVis.phase = 'playing';
+      hVis.isHumanTurn = true;
+      hVis.diegeticPrompt = 'Follow ♣ · Cleo led 2♣ · 5♣ high';
+      hVis.centerCards = [
+        { card: { id: 'c2', suit: 'clubs', rank: 2 }, ownerId: 'cleo', label: '2♣', faceDown: false, isClickable: false },
+        { card: { id: 'c5', suit: 'clubs', rank: 5 }, ownerId: 'gus', label: '5♣', faceDown: false, isClickable: false },
+      ] as typeof hVis.centerCards;
+      renderParlorTableChrome(
+        host,
+        {
+          visual: hVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      syncLiveCameraProjectionChrome(host, {
+        visual: hVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+        handCardBounds: [
+          { minX: 40, maxX: 410, minY: 710, maxY: 880 },
+        ],
+        tableStackBounds: [
+          { minX: 140, maxX: 310, minY: 440, maxY: 580 },
+        ],
+      });
+      const heartsStack = host.querySelector<HTMLElement>('.table-above-hand-stack')!;
+      const heartsBotPx = parseFloat(heartsStack.style.bottom || '0');
+      const heartsTopApprox = 998 - heartsBotPx - 44;
+      expect(heartsTopApprox).toBeGreaterThanOrEqual(580);
+      expect(998 - heartsBotPx).toBeLessThanOrEqual(710);
+
+      // 4. [BUG-UI-42 & BUG-UI-51] Left-Handed Landscape Poker `998x448` keeps `human-ledger-pill` flush centered
+      //    (`bottom: var(--safe-bottom, 0px)`) and clears right-aligned utility tray (`right >= 252px`, `0px` overlap!)
+      //    BOTH when Hero's dock is mounted AND during CPU Pre-Flop turns (`hasLiveCasinoDockEl = false`)!
+      setViewport(998, 448);
+      renderParlorTableChrome(
+        host,
+        {
+          visual: pkVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'left',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      syncLiveCameraProjectionChrome(host, {
+        visual: pkVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'left',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      });
+      const lhLedger = host.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]')!;
+      expect(lhLedger.style.bottom).toBe('var(--safe-bottom, 0px)');
+      expect(parseFloat(lhLedger.style.right || '0')).toBeGreaterThanOrEqual(252);
+
+      // CPU Pre-Flop turn (no Hero dock mounted): still clears 252px right-aligned utility tray!
+      const pkCpuVis = { ...pkVis, isHumanTurn: false, pokerHud: { ...pkVis.pokerHud!, canFold: false, canCall: false, canBetOrRaise: false, canAllIn: false, canRebuy: false } };
+      renderParlorTableChrome(
+        host,
+        {
+          visual: pkCpuVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'left',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      syncLiveCameraProjectionChrome(host, {
+        visual: pkCpuVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'left',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      });
+      const lhCpuLedger = host.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]')!;
+      expect(lhCpuLedger.style.bottom).toBe('var(--safe-bottom, 0px)');
+      expect(parseFloat(lhCpuLedger.style.right || '0')).toBeGreaterThanOrEqual(252);
+
+      // 5. Stage 7 Structural CSS Contracts (`CSS_BRACE_DEPTH === 0`, `BLUR_COUNT === 0`, zero regressions!)
+      const appCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+      let braceDepth = 0;
+      for (const ch of appCss) {
+        if (ch === '{') braceDepth += 1;
+        else if (ch === '}') braceDepth -= 1;
+      }
+      expect(braceDepth).toBe(0);
+      expect((appCss.match(/backdrop-filter\s*:\s*[^;]*blur\(/g) || []).length).toBe(0);
+      // Zero double safe-top on `.parlor-top-cornice__bridge` (`BUG-UI-30`)
+      expect(appCss).toMatch(/\.parlor-top-cornice__bridge\s*\{\s*top:\s*7px\s*!important;/);
+      // Zero blanket dual-monitor CTA hide killing Go Fish `You · 0 Books` (`BUG-UI-46`)
+      expect(appCss).not.toContain(
+        "body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome:has([data-testid='console-primary-cta']:not(.is-idle-hidden):not([hidden])) .human-ledger-pill",
+      );
+      // Frameless utility tray right-alignment & Left-Handed mirror (`BUG-UI-25`)
+      expect(appCss).toContain('margin-left: auto !important;');
+      expect(appCss).toContain('.parlor-thumb-console.is-left-handed .parlor-utility-tray');
+      // Zero-circles Trophy medals & Decks checkmark (`BUG-UI-23`, `BUG-UI-39`)
+      expect(appCss).toContain('#modal-root .spatial-tray--daily .trophy-hairline-item__medal');
+      expect(appCss).toContain('#modal-root .s4-selected-check');
+      // Single-line `Flash Bluff` (`BUG-UI-21`), lifted Emote/Music popovers (`BUG-UI-38/41`), & Title-Case ledger (`BUG-UI-44`)
+      expect(appCss).toContain('.poker-flash-bluff-btn');
+      expect(appCss).toContain('white-space: nowrap !important;');
+      expect(appCss).toContain('bottom: calc(96px + var(--safe-bottom, 0px)) !important;');
+      expect(appCss).toContain('text-transform: none !important;');
     } finally {
       resetCasinoChromeTransientState();
       host.remove();

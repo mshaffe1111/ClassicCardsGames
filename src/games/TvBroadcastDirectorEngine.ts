@@ -1270,7 +1270,12 @@ function buildLowerThirdStatCard(input: TvBroadcastDirectorInput): TvLowerThirdS
         id: `lt-${input.seq}-hqzone`,
         kind: 'pressure_spike',
         eyebrow: 'DANGER ZONE',
-        headline: clampTvText(`Q♠ IN LAST ${hc.spadesRemainingUnseen} SPADES!`, 36),
+        headline: clampTvText(
+          hc.spadesRemainingUnseen === 1
+            ? 'Q♠ IS THE LAST SPADE!'
+            : `Q♠ IN LAST ${hc.spadesRemainingUnseen} SPADES!`,
+          36,
+        ),
         tone: 'crimson',
       });
     }
@@ -1281,7 +1286,7 @@ function buildLowerThirdStatCard(input: TvBroadcastDirectorInput): TvLowerThirdS
         eyebrow: hc.queenSpadesLive ? 'QUEEN WATCH' : 'TRICK TRACKER',
         headline: clampTvText(
           hc.queenSpadesLive
-            ? `Q♠ LIVE · ${hc.spadesRemainingUnseen} SPADES UNPLAYED`
+            ? `Q♠ LIVE · ${hc.spadesRemainingUnseen} ${hc.spadesRemainingUnseen === 1 ? 'SPADE' : 'SPADES'} LEFT`
             : `TRICK ${hc.trickNumber}/13 · Q♠ CLEARED`,
           36,
         ),
@@ -1478,7 +1483,13 @@ function buildLowerThirdStatCard(input: TvBroadcastDirectorInput): TvLowerThirdS
     Boolean(input.oldMaidContext) &&
     !input.oldMaidContext!.isFinalTwo &&
     input.oldMaidContext!.totalCardsRemaining > 8;
-  if (input.turnNumber >= 2 && input.peakHeartRateBpm >= 115 && !isEarlyOldMaid) {
+  // Stage 7 [BUG-S7-19 / BUG-S7-PIP-02]: Restrict BPM pulse lower-thirds strictly to bluff/high-stakes games
+  // (`poker_holdem`, `old_maid`, `blackjack`) — NEVER emit poker BPM telemetry on Go Fish / Crazy Eights!
+  const allowBpmLowerThird =
+    input.gameId === 'poker_holdem' ||
+    input.gameId === 'old_maid' ||
+    input.gameId === 'blackjack';
+  if (allowBpmLowerThird && input.turnNumber >= 2 && input.peakHeartRateBpm >= 115 && !isEarlyOldMaid) {
     candidates.push({
       id: `lt-${input.seq}-bpm`,
       kind: 'pressure_spike',

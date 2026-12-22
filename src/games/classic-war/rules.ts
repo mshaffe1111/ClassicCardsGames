@@ -670,8 +670,8 @@ export function playWarDuelStep(
     let cBurn: Card[] = [];
 
     if (!interactiveStakes) {
-      hBurn = drawBurnCardsForWar(human, burnCount, rng, recycledIds);
-      cBurn = drawBurnCardsForWar(cpu, burnCount, rng, recycledIds);
+      hBurn = drawBurnCardsForWar(human, burnCount, rng, recycledIds, next.config.mode);
+      cBurn = drawBurnCardsForWar(cpu, burnCount, rng, recycledIds, next.config.mode);
       for (const c of hBurn) next.pot.push({ ownerId: human.id, card: c, faceUp: false });
       for (const c of cBurn) next.pot.push({ ownerId: cpu.id, card: c, faceUp: false });
     }

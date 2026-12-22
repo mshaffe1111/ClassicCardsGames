@@ -4346,8 +4346,8 @@ describe('10. Cycle 2 Rebuild — Crazy Eights isWildSuitDeclared, Go Fish Negat
       callHook: true,
     };
     const afterGfHookYou = applyGoFishAction(gfHookMissYou, { type: 'HUMAN_REPLY_ASK' });
-    expect(afterGfHookYou.bannerDetail).toContain('You draw from the Pond');
-    expect(afterGfHookYou.bannerDetail).not.toMatch(/\bYou draws\b/i);
+    expect(afterGfHookYou.bannerDetail).toContain('Go Fish!');
+    expect(afterGfHookYou.bannerDetail).not.toMatch(/\bYou draws\b|\breaches into\b/i);
 
     const gfPlainMissYou = structuredClone(gfHookMissYou);
     gfPlainMissYou.pendingHumanReply = {
@@ -4357,7 +4357,7 @@ describe('10. Cycle 2 Rebuild — Crazy Eights isWildSuitDeclared, Go Fish Negat
       callHook: false,
     };
     const afterGfPlainYou = applyGoFishAction(gfPlainMissYou, { type: 'HUMAN_REPLY_ASK' });
-    expect(afterGfPlainYou.bannerDetail).toContain('You reach into the Pond');
+    expect(afterGfPlainYou.bannerDetail).toBe('Go Fish!');
     expect(afterGfPlainYou.bannerDetail).not.toMatch(/\bYou reaches\b/i);
 
     // Verify normal third-person rival ("Cleo") still conjugates to "Cleo draws" / "Cleo reaches"
@@ -4370,7 +4370,8 @@ describe('10. Cycle 2 Rebuild — Crazy Eights isWildSuitDeclared, Go Fish Negat
       callHook: true,
     };
     const afterGfHookCleo = applyGoFishAction(gfHookMissCleo, { type: 'HUMAN_REPLY_ASK' });
-    expect(afterGfHookCleo.bannerDetail).toContain('Cleo draws from the Pond');
+    expect(afterGfHookCleo.bannerDetail).toContain('Go Fish!');
+    expect(afterGfHookCleo.bannerDetail).not.toMatch(/\bdraws from the Pond\b|\breaches into\b/i);
 
     // 3. Crazy Eights Classic — no-match draw detail conjugates actor.name cleanly (zero "You draws")
     const c8Classic = createInitialCrazyEightsState(

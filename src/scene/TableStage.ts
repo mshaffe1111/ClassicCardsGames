@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { getDeckDef, getMascotDef, getWorldDef, resolveDeckId, resolveWorldId } from '../core/catalog';
 import type {
@@ -2767,7 +2766,7 @@ export class ParlorTableStage implements TableStage {
   private scene!: THREE.Scene;
   private camera!: THREE.PerspectiveCamera;
   private pmremGenerator!: THREE.PMREMGenerator;
-  private envRenderTarget!: THREE.WebGLRenderTarget;
+  private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private readonly venueEnvTargets = new Map<CanonicalWorldId, THREE.WebGLRenderTarget>();
 
   private hemiLight!: THREE.HemisphereLight;
@@ -3006,6 +3005,7 @@ export class ParlorTableStage implements TableStage {
   private readonly budgetShadowDisabledObjs = new Set<THREE.Object3D>();
   private liveTableHeat = 0.15;
   private liveDoubleWar = false;
+  private webglContextLost = false;
   private disposed = false;
 
   private lastTelemetry: ClassicsPerfTelemetry = {
@@ -3071,6 +3071,8 @@ export class ParlorTableStage implements TableStage {
 
     container.innerHTML = '';
     container.appendChild(this.renderer.domElement);
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onWebglContextLost, false);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onWebglContextRestored, false);
     this.cinemaPost = new CinemaPostPipeline(this.renderer);
 
     this.scene = new THREE.Scene();
@@ -3104,12 +3106,7 @@ export class ParlorTableStage implements TableStage {
     this.camera.updateMatrixWorld();
 
     this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
-    const roomEnv = new RoomEnvironment();
-    this.envRenderTarget = this.pmremGenerator.fromScene(roomEnv, 0.04);
-    roomEnv.dispose();
-    this.scene.environment = this.envRenderTarget.texture;
-    this.scene.environmentIntensity = 0.24;
-
+    // Stage 7 [GFX-BUG-24]: Skip dead RoomEnvironment PMREM cubemap compile immediately overwritten 3 lines later by syncSceneEnvironmentForWorld!
     const world = getWorldDef(initialWorldId);
     const canonicalWorld = resolveWorldId(initialWorldId);
     this.syncSceneEnvironmentForWorld(canonicalWorld);
@@ -3673,6 +3670,8 @@ export class ParlorTableStage implements TableStage {
   }): Promise<void> {
     if (this.disposed) return;
     const seq = ++this.themeSeq;
+    // Stage 7 [BUG-GFX-03]: Reset QualityGovernor warmup on every venue/deck/game switch so decode frames never drop flagship 3x phones to battery tier!
+    this.governor?.resetWarmup(performance.now(), 3500);
     this.activeWorldId = options.worldId;
     this.activeDeckId = options.deckId;
     this.jumboIndex = options.jumboIndex;
@@ -3694,7 +3693,8 @@ export class ParlorTableStage implements TableStage {
         customBackDataUrl: this.customBackUrl,
         equippedTrimId: this.equippedTrimId,
         fourColorSuits: this.fourColorSuits,
-        squeezeFourCorner: this.activePokerBlackjackMode !== 'inactive',
+        // Stage 7 [BUG-GFX-04]: Universal crisp 2-corner indices across ALL 8 games (kills mismatched giant+tiny 4-corner Poker/BJ indices!)
+        squeezeFourCorner: false,
         preferCompactAtlas: this.isLobbyView,
       }),
       this.worldController.setWorld(options.worldId),
@@ -3712,6 +3712,7 @@ export class ParlorTableStage implements TableStage {
     );
     this.cardPool.setAtlasTexture(atlasTex, this.atlasComposer);
     this.cardPool.setDeckMaterialProfile(resolveDeckId(options.deckId));
+    this.governor?.resetWarmup(performance.now(), 3500);
     this.lobbyStage?.setDeckPreview?.(options.deckId);
     this.lobbyStage?.setContextPreview?.(this.lobbyPreviewMascotId, options.worldId);
     this.hideRetiredDiegeticTableProps(this.shouldHidePondPebble());
@@ -4493,7 +4494,7 @@ export class ParlorTableStage implements TableStage {
             customBackDataUrl: this.customBackUrl,
             equippedTrimId: this.equippedTrimId,
             fourColorSuits: this.fourColorSuits,
-            squeezeFourCorner: nextMode !== 'inactive',
+            squeezeFourCorner: false,
             preferCompactAtlas: this.isLobbyView,
           })
           .then((tex) => {
@@ -6161,13 +6162,12 @@ export class ParlorTableStage implements TableStage {
     if (studioAnchor) {
       const [sx, sy, sz] = studioAnchor.eyeWorldPos;
       if (isPipHeadshot) {
-        // Stage 4 C6 [Lead 20_style_grandslam_p448 Hector PiP Trunk/Forehead FIX]:
-        // Pull back ~14% (dist=1.16, fov=27.5/26.0) & anchor from headTopY + 0.028 so Hector's full ears + trunk + crown frame cleanly!
-        const dist = 1.16;
-        const pipFov = THREE.MathUtils.clamp(isTallPane ? 27.5 : 26.0, 22, 30);
+        // Stage 7 [BUG-GFX-05]: Clean +5% PiP headshot headroom so ears, crests & chins clear both top bezel and lower nameplate cleanly across all 10 cast!
+        const dist = 1.22;
+        const pipFov = THREE.MathUtils.clamp(isTallPane ? 28.0 : 26.5, 22, 30.5);
         const visH = 2 * dist * Math.tan(THREE.MathUtils.degToRad(pipFov * 0.5));
-        const topClearY = studioAnchor.headTopY + 0.028;
-        const targetY = THREE.MathUtils.clamp(topClearY - 0.47 * visH, 0.14, sy - 0.06 * visH);
+        const topClearY = studioAnchor.headTopY + 0.036;
+        const targetY = THREE.MathUtils.clamp(topClearY - 0.46 * visH, 0.135, sy - 0.055 * visH);
         cam.position.set(sx, targetY + 0.018, sz + dist);
         cam.fov = pipFov;
         cam.lookAt(sx, targetY, sz);
@@ -6217,10 +6217,11 @@ export class ParlorTableStage implements TableStage {
         return;
       }
       if (isMonitorFeed) {
-        // Stage 4 Wave 4.3 `[BUG-S4-C2-05]` Universal 10-Cast Studio Monitor Framing:
-        // Frames BOTH full ears/crown (even tall-eared Hank & wide-eared Hector!) AND full held card fan cleanly ABOVE the
-        // bottom 17% caption bar across ALL 10 animals (fixes Shelldon, Sunny, & Glimmer buried cards caused by higher eye GL-V!)
+        // Stage 7 [BUG-GFX-05 + BUG-GFX-08]: Universal 10-Cast Portrait & Wide-Short Landscape Studio Monitor Framing!
+        // Wide/short Landscape monitors (aspect >= 1.55: 5-Up Poker, 2-Up Go Fish) have a ~35% bottom nameplate bar,
+        // so anchor an upper-bust headshot cleanly in the visible top 65% (0% chin/nose/snout clipping into the bottom bar!).
         const dist = 1.06;
+        const isWideShortMonitor = paneAspect >= 1.55;
         const isWideSilhouette =
           studioAnchor.mascotId === 'bramwell' ||
           studioAnchor.mascotId === 'aldous' ||
@@ -6231,16 +6232,24 @@ export class ParlorTableStage implements TableStage {
         const minFovForWidth = THREE.MathUtils.radToDeg(
           2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(desiredHalfHorizDeg)) / Math.max(0.55, paneAspect)),
         );
-        const subjectTopY = studioAnchor.headTopY + 0.018;
-        const subjectBotY = Math.min(studioAnchor.gripWorldPos[1] - 0.088, sy - 0.25);
-        const neededSpanY = Math.max(0.46, (subjectTopY - subjectBotY) / 0.78);
+        const subjectTopY = studioAnchor.headTopY + (isWideShortMonitor ? 0.032 : 0.028);
+        const subjectBotY = isWideShortMonitor
+          ? Math.max(studioAnchor.gripWorldPos[1] - 0.025, sy - 0.195)
+          : Math.min(studioAnchor.gripWorldPos[1] - 0.102, sy - 0.27);
+        const neededSpanY = isWideShortMonitor
+          ? Math.max(0.50, (subjectTopY - subjectBotY) / 0.56)
+          : Math.max(0.49, (subjectTopY - subjectBotY) / 0.74);
         const minFovForSpan = THREE.MathUtils.radToDeg(2 * Math.atan((neededSpanY * 0.5) / dist));
-        const baseFov = isTallPane ? 27.0 : 25.0;
-        const monFov = THREE.MathUtils.clamp(Math.max(baseFov, minFovForWidth, minFovForSpan), 22.0, 36.8);
+        const baseFov = isWideShortMonitor ? 29.5 : isTallPane ? 28.2 : 26.2;
+        const monFov = THREE.MathUtils.clamp(Math.max(baseFov, minFovForWidth, minFovForSpan), 22.0, 39.5);
         const visH = 2 * dist * Math.tan(THREE.MathUtils.degToRad(monFov * 0.5));
-        // Center subject midpoint slightly upward (-0.045 * visH shift) so the bottom 17% caption ribbon sits neatly below the held card fan!
-        const midY = 0.5 * (subjectTopY + subjectBotY) - 0.045 * visH;
-        const targetY = THREE.MathUtils.clamp(midY, 0.125, sy - 0.07 * visH);
+        // Shift target downward (-0.132*visH wide-short / -0.058*visH portrait) so chin/snout/paws sit cleanly ABOVE the lower nameplate!
+        const midY = 0.5 * (subjectTopY + subjectBotY) - (isWideShortMonitor ? 0.132 : 0.058) * visH;
+        const targetY = THREE.MathUtils.clamp(
+          midY,
+          isWideShortMonitor ? 0.095 : 0.112,
+          isWideShortMonitor ? sy - 0.025 * visH : sy - 0.072 * visH,
+        );
         // Gentle downward sightline (+0.022m) eliminates top Aquarium cyan ceiling band!
         cam.position.set(sx, targetY + 0.022, sz + dist);
         cam.fov = monFov;
@@ -6257,7 +6266,8 @@ export class ParlorTableStage implements TableStage {
       const baseFov = isTallPane ? 29.0 : 25.8;
       const splitFov = THREE.MathUtils.clamp(Math.max(baseFov, minFovForWidth), 23, 40);
       const visH = 2 * dist * Math.tan(THREE.MathUtils.degToRad(splitFov * 0.5));
-      const eyeFracFromCenter = isSecondaryRivalPane ? 0.105 : 0.105;
+      // Stage 7 [BUG-S7-HOLDEM-05-VIS]: Give Portrait stacked Split-Screen top pane +4% headroom (0.062 vs 0.105) so Cleo's ears never clip the top bar!
+      const eyeFracFromCenter = isTallPane ? 0.062 : isSecondaryRivalPane ? 0.105 : 0.105;
       const targetY = Math.max(0.14, sy - eyeFracFromCenter * visH);
       cam.position.set(sx, targetY + 0.048, sz + dist);
       cam.fov = splitFov;
@@ -6342,12 +6352,18 @@ export class ParlorTableStage implements TableStage {
     }
     const isTallPane = paneAspect < 0.95;
     if (this.activePokerBlackjackMode === 'poker' || this.activePokerBlackjackMode === 'blackjack') {
-      // Stage 5 C5 (`[C4-GFX-01]` `15_poker_allin_park_l998` right split-pane slicing left half of `3♥` FIX):
-      // Widen Landscape 50/50 split-screen felt lens (`y=1.18, fov=42 -> visibleHalfW=0.511m`) so ALL tabled All-In hole cards
-      // (`3♥ A♥` at `-0.34m`) & 5 Community Cards stay 100% unclipped inside the right pane with generous seam margin!
-      cam.position.set(0.0, isTallPane ? 1.08 : 1.18, 0.22);
-      cam.fov = isTallPane ? 40.5 : 42.0;
-      cam.lookAt(0.0, 0.0, 0.025);
+      // Stage 7 [BUG-S7-HOLDEM-05-VIS]: Tighten Portrait stacked split-screen felt lens (`y=0.96, z=0.16, fov=38.5`)
+      // so the front Pullman/Velvet table rail anchors flush at the bottom with 0px bare carpet strip below!
+      // Keep Landscape 50/50 wide (`y=1.18, fov=42`) so all tabled All-In hole cards stay 100% unclipped!
+      if (isTallPane) {
+        cam.position.set(0.0, 0.96, 0.16);
+        cam.fov = 38.5;
+        cam.lookAt(0.0, 0.0, 0.015);
+      } else {
+        cam.position.set(0.0, 1.18, 0.22);
+        cam.fov = 42.0;
+        cam.lookAt(0.0, 0.0, 0.025);
+      }
       cam.updateMatrixWorld();
       return;
     }
@@ -6796,8 +6812,7 @@ export class ParlorTableStage implements TableStage {
       amount: safeAmount,
       style: 'pot_sweep',
     });
-    this.triggerImpactMicroJuice('pot_sweep');
-    this.worldController?.triggerFeltImpactRipple(0, -0.02, 1.32, 1.08, 0.72, 0.52);
+    this.triggerImpactMicroJuice('pot_sweep', { x: 0, z: -0.02, intensity: 0.75 });
     return true;
   }
 
@@ -6868,11 +6883,11 @@ export class ParlorTableStage implements TableStage {
       case 'pair':
       case 'pot_sweep':
       case 'win_hand':
-        this.worldController?.triggerFeltImpactRipple(x, z, 1.82, 1.42, 0.48, 0.82 * mult);
-        this.impactLightPulseDurMs = 620;
-        this.impactLightPulseUntilMs = nowMs + 620;
-        this.impactLightPulseStrength = 0.24 * mult;
-        this.triggerCameraMicroJolt(kind === 'pot_sweep' || kind === 'book' ? 2.6 * mult : 1.9 * mult, 115);
+        this.worldController?.triggerFeltImpactRipple(x, z, 1.18, 0.88, 0.24, 0.58 * mult);
+        this.impactLightPulseDurMs = 560;
+        this.impactLightPulseUntilMs = nowMs + 560;
+        this.impactLightPulseStrength = 0.18 * mult;
+        this.triggerCameraMicroJolt(kind === 'pot_sweep' || kind === 'book' ? 2.4 * mult : 1.8 * mult, 115);
         break;
       case 'war_clash':
         this.worldController?.triggerFeltImpactRipple(x, z, 1.92, 1.24, 0.42, 0.88 * mult);
@@ -7088,13 +7103,13 @@ export class ParlorTableStage implements TableStage {
     this.lobbyPointerDown = null;
     this.isLobbyView = isLobby;
     if (isLobby) {
-      this.activePokerBlackjackMode = 'inactive';
       this.partnerManager?.setBlackjackDealerActive(false);
     } else {
       this.lastLobbyVisualState = null;
-      // VS1-FINAL-07: Leaving Start Screen Lobby -> seamlessly upgrade Vegas '74 from compact Lobby atlas_52.webp
-      // to full print-grade atlas_52_hd.webp (0 extra bytes during initial cold boot!)
+      // Stage 7 [BUG-GFX-03]: Reset QualityGovernor warmup when entering live gameplay from Lobby + guard async HD atlas upgrade!
+      this.governor?.resetWarmup(performance.now(), 3500);
       if (this.atlasComposer && this.cardPool && this.governor) {
+        const lobbyExitSeq = this.themeSeq;
         void this.atlasComposer
           .ensureDeckAtlas(this.activeDeckId, {
             jumboIndex: this.jumboIndex,
@@ -7102,12 +7117,18 @@ export class ParlorTableStage implements TableStage {
             customBackDataUrl: this.customBackUrl,
             equippedTrimId: this.equippedTrimId,
             fourColorSuits: this.fourColorSuits,
-            squeezeFourCorner: this.activePokerBlackjackMode !== 'inactive',
+            squeezeFourCorner: false,
             preferCompactAtlas: false,
           })
           .then((atlasTex) => {
-            if (!this.disposed && this.cardPool) {
-              this.cardPool.setAtlasTexture(atlasTex);
+            if (!this.disposed && lobbyExitSeq === this.themeSeq && this.cardPool && this.atlasComposer) {
+              const backRect = getCardBackUvRect();
+              this.pokerBlackjackRig?.setDeckBackTexture(
+                atlasTex,
+                new THREE.Vector4(backRect[0], backRect[1], backRect[2], backRect[3]),
+              );
+              this.cardPool.setAtlasTexture(atlasTex, this.atlasComposer);
+              this.governor?.resetWarmup(performance.now(), 2500);
             }
           });
       }
@@ -7139,7 +7160,13 @@ export class ParlorTableStage implements TableStage {
       this.worldController?.setFeltTacticalBloom(false);
       this.worldController?.setCrazyEightsBaizeWatermark(null);
       this.partnerManager?.setOverheadPitchFeather(0);
+      // Stage 7 [GFX-BUG-26 / S7-EXEC-02]: Restore Overhead-hidden decor props (Pullman leather mat, lamp, tea glass, chairs),
+      // clear stale Director pass isolation/hidden rivals, snap Lobby camera cleanly BEFORE syncing 4 Aces & Collector Tuck Box!
+      this.worldController?.setOverheadChairHide(false);
+      this.worldController?.setTableDecorativePropsVisible(true);
       this.cardPool?.setTableCamOverheadFlatten(0);
+      this.cardPool?.setDirectorPassIsolation(null);
+      this.cardPool?.setDirectorHiddenRivalIds(new Set());
       this.cardPool?.setForegroundHandDipPx(0);
       this.cardPool?.setPileSplayInspect(null);
       this.cardPool?.setXRayTableSnapshot(null);
@@ -7156,8 +7183,14 @@ export class ParlorTableStage implements TableStage {
       this.releaseDirectorCamera(0);
       this.resetAtmosphereMood();
       this.syncPokerBlackjackVisuals(null);
+      this.activePokerBlackjackMode = 'inactive';
+      this.syncDirectorSeatIsolation();
     }
     this.syncStageVisibility();
+    if (isLobby && this.camera && this.container) {
+      this.snapCurrentCameraToDesired();
+      this.syncLobbyPreviewCards();
+    }
   }
 
   public async triggerLobbyDealFlight(gameId: GameId = 'go_fish'): Promise<void> {
@@ -8538,6 +8571,37 @@ export class ParlorTableStage implements TableStage {
     this.syncDirectorSeatIsolation();
   }
 
+  // Stage 7 [GFX-BUG-10]: Full mobile/PWA WebGL2 context-loss & seamless resume pipeline (prevents permanent black screen after phone lock/app switch!)
+  private readonly onWebglContextLost = (event: Event): void => {
+    event.preventDefault();
+    this.webglContextLost = true;
+    this.cinemaPost?.handleContextLost();
+  };
+
+  private readonly onWebglContextRestored = (): void => {
+    if (this.disposed) return;
+    this.webglContextLost = false;
+    this.governor?.resetWarmup(performance.now(), 4000);
+    // Rebuild cached PMREM venue environments safely on the fresh WebGL context
+    for (const rt of this.venueEnvTargets.values()) {
+      rt.dispose();
+    }
+    this.venueEnvTargets.clear();
+    if (this.renderer && this.scene) {
+      this.governor?.applyToRenderer(this.renderer, this.keyDirLight, this.scene);
+      this.applyVenueLighting(this.activeWorldId);
+    }
+    const activeAtlas = this.atlasComposer?.getActiveTexture();
+    if (activeAtlas) {
+      activeAtlas.needsUpdate = true;
+    }
+    const activeHandAtlas = this.atlasComposer?.getForegroundHandTexture();
+    if (activeHandAtlas) {
+      activeHandAtlas.needsUpdate = true;
+    }
+    this.onWindowResize();
+  };
+
   private readonly onWindowResize = (): void => {
     if (this.disposed || !this.container) return;
     // Zero-glitch mid-hand Portrait <-> Landscape rotation:
@@ -9869,6 +9933,10 @@ export class ParlorTableStage implements TableStage {
     const tick = (nowMs: number) => {
       if (this.disposed) return;
       this.rafId = requestAnimationFrame(tick);
+      if (this.webglContextLost) {
+        this.lastFrameMs = nowMs;
+        return;
+      }
 
       const deltaMs = Math.min(100, Math.max(1, nowMs - this.lastFrameMs));
       this.lastFrameMs = nowMs;
@@ -11354,6 +11422,8 @@ export class ParlorTableStage implements TableStage {
 
     const dom = this.renderer?.domElement;
     if (dom) {
+      dom.removeEventListener('webglcontextlost', this.onWebglContextLost, false);
+      dom.removeEventListener('webglcontextrestored', this.onWebglContextRestored, false);
       dom.removeEventListener('pointerdown', this.onPointerDown);
       dom.removeEventListener('touchstart', this.onTouchStart);
       dom.removeEventListener('pointermove', this.onPointerMove);

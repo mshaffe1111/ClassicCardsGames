@@ -447,12 +447,25 @@ describe('Wave 1 — 3D Architectural Grounded Room Stage, >= 6:1 Card Contrast 
         desktopGov.recordFrame(450, i * 100 + 50);
       }
       expect(desktopGov.getEffectiveTier()).toBe('high');
+      // Stage 7 [BUG-GFX-03]: Boot warmup (5500ms) + resetWarmup(nowMs, 3500) prevent false tier drops during asset decode!
       for (let i = 0; i < 30; i += 1) {
         desktopGov.recordFrame(28, 3000 + i * 30);
       }
-      expect(desktopGov.getEffectiveTier()).toBe('balanced');
+      expect(desktopGov.getEffectiveTier()).toBe('high');
+      // After 5500ms boot warmup settles, sustained >25ms frames drop high -> balanced
       for (let i = 0; i < 30; i += 1) {
-        desktopGov.recordFrame(36, 7000 + i * 36);
+        desktopGov.recordFrame(28, 6000 + i * 30);
+      }
+      expect(desktopGov.getEffectiveTier()).toBe('balanced');
+      // Calling resetWarmup on venue/game switch shields the next 3500ms from false drops to battery!
+      desktopGov.resetWarmup(9000, 3500);
+      for (let i = 0; i < 30; i += 1) {
+        desktopGov.recordFrame(42, 9200 + i * 42);
+      }
+      expect(desktopGov.getEffectiveTier()).toBe('balanced');
+      // Once resetWarmup window expires (>12500ms), sustained >38ms frames drop balanced -> battery
+      for (let i = 0; i < 30; i += 1) {
+        desktopGov.recordFrame(42, 13000 + i * 42);
       }
       expect(desktopGov.getEffectiveTier()).toBe('battery');
     } finally {

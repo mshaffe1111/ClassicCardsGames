@@ -113,10 +113,11 @@ export function getCrazyEightsTargetScore(mode: CrazyEightsConfig['targetMode'])
   switch (mode) {
     case 'quick':
       return 50;
-    case 'standard':
-      return 100;
     case 'grand':
       return 200;
+    case 'standard':
+    default:
+      return 100;
   }
 }
 

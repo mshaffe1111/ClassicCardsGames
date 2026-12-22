@@ -2789,7 +2789,7 @@ export class LivingPartnerRigManager {
     const c = document.createElement('canvas');
     c.width = 256;
     c.height = 256;
-    const ctx = c.getContext('2d')!;
+    const ctx = c.getContext('2d', { willReadFrequently: true })!;
     ctx.clearRect(0, 0, 256, 256);
 
     const drawEllip = (cx: number, cy: number, rx: number, ry: number, coreAlpha: number, r = 10, g = 8, b = 7) => {
@@ -2839,7 +2839,7 @@ export class LivingPartnerRigManager {
     const c = document.createElement('canvas');
     c.width = 256;
     c.height = 256;
-    const ctx = c.getContext('2d')!;
+    const ctx = c.getContext('2d', { willReadFrequently: true })!;
     ctx.fillStyle = '#D8C7A8';
     ctx.fillRect(0, 0, 256, 256);
     ctx.strokeStyle = '#F5D47E';
@@ -3063,7 +3063,7 @@ export class LivingPartnerRigManager {
       const c = document.createElement('canvas');
       c.width = Math.max(8, Math.round(img.width * scale));
       c.height = Math.max(8, Math.round(img.height * scale));
-      const ctx = c.getContext('2d')!;
+      const ctx = c.getContext('2d', { willReadFrequently: true })!;
       if (kind === 'depth') {
         // Gentle 2px blur on depth map ensures silky-smooth sculptural 3D relief with zero pixel stair-stepping
         ctx.filter = 'blur(1.5px)';

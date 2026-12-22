@@ -551,7 +551,11 @@ export class CinemaPostPipeline {
     this.enabled = true;
     const caps = this.renderer.capabilities as { maxSamples?: number } | undefined;
     const maxS = Math.max(0, caps?.maxSamples ?? 4);
-    const nextSamples = effectiveTier === 'high' ? Math.min(4, maxS) : Math.min(2, maxS);
+    // Keep full 4x MSAA on BOTH 'high' and 'balanced' so 3x DPR flagship phones get silky anti-aliased card edges!
+    const nextSamples =
+      effectiveTier === 'high' || effectiveTier === 'balanced'
+        ? Math.min(4, maxS)
+        : Math.min(2, maxS);
     if (nextSamples !== this.msaaSamples && this.sceneRT) {
       this.msaaSamples = nextSamples;
       const w = this.rtWidth;
@@ -1298,6 +1302,11 @@ export class CinemaPostPipeline {
     this.bloomUpRT = null;
     this.rtWidth = 0;
     this.rtHeight = 0;
+  }
+
+  /** Releases GPU render targets cleanly on WebGL context loss so the next restored frame rebuilds valid FBOs automatically. */
+  public handleContextLost(): void {
+    this.disposeRenderTargets();
   }
 
   public dispose(): void {

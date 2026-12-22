@@ -11874,3 +11874,355 @@ html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-split-seam
 html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-split-seam--diagonal:has(.bc-diag-duel-badge) .bc-split-seam__crest {
   top: 64% !important;
 }
+
+/* ============================================================================
+ * STAGE 7 — CLEAN PiP, STUDIO MONITOR BAY, ZERO DOUBLE-BEZELS & ZERO CLIPPING
+ * (`BUG-BC-01..09`: SVG cutout bay backdrop, single 1.5px antique-brass frame,
+ * smooth translucent smoked-glass bottom scrim, top-right LIVE/status tallies,
+ * 0px text overflow, Go Fish header/prompt/Landscape headroom, 5-Up headroom,
+ * and unified antique-brass Action Statement plaques)
+ * ============================================================================ */
+
+/* 1. GPU-Native Architectural Studio Monitor Bay Backdrop (`BUG-BC-02`):
+      Sits behind `.bc-dual-monitor` (`z-index: 0`) with exact SVG `<mask>` black `<rect>` cutouts
+      so 100% of live WebGL2 portraits shine cleanly through while sealing every background crack! */
+html body #broadcast-root .bc-layer .bc-dual-monitors__bay-svg {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  z-index: 0 !important;
+  pointer-events: none !important;
+  display: block !important;
+}
+
+html body #broadcast-root .bc-layer .bc-dual-monitor {
+  z-index: 2;
+}
+html body #broadcast-root .bc-layer .bc-dual-monitor.is-selected {
+  z-index: 3;
+}
+html body #broadcast-root .bc-layer .bc-dual-monitors__live-tag,
+html body #broadcast-root .bc-layer .bc-dual-monitors__prompt,
+html body #broadcast-root .bc-layer .bc-dual-monitors__watch-pill {
+  z-index: 4;
+}
+
+/* 2. Kill ALL Double/Triple Stacked Bezels & Corner Brackets (`BUG-BC-03`):
+      ONE razor-clean 1.5px antique-brass frame (`border-radius: 10px`) across monitors & PiP! */
+html body #broadcast-root .bc-layer .bc-dual-monitor::after,
+html body #broadcast-root .bc-layer .bc-dual-monitor__window::after,
+html body #broadcast-root .bc-layer .bc-pip-cam::after {
+  content: none !important;
+  display: none !important;
+}
+
+html body #broadcast-root .bc-layer .bc-dual-monitor,
+html body #broadcast-root .bc-layer .bc-pip-cam {
+  border: 1.5px solid rgba(226, 190, 114, 0.56) !important;
+  border-image: none !important;
+  border-radius: 10px !important;
+  background: transparent !important;
+  overflow: hidden !important;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.68) !important;
+  filter: none !important;
+}
+
+html body #broadcast-root .bc-layer[data-televised-style='late_night_cinema'] .bc-dual-monitor,
+html body #broadcast-root .bc-layer[data-televised-style='late_night_cinema'] .bc-pip-cam {
+  border-color: rgba(203, 213, 225, 0.62) !important;
+}
+
+html body #broadcast-root .bc-layer .bc-dual-monitor.is-selected:not(.is-folded) {
+  border: 2px solid #f6d57a !important;
+  box-shadow:
+    0 0 0 1px rgba(246, 213, 122, 0.42),
+    0 0 16px rgba(242, 202, 112, 0.42),
+    0 8px 22px rgba(0, 0, 0, 0.74) !important;
+}
+
+html body #broadcast-root .bc-layer[data-televised-style='late_night_cinema'] .bc-dual-monitor.is-selected:not(.is-folded) {
+  border: 2px solid #e2e8f0 !important;
+  box-shadow:
+    0 0 0 1px rgba(226, 232, 240, 0.36),
+    0 0 14px rgba(226, 232, 240, 0.34),
+    0 8px 22px rgba(0, 0, 0, 0.80) !important;
+}
+
+html body #broadcast-root .bc-layer .bc-dual-monitor.is-folded {
+  border: 1.5px solid rgba(148, 163, 184, 0.44) !important;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.56) !important;
+}
+
+/* [Stage 7 `BUG-BC-24` — `d3_02_holdem_allin_result_p448.png`]: Mute folded rival `$stack` from salmon-pink `#e69aa2`
+   to calm cool-slate silver (`#b8c2d1`, >= 7.5:1 on obsidian) matching the steel `FOLDED` badge so active players pop! */
+html body #broadcast-root .bc-layer .bc-dual-monitor.is-folded .bc-dual-monitor__stats {
+  color: #b8c2d1 !important;
+  font-weight: 700 !important;
+}
+
+/* 3. Translucent Smoked-Glass Bottom Gradient Scrim + 0px Overflow Lock (`BUG-BC-03`, `BUG-BC-07`):
+      Kills all 4 opaque colored bottom slabs (`navy`, `emerald+purple`, `maroon`, `go_fish`)! */
+html body #broadcast-root .bc-layer .bc-dual-monitor__panel,
+html body #broadcast-root .bc-layer .bc-pip-cam__caption {
+  background: linear-gradient(
+    180deg,
+    rgba(10, 12, 18, 0) 0%,
+    rgba(10, 12, 18, 0.78) 38%,
+    rgba(10, 12, 18, 0.95) 100%
+  ) !important;
+  border-top: 0 !important;
+  border-image: none !important;
+  box-shadow: none !important;
+  box-sizing: border-box !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+}
+
+html body #broadcast-root .bc-layer .bc-dual-monitor.is-studio-strip .bc-dual-monitor__panel {
+  padding: 12px 6px 5px !important;
+}
+
+/* Portrait 4-Up (`2+2`) & 6-Max 5-Up (`3+2`) compact single-line scrim (`BUG-BC-10`) maximizing `112px` portrait height! */
+html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-dual-monitors[data-monitor-count='4'] .bc-dual-monitor__panel,
+html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-dual-monitors[data-monitor-count='5'] .bc-dual-monitor__panel {
+  padding: 8px 5px 3px !important;
+}
+
+html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-dual-monitors[data-monitor-count='4'] .bc-dual-monitor__meta-row,
+html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-dual-monitors[data-monitor-count='5'] .bc-dual-monitor__meta-row {
+  flex-direction: row !important;
+  align-items: baseline !important;
+  justify-content: space-between !important;
+  gap: 4px !important;
+}
+
+html body #broadcast-root .bc-layer .bc-dual-monitor:not(.is-studio-strip) .bc-dual-monitor__panel {
+  padding: 10px 7px 6px !important;
+  gap: 4px !important;
+}
+
+html body #broadcast-root .bc-layer .bc-pip-cam__caption {
+  padding: 10px 8px 5px !important;
+}
+
+html body #broadcast-root .bc-layer .bc-dual-monitor__meta-row,
+html body #broadcast-root .bc-layer .bc-dual-monitor__name-line,
+html body #broadcast-root .bc-layer .bc-dual-monitor__name,
+html body #broadcast-root .bc-layer .bc-dual-monitor__stats {
+  box-sizing: border-box !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+}
+
+html body #broadcast-root .bc-layer .bc-dual-monitor__name {
+  letter-spacing: 0.03em !important;
+  white-space: nowrap !important;
+}
+
+html body #broadcast-root .bc-layer .bc-dual-monitor__stats {
+  letter-spacing: 0.01em !important;
+  white-space: nowrap !important;
+}
+
+html body #broadcast-root .bc-layer .bc-dual-monitor__ask-btn {
+  box-sizing: border-box !important;
+  max-width: 100% !important;
+  border-radius: 6px !important;
+  padding: 4px 8px !important;
+}
+
+/* 4. Top-Right Corner `LIVE` & Status Tallies (`BUG-BC-01` — Zero `GLIMMER`/`HECTOR` Clipping):
+      Pulled cleanly out of `.bc-dual-monitor__name-line` into upper-right corner of `.bc-dual-monitor__window`! */
+html body #broadcast-root .bc-layer .bc-dual-monitor__on-air,
+html body #broadcast-root .bc-layer .bc-dual-monitor__status-badge--folded,
+html body #broadcast-root .bc-layer .bc-dual-monitor__status-badge--allin,
+html body #broadcast-root .bc-layer .bc-dual-monitor__status-badge--danger,
+html body #broadcast-root .bc-layer .bc-dual-monitor__status-badge--winner,
+html body #broadcast-root .bc-layer .bc-dual-monitor__status-badge--defeated {
+  position: absolute !important;
+  top: 5px !important;
+  right: 5px !important;
+  left: auto !important;
+  bottom: auto !important;
+  z-index: 4 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  padding: 2px 6px !important;
+  border-radius: 4px !important;
+  font-size: 12px !important;
+  font-weight: 900 !important;
+  letter-spacing: 0.05em !important;
+  line-height: 1.05 !important;
+  white-space: nowrap !important;
+  pointer-events: none !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.72) !important;
+}
+
+html body #broadcast-root .bc-layer .bc-dual-monitor__on-air {
+  background: rgba(180, 26, 26, 0.94) !important;
+  border: 1px solid rgba(254, 202, 202, 0.68) !important;
+  color: #fff6f6 !important;
+}
+
+html body #broadcast-root .bc-layer .bc-dual-monitor__on-air--dot {
+  padding: 3px !important;
+  gap: 0 !important;
+}
+
+html body #broadcast-root .bc-layer .bc-dual-monitor__status-badge--folded {
+  background: rgba(15, 19, 30, 0.92) !important;
+  border: 1px solid rgba(203, 213, 225, 0.45) !important;
+  color: #dbe4f3 !important;
+}
+
+/* [Stage 7 `BUG-BC-19` — Lead `03_poker_6max_portrait.png`]: Keep `FOLD` / `LIVE` ultra-compact on 4-Up/5-Up tiles
+   while preserving `>= 12px` mobile legibility (`44px` wide instead of `72px`, clearing Shelldon/Hank ears!) */
+html body #broadcast-root .bc-layer .bc-dual-monitors[data-monitor-count='4'] .bc-dual-monitor__status-badge--folded,
+html body #broadcast-root .bc-layer .bc-dual-monitors[data-monitor-count='5'] .bc-dual-monitor__status-badge--folded,
+html body #broadcast-root .bc-layer .bc-dual-monitors[data-monitor-count='4'] .bc-dual-monitor__on-air,
+html body #broadcast-root .bc-layer .bc-dual-monitors[data-monitor-count='5'] .bc-dual-monitor__on-air {
+  top: 3px !important;
+  right: 3px !important;
+  padding: 1px 5px !important;
+  letter-spacing: 0.02em !important;
+}
+
+/* 5. Clean Go Fish Header & Prompt Clearance + Landscape Peephole/5-Up Headroom (`BUG-BC-04`, `BUG-BC-08`, `BUG-BC-09`): */
+html body #broadcast-root .bc-layer .bc-dual-monitors__live-tag {
+  top: calc(10px + var(--bc-safe-top)) !important;
+  padding: 4px 12px !important;
+  border-width: 1.5px !important;
+  border-style: solid !important;
+  border-color: rgba(226, 190, 114, 0.54) !important;
+  border-image: none !important;
+  border-radius: 8px !important;
+  background: linear-gradient(180deg, rgba(20, 24, 36, 0.96) 0%, rgba(11, 14, 22, 0.98) 100%) !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.56) !important;
+  filter: none !important;
+}
+
+html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-dual-monitors__live-tag {
+  top: calc(4px + var(--bc-safe-top)) !important;
+  padding: 2px 10px !important;
+  height: 24px !important;
+  line-height: 1.1 !important;
+}
+
+html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-dual-monitors__prompt {
+  top: calc(var(--bc-dual-window-bottom, 37%) + 16px) !important;
+  padding: 6px 16px !important;
+  border: 1.5px solid rgba(226, 190, 114, 0.62) !important;
+  border-radius: 10px !important;
+  background: linear-gradient(180deg, rgba(16, 20, 31, 0.95) 0%, rgba(10, 12, 20, 0.98) 100%) !important;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.64) !important;
+}
+
+/* Landscape Go Fish slim translucent bottom scrim (`<= 24px`, freeing +48% portrait height!) */
+html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-dual-monitor:not(.is-studio-strip) .bc-dual-monitor__panel {
+  max-height: 24px !important;
+  min-height: 20px !important;
+  padding: 2px 6px !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 4px !important;
+}
+
+html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-dual-monitor:not(.is-studio-strip) .bc-dual-monitor__ask-btn {
+  width: auto !important;
+  padding: 1px 7px !important;
+  font-size: 12px !important;
+  line-height: 1.1 !important;
+  border-radius: 5px !important;
+}
+
+/* Landscape 3-Up/4-Up/5-Up razor-slim translucent scrim (`<= 20px`, zero chopped chins/snouts!) */
+html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-dual-monitor.is-studio-strip .bc-dual-monitor__panel {
+  max-height: 20px !important;
+  min-height: 18px !important;
+  padding: 1px 5px 2px !important;
+  justify-content: center !important;
+}
+
+/* 6. Unified Antique-Brass & Obsidian Action Statement Plaque (`BUG-BC-07` — Kill Neon Baby-Blue Borders): */
+html body #broadcast-root .bc-layer .bc-action-statement {
+  border: 1.5px solid rgba(226, 190, 114, 0.72) !important;
+  border-left: 4px solid #e2be72 !important;
+  border-radius: 8px !important;
+  background: linear-gradient(180deg, rgba(15, 19, 30, 0.96) 0%, rgba(9, 11, 18, 0.98) 100%) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 246, 214, 0.22),
+    0 10px 26px rgba(0, 0, 0, 0.78) !important;
+}
+
+html body #broadcast-root .bc-layer .bc-action-statement--emerald {
+  border-color: rgba(226, 190, 114, 0.70) !important;
+  border-left-color: #34d399 !important;
+  box-shadow:
+    inset 0 2px 0 rgba(52, 211, 153, 0.52),
+    0 10px 26px rgba(0, 0, 0, 0.78) !important;
+}
+
+html body #broadcast-root .bc-layer .bc-action-statement--crimson {
+  border-color: rgba(226, 190, 114, 0.70) !important;
+  border-left-color: #f87171 !important;
+  box-shadow:
+    inset 0 2px 0 rgba(248, 113, 113, 0.52),
+    0 10px 26px rgba(0, 0, 0, 0.78) !important;
+}
+
+html body #broadcast-root .bc-layer .bc-action-statement--cobalt {
+  border-color: rgba(226, 190, 114, 0.70) !important;
+  border-left-color: #60a5fa !important;
+  box-shadow:
+    inset 0 2px 0 rgba(96, 165, 250, 0.52),
+    0 10px 26px rgba(0, 0, 0, 0.78) !important;
+}
+
+/* 7. [Stage 7 `[BUG-S7-R1REG-02]` `u04_desktop_gofish_3p.png`]: Desktop `1280×800` Go Fish Dual Monitors
+      cleanly stack `GUS` / `5 CARDS · 0 BOOKS` / `[✓ ASKING GUS]` vertically with zero text slicing! */
+html body #broadcast-root .bc-layer[data-viewport-class='desktop'] .bc-dual-monitor:not(.is-studio-strip) .bc-dual-monitor__panel {
+  flex-direction: column !important;
+  align-items: stretch !important;
+  justify-content: flex-end !important;
+  max-height: none !important;
+  height: auto !important;
+  padding: 14px 10px 8px !important;
+  gap: 6px !important;
+}
+
+html body #broadcast-root .bc-layer[data-viewport-class='desktop'] .bc-dual-monitor:not(.is-studio-strip) .bc-dual-monitor__meta-row {
+  flex-direction: column !important;
+  align-items: center !important;
+  gap: 2px !important;
+}
+
+html body #broadcast-root .bc-layer[data-viewport-class='desktop'] .bc-dual-monitor:not(.is-studio-strip) .bc-dual-monitor__stats {
+  display: block !important;
+}
+
+html body #broadcast-root .bc-layer[data-viewport-class='desktop'] .bc-dual-monitor:not(.is-studio-strip) .bc-dual-monitor__ask-btn {
+  width: 100% !important;
+  padding: 5px 10px !important;
+}
+
+/* 8. [Stage 7 `BUG-BC-15` — Auditor `[BUG-S7-SPLIT-01]` `d07_holdem_allin_action.png`]:
+      Prevent `[RAISE]` badge from overlapping `CLEO` & keep left/right split cards dead-level equal height! */
+html body #broadcast-root .bc-layer .bc-split-card {
+  padding-top: 12px !important;
+  min-height: 82px !important;
+  box-sizing: border-box !important;
+}
+
+html body #broadcast-root .bc-layer .bc-split-card__badge {
+  position: absolute !important;
+  top: -11px !important;
+  right: 10px !important;
+  left: auto !important;
+  z-index: 4 !important;
+}

@@ -1928,7 +1928,7 @@ export function recordHandCompletion(
       if (state.config.playerCount >= 3) {
         save.stats.multiplayerWins = (save.stats.multiplayerWins ?? 0) + 1;
       }
-    } else {
+    } else if (analysis.winnerId !== 'draw') {
       save.stats.winStreak = 0;
     }
   }
@@ -2050,6 +2050,7 @@ function applyMilestonesToStats(
 export function updateSavedCasinoBankroll(
   gameId: 'poker_holdem' | 'blackjack',
   chips: number,
+  options?: { isRebuy?: boolean; preserveCareerStats?: boolean },
 ): ExtendedSaveState {
   const save = loadSaveState();
   const clamped = Math.max(0, Math.floor(Number.isFinite(chips) ? chips : DEFAULT_CLUB_BANKROLL));
@@ -2067,7 +2068,9 @@ export function updateSavedCasinoBankroll(
   }
   const career = normalizeCareerState(save.career, save.stats);
   career.clubBankroll = clamped;
-  if (delta !== 0) {
+  // Stage 7 [BUG-S7-08]: Free table rebuys / bankroll snapshots MUST NEVER inflate lifetimeEarnings,
+  // netCareerProfit, bestSinglePayday, or falsely promote careerTierIndex!
+  if (delta !== 0 && !options?.isRebuy && !options?.preserveCareerStats) {
     career.netCareerProfit += delta;
     if (delta > 0) {
       career.lifetimeEarnings += delta;
@@ -2568,7 +2571,8 @@ export function recordUniversalMatchCompletion(
       if (playerCount >= 3) {
         save.stats.multiplayerWins = (save.stats.multiplayerWins ?? 0) + 1;
       }
-    } else {
+    } else if (!options?.isPush) {
+      // Stage 7 [BUG-S7-33]: A Push / Split Pot / Wall Draw / Deadlock Tie must NEVER wipe `winStreak`!
       save.stats.winStreak = 0;
     }
   }

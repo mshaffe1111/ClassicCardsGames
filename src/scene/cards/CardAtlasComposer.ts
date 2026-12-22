@@ -24,9 +24,9 @@ export function getAtlasUvRect(cellIndex: number): [number, number, number, numb
   // Canvas Y=0 is top; Three.js Texture flipY=true puts Canvas top at V=1.0
   const uOffset = col * uScale;
   const vOffset = 1 - (row + 1) * vScale;
-  // Inset by 0.0015 UV to prevent bilinear bleed across adjacent atlas cells!
-  const padU = 0.0012;
-  const padV = 0.0012;
+  // Stage 7 [BUG-S7-CARD-01]: Clean 0.0022 UV inset prevents outer dark corner border speckling across mip levels!
+  const padU = 0.0022;
+  const padV = 0.0022;
   return [uOffset + padU, vOffset + padV, uScale - padU * 2, vScale - padV * 2];
 }
 
@@ -231,8 +231,8 @@ export class CardAtlasComposer {
   private static readonly HAND_ROWS = 4;
   private static readonly HAND_CELL_W_DESKTOP = 384;
   private static readonly HAND_CELL_H_DESKTOP = 540;
-  private static readonly HAND_CELL_W_MOBILE = 336;
-  private static readonly HAND_CELL_H_MOBILE = 470;
+  private static readonly HAND_CELL_W_MOBILE = 384;
+  private static readonly HAND_CELL_H_MOBILE = 540;
   private tableAtlasBytes = 0;
   private handCellW = CardAtlasComposer.HAND_CELL_W_DESKTOP;
   private handCellH = CardAtlasComposer.HAND_CELL_H_DESKTOP;
@@ -271,14 +271,12 @@ export class CardAtlasComposer {
     const deck = getDeckDef(canonicalId);
     const fourColorSuits = Boolean(options.fourColorSuits);
     const squeezeFourCorner = Boolean(options.squeezeFourCorner);
-    // Flagship Print-Grade Hi-DPI 2-Tier Atlas Architecture:
-    // - Table Atlas: 352x492/card (2816x3444) on desktop 'high'; 320x448/card on mobile — mipped + max-16x anisotropy!
-    // - Foreground Hand Atlas: lazy-allocated mipped 4x4 @ 384x540 desktop / 336x470 mobile with LinearMipmapLinearFilter + max-16x anisotropy!
-    const cellW = options.qualityTier === 'high' ? 352 : 320;
-    const cellH = options.qualityTier === 'high' ? 492 : 448;
-
     const plateDir = deck.plateDir ?? './art/decks_v3/vegas_jumbo_1974';
     const useCompactAtlas = Boolean(options.preferCompactAtlas) && plateDir.includes('vegas_jumbo_1974');
+    // Stage 7 [GFX-BUG-22]: Native 1:1 compact 224x315 Lobby cells (2.46x less Lobby boot CPU/VRAM),
+    // upgrading seamlessly to full print-grade 352x494 (2816x3458) HD on game start!
+    const cellW = useCompactAtlas ? 224 : 352;
+    const cellH = useCompactAtlas ? 315 : 494;
     const cacheKey = `${canonicalId}|${cellW}|${options.jumboIndex}|${fourColorSuits ? '4c' : '2c'}|${squeezeFourCorner ? '4i' : '2i'}|${useCompactAtlas ? 'cmp' : 'hd'}|${options.equippedTrimId ?? ''}|${
       canonicalId === 'custom_photo' ? (options.customBackDataUrl?.slice(0, 48) ?? 'none') : ''
     }`;
@@ -345,7 +343,8 @@ export class CardAtlasComposer {
       const canvas = document.createElement('canvas');
       canvas.width = cellW * ATLAS_COLS;
       canvas.height = cellH * ATLAS_ROWS;
-      const ctx = canvas.getContext('2d')!;
+      // Stage 7 [GFX-BUG-17 P0]: willReadFrequently keeps 2D canvas in CPU RAM, turning 160+ getImageData GPU-readback stalls (61s freeze!) into ~15ms!
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -353,23 +352,27 @@ export class CardAtlasComposer {
       if (isV3Deck && v3AtlasImg && v3AtlasImg.width > 0 && v3AtlasImg.height > 0) {
         // Direct 1:1 8x7 V3 Ultra-HD deck atlas (all 52 real hand-illustrated cards + cell 52 back!)
         ctx.drawImage(v3AtlasImg, 0, 0, canvas.width, canvas.height);
-        for (const suit of SUIT_ORDER) {
-          for (const rank of RANK_ORDER) {
-            const cellIdx = getCardAtlasCellIndex(suit, rank);
-            const col = cellIdx % ATLAS_COLS;
-            const row = Math.floor(cellIdx / ATLAS_COLS);
-            this.enhanceV3CardLegibilityAndSuits(
-              ctx,
-              col * cellW,
-              row * cellH,
-              cellW,
-              cellH,
-              deck,
-              suit,
-              rank,
-              fourColorSuits,
-              squeezeFourCorner,
-            );
+        // Stage 7 [GFX-BUG-22 / BUG-S7-BOOT-01]: Skip 52-cell pixel-rewrite pass on compact Start Screen Lobby cold boot
+        // (zero getImageData stalls on cold boot -> <2ms!); full 52-cell 352x494 HD print polish runs immediately on game entry!
+        if (!useCompactAtlas || fourColorSuits || squeezeFourCorner) {
+          for (const suit of SUIT_ORDER) {
+            for (const rank of RANK_ORDER) {
+              const cellIdx = getCardAtlasCellIndex(suit, rank);
+              const col = cellIdx % ATLAS_COLS;
+              const row = Math.floor(cellIdx / ATLAS_COLS);
+              this.enhanceV3CardLegibilityAndSuits(
+                ctx,
+                col * cellW,
+                row * cellH,
+                cellW,
+                cellH,
+                deck,
+                suit,
+                rank,
+                fourColorSuits,
+                squeezeFourCorner,
+              );
+            }
           }
         }
         const backImg = plates.get('back');
@@ -447,9 +450,9 @@ export class CardAtlasComposer {
       } else {
         this.handSlotKeys = new Array(16).fill('');
       }
-      // RGBA8 + 1.333x mipmap pyramid for Table Atlas; un-mipped 1.0x RGBA8 for Foreground Hand Atlas (when active)
+      // RGBA8 + 1.333x mipmap pyramid for BOTH Table Atlas and mipped Foreground Hand Atlas (when active)
       this.tableAtlasBytes = Math.round(canvas.width * canvas.height * 4 * 1.333);
-      const handBytes = this.handCanvas ? this.handCanvas.width * this.handCanvas.height * 4 : 0;
+      const handBytes = this.handCanvas ? Math.round(this.handCanvas.width * this.handCanvas.height * 4 * 1.333) : 0;
       this.activeVramBytes = this.tableAtlasBytes + handBytes;
       return tex;
     })();
@@ -604,15 +607,29 @@ export class CardAtlasComposer {
       this.sharpenCourtPortraitInPlace(ctx, x, y, w, h, 0.28);
     }
 
-    // Collector-deck print-stock & ink vibrancy calibration (fixes murky dark yellow-tan Sailor stock & faint Risograph ink!)
-    if (dir.includes('risograph_garden_1972') || dir.includes('sailor_tattoo_flash')) {
+    // Collector-deck print-stock & ink vibrancy calibration:
+    // Also lift Vegas '74 dull grey-tan cardstock cleanly into bright crisp heirloom ivory (#FAF6EE)
+    // with deeper jet-black & rich royal-crimson pip/index contrast (matching North Star 07/08 card pop)!
+    if (dir.includes('vegas_jumbo_1974')) {
+      this.enhanceClassicIvoryAndInkInPlace(ctx, x, y, w, h, suit);
+    } else if (dir.includes('shibuya_arcade_1989')) {
+      this.enhanceCollectorPrintContrastInPlace(ctx, x, y, w, h, 'shibuya');
+    } else if (
+      dir.includes('risograph_garden_1972') ||
+      dir.includes('sailor_tattoo_flash') ||
+      dir.includes('mucha_nouveau_1898')
+    ) {
       this.enhanceCollectorPrintContrastInPlace(
         ctx,
         x,
         y,
         w,
         h,
-        dir.includes('sailor_tattoo_flash') ? 'sailor' : 'risograph',
+        dir.includes('sailor_tattoo_flash')
+          ? 'sailor'
+          : dir.includes('mucha_nouveau_1898')
+            ? 'mucha'
+            : 'risograph',
       );
     }
 
@@ -661,41 +678,63 @@ export class CardAtlasComposer {
     h: number,
     deck: DeckDef,
   ): void {
+    // Stage 7 [GFX-BUG-09]: Pixel-audited per-deck 2-corner erase boxes across ALL 10 V3 decks
+    // (preserves 100% of outer card borders, comic panels, blueprint drafting frames, and inner court boxes!)
     const dir = deck.plateDir ?? '';
-    let rx0 = 0.805;
-    let rx1 = 0.946;
-    let ry0 = 0.044;
-    let ry1 = 0.228;
+    let rx0 = 0.832;
+    let rx1 = 0.934;
+    let ry0 = 0.050;
+    let ry1 = 0.198;
     if (dir.includes('vegas_jumbo_1974')) {
-      rx0 = 0.790;
-      rx1 = 0.964;
-      ry0 = 0.028;
-      ry1 = 0.246;
+      rx0 = 0.812;
+      rx1 = 0.954;
+      ry0 = 0.036;
+      ry1 = 0.228;
     } else if (dir.includes('shibuya_arcade_1989')) {
-      rx0 = 0.822;
-      rx1 = 0.936;
-      ry0 = 0.052;
-      ry1 = 0.218;
-    } else if (dir.includes('cyanotype_blueprint_1958')) {
-      rx0 = 0.815;
-      rx1 = 0.940;
-      ry0 = 0.052;
-      ry1 = 0.214;
-    } else if (dir.includes('pulp_comic_1962')) {
-      rx0 = 0.840;
-      rx1 = 0.950;
-      ry0 = 0.040;
-      ry1 = 0.204;
-    } else if (dir.includes('oaxaca_loteria_folk')) {
       rx0 = 0.828;
-      rx1 = 0.948;
-      ry0 = 0.040;
-      ry1 = 0.200;
+      rx1 = 0.928;
+      ry0 = 0.062;
+      ry1 = 0.204;
+    } else if (dir.includes('cyanotype_blueprint_1958')) {
+      rx0 = 0.828;
+      rx1 = 0.930;
+      ry0 = 0.062;
+      ry1 = 0.195;
+    } else if (dir.includes('pulp_comic_1962')) {
+      rx0 = 0.850;
+      rx1 = 0.934;
+      ry0 = 0.056;
+      ry1 = 0.172;
+    } else if (dir.includes('oaxaca_loteria_folk')) {
+      rx0 = 0.834;
+      rx1 = 0.934;
+      ry0 = 0.042;
+      ry1 = 0.165;
     } else if (dir.includes('sailor_tattoo_flash')) {
-      rx0 = 0.840;
-      rx1 = 0.944;
+      rx0 = 0.846;
+      rx1 = 0.934;
+      ry0 = 0.054;
+      ry1 = 0.190;
+    } else if (dir.includes('edo_ukiyoe_woodblock')) {
+      rx0 = 0.832;
+      rx1 = 0.932;
+      ry0 = 0.056;
+      ry1 = 0.205;
+    } else if (dir.includes('house_of_ten_cast')) {
+      rx0 = 0.836;
+      rx1 = 0.936;
       ry0 = 0.050;
-      ry1 = 0.196;
+      ry1 = 0.195;
+    } else if (dir.includes('mucha_nouveau_1898')) {
+      rx0 = 0.838;
+      rx1 = 0.932;
+      ry0 = 0.052;
+      ry1 = 0.188;
+    } else if (dir.includes('risograph_garden_1972')) {
+      rx0 = 0.836;
+      rx1 = 0.942;
+      ry0 = 0.056;
+      ry1 = 0.198;
     }
 
     const eraseCornerBox = (bx: number, by: number, bw: number, bh: number): void => {
@@ -819,9 +858,63 @@ export class CardAtlasComposer {
   }
 
   /**
+   * Lifts dull grey-beige stock on Vegas '74 cards cleanly to crisp heirloom ivory (#FAF6EE) while
+   * deepening black ink and brightening royal-crimson suit pips/indices (zero muddy cast, zero blown highlights!).
+   */
+  private enhanceClassicIvoryAndInkInPlace(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    suit: Suit,
+  ): void {
+    let img: ImageData;
+    try {
+      img = ctx.getImageData(Math.floor(x), Math.floor(y), Math.ceil(w), Math.ceil(h));
+    } catch {
+      return;
+    }
+    const d = img.data;
+    const isRedSuit = suit === 'hearts' || suit === 'diamonds';
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 24) continue;
+      let r = d[i];
+      let g = d[i + 1];
+      let b = d[i + 2];
+      const maxC = r > g ? (r > b ? r : b) : g > b ? g : b;
+      const minC = r < g ? (r < b ? r : b) : g < b ? g : b;
+      const chroma = maxC - minC;
+      const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+      if (luma > 175 && chroma < 44) {
+        // Stage 7 [BUG-S7-CARD-03]: Unify ALL 52 cards (2-10, J/Q/K, A) to one exact crisp heirloom ivory (#FAF6EE) white point!
+        const lift = Math.min(1, (luma - 175) / 50);
+        r = r + (250 - r) * (0.86 * lift);
+        g = g + (246 - g) * (0.86 * lift);
+        b = b + (238 - b) * (0.86 * lift);
+      } else if (luma < 86 && chroma < 34) {
+        // Crisp jet-black ink on spades/clubs/outlines
+        r *= 0.72;
+        g *= 0.72;
+        b *= 0.74;
+      } else if (isRedSuit && r > g + 36 && r > b + 36) {
+        // Vivid clean royal crimson on hearts/diamonds indices & pips
+        r = Math.min(230, r * 1.12 + 12);
+        g *= 0.76;
+        b *= 0.78;
+      }
+      d[i] = r < 0 ? 0 : r > 255 ? 255 : Math.round(r);
+      d[i + 1] = g < 0 ? 0 : g > 255 ? 255 : Math.round(g);
+      d[i + 2] = b < 0 ? 0 : b > 255 ? 255 : Math.round(b);
+    }
+    ctx.putImageData(img, Math.floor(x), Math.floor(y));
+  }
+
+  /**
    * Calibrates collector-deck ink density & paper brightness across the full card face:
    * - `risograph`: deepens ink contrast and color saturation so pastel risograph faces pop crisply across all 6 venues.
    * - `sailor`: brightens murky aged yellow-tan parchment paper toward crisp warm vintage ivory while keeping ink lines bold!
+   * - `mucha`: deepens pale Art Nouveau linework & jewel tones (p10=144 -> crisp print contrast) while keeping ivory border luminous!
    */
   private enhanceCollectorPrintContrastInPlace(
     ctx: CanvasRenderingContext2D,
@@ -829,7 +922,7 @@ export class CardAtlasComposer {
     y: number,
     w: number,
     h: number,
-    mode: 'risograph' | 'sailor',
+    mode: 'risograph' | 'sailor' | 'mucha' | 'shibuya',
   ): void {
     let img: ImageData;
     try {
@@ -844,7 +937,22 @@ export class CardAtlasComposer {
       let g = d[i + 1];
       let b = d[i + 2];
       const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-      if (mode === 'risograph') {
+      if (mode === 'shibuya') {
+        // Stage 7 [GFX-BUG-23 / BUG-S7-DECK-SHIBUYA]: Boost electric magenta/cyan neon CHROMA (1.58x) without blowing bright pips/hair to white!
+        if (luma > 42) {
+          const midLift = luma < 170 ? 1.0 + 0.12 * Math.min(1, (luma - 42) / 90) : 1.0;
+          const m = luma * midLift;
+          const satGain = luma > 185 ? 1.72 : 1.52;
+          r = m + (r - luma) * satGain;
+          g = m + (g - luma) * satGain;
+          b = m + (b - luma) * satGain;
+          // Deepen pastel pink/peach neon highlights into saturated electric magenta-rose rather than clipping white
+          if (r > 195 && r > g + 10 && g > 145 && b > 145) {
+            g *= 0.78;
+            b = Math.min(255, b * 1.04);
+          }
+        }
+      } else if (mode === 'risograph') {
         // Deepen mid/dark inks cleanly without clipping bright cream paper stock
         if (luma < 205) {
           const t = (205 - luma) / 205;
@@ -857,6 +965,24 @@ export class CardAtlasComposer {
         r = m + (r - m) * 1.18;
         g = m + (g - m) * 1.18;
         b = m + (b - m) * 1.18;
+      } else if (mode === 'mucha') {
+        // Mucha Nouveau 1898: deepen faded sepia-green ink & court linework + lift outer cream parchment cleanly
+        if (luma < 198) {
+          const t = (198 - luma) / 198;
+          const darkFactor = 1.0 - t * 0.30;
+          r *= darkFactor;
+          g *= darkFactor;
+          b *= darkFactor;
+        } else if (luma > 212) {
+          const lift = Math.min(1, (luma - 212) / 36);
+          r = r + (248 - r) * (0.35 * lift);
+          g = g + (245 - g) * (0.35 * lift);
+          b = b + (236 - b) * (0.35 * lift);
+        }
+        const m = 0.299 * r + 0.587 * g + 0.114 * b;
+        r = m + (r - m) * 1.16;
+        g = m + (g - m) * 1.16;
+        b = m + (b - m) * 1.16;
       } else {
         // Sailor Tattoo Flash: lift murky yellow-tan paper stock (+14% crisp neutral-warm ivory!) while darkening ink strokes
         if (luma > 132 && r - b > 18) {
@@ -1445,7 +1571,7 @@ export class CardAtlasComposer {
     }
     this.handSlotKeys = new Array(16).fill('');
     if (this.activeDeckForHand && this.handCanvas && this.handTexture) {
-      const ctx = this.handCanvas.getContext('2d')!;
+      const ctx = this.handCanvas.getContext('2d', { willReadFrequently: true })!;
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       // Slot 15 (bottom-right) permanently stores high-DPI Card Back for the foreground hand mesh
@@ -1500,8 +1626,8 @@ export class CardAtlasComposer {
     const vScale = 1 / CardAtlasComposer.HAND_ROWS;
     const uOffset = col * uScale;
     const vOffset = 1 - (row + 1) * vScale;
-    const padU = 0.0015;
-    const padV = 0.0015;
+    const padU = 0.0024;
+    const padV = 0.0024;
     return [uOffset + padU, vOffset + padV, uScale - padU * 2, vScale - padV * 2];
   }
 
@@ -1539,7 +1665,7 @@ export class CardAtlasComposer {
       }
     }
 
-    const ctx = this.handCanvas.getContext('2d')!;
+    const ctx = this.handCanvas.getContext('2d', { willReadFrequently: true })!;
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     const cw = this.handCellW;
@@ -1648,6 +1774,10 @@ export class CardAtlasComposer {
       this.handTexture = null;
       this.handCanvas = null;
     }
+    this.activeV3AtlasForHand = null;
+    this.activePlatesForHand.clear();
+    this.activeDeckForHand = null;
+    this.handSlotKeys = [];
   }
 }
 

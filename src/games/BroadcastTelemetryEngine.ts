@@ -6025,7 +6025,7 @@ export function buildGoFishBroadcastMonitorTelemetry(
     if (publicClueRival && publicClueRival.lastSoughtRank !== undefined) {
       espnCommentaryTicker = `${publicClueRival.name.toUpperCase()} WANTED ${formatBroadcastRankPlural(publicClueRival.lastSoughtRank)} · OCEAN ${input.oceanCount}`;
     } else {
-      espnCommentaryTicker = `GO FISH LIVE · OCEAN ${input.oceanCount} CARDS`;
+      espnCommentaryTicker = `GO FISH LIVE · OCEAN ${input.oceanCount} ${input.oceanCount === 1 ? 'CARD' : 'CARDS'}`;
     }
   }
 
@@ -6144,12 +6144,12 @@ export function buildCrossGameEspnTickerLine(input: BuildCrossGameEspnTickerInpu
       const limit = input.ginKnockLimit ?? 10;
       if (stock <= 6) {
         return clampBroadcastTicker(
-          `LATE STOCK ALERT · ${stock} CARDS LEFT · KNOCK AT ${limit} OR PLAY FOR WALL DRAW`,
+          `LATE STOCK ALERT · ${stock} ${stock === 1 ? 'CARD' : 'CARDS'} LEFT · KNOCK AT ${limit} OR PLAY FOR WALL DRAW`,
           96,
         );
       }
       return clampBroadcastTicker(
-        `GIN RUMMY LIVE · KNOCK LIMIT ${limit} · STOCK: ${stock} CARDS REMAINING`,
+        `GIN RUMMY LIVE · KNOCK LIMIT ${limit} · STOCK: ${stock} ${stock === 1 ? 'CARD' : 'CARDS'} REMAINING`,
         96,
       );
     }
@@ -6166,7 +6166,7 @@ export function buildCrossGameEspnTickerLine(input: BuildCrossGameEspnTickerInpu
     case 'old_maid': {
       if (input.oldMaidSettledHeadline) {
         return clampBroadcastTicker(
-          `OLD MAID FINAL · ${stripEllipsis(input.oldMaidSettledHeadline).toUpperCase()}`,
+          `OLD MAID FINAL · ${stripEllipsis(input.oldMaidSettledHeadline).toUpperCase().replace(/\b(\d+)S\b/g, '$1s')}`,
           96,
         );
       }
@@ -6185,7 +6185,7 @@ export function buildCrossGameEspnTickerLine(input: BuildCrossGameEspnTickerInpu
     case 'poker_holdem': {
       if (input.pokerSettledHeadline) {
         return clampBroadcastTicker(
-          `NO-LIMIT HOLD’EM · ${stripEllipsis(input.pokerSettledHeadline).toUpperCase()}`,
+          `NO-LIMIT HOLD’EM · ${stripEllipsis(input.pokerSettledHeadline).toUpperCase().replace(/\b(\d+)S\b/g, '$1s')}`,
           96,
         );
       }

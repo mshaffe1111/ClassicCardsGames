@@ -14559,8 +14559,8 @@ body:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='h
   /* [S21-DEFECT-05, BUG-P2-G1-07, Auditor BUG-S3-M8-02B & Stage 6 C2 Hearts Solid Obsidian Fix]
      Portrait Go Fish Dual Monitors / Old Maid / Go Fish IDLE: seat `You • ...` laser-level inside the 46px walnut rail,
      excluding Hearts (`[data-game='hearts']`) so Hearts `You · 0 pts · 0t` always keeps its solid obsidian-and-brass pill above `Sort · Suit`! */
-  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome:not([data-game='poker_holdem']):not([data-game='blackjack']):not([data-game='hearts']) .human-ledger-pill:not(.is-top-docked):not(.is-staged-yielded),
-  body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome:not([data-game='poker_holdem']):not([data-game='blackjack']):not([data-game='hearts']) .human-ledger-pill:not(.is-top-docked):not(.is-staged-yielded),
+  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome:not([data-game='poker_holdem']):not([data-game='blackjack']):not([data-game='hearts']) .human-ledger-pill.is-rail-embedded:not(.is-top-docked):not(.is-staged-yielded),
+  body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome:not([data-game='poker_holdem']):not([data-game='blackjack']):not([data-game='hearts']) .human-ledger-pill.is-rail-embedded:not(.is-top-docked):not(.is-staged-yielded),
   #ui-root .parlor-table-chrome[data-game]:not([data-game='hearts']) .human-ledger-pill.is-rail-embedded:not(.is-top-docked) {
     top: auto !important;
     bottom: var(--safe-bottom, 0px) !important;
@@ -14591,9 +14591,10 @@ body:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='h
     letter-spacing: -0.02em !important;
   }
 
-  /* [BUG-P2-G2-07] Portrait Dual Monitors STAGED ASK: yield `You • 0 Books` cleanly while `[Ask ... ▸]` CTA owns the bottom rail (0px over `[🔍][☰]`!) */
-  #ui-root .parlor-table-chrome .human-ledger-pill.is-staged-yielded,
-  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome:has([data-testid='console-primary-cta']:not(.is-idle-hidden):not([hidden])) .human-ledger-pill {
+  /* [Stage 7 BUG-UI-46 / Auditor BUG-S7-UI-03 (`v12_gofish_3p_reply.png`)]
+     ONLY hide `.human-ledger-pill` when explicitly tagged `.is-staged-yielded` — NEVER blanket-hide
+     `You · 0 Books` in Go Fish when `[Draw Pond ▸]` mounts or `You · 0 pairs` in Old Maid on `[Lay Pairs ▸]`! */
+  #ui-root .parlor-table-chrome .human-ledger-pill.is-staged-yielded {
     opacity: 0 !important;
     pointer-events: none !important;
     visibility: hidden !important;
@@ -22979,7 +22980,7 @@ body #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema'
 }
 
 body #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema']) .seat-medallion__plate,
-body #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema']):not([data-game='poker_holdem']):not([data-game='blackjack']) .human-ledger-pill:not(.is-top-docked):not(.is-rail-embedded) {
+body #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema']):not([data-game='poker_holdem']):not([data-game='blackjack']) .human-ledger-pill:not(.is-top-docked):not(.is-rail-embedded):not(.is-rail-embedded-left) {
   border: 1.5px solid rgba(236, 198, 114, 0.76) !important;
   box-shadow:
     inset 0 1.5px 0 rgba(255, 248, 220, 0.44),
@@ -25933,21 +25934,15 @@ body #ui-root .parlor-table-chrome .console-tool-btn--bottom {
   font-weight: 800 !important;
 }
 
-/* [s6_04_hearts_park_p448 + Graphics s6c1_03 + Exec Driver 03_hearts_trick_p448] High-specificity solid obsidian & antique-brass
-   ledger on Hearts & Old Maid beating `.is-rail-embedded`, `[data-broadcast-style]`, & dual-monitor translucent overrides! */
-body #ui-root .parlor-table-chrome[data-game='hearts'] .human-ledger-pill,
-body #ui-root .parlor-table-chrome[data-game='hearts'] .human-ledger-pill.is-rail-embedded,
-body #ui-root .parlor-table-chrome[data-game='hearts'][data-broadcast-style] .human-ledger-pill,
-body #ui-root .parlor-table-chrome[data-game='hearts'][data-broadcast-style] .human-ledger-pill:not(.is-rail-embedded),
-body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='hearts'] .human-ledger-pill,
-body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='hearts'] .human-ledger-pill.is-rail-embedded,
-body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='hearts']:has([data-testid='console-primary-cta']) .human-ledger-pill,
-body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='hearts'] .human-ledger-pill,
-body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='hearts'] .human-ledger-pill.is-rail-embedded,
-body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='hearts']:has([data-testid='console-primary-cta']) .human-ledger-pill,
-body #ui-root .parlor-table-chrome[data-game='old_maid'] .human-ledger-pill,
-body #ui-root .parlor-table-chrome[data-game='old_maid'][data-broadcast-style] .human-ledger-pill,
-body #ui-root .parlor-table-chrome[data-game='old_maid'][data-broadcast-style] .human-ledger-pill:not(.is-rail-embedded) {
+/* [s6_04_hearts_park_p448 + Stage 7 BUG-UI-09 `05_hearts4p_trick1.png`] Solid obsidian & antique-brass plaque ONLY
+   when Hearts/Old Maid ledger floats above the bottom rail (`:not(.is-rail-embedded)` during Pass 0/3!). When embedded
+   inside the bottom rail during Trick Play, it stays 100% frameless matching all 8 games! */
+body #ui-root .parlor-table-chrome[data-game='hearts'] .human-ledger-pill:not(.is-rail-embedded):not(.is-rail-embedded-left),
+body #ui-root .parlor-table-chrome[data-game='hearts'][data-broadcast-style] .human-ledger-pill:not(.is-rail-embedded):not(.is-rail-embedded-left),
+body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='hearts']:has([data-testid='console-primary-cta']) .human-ledger-pill:not(.is-rail-embedded),
+body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='hearts']:has([data-testid='console-primary-cta']) .human-ledger-pill:not(.is-rail-embedded),
+body #ui-root .parlor-table-chrome[data-game='old_maid'] .human-ledger-pill:not(.is-rail-embedded):not(.is-rail-embedded-left),
+body #ui-root .parlor-table-chrome[data-game='old_maid'][data-broadcast-style] .human-ledger-pill:not(.is-rail-embedded):not(.is-rail-embedded-left) {
   background: linear-gradient(180deg, #271b11 0%, #140d08 100%) !important;
   background-color: #17100b !important;
   border: 1.5px solid rgba(238, 198, 114, 0.88) !important;
@@ -25978,35 +25973,44 @@ body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .table-above-hand-stac
   padding: 4px 14px !important;
 }
 
-/* Inline crisp physical ivory card tokens inside prompts, Go Fish Reply Stage & Floating Felt Event Pops */
+/* [Stage 7 BUG-UI-07 — `04_gin_rummy_2p.png`] Inline crisp physical ivory card tokens (`Take [10♠] or Pass`):
+   strip inherited dark text-shadow & Noir color overrides so rank & suit print razor-sharp on bright ivory! */
 body #ui-root .parlor-table-chrome .inline-card-chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0 5px;
-  margin: 0 2px;
+  padding: 1px 6px;
+  margin: 0 3px;
   border-radius: 3px;
-  background-color: #fffbf0;
-  border: 1px solid #d7b25f;
-  color: #141720;
+  background-color: #fffdf7 !important;
+  background-image: linear-gradient(180deg, #ffffff 0%, #f5edd9 100%) !important;
+  border: 1px solid #d4aa52 !important;
+  color: #11131a !important;
+  -webkit-text-fill-color: #11131a !important;
+  text-shadow: none !important;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
-  line-height: 1.2;
+  line-height: 1.18;
   vertical-align: baseline;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 1px 3px rgba(0, 0, 0, 0.52) !important;
 }
 
 body #ui-root .parlor-table-chrome .inline-card-chip.is-hearts,
 body #ui-root .parlor-table-chrome .inline-card-chip.is-diamonds {
-  color: #c21d28;
+  color: #c21d28 !important;
+  -webkit-text-fill-color: #c21d28 !important;
 }
 
 body #ui-root .parlor-table-chrome[data-four-color='1'] .inline-card-chip.is-diamonds {
-  color: #1357b8;
+  color: #1357b8 !important;
+  -webkit-text-fill-color: #1357b8 !important;
 }
 
 body #ui-root .parlor-table-chrome[data-four-color='1'] .inline-card-chip.is-clubs {
-  color: #126f37;
+  color: #126f37 !important;
+  -webkit-text-fill-color: #126f37 !important;
 }
 
 /* 2. LAW 3 ANTI-DUPLICATION LOCK (Kills `04_crazy8_midturn_p448` two-box overlap, Go Fish double-banner & Event Pop overlap!) */
@@ -26448,6 +26452,503 @@ body #ui-root .parlor-table-chrome .bj-vs-dealer-chip__dealer {
 }
 
 /* ============================================================================
+   STAGE 7 — FULL-STUDIO UI CLEANUP & PRECISION UNIFICATION (`BUG-UI-01..07`)
+   1. BUG-UI-01 & 04: Unified frameless bottom rail across ALL 8 games (kills
+      clunky partial-border yellow box on Poker, Blackjack & Classic War!)
+   2. BUG-UI-02: Unified 36px top cornice placard across ALL 4 TV styles (incl.
+      Noir Blackjack!) + ONE cohesive walnut-and-brass Blackjack wager tray
+   3. BUG-UI-03: Laser vertical centering on Sort / You / Utility icons + clean
+      recessed `[🃏 counter]` pill with hairline brass divider
+   4. BUG-UI-06: Frameless gold Start Screen corner glyphs (`AGENTS.md §8.1`)
+   ============================================================================ */
+
+/* 1. [BUG-UI-01 & BUG-UI-04] Portrait Unified Frameless Bottom Rail Ledger (`Poker`, `Blackjack`, `War`, `Go Fish`, `Crazy 8s`, `Old Maid`) */
+@media (max-width: 759px) and (min-height: 540px) {
+  body #ui-root .parlor-table-chrome[data-game='poker_holdem'] .human-ledger-pill:not(.is-top-docked),
+  body #ui-root .parlor-table-chrome[data-game='poker_holdem'][data-broadcast-style] .human-ledger-pill:not(.is-top-docked),
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .human-ledger-pill:not(.is-top-docked),
+  body #ui-root .parlor-table-chrome[data-game='blackjack'][data-broadcast-style] .human-ledger-pill:not(.is-top-docked),
+  body #ui-root .parlor-table-chrome .human-ledger-pill.is-rail-embedded,
+  body #ui-root .parlor-table-chrome[data-broadcast-style] .human-ledger-pill.is-rail-embedded,
+  body #ui-root .parlor-table-chrome .human-ledger-pill.is-rail-embedded-left,
+  body #ui-root .parlor-table-chrome[data-broadcast-style] .human-ledger-pill.is-rail-embedded-left {
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    border: none !important;
+    border-image: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    outline: none !important;
+    height: 46px !important;
+    min-height: 46px !important;
+    bottom: var(--safe-bottom, 0px) !important;
+    padding: 0 2px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    color: #fff7e6 !important;
+    -webkit-text-fill-color: #fff7e6 !important;
+    font-size: 14.5px !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.01em !important;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92) !important;
+  }
+
+  body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .human-ledger-pill.is-rail-embedded-left span,
+  body #ui-root .parlor-table-chrome[data-game='poker_holdem'] .human-ledger-pill span,
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .human-ledger-pill span {
+    border: none !important;
+    color: #fff7e6 !important;
+    -webkit-text-fill-color: #fff7e6 !important;
+  }
+
+  /* [BUG-UI-03] Laser vertical centering on Portrait bottom utility bar (`Sort · Suit` + `You` + right utility icons = 0px baseline drift!) */
+  body #ui-root .parlor-table-chrome .parlor-thumb-console {
+    height: calc(46px + var(--safe-bottom, 0px)) !important;
+    min-height: calc(46px + var(--safe-bottom, 0px)) !important;
+    padding-top: 0 !important;
+    padding-bottom: var(--safe-bottom, 0px) !important;
+    align-items: center !important;
+  }
+
+  body #ui-root .parlor-table-chrome .parlor-thumb-console .console-sort-btn {
+    height: 44px !important;
+    min-height: 44px !important;
+    margin: 0 !important;
+    padding: 0 4px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    border: none !important;
+    background: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    line-height: 1 !important;
+  }
+
+  body #ui-root .parlor-table-chrome .parlor-utility-tray {
+    height: 46px !important;
+    min-height: 46px !important;
+    align-items: center !important;
+    gap: 3px !important;
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+    margin-left: auto !important;
+    margin-right: 0 !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+  }
+
+  body #ui-root .parlor-table-chrome .parlor-thumb-console.is-left-handed .parlor-utility-tray {
+    margin-left: 0 !important;
+    margin-right: auto !important;
+  }
+
+  body #ui-root .parlor-table-chrome .parlor-utility-tray .console-tool-btn--top-rail {
+    height: 44px !important;
+    min-height: 44px !important;
+    margin: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+}
+
+/* [BUG-UI-03] Unified recessed brass-hairline `[🃏 count]` tracker pill + subtle vertical hairline separator before `[✋][♫][🔍][≡]` */
+body #ui-root .parlor-table-chrome .parlor-utility-tray .console-tool-btn--top-rail[data-console-pairs] {
+  position: relative !important;
+  width: auto !important;
+  min-width: 40px !important;
+  padding: 0 6px !important;
+  margin-right: 4px !important;
+}
+
+body #ui-root .parlor-table-chrome .parlor-utility-tray .console-tool-btn--top-rail[data-console-pairs]::after {
+  content: '';
+  position: absolute;
+  right: -3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1px;
+  height: 18px;
+  background: rgba(236, 198, 114, 0.28);
+  pointer-events: none;
+}
+
+body #ui-root .parlor-table-chrome .parlor-utility-tray .console-tool-btn--top-rail[data-console-pairs] .console-tool-btn__coin {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 4px !important;
+  height: 28px !important;
+  padding: 0 7px !important;
+  border-radius: 5px !important;
+  border: 1px solid rgba(236, 198, 114, 0.36) !important;
+  background: rgba(255, 244, 214, 0.06) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.14) !important;
+}
+
+body #ui-root .parlor-table-chrome .parlor-utility-tray .console-tool-btn--top-rail[data-console-pairs] .console-tool-btn__badge {
+  position: static !important;
+  transform: none !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  min-width: 0 !important;
+  height: auto !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #f6d887 !important;
+  -webkit-text-fill-color: #f6d887 !important;
+  font-size: 13px !important;
+  font-weight: 800 !important;
+  font-variant-numeric: tabular-nums !important;
+  line-height: 1 !important;
+}
+
+/* 2. [BUG-UI-02a] Unified 36px Laser-Aligned Top Cornice Hardware Across ALL 8 Games & ALL 4 TV Styles (incl. Noir Blackjack!) */
+@media (max-width: 759px) and (min-height: 540px) {
+  body #ui-root .parlor-table-chrome .brass-pin--top-left,
+  body #ui-root .parlor-table-chrome .brass-pin--top-right,
+  body #ui-root .parlor-table-chrome .camera-view-btn {
+    top: calc(var(--safe-top, 0px) + 7px) !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    border-radius: 6px !important;
+    box-sizing: border-box !important;
+  }
+
+  body #ui-root .parlor-table-chrome .brass-pin--top-left,
+  body #ui-root .parlor-table-chrome .brass-pin--top-right {
+    width: 36px !important;
+    min-width: 36px !important;
+  }
+
+  body #ui-root .parlor-table-chrome .brass-pin--top-left::after,
+  body #ui-root .parlor-table-chrome .brass-pin--top-right::after,
+  body #ui-root .parlor-table-chrome .camera-view-btn::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    pointer-events: auto;
+  }
+
+  body #ui-root .parlor-table-chrome .parlor-top-cornice__bridge {
+    top: 7px !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    max-height: 36px !important;
+    padding: 0 12px !important;
+    border-radius: 6px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    box-sizing: border-box !important;
+  }
+
+  /* Restore crisp beveled center placard framing on Noir (`late_night_cinema` — Blackjack / Hold'em `03_blackjack_hand.png`)! */
+  body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .parlor-top-cornice__bridge:not(.is-broadcast-yielded) {
+    border: 1.5px solid rgba(216, 224, 236, 0.62) !important;
+    background-color: #0c0f16 !important;
+    background-image: linear-gradient(180deg, rgba(34, 40, 54, 0.86) 0%, rgba(11, 13, 20, 0.96) 100%) !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.24),
+      0 3px 10px rgba(0, 0, 0, 0.72) !important;
+  }
+
+  body #broadcast-root .bc-game-bug,
+  body #broadcast-root .bc-dual-monitors__live-tag {
+    top: calc(var(--safe-top, 0px) + 7px) !important;
+    height: 36px !important;
+    max-height: 36px !important;
+    border-radius: 6px !important;
+    box-sizing: border-box !important;
+  }
+
+  body:has([data-broadcast-style='late_night_cinema']) #broadcast-root .bc-game-bug,
+  body:has([data-tv-style='late_night_cinema']) #broadcast-root .bc-game-bug {
+    border: 1.5px solid rgba(216, 224, 236, 0.68) !important;
+    background-color: #0c0f16 !important;
+    background-image: linear-gradient(180deg, rgba(34, 40, 54, 0.88) 0%, rgba(11, 13, 20, 0.96) 100%) !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.24),
+      0 3px 10px rgba(0, 0, 0, 0.72) !important;
+  }
+}
+
+/* 3. [BUG-UI-02b — `03_blackjack_hand.png`] Burn Down 4-Box Blackjack Stack Into ONE Cohesive Walnut-and-Brass Casino Wager Tray! */
+body #ui-root .parlor-table-chrome .bj-wager-dock:not(.bj-wager-dock--instant-rebet) {
+  display: grid !important;
+  grid-template-columns: 1fr auto !important;
+  align-items: center !important;
+  row-gap: 7px !important;
+  column-gap: 8px !important;
+  width: min(412px, calc(100vw - 20px)) !important;
+  padding: 8px 10px 9px !important;
+  border-radius: 10px !important;
+  border: 1.5px solid rgba(236, 198, 114, 0.72) !important;
+  background-color: #16100a !important;
+  background-image: linear-gradient(180deg, rgba(36, 25, 15, 0.96) 0%, rgba(15, 10, 7, 0.98) 100%) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.30),
+    0 10px 28px rgba(0, 0, 0, 0.80) !important;
+  box-sizing: border-box !important;
+}
+
+body #ui-root .parlor-table-chrome .bj-wager-dock:not(.bj-wager-dock--instant-rebet) > :not(.bj-bet-readout):not(.bj-sidebet-row) {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+}
+
+body #ui-root .parlor-table-chrome .bj-wager-dock .bj-bet-readout {
+  grid-row: 1 !important;
+  grid-column: 1 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 8px !important;
+  padding: 0 4px !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+body #ui-root .parlor-table-chrome .bj-wager-dock .bj-bet-readout__bet {
+  font-size: 16px !important;
+  font-weight: 900 !important;
+  color: #fde49b !important;
+  letter-spacing: 0.02em !important;
+}
+
+body #ui-root .parlor-table-chrome .bj-wager-dock .bj-sidebet-row {
+  grid-row: 1 !important;
+  grid-column: 2 !important;
+  margin: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+}
+
+body #ui-root .parlor-table-chrome .bj-wager-dock .bj-sidebet-toggle {
+  position: relative !important;
+  height: 30px !important;
+  min-height: 30px !important;
+  margin: 0 !important;
+  padding: 0 10px !important;
+  border-radius: 5px !important;
+  border: 1px solid rgba(236, 198, 114, 0.56) !important;
+  background: rgba(255, 240, 196, 0.08) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.16) !important;
+  font-size: 13px !important;
+  font-weight: 800 !important;
+}
+
+body #ui-root .parlor-table-chrome .bj-wager-dock .bj-sidebet-toggle::after {
+  content: '';
+  position: absolute;
+  inset: -7px -2px;
+  display: block !important;
+}
+
+body #ui-root .parlor-table-chrome .bj-wager-dock .bj-sidebet-toggle.is-active {
+  border-color: #ffe79e !important;
+  background: linear-gradient(180deg, rgba(224, 174, 62, 0.34) 0%, rgba(146, 98, 20, 0.32) 100%) !important;
+  color: #fff7df !important;
+}
+
+body #ui-root .parlor-table-chrome .bj-wager-dock .bj-chip-rack {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-height: 56px !important;
+  padding: 6px 4px !important;
+  margin: 0 !important;
+  gap: 8px !important;
+  justify-content: space-evenly !important;
+  border-radius: 5px !important;
+  border: none !important;
+  border-top: 1px solid rgba(236, 198, 114, 0.24) !important;
+  border-bottom: 1px solid rgba(236, 198, 114, 0.24) !important;
+  background-color: rgba(7, 5, 3, 0.44) !important;
+  background-image: none !important;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.48) !important;
+  box-sizing: border-box !important;
+}
+
+@media (max-height: 539px) {
+  body #ui-root .parlor-table-chrome .bj-wager-dock:not(.bj-wager-dock--instant-rebet) {
+    width: min(296px, 34vw) !important;
+    padding: 6px 8px 7px !important;
+    row-gap: 5px !important;
+  }
+  body #ui-root .parlor-table-chrome .bj-wager-dock .bj-bet-readout__bet {
+    font-size: 14px !important;
+  }
+  body #ui-root .parlor-table-chrome .bj-wager-dock .bj-chip-rack {
+    min-height: 46px !important;
+    padding: 4px 2px !important;
+    gap: 4px !important;
+  }
+}
+
+/* 4. [BUG-UI-06 — `01_start_screen.png` & AGENTS.md §8.1] Frameless Burnished-Gold Start Screen Corner Glyphs & Refined Tin Borders */
+#ui-root .start-hub--s4 .start-util-glyph,
+#ui-root .start-hub--s4 .start-topbar .bookcloth-util-tab {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: #f7d887 !important;
+  min-width: 44px !important;
+  min-height: 44px !important;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.92)) !important;
+}
+
+#ui-root .start-hub--s4 .start-util-glyph:hover,
+#ui-root .start-hub--s4 .start-util-glyph:active,
+#ui-root .start-hub--s4 .start-topbar .bookcloth-util-tab:hover,
+#ui-root .start-hub--s4 .start-topbar .bookcloth-util-tab:active {
+  color: #fff6d6 !important;
+  background: rgba(246, 206, 108, 0.14) !important;
+  border-radius: 6px !important;
+}
+
+#ui-root .start-hub--s4 .start-game-card:not(.is-active):not(.is-selected) {
+  border: 1px solid rgba(236, 198, 114, 0.30) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.14), 0 3px 8px rgba(0, 0, 0, 0.45) !important;
+}
+
+/* 5. [Stage 7 BUG-UI-08 — `01_bj3p_dealt_portrait.png`] Dealt 3P/4P Blackjack 9-Box -> 2-Element Declutter:
+      - Suppress redundant floating `Dealer 3♥` box beside Hector's ear whenever `VS DEALER [3♥]` is displayed!
+      - Consolidate `[18]` + `[VS DEALER 3♥]` into ONE unified obsidian-and-brass matchup bar!
+      - Collapse `Gus · Soft 20` & `Cleo · 8` into ONE slim frameless inline status ticker above the matchup bar! */
+@media (max-width: 759px) and (min-height: 540px) {
+  body #ui-root .parlor-table-chrome[data-game='blackjack']:has([data-testid='bj-vs-dealer-pill']) .bj-dealer-total-anchor {
+    display: none !important;
+  }
+
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .bj-tablemate-totals-row {
+    align-self: center !important;
+    justify-content: center !important;
+    padding: 3px 10px !important;
+    margin: 0 auto 3px !important;
+    gap: 10px !important;
+    border-radius: 5px !important;
+    background: rgba(12, 10, 8, 0.72) !important;
+    border: 1px solid rgba(236, 198, 114, 0.24) !important;
+  }
+
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .bj-tablemate-totals-row .bj-tablemate-pill {
+    border: none !important;
+    background: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    color: rgba(248, 236, 206, 0.90) !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+  }
+
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .bj-player-totals-row:has([data-testid='bj-vs-dealer-pill']) {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    align-self: center !important;
+    gap: 0 !important;
+    padding: 3px 10px !important;
+    border-radius: 6px !important;
+    border: 1.5px solid rgba(238, 198, 114, 0.78) !important;
+    background-color: #15100b !important;
+    background-image: linear-gradient(180deg, #271b11 0%, #120c07 100%) !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 248, 224, 0.30),
+      0 6px 16px rgba(0, 0, 0, 0.76) !important;
+  }
+
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .bj-player-totals-row:has([data-testid='bj-vs-dealer-pill']) .bj-hand-total,
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .bj-player-totals-row:has([data-testid='bj-vs-dealer-pill']) .bj-vs-dealer-chip {
+    border: none !important;
+    background: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    padding: 2px 8px !important;
+    border-radius: 0 !important;
+  }
+
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .bj-player-totals-row:has([data-testid='bj-vs-dealer-pill']) .bj-vs-dealer-chip {
+    border-left: 1px solid rgba(238, 198, 114, 0.34) !important;
+    padding-left: 10px !important;
+  }
+}
+
+/* 6. [Stage 7 BUG-UI-13 — `06_poker6max_landscape.png` & `07_gofish3p_landscape.png`] Unified Frameless Landscape Bottom Rail:
+      kill separate clunky floating boxed pills sticking above the bottom bar on Landscape! */
+@media (max-height: 539px) {
+  body #ui-root .parlor-table-chrome .parlor-thumb-console {
+    height: calc(44px + var(--safe-bottom, 0px)) !important;
+    min-height: calc(44px + var(--safe-bottom, 0px)) !important;
+    padding-top: 0 !important;
+    padding-bottom: var(--safe-bottom, 0px) !important;
+    align-items: center !important;
+  }
+
+  body #ui-root .parlor-table-chrome .parlor-thumb-console .console-sort-btn,
+  body #ui-root .parlor-table-chrome .human-ledger-pill:not(.is-top-docked),
+  body #ui-root .parlor-table-chrome[data-broadcast-style] .human-ledger-pill:not(.is-top-docked),
+  body #ui-root .parlor-table-chrome .parlor-utility-tray {
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    border: none !important;
+    border-image: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    height: 42px !important;
+    min-height: 42px !important;
+    bottom: var(--safe-bottom, 0px) !important;
+    margin-bottom: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+  }
+
+  body #ui-root .parlor-table-chrome .human-ledger-pill:not(.is-top-docked) {
+    padding: 0 8px !important;
+    color: #fff7e6 !important;
+    -webkit-text-fill-color: #fff7e6 !important;
+  }
+
+  body #ui-root .parlor-table-chrome .parlor-thumb-console .console-sort-btn {
+    padding: 0 8px !important;
+  }
+
+  body #ui-root .parlor-table-chrome .parlor-utility-tray {
+    padding: 0 6px !important;
+    gap: 4px !important;
+  }
+}
+
+/* 7. [Stage 7 BUG-UI-10 — `s7_02_setup_6p_p448.png`] Prevent red `×` clear tab from overlapping animal portraits in 6P Setup Seat Slots! */
+#modal-root .spatial-tray--unified-setup .setup-seat-slot__focus {
+  padding-top: 22px !important;
+}
+
+#modal-root .spatial-tray--unified-setup .setup-seat-slot__clear {
+  top: 2px !important;
+  right: 2px !important;
+  width: 19px !important;
+  height: 19px !important;
+  min-width: 19px !important;
+  min-height: 19px !important;
+  font-size: 12px !important;
+}
+
+/* ============================================================================
    STAGE 6.1 HOTFIX — PORTRAIT HOME SCREEN 2+2 UTILITY RAIL (DAILY, FULLSCREEN,
    UPDATES, SETTINGS) FRAMING CLASSIC CARD GAMES WITH ZERO OVERLAP (390 & 448!)
    ============================================================================ */
@@ -26495,5 +26996,869 @@ body #ui-root .parlor-table-chrome .bj-vs-dealer-chip__dealer {
   body #ui-root .start-hub--s4 .start-hub__club-wordmark {
     font-size: clamp(18px, 4.9vw, 21px) !important;
     letter-spacing: 0.05em !important;
+  }
+}
+
+/* ============================================================================
+   STAGE 7 BATCH #3 — UNIFIED STUDIO TOP BAR (ZERO 4-BOX SOUP & ZERO 0..48px
+   SAFE-AREA PIPE/FLOORBOARD BLEED), UNIFIED FLOATING LEDGER PLAQUES,
+   LANDSCAPE 4-BOX->1-BAR, SETTINGS JUKEBOX/TV-STYLE FIT & START SHELF POLISH
+   ============================================================================ */
+
+/* A. [BUG-UI-14 / Auditor BUG-S7-UI-01 & BUG-S7-UI-02]
+      1) Seal 0..safe-top above `.parlor-top-cornice` cleanly with machined obsidian studio bezel extension
+         so zero stray room pipes, floorboards, or ceiling arches peek into the OS notch bar.
+      2) Strip nested bordered boxes off `[Home]`, `[TV]`, `[Gear]` on Portrait so all 8 games & 4 TV styles
+         share ONE razor-clean unified broadcast bar (`[Home] | [Recessed Readout] | [TV] | [Gear]`). */
+@media (max-width: 759px) and (min-height: 540px) {
+  body #ui-root .parlor-table-chrome .parlor-top-cornice::before {
+    content: '' !important;
+    display: block !important;
+    position: absolute !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 100% !important;
+    height: var(--safe-top, 0px) !important;
+    background-color: #1f1711 !important;
+    background-image:
+      linear-gradient(180deg, #271d15 0%, #1c150f 100%),
+      repeating-linear-gradient(90deg, rgba(244, 212, 136, 0.08) 0 1px, rgba(0, 0, 0, 0.16) 1px 4px),
+      repeating-linear-gradient(0deg, rgba(255, 244, 210, 0.045) 0 1px, rgba(0, 0, 0, 0.12) 1px 2px) !important;
+    background-size: 100% 100%, 5px 100%, 100% 2px !important;
+    pointer-events: none !important;
+    z-index: -1 !important;
+  }
+
+  body #ui-root .parlor-table-chrome .parlor-top-cornice {
+    height: 46px !important;
+    min-height: 46px !important;
+    border-top: 1px solid rgba(236, 198, 114, 0.22) !important;
+    border-bottom: 1.5px solid rgba(236, 198, 114, 0.68) !important;
+    box-shadow: 0 5px 16px rgba(0, 0, 0, 0.62) !important;
+  }
+
+  body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .parlor-top-cornice {
+    border-top-color: rgba(203, 213, 225, 0.20) !important;
+    border-bottom-color: rgba(203, 213, 225, 0.68) !important;
+  }
+
+  /* Kill individual nested rectangular boxes on [Home], [TV], and [Gear] inside the unified studio top bar */
+  body #ui-root .parlor-table-chrome .parlor-pin--home,
+  body #ui-root .parlor-table-chrome .parlor-pin--camera,
+  body #ui-root .parlor-table-chrome .parlor-pin--folio {
+    top: calc(var(--safe-top, 0px) + 5px) !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    border: none !important;
+    border-image: none !important;
+    border-radius: 5px !important;
+    box-shadow: none !important;
+    color: #f4d68c !important;
+  }
+
+  body #ui-root .parlor-table-chrome .parlor-pin--home:active,
+  body #ui-root .parlor-table-chrome .parlor-pin--camera:active,
+  body #ui-root .parlor-table-chrome .parlor-pin--folio:active {
+    background: rgba(244, 214, 140, 0.14) !important;
+  }
+
+  body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .parlor-pin--home,
+  body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .parlor-pin--camera,
+  body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .parlor-pin--folio {
+    color: #e6ecf5 !important;
+  }
+
+  /* Crisp hairline vertical studio dividers flanking the center readout */
+  body #ui-root .parlor-table-chrome .parlor-pin--home {
+    border-right: 1px solid rgba(236, 198, 114, 0.22) !important;
+    border-radius: 0 !important;
+    padding-right: 6px !important;
+  }
+
+  body #ui-root .parlor-table-chrome .parlor-pin--camera {
+    border-left: 1px solid rgba(236, 198, 114, 0.22) !important;
+    border-right: 1px solid rgba(236, 198, 114, 0.20) !important;
+    border-radius: 0 !important;
+    padding: 0 8px !important;
+  }
+
+  body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .parlor-pin--home,
+  body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .parlor-pin--camera {
+    border-color: rgba(203, 213, 225, 0.22) !important;
+  }
+
+  /* Unified sleek recessed center broadcast plate — identical across ALL 8 games & ALL 4 TV styles (no mid-hand morph!)
+     [Stage 7 BUG-UI-30 / R1REG-08 & 10A]: `.parlor-top-cornice__bridge` is positioned INSIDE `.parlor-top-cornice`
+     (which ALREADY sits at `top: var(--safe-top)`), so bridge uses `top: 7px` while `#broadcast-root .bc-game-bug`
+     (positioned from y=0) uses `top: calc(var(--safe-top, 0px) + 7px)` — ZERO double safe-top offset! */
+  body #ui-root .parlor-table-chrome .parlor-top-cornice__bridge,
+  body #ui-root .parlor-table-chrome[data-broadcast-style] .parlor-top-cornice__bridge {
+    top: 7px !important;
+  }
+
+  body #broadcast-root .bc-game-bug {
+    top: calc(var(--safe-top, 0px) + 7px) !important;
+  }
+
+  body #ui-root .parlor-table-chrome .parlor-top-cornice__bridge,
+  body #ui-root .parlor-table-chrome[data-broadcast-style] .parlor-top-cornice__bridge,
+  body #broadcast-root .bc-game-bug {
+    height: 32px !important;
+    min-height: 32px !important;
+    max-height: 32px !important;
+    padding: 0 11px !important;
+    border-radius: 4px !important;
+    border: 1px solid rgba(236, 198, 114, 0.34) !important;
+    background-color: rgba(7, 9, 14, 0.62) !important;
+    background-image: linear-gradient(180deg, rgba(16, 19, 28, 0.72) 0%, rgba(6, 8, 12, 0.84) 100%) !important;
+    box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.52) !important;
+  }
+
+  body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .parlor-top-cornice__bridge,
+  body:has([data-broadcast-style='late_night_cinema']) #broadcast-root .bc-game-bug,
+  body:has([data-tv-style='late_night_cinema']) #broadcast-root .bc-game-bug {
+    border-color: rgba(203, 213, 225, 0.38) !important;
+    background-color: rgba(8, 10, 15, 0.72) !important;
+  }
+}
+
+/* B. [BUG-UI-15 / Auditor BUG-S7-UI-03] Unified Floating `You · ...` Plaque Across ALL 8 Games Whenever
+      Docked Above the Bottom Rail (Go Fish `[Draw Pond ▸]`, Old Maid `Sort + Mix`, Hearts Pass, Gin `Pass Upcard`) —
+      ZERO naked unframed white text on felt, ZERO disappearing ledger, ZERO yellow boxes inside the rail! */
+@media (max-width: 759px) and (min-height: 540px) {
+  body #ui-root .parlor-table-chrome .human-ledger-pill:not(.is-rail-embedded):not(.is-rail-embedded-left):not(.is-top-docked),
+  body #ui-root .parlor-table-chrome[data-broadcast-style] .human-ledger-pill:not(.is-rail-embedded):not(.is-rail-embedded-left):not(.is-top-docked) {
+    background-color: #14100c !important;
+    background-image: linear-gradient(180deg, rgba(34, 24, 16, 0.94) 0%, rgba(16, 11, 8, 0.96) 100%) !important;
+    border: 1px solid rgba(236, 198, 114, 0.68) !important;
+    border-radius: 5px !important;
+    padding: 3px 10px !important;
+    min-height: 28px !important;
+    height: auto !important;
+    color: #fff8ea !important;
+    -webkit-text-fill-color: #fff8ea !important;
+    font-size: 13.5px !important;
+    font-weight: 800 !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 248, 224, 0.22),
+      0 4px 12px rgba(0, 0, 0, 0.64) !important;
+  }
+}
+
+/* C. [BUG-UI-17 / Auditor BUG-S7-UI-05] Landscape `998×448` Bottom Chrome 4-Box -> 1-Bar Unification + `>= 12.5px` Poker Sublines! */
+@media (max-height: 539px) {
+  body #ui-root .parlor-table-chrome .poker-hand-rank-pill,
+  body #ui-root .parlor-table-chrome[data-broadcast-style] .poker-hand-rank-pill {
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    border: none !important;
+    border-left: 1px solid rgba(236, 198, 114, 0.28) !important;
+    border-right: 1px solid rgba(236, 198, 114, 0.28) !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    height: 30px !important;
+    min-height: 30px !important;
+    bottom: calc(var(--safe-bottom, 0px) + 7px) !important;
+    padding: 0 12px !important;
+    font-size: 13.5px !important;
+    font-weight: 800 !important;
+    color: #fde49b !important;
+  }
+
+  body #ui-root .parlor-table-chrome .poker-action-dock__bar .poker-btn__sub,
+  body #ui-root .parlor-table-chrome .bj-action-dock__bar .bj-btn__sub {
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    letter-spacing: -0.01em !important;
+  }
+}
+
+/* D. [BUG-UI-18 / Auditor BUG-S7-UI-06 — `r1_04_settings_p448.png`] Settings Jukebox Soft Edge Fade,
+      `>= 12px` Section Kickers & 5-Col Toggles, + Clean Unchopped `TV Style` Bottom Fit! */
+#modal-root .spatial-tray--settings .settings-section-kicker {
+  font-size: 12px !important;
+  letter-spacing: 0.14em !important;
+  margin-bottom: 4px !important;
+}
+
+#modal-root .spatial-tray--settings .hairline-jukebox-bar .hairline-jukebox-toggles,
+#modal-root .spatial-tray--settings .hairline-jukebox-toggles {
+  grid-template-columns: minmax(0, 0.84fr) minmax(0, 1fr) minmax(0, 0.94fr) minmax(0, 0.92fr) minmax(0, 1.30fr) !important;
+  gap: 4px !important;
+}
+
+#modal-root .spatial-tray--settings .hairline-jukebox-bar .hairline-jukebox-toggles .hairline-choice,
+#modal-root .spatial-tray--settings .hairline-jukebox-toggles .hairline-choice {
+  font-size: 12px !important;
+  padding: 0 3px !important;
+  letter-spacing: -0.015em !important;
+}
+
+#modal-root .spatial-tray--settings .jukebox-station-strip {
+  padding: 6px 26px 4px 2px !important;
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 89%, transparent 100%) !important;
+  mask-image: linear-gradient(90deg, #000 0%, #000 89%, transparent 100%) !important;
+}
+
+@media (max-width: 759px) and (min-height: 540px) {
+  #modal-root .spatial-tray--settings .hairline-scrub-grid {
+    gap: 6px !important;
+  }
+
+  #modal-root .spatial-tray--settings .hairline-jukebox-bar {
+    padding: 8px 10px !important;
+    gap: 7px !important;
+  }
+
+  #modal-root .spatial-tray--settings .jukebox-station-chip {
+    padding: 6px 10px !important;
+  }
+
+  #modal-root .spatial-tray--settings .settings-console-audio {
+    gap: 7px !important;
+  }
+
+  #modal-root .spatial-tray--settings .spatial-tray__body {
+    padding-bottom: calc(28px + var(--safe-bottom, 0px)) !important;
+  }
+}
+
+/* E. [BUG-UI-19 / Auditor BUG-S7-UI-07 — `r1_01_start_p448.png`] Start Screen `12px` Seat Badges,
+      Refined Unselected `.s4-game-card` Hairlines, & Trimmer Portrait 2x4 Shelf Uncovering 3D Aces + Tuck Box! */
+#ui-root .start-hub--s4 .s4-game-card:not(.is-featured) {
+  border: 1px solid rgba(236, 198, 114, 0.32) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.14), 0 3px 8px rgba(0, 0, 0, 0.48) !important;
+}
+
+@media (max-width: 759px) and (min-height: 540px) {
+  #ui-root .start-hub--s4 .s4-game-card__seats {
+    font-size: 12px !important;
+    font-weight: 800 !important;
+    padding: 1px 6px !important;
+    line-height: 1.25 !important;
+  }
+
+  #ui-root .start-hub--s4 .start-hub__command-deck {
+    gap: 5px !important;
+    padding-top: 4px !important;
+    padding-bottom: calc(8px + var(--safe-bottom, 0px)) !important;
+  }
+
+  #ui-root .start-hub--s4 .start-hub__blades-grid {
+    gap: 5px !important;
+    padding: 5px !important;
+  }
+
+  #ui-root .start-hub--s4 .s4-game-card {
+    height: 46px !important;
+    min-height: 46px !important;
+  }
+
+  #ui-root .start-hub--s4 .start-hub__career-banner {
+    min-height: 28px !important;
+    padding: 3px 10px !important;
+  }
+
+  #ui-root .start-hub--s4 .start-play-cta,
+  #ui-root .start-hub--s4 .start-setup-cta {
+    min-height: 46px !important;
+    height: 46px !important;
+  }
+}
+
+/* F. [BUG-UI-20 — `s7_02_setup_6p_p448.png`] Dock `S4 ×` / `S3 ×` / `S2 ×` badges in Top-Right Corner
+      of Setup Rival Picker Portraits so 100% of animal faces & chins stay unobstructed! */
+#modal-root .spatial-tray--unified-setup .setup-cast-chip__badge,
+#modal-root .spatial-tray--partners .setup-cast-chip__badge {
+  top: 2px !important;
+  right: 2px !important;
+  bottom: auto !important;
+  left: auto !important;
+  transform: none !important;
+  padding: 1px 5px !important;
+  font-size: 10.5px !important;
+  line-height: 1.2 !important;
+  border-radius: 3px !important;
+}
+
+/* ============================================================================
+   STAGE 7 BATCH #4 — AUDITOR R1B DEEP-INTERACTIVE CLOSURES (`BUG-UI-21..24`)
+   ============================================================================ */
+
+/* G. [BUG-UI-21 / Auditor BUG-S7-HOLDEM-03B — `d08_holdem_showdown.png`]
+      Single-line equal-height `[Rabbit Hunt]` & `[Flash Bluff]` snug above Showdown dock (ZERO 2-line wrap!). */
+body #ui-root .parlor-table-chrome .poker-fold-skip-bar {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  max-width: calc(100vw - 24px) !important;
+}
+
+body #ui-root .parlor-table-chrome .poker-rabbit-hunt-btn,
+body #ui-root .parlor-table-chrome .poker-flash-bluff-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 13px !important;
+  white-space: nowrap !important;
+  flex: 0 0 auto !important;
+  font-size: 13px !important;
+  font-weight: 800 !important;
+  line-height: 1 !important;
+  border-radius: 6px !important;
+}
+
+body #ui-root .parlor-table-chrome .poker-rabbit-hunt-btn span,
+body #ui-root .parlor-table-chrome .poker-flash-bluff-btn span {
+  white-space: nowrap !important;
+}
+
+/* H. [BUG-UI-22 / Auditor BUG-S7-HOLDEM-04 — `d06_holdem_raise_caliper.png`]
+      Compact Portrait Poker Raise Caliper (~40px shorter!) so Hero's full hole cards (`J♦ 7♣`)
+      remain clearly visible above the drawer while sliding a raise! */
+@media (max-width: 759px) and (min-height: 540px) {
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open {
+    padding: 6px 9px 7px !important;
+    gap: 5px !important;
+    border-radius: 10px !important;
+  }
+
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-drawer__hand-pill {
+    margin-bottom: 0 !important;
+    padding: 2px 9px !important;
+    min-height: 22px !important;
+    font-size: 12.5px !important;
+    line-height: 1.1 !important;
+  }
+
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-presets {
+    gap: 5px !important;
+  }
+
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-preset-btn {
+    min-height: 34px !important;
+    height: 34px !important;
+    padding: 0 6px !important;
+    font-size: 13px !important;
+  }
+
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-scrub-row {
+    gap: 6px !important;
+    min-height: 36px !important;
+  }
+
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-step-btn {
+    width: 36px !important;
+    height: 36px !important;
+    min-width: 36px !important;
+    min-height: 36px !important;
+  }
+
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-scrub {
+    min-height: 34px !important;
+    height: 34px !important;
+  }
+
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-drawer__header {
+    min-height: 40px !important;
+  }
+
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-drawer__amount,
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-drawer__cancel,
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-drawer__confirm {
+    min-height: 40px !important;
+    height: 40px !important;
+  }
+}
+
+/* I. [BUG-UI-23 / Auditor BUG-S7-DECKS-01 — `d02_decks_vitrine.png`]
+      1) Kill circular `border-radius: 50%` on `.s4-selected-check` -> crisp chamfered brass square (Zero Circles!).
+      2) Smooth bottom scroll fade + cushion on Decks Vitrine grid above `Suit Ink` footer.
+      3) Slightly taller Portrait Decks sheet (`85dvh`) clearing Gus's awkward forehead peek cleanly. */
+#modal-root .s4-selected-check,
+#modal-root .spatial-tray--decks .s4-selected-check {
+  border-radius: 4px !important;
+}
+
+#modal-root .spatial-tray--decks .spatial-filmstrip--decks {
+  padding-bottom: 24px !important;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 91%, transparent 100%) !important;
+  mask-image: linear-gradient(180deg, #000 0%, #000 91%, transparent 100%) !important;
+}
+
+@media (max-width: 759px) and (min-height: 540px) {
+  #modal-root .spatial-tray--decks {
+    max-height: 85dvh !important;
+  }
+}
+
+/* ============================================================================
+   STAGE 7 BATCH #5 — ROUND 1B EMERGENCY REGRESSION CLOSURES (`BUG-UI-25..29`)
+   ============================================================================ */
+
+/* J. [BUG-UI-26 / Auditor BUG-S7-R1REG-04 — `u07_narrow390_trophies.png`]
+      Prevent `"The Club"` from colliding into `[Daily | Trophies 0/30 | Career]` on <= 460px phones
+      by wrapping cleanly into 2 crisp rows (Row 1: Title + Close; Row 2: full-width 3-col tab bar!)
+      + convert circular trophy medals into chamfered antique-brass plaques (Zero Circles!). */
+@media (max-width: 460px) {
+  #modal-root .spatial-tray--daily .spatial-tray__header {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    row-gap: 8px !important;
+    column-gap: 8px !important;
+    padding-bottom: 10px !important;
+  }
+
+  #modal-root .spatial-tray--daily .spatial-tray__title-wrap {
+    order: 1 !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+  }
+
+  #modal-root .spatial-tray--daily .spatial-tray__header-actions {
+    display: contents !important;
+  }
+
+  #modal-root .spatial-tray--daily .spatial-tray__close {
+    order: 2 !important;
+    margin-left: auto !important;
+    flex: 0 0 auto !important;
+  }
+
+  #modal-root .spatial-tray--daily .daily-subtab-switch {
+    order: 3 !important;
+    flex: 1 0 100% !important;
+    width: 100% !important;
+    display: grid !important;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.30fr) minmax(0, 0.85fr) !important;
+    gap: 4px !important;
+    box-sizing: border-box !important;
+  }
+
+  #modal-root .spatial-tray--daily .daily-subtab-switch .hairline-choice {
+    min-width: 0 !important;
+    padding: 0 6px !important;
+    justify-content: center !important;
+    font-size: 13px !important;
+    white-space: nowrap !important;
+  }
+}
+
+#modal-root .trophy-hairline-item__medal {
+  border-radius: 6px !important;
+}
+
+/* K. [BUG-UI-27 / Auditor BUG-S7-R1REG-06 — `r2_02_settings_p448.png`]
+      Lift Portrait Settings tray max-height (`592px -> 740px`) + crisp slider rhythm so the ENTIRE
+      `TV Style [Auto | WSOP | Grand Slam | Showtime | Noir]` control sits 100% unchopped! */
+@media (max-width: 759px) and (min-height: 540px) {
+  #modal-root .spatial-tray--settings {
+    max-height: min(84dvh, 740px) !important;
+  }
+
+  #modal-root .spatial-tray--settings .hairline-scrub-item {
+    min-height: 38px !important;
+  }
+
+  #modal-root .spatial-tray--settings .hairline-scrub-item .folio-scrub {
+    height: 38px !important;
+    min-height: 38px !important;
+  }
+}
+
+/* L. [BUG-UI-28 / Auditor BUG-S7-R1REG-09 — `r2_14_bj_play.png`]
+      Hide any empty child span/pill inside `.bj-player-totals-row` so zero stray gold dot floats beside `VS DEALER`! */
+body #ui-root .parlor-table-chrome .bj-player-totals-row > :empty {
+  display: none !important;
+}
+
+/* M. [BUG-UI-29 / BUG-UI-33 / Broadcast BUG-S7-WAR-02 & 02B — `d12` & `r2_20_war_clash.png`]
+      Anchor War `.table-event-pop` (`WAR ON KINGS!`) cleanly in upper felt so `K♦` & Gus's deck stay 100% uncovered! */
+body #ui-root .parlor-table-chrome[data-game='classic_war'] .table-event-pop {
+  top: 32% !important;
+}
+
+/* N. [BUG-UI-32 / Auditor BUG-S7-R1REG-11 — `r2_22_holdem_l998.png` & `r2_23_gofish_l998.png`]
+      High-specificity Landscape `998×448` frameless bottom-rail unification:
+      1) Beats `[data-broadcast-dual-monitors]` & `[data-game='go_fish']` boxed `Sort · Rank` / `You · 0 Books` rules.
+      2) Locks `You · $1,000` / `You · 0 Books` & `Sort · Rank` dead-vertical-center inside the 44px bar (0px top jam!). */
+@media (max-height: 539px) {
+  body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome .parlor-thumb-console .console-sort-btn,
+  body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome .parlor-thumb-console .console-sort-btn .console-tool-btn__plate,
+  body[data-broadcast-dual-monitors] #ui-root .parlor-table-chrome .parlor-thumb-console .console-sort-btn,
+  body[data-broadcast-dual-monitors] #ui-root .parlor-table-chrome .parlor-thumb-console .console-sort-btn .console-tool-btn__plate,
+  body #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema']) .parlor-thumb-console .console-sort-btn,
+  body #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema']) .parlor-thumb-console .console-sort-btn .console-tool-btn__plate,
+  body #ui-root .parlor-table-chrome[data-broadcast-style] .parlor-thumb-console .console-sort-btn,
+  body #ui-root .parlor-table-chrome[data-broadcast-style] .parlor-thumb-console .console-sort-btn .console-tool-btn__plate,
+  body #ui-root .parlor-table-chrome[data-game][data-broadcast-style] .parlor-thumb-console .console-sort-btn,
+  body #ui-root .parlor-table-chrome[data-game][data-broadcast-style] .parlor-thumb-console .console-sort-btn .console-tool-btn__plate,
+  body #ui-root .parlor-table-chrome .parlor-thumb-console .console-sort-btn,
+  body #ui-root .parlor-table-chrome .parlor-thumb-console .console-sort-btn .console-tool-btn__plate,
+  body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema']):not([data-game='poker_holdem']):not([data-game='blackjack']) .human-ledger-pill:not(.is-top-docked),
+  body #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema']):not([data-game='poker_holdem']):not([data-game='blackjack']) .human-ledger-pill:not(.is-top-docked),
+  body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome .human-ledger-pill:not(.is-top-docked),
+  body[data-broadcast-dual-monitors] #ui-root .parlor-table-chrome .human-ledger-pill:not(.is-top-docked),
+  body #ui-root .parlor-table-chrome[data-game][data-broadcast-style] .human-ledger-pill:not(.is-top-docked),
+  body #ui-root .parlor-table-chrome[data-game] .human-ledger-pill:not(.is-top-docked),
+  body #ui-root .parlor-table-chrome .human-ledger-pill:not(.is-top-docked) {
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    border: none !important;
+    border-image: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    top: auto !important;
+    bottom: var(--safe-bottom, 0px) !important;
+    height: 44px !important;
+    min-height: 44px !important;
+    max-height: 44px !important;
+    padding: 0 10px !important;
+    margin: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    line-height: 1 !important;
+    transform: none !important;
+  }
+
+  body #ui-root .parlor-table-chrome .parlor-thumb-console .console-sort-btn .console-tool-btn__plate {
+    padding: 0 !important;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+
+  body[data-broadcast-dual-monitors] #ui-root .parlor-table-chrome .parlor-thumb-console .console-sort-btn,
+  body #ui-root .parlor-table-chrome .parlor-thumb-console .console-sort-btn {
+    border-right: 1px solid rgba(236, 198, 114, 0.24) !important;
+  }
+}
+
+/* ============================================================================
+   STAGE 7 BATCH #7 — DEEP INTERACTIVE HUNT CLOSURES (`BUG-UI-34..44`)
+   ============================================================================ */
+
+/* 1. [BUG-UI-34 — `s7_06_war_p448.png`] Kill yellow box on Portrait Classic War `You · 26c · 0 Wars`
+      (beat `app.css:16753`'s `[data-game].is-rail-embedded-left:not(.is-top-docked)` specificity!)
+      + [BUG-UI-44] Consistent Title-Case `You · $...` across ALL games & 4 TV styles (no `YOU` drift!). */
+@media (max-width: 759px) and (min-height: 540px) {
+  body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game] .human-ledger-pill.is-rail-embedded:not(.is-top-docked),
+  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game] .human-ledger-pill.is-rail-embedded:not(.is-top-docked),
+  body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game] .human-ledger-pill.is-rail-embedded-left:not(.is-top-docked),
+  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game] .human-ledger-pill.is-rail-embedded-left:not(.is-top-docked),
+  body #ui-root .parlor-table-chrome[data-game] .human-ledger-pill.is-rail-embedded-left:not(.is-top-docked),
+  body #ui-root .parlor-table-chrome[data-game][data-broadcast-style] .human-ledger-pill.is-rail-embedded-left:not(.is-top-docked),
+  body #ui-root .parlor-table-chrome[data-game] .human-ledger-pill.is-rail-embedded:not(.is-top-docked),
+  body #ui-root .parlor-table-chrome[data-game][data-broadcast-style] .human-ledger-pill.is-rail-embedded:not(.is-top-docked) {
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    border: none !important;
+    border-image: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    height: 46px !important;
+    min-height: 46px !important;
+    padding: 0 4px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    bottom: var(--safe-bottom, 0px) !important;
+  }
+}
+
+body #ui-root .parlor-table-chrome .human-ledger-pill,
+body #ui-root .parlor-table-chrome[data-broadcast-style] .human-ledger-pill,
+body #ui-root .parlor-table-chrome .human-ledger-pill__score {
+  text-transform: none !important;
+}
+
+/* 2. [BUG-UI-35 — `deep_13_lh_gofish_p448.png` & `u06_narrow390_crazy8.png`] Beat `(1,7,1)` `bc-dual-monitors`
+      selector (`app.css:14562`) so ANY floating above-rail ledger ALWAYS gets ONE crisp smoked-obsidian/brass plaque! */
+@media (max-width: 759px) and (min-height: 540px) {
+  body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game] .human-ledger-pill:not(.is-rail-embedded):not(.is-rail-embedded-left):not(.is-top-docked),
+  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game] .human-ledger-pill:not(.is-rail-embedded):not(.is-rail-embedded-left):not(.is-top-docked) {
+    background-color: #14100c !important;
+    background-image: linear-gradient(180deg, rgba(34, 24, 16, 0.94) 0%, rgba(16, 11, 8, 0.96) 100%) !important;
+    border: 1px solid rgba(236, 198, 114, 0.68) !important;
+    border-radius: 5px !important;
+    padding: 3px 10px !important;
+    min-height: 28px !important;
+    height: auto !important;
+    color: #fff8ea !important;
+    -webkit-text-fill-color: #fff8ea !important;
+    font-size: 13.5px !important;
+    font-weight: 800 !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 248, 224, 0.22),
+      0 4px 12px rgba(0, 0, 0, 0.64) !important;
+  }
+}
+
+/* 3. [BUG-UI-36 — `s7_04` / `s7_05` / Auditor `BUG-S7-UI-02`] Strip REAL nested outer boxes off Portrait
+      top-bar controls (`.brass-pin--top-left`, `.camera-view-btn`, `.brass-pin--top-right`) into sleek
+      frameless studio controls separated by crisp `1px` vertical dividers + unified Noir center plate! */
+@media (max-width: 759px) and (min-height: 540px) {
+  /* [Stage 7 BUG-UI-50] Strip inner nested plate/coin boxes (`app.css:22952-22953`) inside Portrait
+     top-bar controls so `[Home] | [Recessed Readout] | [TV] | [Gear]` is ONE frameless studio bar! */
+  body #ui-root .parlor-table-chrome .brass-pin--top-left .brass-pin__coin,
+  body #ui-root .parlor-table-chrome .brass-pin--top-right .brass-pin__coin,
+  body #ui-root .parlor-table-chrome .camera-view-btn .camera-view-btn__plate,
+  body #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema']) .brass-pin--top-left .brass-pin__coin,
+  body #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema']) .brass-pin--top-right .brass-pin__coin,
+  body #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema']) .camera-view-btn .camera-view-btn__plate,
+  body #ui-root .parlor-table-chrome[data-broadcast-style] .brass-pin__coin,
+  body #ui-root .parlor-table-chrome[data-broadcast-style] .camera-view-btn__plate {
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    border: none !important;
+    border-image: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+
+  body #ui-root .parlor-table-chrome .brass-pin--top-left,
+  body #ui-root .parlor-table-chrome .camera-view-btn,
+  body #ui-root .parlor-table-chrome .brass-pin--top-right,
+  body #ui-root .parlor-table-chrome[data-broadcast-style] .brass-pin--top-left,
+  body #ui-root .parlor-table-chrome[data-broadcast-style] .camera-view-btn,
+  body #ui-root .parlor-table-chrome[data-broadcast-style] .brass-pin--top-right {
+    top: calc(var(--safe-top, 0px) + 5px) !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    border: none !important;
+    border-image: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    color: #f4d68c !important;
+  }
+
+  body #ui-root .parlor-table-chrome .brass-pin--top-left {
+    border-right: 1px solid rgba(236, 198, 114, 0.24) !important;
+    padding-right: 4px !important;
+  }
+
+  body #ui-root .parlor-table-chrome .camera-view-btn {
+    border-left: 1px solid rgba(236, 198, 114, 0.24) !important;
+    border-right: 1px solid rgba(236, 198, 114, 0.20) !important;
+    padding: 0 8px !important;
+  }
+
+  body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .brass-pin--top-left,
+  body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .camera-view-btn,
+  body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .brass-pin--top-right {
+    color: #e6ecf5 !important;
+    border-color: rgba(203, 213, 225, 0.24) !important;
+  }
+
+  /* Guarantee Noir Blackjack/Hold'em `.parlor-top-cornice__bridge` displays matching sleek recessed bezel */
+  body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .parlor-top-cornice .parlor-top-cornice__bridge {
+    border: 1px solid rgba(203, 213, 225, 0.42) !important;
+    background-color: rgba(8, 10, 16, 0.72) !important;
+    background-image: linear-gradient(180deg, rgba(22, 26, 38, 0.78) 0%, rgba(8, 10, 16, 0.88) 100%) !important;
+    border-radius: 4px !important;
+    height: 32px !important;
+    top: 7px !important;
+  }
+}
+
+/* 4. [BUG-UI-37 — `s7_02_setup_6p_p448.png`] Move `S4 ×` / `S3 ×` / `S2 ×` off Hank/Gus/Cleo foreheads
+      into a crisp micro-tab at the outer top-right corner of the portrait tile! */
+#modal-root .spatial-tray--unified-setup .setup-cast-chip__img-wrap,
+#modal-root .spatial-tray--partners .setup-cast-chip__img-wrap {
+  overflow: visible !important;
+}
+
+#modal-root .spatial-tray--unified-setup .setup-cast-chip__badge,
+#modal-root .spatial-tray--partners .setup-cast-chip__badge {
+  position: absolute !important;
+  top: -5px !important;
+  right: -5px !important;
+  bottom: auto !important;
+  left: auto !important;
+  width: auto !important;
+  min-width: 0 !important;
+  transform: none !important;
+  padding: 1px 4px !important;
+  font-size: 9.5px !important;
+  font-weight: 900 !important;
+  line-height: 1.15 !important;
+  border-radius: 3px !important;
+  z-index: 4 !important;
+}
+
+/* 5. [BUG-UI-38 & BUG-UI-41 — `deep_08_pop_emote_strip.png` & `deep_09_pop_music_14.png`]
+      1) Lift Emote Strip & 14-Station Music Popover cleanly ABOVE `[Pass Upcard]` & floating `You` ledger (`0px` overlap!).
+      2) Kill floating yellow bottom-rail active dash (`console-tool-btn--top-rail.is-active::after`).
+      3) Raise all Music Popover & Cornice micro-texts (`9.5-11px` -> `>= 11.5-12px`). */
+body #ui-root .parlor-table-chrome .console-tool-btn--top-rail.is-active::after {
+  display: none !important;
+}
+
+body #ui-root .parlor-table-chrome:has([data-testid='gin-pass-upcard'], [data-testid='console-primary-cta']:not(.is-idle-hidden), .human-ledger-pill:not(.is-rail-embedded):not(.is-rail-embedded-left)) .table-emote-strip,
+body #ui-root .parlor-table-chrome:has([data-testid='gin-pass-upcard'], [data-testid='console-primary-cta']:not(.is-idle-hidden), .human-ledger-pill:not(.is-rail-embedded):not(.is-rail-embedded-left)) .table-emote-popover,
+body #ui-root .parlor-table-chrome:has([data-testid='gin-pass-upcard'], [data-testid='console-primary-cta']:not(.is-idle-hidden), .human-ledger-pill:not(.is-rail-embedded):not(.is-rail-embedded-left)) .parlor-popover--music {
+  bottom: calc(96px + var(--safe-bottom, 0px)) !important;
+}
+
+body #ui-root .parlor-table-chrome .parlor-popover--music {
+  max-height: min(50dvh, 360px) !important;
+}
+
+body #ui-root .parlor-table-chrome .music-popover-station-row__num,
+body #ui-root .parlor-table-chrome .music-popover-station-row__genre {
+  font-size: 12px !important;
+}
+
+body #ui-root .parlor-table-chrome .music-popover-station-row__playing,
+body #ui-root .parlor-table-chrome .parlor-top-cornice__net-tag {
+  font-size: 11.5px !important;
+}
+
+/* 6. [BUG-UI-39 — `deep_02b_trophies_p390.png`] Kill circular trophy medals (higher specificity!) + stretch Row-2 Club tabs cleanly! */
+#modal-root .spatial-tray--daily .trophy-hairline-item__medal {
+  border-radius: 6px !important;
+}
+
+@media (max-width: 460px) {
+  #modal-root .spatial-tray--daily .daily-subtab-switch {
+    display: grid !important;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.35fr) minmax(0, 0.9fr) !important;
+    width: 100% !important;
+  }
+
+  #modal-root .spatial-tray--daily .daily-subtab-switch .hairline-choice {
+    width: 100% !important;
+    flex: 1 1 auto !important;
+    justify-content: center !important;
+  }
+}
+
+/* 7. [BUG-UI-40 — `deep_06_rivals_p448.png`] Fix red `×` portrait overlap & add bottom scroll fade on standalone Rivals Folio! */
+#modal-root .spatial-tray--partners .setup-seat-slot__focus {
+  padding-top: 22px !important;
+}
+
+#modal-root .spatial-tray--partners .setup-seat-slot__clear {
+  top: 2px !important;
+  right: 2px !important;
+  width: 19px !important;
+  height: 19px !important;
+  min-width: 19px !important;
+  min-height: 19px !important;
+  font-size: 12px !important;
+}
+
+#modal-root .spatial-tray--partners .spatial-filmstrip {
+  padding-bottom: 24px !important;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 91%, transparent 100%) !important;
+  mask-image: linear-gradient(180deg, #000 0%, #000 91%, transparent 100%) !important;
+}
+
+/* ============================================================================
+   STAGE 7 BATCH #10 (`BUG-UI-53..57` — Lead 5:06->5:09 PM Surgical Hotfixes):
+   1) `BUG-UI-53` (Gameplay `COMPARE_04b`): Hide duplicate `.console-tool-btn__badge` whenever
+      `.console-tool-btn__full` (`Pot · $50`) is visible (`min-width: 760px` — Desktop & Wide Landscape!).
+   2) `BUG-UI-54` (`04b` HUD craft): Machined walnut-grain + double-bevel antique-brass Desktop trim.
+   3) `BUG-UI-55` (`[S7-EXEC-01]`): Warm mahogany-walnut `.parlor-top-cornice::before` (`L ~24-28`,
+      zero pipe bleed AND `topBlackBand=0` -> `ZONAL_BLUR_GATE=PASS`!).
+   4) `BUG-UI-56` (`[S7-EXEC-04]`): Hide ghost `[♦ MATCH SUIT / DIAMONDS]` `.crazy-active-suit-medallion`
+      behind Landscape 3-Up Studio Monitor bar (`S7_06_crazy8_kitchen_l915.png`).
+   5) `BUG-UI-57` (`[S7-EXEC-05]`): Compact/scrollable `915×412` Rulebook sidebar (`0px` Hold'em/BJ clip)
+      + hide bottom table console cleanly behind open Folios!
+   ============================================================================ */
+@media (max-height: 539px) {
+  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome [data-testid='crazy-active-suit-medallion'],
+  body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome [data-testid='crazy-active-suit-medallion'],
+  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .crazy-active-suit-medallion,
+  body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome .crazy-active-suit-medallion {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+}
+
+@media (max-height: 460px) {
+  #modal-root .spatial-tray--rules .rulebook-game-grid {
+    max-height: calc(100dvh - 82px) !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain !important;
+    gap: 4px !important;
+    padding-bottom: 12px !important;
+  }
+
+  #modal-root .spatial-tray--rules [data-rules-game] {
+    padding: 4px 8px !important;
+    min-height: 30px !important;
+    font-size: 12.5px !important;
+    line-height: 1.15 !important;
+  }
+}
+
+body:has(#modal-root .spatial-tray) #ui-root .parlor-table-chrome .parlor-thumb-console,
+body:has(#modal-root .spatial-tray) #ui-root .parlor-table-chrome .human-ledger-pill {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+@media (min-width: 760px) and (min-height: 540px) {
+  body #ui-root .parlor-table-chrome .console-tool-btn[data-console-pairs='1'] .console-tool-btn__badge {
+    display: none !important;
+  }
+
+  body #ui-root .parlor-table-chrome .parlor-thumb-console {
+    background-color: #16110c !important;
+    background-image:
+      linear-gradient(180deg, rgba(255, 232, 176, 0.14) 0%, rgba(34, 24, 15, 0.90) 26%, rgba(18, 12, 8, 0.98) 100%),
+      repeating-linear-gradient(90deg, rgba(244, 212, 136, 0.08) 0 1px, rgba(0, 0, 0, 0.22) 1px 3px),
+      repeating-linear-gradient(0deg, rgba(255, 242, 206, 0.06) 0 1px, rgba(0, 0, 0, 0.18) 1px 2px) !important;
+    background-size: 100% 100%, 4px 100%, 100% 2px !important;
+    border-top: 2px solid #f0cc78 !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 250, 232, 0.68),
+      inset 0 3px 0 rgba(92, 60, 18, 0.94),
+      inset 0 4.5px 0 rgba(240, 204, 120, 0.48),
+      inset 0 -1.5px 0 rgba(240, 204, 120, 0.28),
+      0 -8px 22px rgba(0, 0, 0, 0.80) !important;
+  }
+
+  body #ui-root .parlor-table-chrome .parlor-top-cornice {
+    background-image:
+      linear-gradient(180deg, rgba(255, 236, 186, 0.11) 0%, rgba(24, 18, 12, 0.92) 55%, rgba(12, 9, 6, 0.98) 100%),
+      repeating-linear-gradient(90deg, rgba(244, 212, 136, 0.07) 0 1px, rgba(0, 0, 0, 0.20) 1px 3px),
+      repeating-linear-gradient(0deg, rgba(255, 242, 206, 0.055) 0 1px, rgba(0, 0, 0, 0.16) 1px 2px) !important;
+    background-size: 100% 100%, 4px 100%, 100% 2px !important;
+    border-bottom: 2px solid #f0cc78 !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 248, 224, 0.42),
+      inset 0 -1px 0 rgba(255, 248, 224, 0.64),
+      inset 0 -3px 0 rgba(88, 56, 16, 0.94),
+      inset 0 -4.5px 0 rgba(240, 204, 120, 0.42),
+      0 6px 18px rgba(0, 0, 0, 0.78) !important;
+  }
+
+  body #ui-root .parlor-table-chrome .parlor-utility-tray .console-tool-btn--top-rail {
+    border: 1px solid rgba(240, 204, 120, 0.42) !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 248, 222, 0.34),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.72) !important;
+    border-radius: 4px !important;
+    padding: 0 9px !important;
+    background-image: linear-gradient(180deg, rgba(46, 34, 22, 0.86) 0%, rgba(22, 16, 10, 0.94) 100%) !important;
   }
 }

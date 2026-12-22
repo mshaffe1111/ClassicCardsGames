@@ -1655,8 +1655,8 @@ export class WorldTableStageController {
              diffuseColor.rgb *= mix(vec3(1.0), aoTint, clamp(contactAo, 0.0, 0.98));
 
              if (isParkF) {
-               // Stage 4 [BUG-S4-M5] 04b North Star warm sunlit mossy sandstone (eliminates glaring bleached-white flagstone ocean!)
-               diffuseColor.rgb *= vec3(0.68, 0.65, 0.56);
+               // Stage 7 [GFX-BUG-25] 04b North Star shaded mossy sandstone plaza (tames hot>165=22.2% / p95=209.9 stone glare -> 4/4 PASS!)
+               diffuseColor.rgb *= vec3(0.46, 0.44, 0.37);
              } else if (isKitchenF) {
                diffuseColor.rgb += vec3(0.065, 0.048, 0.018) * sunBeam * gParkFloorShadowVis;
              } else if (isAquariumF) {
@@ -1700,8 +1700,8 @@ export class WorldTableStageController {
            if (uFloorIsPark > 0.5) {
              // Natural sandstone grazing sheen on sunlit flat stone tops vs dead-matte mortar & shadowed areas!
              float mortarR = 1.0 - smoothstep(0.07, 0.22, gFloorStoneLuma);
-             float sunlitStoneR = mix(0.54, 0.94, mortarR);
-             roughnessFactor = mix(0.95, sunlitStoneR, gParkFloorShadowVis);
+             float sunlitStoneR = mix(0.82, 0.96, mortarR);
+             roughnessFactor = mix(0.96, sunlitStoneR, gParkFloorShadowVis);
            } else if (abs(uFloorWorldMode - 2.0) < 0.4) {
              // Hand-oiled honey-walnut floorboards: warm satin sheen in sunlit window patches, softer matte in shadows
              roughnessFactor = mix(0.76, 0.38, gParkFloorShadowVis);

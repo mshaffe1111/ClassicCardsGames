@@ -577,10 +577,13 @@ export class DiegeticLobbyStage {
   public setVisible(visible: boolean): void {
     this.root.visible = visible;
     this.tuckBoxGroup.visible = visible;
+    this.tuckBoxMesh.visible = visible;
     if (!visible) {
       this.dealBurstActive = false;
       this.dealCardsMesh.visible = false;
       this.tuckBoxBounceActive = false;
+      this.resetTuckBoxRestPose();
+    } else if (!this.tuckBoxBounceActive) {
       this.resetTuckBoxRestPose();
     }
   }

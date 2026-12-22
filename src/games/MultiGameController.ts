@@ -1414,6 +1414,10 @@ export class MultiGameController {
     this.lastChipTransferEvents = [];
     this.lastStreetDealEvent = null;
     this.lastBlackjackShoeDealCount = 0;
+    // Stage 7 [BUG-S7-WAR-02]: Any new interactive tap or turn immediately dismisses the prior beat's
+    // center tableEventPop (e.g. "WAR ON KINGS!") so it never buries War Burn 1/3 -> 3/3 cards!
+    this.activeTableEventPop = null;
+    this.activeTableEventPopExpiresAtMs = 0;
     if (this.handBroadcastHistory.length === 0 && !this.isRoundOrMatchOver()) {
       const canSyncInitial =
         (this.heartsState &&
@@ -1444,6 +1448,7 @@ export class MultiGameController {
 
     this.config = {
       ...rawConfig,
+      targetMode: rawConfig.targetMode ?? 'standard',
       playerCount: validCount,
       opponents,
     };
@@ -8377,7 +8382,10 @@ export class MultiGameController {
       warSpoilsReveal: this.activeWarSpoilsReveal,
       goFishHandoverBeat: suppressEndedGoFishTransient ? null : this.activeGoFishHandoverBeat,
       highlightCardIds: this.activeActionStatement?.highlightCardIds,
+      // Stage 7 [BUG-S7-30]: Never double-stack a center `tableEventPop` (e.g. `DEALER BUSTS!`)
+      // on top of cards + the settled `handOutcome` Result Stage banner!
       tableEventPop:
+        !this.isRoundOrMatchOver() &&
         !suppressEndedGoFishTransient &&
         this.activeTableEventPop &&
         Date.now() < this.activeTableEventPopExpiresAtMs
@@ -10030,7 +10038,7 @@ export class MultiGameController {
   }
 
   public undo(): boolean {
-    if (this.isRoundOrMatchOver()) return false;
+    if (!this.canUndo()) return false;
     this.clearHint();
     this.clearRejection();
     this.activeCompletedTrickHold = undefined;
@@ -10039,6 +10047,9 @@ export class MultiGameController {
     this.oldMaidProwl = null;
     this.pendingOldMaidCpuPick = null;
     this.pendingGoFishCpuAsk = null;
+    this.lastGoFishActiveAskBeat = null;
+    this.lastGoFishActiveAskBeatExpiresAtMs = 0;
+    this.lastGoFishAskSummary = undefined;
     this.activeActionStatement = null;
     this.activeTableEventPop = null;
     this.activeTableEventPopExpiresAtMs = 0;
@@ -10192,6 +10203,13 @@ export class MultiGameController {
           this.oldMaidState.config.seed,
           (0x4f4d554e ^ Math.imul(this.oldMaidState.undosUsed, 0x9e3779b9)) >>> 0,
         );
+      }
+      // Stage 7 [BUG-S7-12]: Rebuild departedSeatIds from restored Old Maid hands so an undone safe-out rival re-enters cleanly!
+      this.departedSeatIds.clear();
+      for (const p of this.oldMaidState.players) {
+        if (!p.isHuman && p.hand.length === 0) {
+          this.departedSeatIds.add(p.id);
+        }
       }
       this.restoreCustomOrderAfterUndo();
       return true;
@@ -10880,19 +10898,14 @@ export class MultiGameController {
               reason: 'Your chip stack is below the table minimum — rebuy fresh chips to deal.',
             };
       } else if (st.phase === 'insurance_offer') {
-        const isEvenMoneyOffer = Boolean(st.humanHands[0]?.isNaturalBlackjack);
-        const isSixToFive = st.config.payoutRatio === '6:5';
+        const insLegal = getBlackjackLegalActions(st, 'human');
+        // Stage 7 [BUG-S7-06]: Gate Even Money strictly on `canTakeEvenMoney` (disabled on 6:5 tables where only Insurance is legal!)
+        const isEvenMoneyOffer = insLegal.canTakeEvenMoney;
         structured = {
           title: 'Blackjack Coach • Vegas Basic Strategy',
-          recommendedLabel: isEvenMoneyOffer
-            ? isSixToFive
-              ? 'Take Even Money (1:1)'
-              : 'Decline Even Money'
-            : 'Decline Insurance',
+          recommendedLabel: isEvenMoneyOffer ? 'Decline Even Money' : 'Decline Insurance',
           reason: isEvenMoneyOffer
-            ? isSixToFive
-              ? 'On a 6:5 table, taking Even Money (1.00×) beats risking a push for 6:5 (~0.83× EV).'
-              : 'Basic Strategy declines Even Money on a 3:2 table — 3:2 pays higher long-term value (~1.04×) than 1:1.'
+            ? 'Basic Strategy declines Even Money on a 3:2 table — 3:2 pays higher long-term value (~1.04×) than 1:1.'
             : 'Basic Strategy always declines Insurance — the side bet carries a ~7.4% house edge.',
         };
       } else if (st.phase === 'player_turn') {
@@ -10945,7 +10958,7 @@ export class MultiGameController {
           reason:
             st.phase === 'hand_over'
               ? 'Hand settled — start the next hand when ready.'
-              : 'Wait for the tablemates and dealer to finish acting.',
+              : 'Wait for the tablemates and dealer to finish.',
         };
       }
       this.activeHintCaption = structured.reason;
@@ -11086,7 +11099,23 @@ export class MultiGameController {
       this.goFishHookArmed = false;
       this.goFishStrictUndoLocked = false;
       this.goFishSelectedRank = undefined;
-      this.goFishSession.startNextHand();
+      const prevGf = this.goFishSession.getState();
+      if (prevGf.phase === 'match_over') {
+        // Stage 7 [BUG-S7-11]: Handle Go Fish `match_over` cleanly by booting a fresh rematch instead of throwing!
+        const nextSeed =
+          prevGf.config.seed !== undefined
+            ? ((prevGf.config.seed ^ prevGf.seedState ^ 0x474f4649) >>> 0)
+            : undefined;
+        this.goFishSession = new GoFishSession(
+          {
+            ...prevGf.config,
+            seed: nextSeed,
+          },
+          this.playerName,
+        );
+      } else {
+        this.goFishSession.startNextHand();
+      }
       this.syncGoFishSelections();
     } else if (this.warState) {
       this.clearWarUndoStack();
@@ -11176,15 +11205,28 @@ export class MultiGameController {
             st.config.seed !== undefined
               ? ((st.config.seed ^ st.seedState ^ 0x504f4b53) >>> 0)
               : undefined;
+          const resetSb = pokerVariant === 'turbo_blinds' ? 15 : st.config.smallBlind;
+          const resetBb = pokerVariant === 'turbo_blinds' ? 30 : st.config.bigBlind;
+          const resetAnte =
+            pokerVariant === 'turbo_blinds'
+              ? this.config.houseRules?.pokerAntes === false
+                ? 0
+                : 5
+              : st.config.ante;
           this.sessionPokerBlindLevel = 1;
+          if (pokerVariant === 'turbo_blinds') {
+            this.sessionPokerStakeTierLabel = 'Turbo Sit-and-Go · Lv 1';
+          }
+          this.departedSeatIds.clear();
+          this.pokerEliminatedBeforeCurrentHand.clear();
           this.pokerState = createInitialPokerState(
             {
               playerCount: st.config.playerCount,
               opponents: st.config.opponents,
               difficulty: st.config.difficulty,
-              smallBlind: st.config.smallBlind,
-              bigBlind: st.config.bigBlind,
-              ante: st.config.ante,
+              smallBlind: resetSb,
+              bigBlind: resetBb,
+              ante: resetAnte,
               startingStack: st.config.startingStack,
               pacePreset: this.broadcastPacePreset,
               autoRunout: false,
@@ -11511,8 +11553,10 @@ export class MultiGameController {
       const minMeld = st.config.rulePreset === 'club' ? 3 : 4;
       const heldOfRank = human.hand.filter((c) => c.rank === rankNum).length;
       const capable = this.goFishSession.getCapableRanksForHuman();
+      const anyRivalHasCards = st.players.some((p) => !p.isHuman && p.hand.length > 0);
       if (capable.includes(rankNum)) {
-        if (this.goFishSelectedRank === rankNum) {
+        // Stage 7 [BUG-S7-15]: When all rivals hold 0 cards (Club Trios 13-meld endgame), 1-tap caps immediately!
+        if (this.goFishSelectedRank === rankNum || !anyRivalHasCards) {
           return this.handleTableStackClick(`cap:${rankNum}`);
         }
         this.goFishSelectedRank = rankNum;
@@ -16923,6 +16967,8 @@ export class MultiGameController {
     const amount = Math.max(st.config.bigBlind * 5, rawAmt);
     const next = structuredClone(st);
     next.seats[0].stack += amount;
+    // Stage 7 [BUG-S7-04]: Preserve true pre-rebuy hand net delta (`stack - startingHandStack`) on Result Stage!
+    next.seats[0].startingHandStack += amount;
     next.seats[0].eliminated = false;
     next.tableTotalChips += amount;
     const aliveCount = next.seats.filter((s) => s.stack > 0).length;
@@ -16932,6 +16978,7 @@ export class MultiGameController {
     next.headline = `Rebought ${formatChipUsd(amount)}`;
     next.detail = `Stack: ${formatChipUsd(next.seats[0].stack)} — deal next hand!`;
     this.pokerState = next;
+    this.activeActionStatement = null;
     this.clearRejection();
     return {
       audioEvents: ['chip_stack_push'],
@@ -17447,6 +17494,8 @@ export class MultiGameController {
     }
 
     this.pokerState = cur;
+    // Stage 7 [BUG-S7-26]: Clear stale folded Hero statement ("YOU FOLD") so Showdown reads cleanly!
+    this.activeActionStatement = null;
     const { chipTransfers, streetDeal } = this.buildPokerStepDiffEvents(startState, cur);
     const audioEvents: AudioEventId[] = ['card_slide'];
     this.syncPokerPostHandEffects(startState, cur, audioEvents);
@@ -17895,10 +17944,18 @@ export class MultiGameController {
     }
 
     const wasRoundOver = this.isRoundOrMatchOver();
+    // Stage 7 [BUG-S7-24]: Always clamp effective wager cleanly to `[minBet, min(maxBet, floor(bankroll))]`
+    // so a bankroll dip below stale `pendingBetChips` can NEVER reject or soft-lock Deal!
+    const maxDealAllowed = Math.min(pre.config.maxBet, Math.floor(pre.humanBankrollChips));
+    const rawRequestedBet = betChips !== undefined ? Math.floor(betChips) : Math.floor(pre.pendingBetChips);
+    const effectiveDealBet = Math.max(
+      pre.config.minBet,
+      Math.min(maxDealAllowed, Number.isFinite(rawRequestedBet) ? rawRequestedBet : pre.config.defaultBet),
+    );
     try {
       const next = applyBlackjackAction(pre, {
         type: 'DEAL_HAND',
-        ...(betChips !== undefined ? { betChips: Math.floor(betChips) } : {}),
+        betChips: effectiveDealBet,
         tablemateBets,
       });
       this.sessionBlackjackLastBetChips =
@@ -18265,7 +18322,12 @@ export class MultiGameController {
           actorName: 'You',
           actionKind: bjHumanActionKind,
           totalLabel: actedEval ? String(actedEval.total) : undefined,
-          card: actedHumanHand?.cards[actedHumanHand.cards.length - 1],
+          card:
+            bjHumanActionKind === 'HIT' ||
+            bjHumanActionKind === 'DOUBLE' ||
+            bjHumanActionKind === 'BUST'
+              ? actedHumanHand?.cards[actedHumanHand.cards.length - 1]
+              : undefined,
           splitHandNumber: prev.activeSplitIndex + 1,
           splitTotalHands: next.humanHands.length,
         }),
@@ -20006,8 +20068,12 @@ export class MultiGameController {
           : this.crazyState.config.mode === 'countdown_club' && playedCard?.rank === 11
             ? 'JACK_REVERSE'
             : undefined;
+      // Stage 7 [BUG-S7-02]: Suppress ONLY routine 1-card face-down draws (`drawnCards.length === 1`).
+      // When stock is empty (`drawnCards.length === 0`), CPU passed — emit explicit `PASSES` statement!
       const isRoutineC8SingleDraw =
-        act.type === 'DRAW' && drawnCards.length <= 1 && !c8CpuSpecialRule;
+        act.type === 'DRAW' && drawnCards.length === 1 && !c8CpuSpecialRule;
+      const isEmptyStockAutoPass =
+        act.type === 'DRAW' && drawnCards.length === 0 && !c8CpuSpecialRule;
       const c8CpuStmt = isRoutineC8SingleDraw
         ? (this.activeActionStatement = null)
         : this.setActionStatement(
@@ -20020,13 +20086,13 @@ export class MultiGameController {
               targetName: nextSeatIsOther && nextSeat ? nextSeat.name : undefined,
               card: playedCard,
               declaredWildSuit: playedCard?.rank === 8 ? this.crazyState.activeSuit : undefined,
-              drewCardsCount: act.type === 'DRAW' ? Math.max(1, drawnCards.length) : undefined,
+              drewCardsCount: act.type === 'DRAW' && drawnCards.length > 0 ? drawnCards.length : undefined,
               drawPenaltyStacked:
                 playedCard?.rank === 2 && this.crazyState.pendingDrawCount > 0
                   ? this.crazyState.pendingDrawCount
                   : undefined,
               cardsLeft: afterActor.hand.length,
-              passedAfterDraw: act.type === 'PASS_AFTER_DRAW',
+              passedAfterDraw: act.type === 'PASS_AFTER_DRAW' || isEmptyStockAutoPass,
               specialRule: c8CpuSpecialRule,
             }),
           );
@@ -21872,6 +21938,13 @@ export class MultiGameController {
         this.syncBlackjackPostActionEffects(settlePre, prev, settleAudio);
         this.maybeEmitEndOfHandBanterAndBeat(false);
         const finalDealerEval = evaluateBlackjackHand(prev.dealerCards, false);
+        // Stage 7 [BUG-S7-10]: When Hero won with Natural Blackjack and Dealer did not draw (total < 17),
+        // emit `REVEAL` (never illegal `DEALER STANDS · 11`)!
+        const finalDealerKind: 'BUST' | 'STAND' | 'REVEAL' = finalDealerEval.isBust
+          ? 'BUST'
+          : finalDealerEval.total < 17
+            ? 'REVEAL'
+            : 'STAND';
         const bjDealerFinalStmt = this.setActionStatement(
           buildBlackjackActionStatement({
             seq: this.nextActionStatementSeq(),
@@ -21879,8 +21952,9 @@ export class MultiGameController {
             actorName: 'Dealer',
             actorMascotId: this.blackjackResolvedDealerMascotId,
             isDealer: true,
-            actionKind: finalDealerEval.isBust ? 'BUST' : 'STAND',
+            actionKind: finalDealerKind,
             totalLabel: String(finalDealerEval.total),
+            ...(finalDealerKind === 'REVEAL' && prev.dealerCards[1] ? { card: prev.dealerCards[1] } : {}),
           }),
         );
         return {
@@ -22090,7 +22164,12 @@ export class MultiGameController {
                           ? 'HIT'
                           : 'STAND',
                 totalLabel: tmEval ? String(tmEval.total) : undefined,
-                card: tmActiveHand?.cards[tmActiveHand.cards.length - 1],
+                card:
+                  actingTmBusted ||
+                  decision.action.type === 'HIT' ||
+                  decision.action.type === 'DOUBLE'
+                    ? tmActiveHand?.cards[tmActiveHand.cards.length - 1]
+                    : undefined,
                 ...(tmTotalHands > 1 && decision.action.type !== 'SPLIT'
                   ? { splitHandNumber: tmHandIdx + 1, splitTotalHands: tmTotalHands }
                   : {}),
@@ -22845,15 +22924,22 @@ export class MultiGameController {
               : s.streetBet > 0
                 ? `Bet ${formatChipUsd(s.streetBet)}`
                 : roleTags.join('/') || formatChipUsd(s.stack);
+        // Stage 7 [BUG-S7-35]: Display authentic WSOP total street bet on RAISE / ALL-IN (e.g. `Raise $300`,
+        // matching `Call $200` when Hero has `$100` in — NEVER the `$250` BB delta!).
+        const lastDisplayAmt = s.lastAction
+          ? s.lastAction.kind === 'raise' || s.lastAction.kind === 'all_in'
+            ? (s.lastAction.raiseToChips ?? (s.streetBet > 0 ? s.streetBet : s.lastAction.amountChips))
+            : s.lastAction.amountChips
+          : undefined;
         const lastActionShort = s.lastAction
           ? s.lastAction.kind === 'fold'
             ? 'Folded'
             : s.lastAction.kind === 'check'
               ? 'Checked'
               : s.lastAction.kind === 'all_in'
-                ? `All-In ${formatChipUsd(s.lastAction.amountChips ?? s.streetBet)}`
-                : s.lastAction.amountChips
-                  ? `${capitalizeWord(s.lastAction.kind)} ${formatChipUsd(s.lastAction.amountChips)}`
+                ? `All-In ${formatChipUsd(lastDisplayAmt ?? s.streetBet)}`
+                : lastDisplayAmt
+                  ? `${capitalizeWord(s.lastAction.kind)} ${formatChipUsd(lastDisplayAmt)}`
                   : capitalizeWord(s.lastAction.kind)
           : undefined;
         return {
@@ -23315,7 +23401,14 @@ export class MultiGameController {
           : s.lastAction
             ? mapPokerActionTag(s.lastAction.kind)
             : undefined;
-      const lastActionAmount = isHandOver ? undefined : s.lastAction?.amountChips;
+      // Stage 7 [BUG-S7-35]: Use WSOP total `raiseToChips` for RAISE / ALL-IN badges so monitor & HUD reconcile 1:1!
+      const lastActionDisplayAmount =
+        !isHandOver && s.lastAction
+          ? s.lastAction.kind === 'raise' || s.lastAction.kind === 'all_in'
+            ? (s.lastAction.raiseToChips ?? (s.streetBet > 0 ? s.streetBet : s.lastAction.amountChips))
+            : s.lastAction.amountChips
+          : undefined;
+      const lastActionAmount = lastActionDisplayAmount;
       const caughtBluffCount = this.sessionPokerCaughtBluffsBySeat.get(s.id) ?? 0;
       const chipSplashStyle = this.pokerSeatChipSplashStyle.get(s.id);
       const tailThumpAudio = this.pokerSeatTailThump.has(s.id);
@@ -23380,9 +23473,9 @@ export class MultiGameController {
               : s.lastAction.kind === 'check'
                 ? 'CHECK'
                 : s.lastAction.kind === 'all_in'
-                  ? `ALL-IN ${formatChipUsd(s.lastAction.amountChips ?? s.streetBet)}`
-                  : s.lastAction.amountChips
-                    ? `${s.lastAction.kind.toUpperCase()} ${formatChipUsd(s.lastAction.amountChips)}`
+                  ? `ALL-IN ${formatChipUsd(lastActionDisplayAmount ?? s.streetBet)}`
+                  : lastActionDisplayAmount
+                    ? `${s.lastAction.kind.toUpperCase()} ${formatChipUsd(lastActionDisplayAmount)}`
                     : s.lastAction.kind.toUpperCase()
             : undefined,
         ...(lastActionTag ? { lastActionTag } : {}),
@@ -23888,9 +23981,13 @@ export class MultiGameController {
     });
 
     const canAffordMin = Math.floor(st.humanBankrollChips) >= st.config.minBet;
+    const maxPlayableBet = Math.min(st.config.maxBet, Math.floor(st.humanBankrollChips));
+    const clampedPendingBet = canAffordMin
+      ? Math.max(st.config.minBet, Math.min(maxPlayableBet, Math.floor(st.pendingBetChips || st.config.defaultBet)))
+      : 0;
     const currentBet =
       st.phase === 'betting'
-        ? st.pendingBetChips
+        ? clampedPendingBet
         : playerHandTotals.reduce((acc, h) => acc + h.betChips, 0);
     const activeHumanHand = st.humanHands[st.activeSplitIndex];
     const isHighRiskHit = Boolean(
@@ -23994,7 +24091,7 @@ export class MultiGameController {
       minBet: st.config.minBet,
       maxBet: Math.min(st.config.maxBet, Math.floor(st.humanBankrollChips)),
       canPlaceBet: !pendingDouble && st.phase === 'betting' && canAffordMin,
-      canDeal: !pendingDouble && st.phase === 'betting' && canAffordMin && st.pendingBetChips >= st.config.minBet,
+      canDeal: !pendingDouble && st.phase === 'betting' && canAffordMin && clampedPendingBet >= st.config.minBet,
       canHit: !pendingDouble && st.phase === 'player_turn' && legal.canHit,
       canStand: !pendingDouble && st.phase === 'player_turn' && legal.canStand,
       canDouble: !pendingDouble && st.phase === 'player_turn' && legal.canDouble,
@@ -24797,8 +24894,8 @@ export class MultiGameController {
         ? 3000
         : 2650
       : isRoyalSkirmishClash
-        ? 1200
-        : 1150;
+        ? 1900
+        : 1750;
     const warVisualState: WarVisualState = {
       warStakesLaidCount: st.warStakesLaidCount,
       warRequiredBurnCount: st.warRequiredBurnCount,
@@ -26573,13 +26670,18 @@ export class MultiGameController {
         st.phase === 'hand_over'
           ? [...st.history].reverse().find((e) => e.kind === 'hand_win')
           : undefined;
-      const handWinnerPlayer = lastHandWinEv
-        ? st.players.find((p) => p.id === lastHandWinEv.actorId)
-        : undefined;
+      // Stage 7 [BUG-S7-34]: `finishBlockedHand` pushes a 0-pt `kind: 'hand_win'` event on Deadlock Ties —
+      // align `getPostHandSummary` 1:1 with `buildUniversalHandOutcome` so ties report `winnerId: 'draw'` & `isWinner: false`!
       const isDeadlockTie =
         st.phase === 'hand_over' &&
-        !lastHandWinEv &&
-        !st.players.some((p) => p.hand.length === 0);
+        !st.players.some((p) => p.hand.length === 0) &&
+        (!lastHandWinEv ||
+          ((lastHandWinEv.count ?? 0) === 0 &&
+            /Draw \(0 pts\)|Blocked — Draw/i.test(lastHandWinEv.message)));
+      const handWinnerPlayer =
+        !isDeadlockTie && lastHandWinEv
+          ? st.players.find((p) => p.id === lastHandWinEv.actorId)
+          : undefined;
       const resolvedWinner = handWinnerPlayer ?? sorted[0];
       return {
         gameId: 'crazy_eights',
@@ -26599,10 +26701,12 @@ export class MultiGameController {
           score: p.score,
           deltaText: pluralUnit(p.handsWon, 'hand'),
           detail: `${pluralUnit(p.hand.length, 'card')} left`,
-          isWinner: handWinnerPlayer
-            ? p.id === handWinnerPlayer.id
-            : p.score === sorted[0].score &&
-              (isHandComplete || sorted[0].score > sorted[sorted.length - 1].score),
+          isWinner: isDeadlockTie
+            ? false
+            : handWinnerPlayer
+              ? p.id === handWinnerPlayer.id
+              : p.score === sorted[0].score &&
+                (isHandComplete || sorted[0].score > sorted[sorted.length - 1].score),
         })),
         highlights: [
           { label: 'Active Variant', value: st.config.mode === 'countdown_club' ? 'Action Club' : 'Classic' },
@@ -27064,17 +27168,31 @@ export class MultiGameController {
         const isPurePush = allHandsPush || (st.humanHands.length === 1 && st.humanHands[0].outcome === 'push');
         const isInsuranceBreakEven =
           !isPurePush && st.humanHands.length === 1 && st.humanInsuranceNetPayoutChips > 0;
+        // Stage 7 [BUG-S7-25]: Single unsplit hand win/loss offset by 21+3 side bet MUST NOT claim "SPLIT EVEN"!
+        const isSideBetBreakEven =
+          !isPurePush && !isInsuranceBreakEven && st.humanHands.length === 1 && Boolean(sideBet && sideBetNet !== 0);
         heroOutcome = 'push';
         winnerId = null;
-        winnerName = isPurePush ? 'Push' : isInsuranceBreakEven ? 'Insurance Saved' : 'Split Even';
+        winnerName = isPurePush
+          ? 'Push'
+          : isInsuranceBreakEven
+            ? 'Insurance Saved'
+            : isSideBetBreakEven
+              ? 'Even Hand'
+              : 'Split Even';
         heroDeltaLabel = isPurePush ? 'PUSH' : 'EVEN';
         headline = isPurePush
           ? 'PUSH — BET RETURNED'
           : isInsuranceBreakEven
             ? 'INSURANCE SAVED — $0 NET'
-            : 'SPLIT EVEN — $0 NET';
+            : isSideBetBreakEven
+              ? 'EVEN HAND — $0 NET'
+              : 'SPLIT EVEN — $0 NET';
         winningCards = winningSplitHand ? winningSplitHand.cards.map((c) => ({ ...c })) : [];
       } else {
+        const singleMainWon =
+          st.humanHands.length === 1 &&
+          (primaryHand?.outcome === 'win' || primaryHand?.outcome === 'blackjack');
         heroOutcome = 'loss';
         winnerId = 'dealer';
         winnerName = resolvedDealerMascot
@@ -27085,7 +27203,11 @@ export class MultiGameController {
           ? `BUST ${formatSignedChipUsd(net)}`
           : allHandsSurrender
             ? `SURRENDERED ${formatSignedChipUsd(net)}`
-            : `DEALER WINS ${formatSignedChipUsd(net)}`;
+            : allHandsPush && (st.humanInsuranceNetPayoutChips < 0 || sideBetNet < 0)
+              ? `PUSH · NET ${formatSignedChipUsd(net)}`
+              : singleMainWon && sideBetNet < 0
+                ? `MAIN WON · NET ${formatSignedChipUsd(net)}`
+                : `DEALER WINS ${formatSignedChipUsd(net)}`;
         winningCards =
           st.dealerHoleRevealed && st.dealerCards.length > 0
             ? st.dealerCards.map((c) => ({ ...c }))
@@ -27109,12 +27231,27 @@ export class MultiGameController {
         reasonLine = `${splitSummary} vs ${dealerDesc}`;
       } else if (primaryHand) {
         const primaryMainWon = primaryHand.outcome === 'win' || primaryHand.outcome === 'blackjack';
+        const primaryMainPushed = primaryHand.outcome === 'push';
         if (hasNaturalBj) {
           reasonLine = `Natural Blackjack (${st.config.payoutRatio}) beats ${dealerDesc}`;
         } else if (net > 0 && sideBet && sideBetNet > 0 && !primaryMainWon) {
           reasonLine = `21+3 ${sideBet.label} (+${formatChipUsd(sideBetNet)}) covered main hand vs ${dealerDesc}`;
-        } else if (net === 0 && st.humanInsuranceNetPayoutChips > 0 && primaryHand.outcome !== 'push') {
+        } else if (net === 0 && st.humanInsuranceNetPayoutChips > 0 && !primaryMainPushed) {
           reasonLine = `${dealerDesc} — Insurance paid 2:1 ($0 net)`;
+        } else if (net === 0 && sideBet && sideBetNet !== 0 && !primaryMainPushed) {
+          reasonLine = primaryMainWon
+            ? `Your ${primaryHand.total} beat ${dealerDesc} · 21+3 missed (${formatSignedChipUsd(sideBetNet)})`
+            : `21+3 ${sideBet.label} (+${formatChipUsd(sideBetNet)}) offset ${dealerDesc}`;
+        } else if (net < 0 && primaryMainPushed) {
+          const lossSource =
+            st.humanInsuranceNetPayoutChips < 0 && sideBetNet < 0
+              ? 'Insurance & 21+3 missed'
+              : st.humanInsuranceNetPayoutChips < 0
+                ? 'Insurance missed'
+                : '21+3 missed';
+          reasonLine = `Push on ${primaryHand.total} vs ${dealerDesc} · ${lossSource} (${formatSignedChipUsd(net)})`;
+        } else if (net < 0 && primaryMainWon) {
+          reasonLine = `Your ${primaryHand.total} beat ${dealerDesc} · 21+3 missed (${formatSignedChipUsd(sideBetNet)})`;
         } else if (allHandsBust) {
           reasonLine = `Your hand busted (${primaryHand.total}) against ${dealerDesc}`;
         } else if (allHandsSurrender) {
@@ -27168,7 +27305,11 @@ export class MultiGameController {
 
       const showdownRankTag =
         (xray?.showdownRankings.length ?? 0) > 0 && reveal?.winningHandLabel
-          ? ` · ${reveal.winningHandLabel.replace(/\s*\([^)]*\)/g, '').trim().toUpperCase()}`
+          ? ` · ${reveal.winningHandLabel
+              .replace(/\s*\([^)]*\)/g, '')
+              .trim()
+              .toUpperCase()
+              .replace(/\b(\d+)S\b/g, '$1s')}`
           : '';
       if (isMatchOver) {
         heroOutcome = humanWon || (human && human.stack > 0 && st.seats.filter((s) => s.stack > 0).length === 1) ? 'win' : 'loss';
@@ -27235,7 +27376,7 @@ export class MultiGameController {
       if (hTotal === cTotal) {
         heroOutcome = 'push';
         headline = 'DRAW — TIED DECKS';
-        reasonLine = `Dead even at ${hTotal} cards each after ${st.roundNumber} rounds`;
+        reasonLine = `Dead even at ${hTotal} cards each after ${pluralUnit(st.roundNumber, 'round')}`;
       } else if (winnerId === 'human') {
         heroOutcome = 'win';
         headline = isMatchOver ? 'YOU WIN THE WAR!' : `YOU WIN (${hTotal}–${cTotal})`;
@@ -27299,15 +27440,34 @@ export class MultiGameController {
       const loser = st.players.find((p) => p.id === st.oldMaidLoserId);
       const humanLost = loser?.id === 'human';
       const maidCard = loser?.hand.find((c) => isCardUnpairableOldMaid(c, st.config.mode)) ?? loser?.hand[0];
-      heroDeltaValue = humanLost ? -1 : 1;
-      heroDeltaLabel = humanLost ? 'CAUGHT' : 'SAFE';
-      if (humanLost) {
+      const humanWonMatch = isMatchOver && summary.winnerId === 'human';
+      heroDeltaValue = isMatchOver ? (humanWonMatch ? 1 : -1) : humanLost ? -1 : 1;
+      heroDeltaLabel = isMatchOver
+        ? humanWonMatch
+          ? 'WINNER'
+          : humanLost
+            ? 'CAUGHT'
+            : 'SAFE'
+        : humanLost
+          ? 'CAUGHT'
+          : 'SAFE';
+      // Stage 7 [BUG-S7-28]: In multi-hand 3P/4P Old Maid, escaping the final hand while a rival
+      // clinches the match MUST report the match winner honestly instead of celebrating Hero as winner!
+      if (isMatchOver && !humanWonMatch) {
         heroOutcome = 'loss';
-        headline = isMatchOver ? 'CAUGHT WITH THE OLD MAID' : 'YOU DREW THE OLD MAID';
+        headline = humanLost
+          ? 'CAUGHT WITH THE OLD MAID'
+          : `${summary.winnerName.toUpperCase()} WINS OLD MAID`;
+        reasonLine = humanLost
+          ? `You were left holding ${maidCard ? formatCardBadge(maidCard) : 'the lone Queen'} — ${summary.winnerName} wins the match`
+          : `${loser?.name ?? 'A rival'} got stuck with ${maidCard ? formatCardBadge(maidCard) : 'the lone Queen'} — ${summary.winnerName} takes the match`;
+      } else if (humanLost) {
+        heroOutcome = 'loss';
+        headline = 'YOU DREW THE OLD MAID';
         reasonLine = `You were left holding ${maidCard ? formatCardBadge(maidCard) : 'the lone Queen'} at showdown`;
       } else {
         heroOutcome = 'win';
-        headline = isMatchOver ? 'YOU ESCAPED THE OLD MAID!' : 'YOU ESCAPED CLEANLY!';
+        headline = isMatchOver ? 'YOU WIN OLD MAID!' : 'YOU ESCAPED CLEANLY!';
         reasonLine = `${loser?.name ?? 'A rival'} got stuck holding ${maidCard ? formatCardBadge(maidCard) : 'the lone Queen'}`;
       }
       if (maidCard) {
@@ -28169,7 +28329,10 @@ export class MultiGameController {
     } else if (this.ginState?.showdown) {
       const sd = this.ginState.showdown;
       if (sd.outcome === 'undercut') {
-        raw = `TAPE READ: Undercut sprung (${sd.defenderLayoffs.length} layoffs flipped +25)!`;
+        raw =
+          sd.defenderLayoffs.length > 0
+            ? `TAPE READ: Undercut sprung (${sd.defenderLayoffs.length} ${sd.defenderLayoffs.length === 1 ? 'layoff' : 'layoffs'} flipped +25)!`
+            : `TAPE READ: Clean Undercut sprung (+25 bonus)!`;
       } else if (sd.outcome === 'gin' || sd.outcome === 'big_gin') {
         raw = `TAPE READ: Zero-deadwood ${sd.outcome === 'big_gin' ? 'Big Gin' : 'Gin'} locked +${sd.pointsAwarded} pts!`;
       } else if (sd.outcome === 'wall_draw') {
@@ -28189,27 +28352,36 @@ export class MultiGameController {
               ? 'human'
               : gf.players[1]?.id;
         const winBooks = gf.melds.filter((m) => m.ownerId === actualWinnerId).length;
-        const unit = gf.config.rulePreset === 'club' ? 'Sets' : 'Books';
-        raw = `TAPE READ: ${winnerName} stacked ${winBooks} ${unit} (${gf.pond.length} left in Ocean)!`;
+        const unitLabel = pluralUnit(winBooks, gf.config.rulePreset === 'club' ? 'Set' : 'Book');
+        raw =
+          heroOutcome === 'push'
+            ? `TAPE READ: Dead heat at ${unitLabel} (${gf.pond.length} left in Ocean)!`
+            : `TAPE READ: ${winnerName} stacked ${unitLabel} (${gf.pond.length} left in Ocean)!`;
       }
     } else if (this.warState) {
       const st = this.warState;
       const wars = st.players[0].warsWon + st.players[1].warsWon;
+      const flipsLabel = pluralUnit(st.roundNumber, 'flip');
       raw =
-        wars > 0
-          ? `TAPE READ: ${wars} War clash${wars === 1 ? '' : 'es'} swung control across ${st.roundNumber} flips!`
-          : `TAPE READ: ${winnerName} controlled tempo over ${st.roundNumber} flips!`;
+        heroOutcome === 'push'
+          ? `TAPE READ: Dead heat across ${flipsLabel} (${pluralUnit(wars, 'War clash', 'War clashes')})!`
+          : wars > 0
+            ? `TAPE READ: ${wars} War clash${wars === 1 ? '' : 'es'} swung control across ${flipsLabel}!`
+            : `TAPE READ: ${winnerName} controlled tempo over ${flipsLabel}!`;
     } else if (this.crazyState) {
       const st = this.crazyState;
       const topCard = st.discardPile[st.discardPile.length - 1];
       const leftCards = st.players
         .filter((p) => p.id !== winnerId)
         .reduce((s, p) => s + p.hand.length, 0);
-      raw = st.isWildSuitDeclared
-        ? `TAPE READ: Wild 8${getSuitSymbol(st.activeSuit)} swung the suit — ${leftCards} cards trapped!`
-        : topCard
-          ? `TAPE READ: ${winnerName} closed on ${formatCardBadge(topCard)} (${leftCards} rival cards left)!`
-          : `TAPE READ: ${winnerName} cleared out with ${leftCards} rival cards left!`;
+      raw =
+        heroOutcome === 'push'
+          ? `TAPE READ: Deadlock tie — ${pluralUnit(leftCards, 'card')} stuck across hands!`
+          : st.isWildSuitDeclared
+            ? `TAPE READ: Wild 8 swung suit to ${getSuitSymbol(st.activeSuit)} — ${pluralUnit(leftCards, 'card')} trapped!`
+            : topCard
+              ? `TAPE READ: ${winnerName} closed on ${formatCardBadge(topCard)} (${pluralUnit(leftCards, 'rival card')} left)!`
+              : `TAPE READ: ${winnerName} cleared out with ${pluralUnit(leftCards, 'rival card')} left!`;
     } else if (this.blackjackState) {
       const st = this.blackjackState;
       const dealerEval = evaluateBlackjackHand(st.dealerCards, false);
@@ -29066,21 +29238,27 @@ export class MultiGameController {
         ? Math.min(humanSeat.stack, Math.max(0, pst.currentBet - humanSeat.streetBet))
         : 0;
       const excludeForPip = state.isHumanTurn ? null : actSeat?.id ?? camActorSeatId;
-      const aggressorRival = state.rivals.find(
-        (r) =>
-          !r.seatDeparted &&
-          r.playerId !== excludeForPip &&
-          (r.lastActionTag === 'ALL-IN' ||
-            r.lastActionTag === 'RAISE' ||
-            r.lastActionTag === 'BET' ||
-            /raise|bet|all-?in/i.test(r.lastActionShort ?? '')),
-      );
+      // Stage 7 [BUG-S7-SPLIT-01]: Respect `pst.lastFullRaiseSeatId` & `!r.isFolded`! When Hero is the
+      // latest aggressor (e.g. Hero shoved All-In Preflop), NEVER stamp a blind-posting/folded rival as `RAISED`!
+      const heroIsLatestAggressor = pst.lastFullRaiseSeatId === 'human';
+      const aggressorRival = heroIsLatestAggressor
+        ? undefined
+        : state.rivals.find(
+            (r) =>
+              !r.seatDeparted &&
+              !r.isFolded &&
+              r.playerId !== excludeForPip &&
+              (r.lastActionTag === 'ALL-IN' ||
+                r.lastActionTag === 'RAISE' ||
+                r.lastActionTag === 'BET' ||
+                /^(?:raise|bet|all-?in)\b/i.test(r.lastActionShort ?? '')),
+          );
       const pipRival = pickDistinctRivalForPip(excludeForPip, aggressorRival?.playerId);
       const pipLabel =
-        aggressorRival?.lastActionShort && aggressorRival.lastActionShort.length <= 14
-          ? aggressorRival.lastActionShort.toUpperCase()
-          : pst.streetRaiseCount >= 1
-            ? 'RAISED'
+        pipRival?.lastActionShort && pipRival.lastActionShort.length <= 14
+          ? pipRival.lastActionShort.toUpperCase()
+          : pst.seats[0]?.allIn
+            ? 'FACING ALL-IN'
             : pst.street === 'river'
               ? 'RIVER SWEAT'
               : heroToCall > 0 || toCall > 0
@@ -29150,7 +29328,17 @@ export class MultiGameController {
               pst.potChips >= bb * 4 ||
               (pst.street === 'river' && activePokerContenders >= 2)));
         if (isHoldemCpuSplitBeat) {
-          const hasDistinctAggressor = Boolean(aggressorRival && aggressorRival.playerId !== actSeat.id);
+          const hasDistinctAggressor = Boolean(
+            !heroIsLatestAggressor && aggressorRival && aggressorRival.playerId !== actSeat.id,
+          );
+          const anyLiveAllIn = pst.seats.some((s) => !s.folded && !s.eliminated && s.allIn);
+          // Stage 7 [BUG-S7-SPLIT-01B]: Check live All-In pressure BEFORE `streetRaiseCount >= 2`
+          // so Hero shoving All-In over a rival's open ALWAYS shows `ALL-IN PRESSURE`, never `RE-RAISE WAR`!
+          const preflopBadge = anyLiveAllIn
+            ? 'ALL-IN PRESSURE'
+            : pst.streetRaiseCount >= 2
+              ? 'RE-RAISE WAR'
+              : 'BIG PREFLOP RAISE';
           camSplitDuelContext = {
             // Keep the aggressor who just bet/raised in `leftSeatId` (Top/Primary pane) matching `actionStatement.actorSeatId`,
             // and the responding CPU (`actSeat`) in `rightSeatId` (Bottom/Challenger pane) — eliminating `CLEO | BET $80` vs `GUS BETS $80` inversions!
@@ -29158,10 +29346,10 @@ export class MultiGameController {
             rightSeatId: hasDistinctAggressor ? actSeat.id : 'human',
             leftLabel: hasDistinctAggressor
               ? `${aggressorRival!.name.toUpperCase()} · ${aggressorRival!.lastActionShort ?? 'BET'}`
-              : `${actSeat.name.toUpperCase()} · ${pst.street.toUpperCase()}`,
+              : `${actSeat.name.toUpperCase()} · ${toCall > 0 ? `TO CALL ${formatChipUsd(toCall)}` : pst.street.toUpperCase()}`,
             rightLabel: hasDistinctAggressor
               ? `${actSeat.name.toUpperCase()} · ${toCall > 0 ? `TO CALL ${formatChipUsd(toCall)}` : 'TO ACT'}`
-              : `${this.playerName.toUpperCase()} · POT ${formatChipUsd(pst.potChips)}`,
+              : `${this.playerName.toUpperCase()} · ${pst.seats[0]?.allIn ? 'ALL-IN' : heroIsLatestAggressor ? 'RAISED' : `POT ${formatChipUsd(pst.potChips)}`}`,
             badgeText:
               pst.street === 'river'
                 ? 'RIVER FACE-OFF'
@@ -29169,9 +29357,13 @@ export class MultiGameController {
                   ? 'TURN PRESSURE'
                   : pst.street === 'flop'
                     ? 'FLOP CLASH'
-                    : 'RE-RAISE WAR',
+                    : preflopBadge,
             headline: `POT ${formatChipUsd(pst.potChips)} · ${actSeat.name.toUpperCase()} TO ACT`,
-            triggerKind: pst.streetRaiseCount >= 2 ? 'poker_reraise_war' : 'poker_big_bet',
+            triggerKind: anyLiveAllIn
+              ? 'poker_all_in'
+              : pst.streetRaiseCount >= 2
+                ? 'poker_reraise_war'
+                : 'poker_big_bet',
           };
           camReason = 'poker_raise_faceoff';
         } else if (
@@ -29200,6 +29392,7 @@ export class MultiGameController {
               (pst.street === 'river' && activePokerContenders >= 2)));
         if (isHoldemHeroSplitBeat) {
           const faceRival = aggressorRival ?? pipRival;
+          const anyLiveAllInHero = pst.seats.some((s) => !s.folded && !s.eliminated && s.allIn);
           camSplitDuelContext = {
             leftSeatId: faceRival.playerId,
             rightSeatId: 'human',
@@ -29212,9 +29405,17 @@ export class MultiGameController {
                   ? 'TURN FACE-OFF'
                   : pst.street === 'flop'
                     ? 'FLOP DECISION'
-                    : 'RE-RAISE WAR',
+                    : anyLiveAllInHero
+                      ? 'ALL-IN PRESSURE'
+                      : pst.streetRaiseCount >= 2
+                        ? 'RE-RAISE WAR'
+                        : 'BIG PREFLOP RAISE',
             headline: `POT ${formatChipUsd(pst.potChips)} · HEAD-TO-HEAD`,
-            triggerKind: pst.streetRaiseCount >= 2 ? 'poker_reraise_war' : 'poker_big_bet',
+            triggerKind: anyLiveAllInHero
+              ? 'poker_all_in'
+              : pst.streetRaiseCount >= 2
+                ? 'poker_reraise_war'
+                : 'poker_big_bet',
           };
           camReason = 'poker_raise_faceoff';
         } else if (
@@ -29385,9 +29586,9 @@ export class MultiGameController {
         !oldMaidFinalDraw?.active &&
           (totalCardsOnTable <= 4 || Boolean(ost.donorTell) || Boolean(donor?.isHuman && ost.humanJuttedCardId)),
       );
-      if (ost.initialDealtPairsPending && drawer?.isHuman) {
-        // Stage 6 (`[P0-C1-OM-EMPTY]`): While Hero must lay opening pairs ("Lay N pairs first"),
-        // stay on `overhead_felt` so 2-Up/3-Up Studio Monitors remain LIVE above the felt instead of retiring!
+      if (ost.initialDealtPairsPending) {
+        // Stage 6/7 (`[P0-C1-OM-EMPTY]` / `[BUG-S7-01]`): While Hero must lay opening pairs ("Lay N pairs first"),
+        // ALWAYS stay on `overhead_felt` regardless of which seat won the Turn-0 roll!
         camReason = 'old_maid_initial_pairs_overhead';
       } else if (drawer?.isHuman && donor && !donor.isHuman) {
         camActorSeatId = donor.id;

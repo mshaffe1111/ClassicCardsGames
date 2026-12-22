@@ -32,11 +32,11 @@ const TIER_SETTINGS: Record<EffectiveQualityTier, QualitySettings> = {
   },
   battery: {
     effectiveTier: 'battery',
-    maxDpr: 2.0,
-    shadowMapSize: 512,
+    maxDpr: 2.5,
+    shadowMapSize: 1024,
     shadowsEnabled: true,
-    particleScale: 0.35,
-    envMapIntensity: 0.24,
+    particleScale: 0.45,
+    envMapIntensity: 0.26,
   },
 };
 
@@ -50,6 +50,7 @@ export class QualityGovernor {
   private readonly frameTimesMs: number[] = [];
   private readonly maxSamples = 45;
   private lastSwitchTimeMs = 0;
+  private warmupUntilMs = 5500;
   private stableFastFrames = 0;
   private onChange?: (settings: QualitySettings) => void;
 
@@ -121,27 +122,35 @@ export class QualityGovernor {
     return TIER_SETTINGS[this.effectiveTier];
   }
 
+  public resetWarmup(nowMs: number, graceMs = 3500): void {
+    const safeNow = Number.isFinite(nowMs) ? Math.max(0, nowMs) : 0;
+    const safeGrace = Number.isFinite(graceMs) ? Math.max(0, graceMs) : 3500;
+    this.warmupUntilMs = Math.max(this.warmupUntilMs, safeNow + safeGrace);
+    this.frameTimesMs.length = 0;
+    this.stableFastFrames = 0;
+  }
+
   public recordFrame(deltaMs: number, nowMs: number): void {
     if (this.requestedTier !== 'auto') return;
-    // Ignore tab-switch or background pauses so we don't falsely drop tier.
-    if (deltaMs <= 0 || deltaMs > 220) return;
-    // Skip initial < 2.2s boot shader/GLB upload jitter while preserving deterministic timestamp testing (>= 2.6s)
-    if (nowMs < 2200) return;
+    // Ignore tab-switch, GC, or texture/GLB decode spikes so flagship 3x phones NEVER falsely drop into battery tier!
+    if (deltaMs <= 0 || deltaMs > 60) return;
+    // Give initial WebGL startup AND game/venue switches warmup grace to settle before evaluating sustained frame rate
+    if (nowMs < this.warmupUntilMs) return;
 
     this.frameTimesMs.push(deltaMs);
     if (this.frameTimesMs.length > this.maxSamples) {
       this.frameTimesMs.shift();
     }
 
-    if (this.frameTimesMs.length < 24) return;
+    if (this.frameTimesMs.length < 30) return;
 
     const avg =
       this.frameTimesMs.reduce((sum, val) => sum + val, 0) / this.frameTimesMs.length;
 
-    const canSwitch = nowMs - this.lastSwitchTimeMs >= 2600;
+    const canSwitch = nowMs - this.lastSwitchTimeMs >= 3200;
     if (!canSwitch) return;
 
-    if (avg > 23.5 && this.effectiveTier === 'high') {
+    if (avg > 25.0 && this.effectiveTier === 'high') {
       this.effectiveTier = 'balanced';
       this.lastSwitchTimeMs = nowMs;
       this.stableFastFrames = 0;
@@ -150,7 +159,7 @@ export class QualityGovernor {
       return;
     }
 
-    if (avg > 34.0 && this.effectiveTier === 'balanced') {
+    if (avg > 38.0 && this.effectiveTier === 'balanced') {
       this.effectiveTier = 'battery';
       this.lastSwitchTimeMs = nowMs;
       this.stableFastFrames = 0;
@@ -159,13 +168,12 @@ export class QualityGovernor {
       return;
     }
 
-    // Cap < 500px short-edge mobile viewports (including 90Hz/120Hz phones) at 'balanced' so VRAM stays <= 42 MB!
     const maxAllowedTier: EffectiveQualityTier = this.isCompactMobileViewport()
       ? 'balanced'
       : 'high';
-    if (avg < 15.2 && this.effectiveTier !== maxAllowedTier) {
+    if (avg < 18.0 && this.effectiveTier !== maxAllowedTier) {
       this.stableFastFrames += 1;
-      if (this.stableFastFrames >= 90) {
+      if (this.stableFastFrames >= 45) {
         this.effectiveTier = this.effectiveTier === 'battery' ? 'balanced' : maxAllowedTier;
         this.lastSwitchTimeMs = nowMs;
         this.stableFastFrames = 0;

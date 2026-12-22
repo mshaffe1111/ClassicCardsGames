@@ -166,10 +166,11 @@ export function getGinTargetScore(targetMode: GinRummyConfig['targetMode']): num
   switch (targetMode) {
     case 'quick':
       return 50;
-    case 'standard':
-      return 100;
     case 'grand':
       return 150;
+    case 'standard':
+    default:
+      return 100;
   }
 }
 

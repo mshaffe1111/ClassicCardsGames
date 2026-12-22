@@ -141,6 +141,8 @@ export interface PokerSeatActionSummary {
   kind: PokerEventKind;
   street: PokerStreet;
   amountChips?: number;
+  /** Stage 7 [BUG-S7-35]: Authentic WSOP total street bet on RAISE / aggressive ALL_IN (e.g. `$300` instead of `$250` delta over BB). */
+  raiseToChips?: number;
   actionBeat: PokerActionBeatKind;
 }
 
@@ -2266,20 +2268,116 @@ function buildPostHandXRay(
 }
 
 function settlePokerHand(state: PokerState, wasShowdown: boolean): void {
-  // Step 1: Immediately refund any remaining uncalled excess before pot slicing!
-  refundUncalledExcessIfAny(state);
+  const nonFolded = getNonFoldedSeats(state);
+  let built: PokerSidePotBuildResult;
 
-  const built = buildPokerSidePots(
-    state.seats.map((s) => ({
-      id: s.id,
-      totalCommitted: s.totalCommitted,
-      folded: s.folded || s.eliminated,
-    })),
-  );
+  if (!wasShowdown && nonFolded.length === 1) {
+    // Stage 7 [BUG-S7-HOLDEM-03 & 05]: Uncontested Preflop Walk & Sole Open-Raise / All-In Shove Pot Math!
+    // - Preflop Walk (streetRaiseCount === 0): keep BOTH blinds intact in Main Pot ($25 SB + $50 BB = $75)
+    //   instead of slicing BB in half ($50)!
+    // - Sole Preflop Open/Shove where nobody called: refund winner's ENTIRE uncalled voluntary raise above
+    //   their own forced blind/ante so an uncalled $2,500 shove over $25/$50 leaves exact POT $75 matching +$75 net!
+    const soleWinner = nonFolded[0];
+    const anyOtherSeatVoluntarilyActedPreflop = state.history.some(
+      (ev) =>
+        ev.street === 'preflop' &&
+        ev.actorId !== soleWinner.id &&
+        (ev.kind === 'call' || ev.kind === 'bet' || ev.kind === 'raise' || ev.kind === 'all_in'),
+    );
+    if (state.street === 'preflop' && state.streetRaiseCount === 0 && !anyOtherSeatVoluntarilyActedPreflop) {
+      built = {
+        pots:
+          state.potChips > 0
+            ? [
+                {
+                  potIndex: 0,
+                  label: 'Main Pot',
+                  amount: state.potChips,
+                  eligibleSeatIds: [soleWinner.id],
+                },
+              ]
+            : [],
+        uncalledRefund: null,
+        totalPotChips: state.potChips,
+      };
+    } else if (
+      state.street === 'preflop' &&
+      state.streetRaiseCount === 1 &&
+      state.lastFullRaiseSeatId === soleWinner.id &&
+      !anyOtherSeatVoluntarilyActedPreflop
+    ) {
+      const winnerForcedPreflop = state.history
+        .filter(
+          (ev) =>
+            ev.street === 'preflop' &&
+            ev.actorId === soleWinner.id &&
+            (ev.kind === 'ante' || ev.kind === 'small_blind' || ev.kind === 'big_blind'),
+        )
+        .reduce((sum, ev) => sum + (ev.amountChips ?? 0), 0);
+      const uncalledVoluntary = Math.min(
+        Math.max(0, soleWinner.totalCommitted - winnerForcedPreflop),
+        soleWinner.totalCommitted,
+        state.potChips,
+      );
+      if (uncalledVoluntary > 0) {
+        soleWinner.stack += uncalledVoluntary;
+        soleWinner.totalCommitted -= uncalledVoluntary;
+        soleWinner.streetBet = Math.max(0, soleWinner.streetBet - uncalledVoluntary);
+        soleWinner.uncalledRefunded += uncalledVoluntary;
+        if (soleWinner.stack > 0) soleWinner.allIn = false;
+        state.potChips -= uncalledVoluntary;
+        pushEvent(state, {
+          street: state.street,
+          actorId: soleWinner.id,
+          actorName: soleWinner.name,
+          actorCompass: soleWinner.compass,
+          mascotId: soleWinner.mascotId,
+          kind: 'uncalled_refund',
+          amountChips: uncalledVoluntary,
+          message: `Uncalled bet (${fmtUsd(uncalledVoluntary)}) returned to ${soleWinner.name}.`,
+        });
+      }
+      built = {
+        pots:
+          state.potChips > 0
+            ? [
+                {
+                  potIndex: 0,
+                  label: 'Main Pot',
+                  amount: state.potChips,
+                  eligibleSeatIds: [soleWinner.id],
+                },
+              ]
+            : [],
+        uncalledRefund:
+          uncalledVoluntary > 0 ? { seatId: soleWinner.id, amount: uncalledVoluntary } : null,
+        totalPotChips: state.potChips,
+      };
+    } else {
+      refundUncalledExcessIfAny(state);
+      built = buildPokerSidePots(
+        state.seats.map((s) => ({
+          id: s.id,
+          totalCommitted: s.totalCommitted,
+          folded: s.folded || s.eliminated,
+        })),
+      );
+    }
+  } else {
+    // Step 1: Immediately refund any remaining uncalled excess before pot slicing!
+    refundUncalledExcessIfAny(state);
+
+    built = buildPokerSidePots(
+      state.seats.map((s) => ({
+        id: s.id,
+        totalCommitted: s.totalCommitted,
+        folded: s.folded || s.eliminated,
+      })),
+    );
+  }
 
   const settledPotTotal = state.potChips;
   const seatCount = state.seats.length;
-  const nonFolded = getNonFoldedSeats(state);
 
   // Reveal all remaining non-folded hands at showdown
   if (wasShowdown) {
@@ -3140,6 +3238,7 @@ export function applyPokerAction(
     kind: eventKind,
     street: next.street,
     ...(amountAdded > 0 ? { amountChips: amountAdded } : {}),
+    ...(raiseToVal !== undefined ? { raiseToChips: raiseToVal } : {}),
     actionBeat,
   };
 
