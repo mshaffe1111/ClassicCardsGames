@@ -2223,17 +2223,17 @@ export class MultiGameController {
           ? 0.48
           : 0.22;
     const rawThinkMs = Math.round(
-      (780 + (1920 - 780) * (0.12 + tension01 * 0.48 + skewed * 0.40)) *
+      (480 + (1080 - 480) * (0.12 + tension01 * 0.48 + skewed * 0.40)) *
         (1 + (paceScale - 1) * 0.40),
     );
     const naturalThinkMs =
       stmt.naturalThinkMs ??
-      Math.max(750, Math.min(1950, rawThinkMs));
-    const basePostHold = stmt.postActionHoldMs ?? Math.max(1450, Math.min(1850, stmt.durationMs - 150));
+      Math.max(460, Math.min(1150, rawThinkMs));
+    const basePostHold = stmt.postActionHoldMs ?? Math.max(960, Math.min(1250, stmt.durationMs - 150));
     const postActionHoldMs =
       this.broadcastPacePreset === 'snappy'
-        ? Math.max(480, Math.round(basePostHold * paceMult))
-        : Math.max(1350, Math.round(basePostHold * paceMult));
+        ? Math.max(360, Math.round(basePostHold * paceMult))
+        : Math.max(920, Math.round(basePostHold * paceMult));
     const enriched: ActionStatementSpec = {
       ...stmt,
       naturalThinkMs,
@@ -3192,9 +3192,15 @@ export class MultiGameController {
     const profile = getPersonalityProfile(mascotId);
     const paceScale = profile?.paceScale ?? 1.0;
     const paceMult = BROADCAST_PACE_MULTIPLIERS[this.broadcastPacePreset] ?? 1.0;
-    // Stage 6 Law 4: Slow default Broadcast/Relaxed tempo +28% calmer (`[2,800, 4,200]ms` median CPU turn!)
-    // while keeping opt-in Fast (`snappy`) brisk at `0.42×`.
-    const stage6CalmScale = this.broadcastPacePreset === 'snappy' ? 1.0 : 1.28;
+    // Goldilocks Human-Tempo Calibration (Clubhouse Games / Hoyle / PokerStars UX benchmark):
+    // Keeps default Broadcast turns right in the ~1.7–2.2s readable sweet spot (vs sluggish 3.8–5.3s)
+    // while keeping Relaxed cozy (~2.5–3.0s) and Fast brisk (~0.6–0.8s).
+    const goldilocksScale =
+      this.broadcastPacePreset === 'snappy'
+        ? 0.72
+        : this.broadcastPacePreset === 'cinema'
+          ? 0.96
+          : 0.72;
     const clampedLev = Math.max(0, Math.min(1, Number.isFinite(leverage01) ? leverage01 : 0.35));
     // Mix deterministic step seed with asymmetric right-skewed human variance (0.86..1.26) — zero robotic metronome!
     this.banterSeedCounter = (Math.imul(this.banterSeedCounter ^ 0x9e3779b1, 1664525) + 1013904223) >>> 0;
@@ -3204,9 +3210,9 @@ export class MultiGameController {
     const leverageFactor = 0.88 + clampedLev * 0.38; // 0.88 on snap -> 1.26 on tough tank
     // Blend mascot paceScale gently (55% strength) so fast mascots stay brisk & deliberate mascots breathe
     const mascotFactor = 1 + (paceScale - 1) * 0.55;
-    const scaledMin = Math.max(280, Math.round(minMs * paceMult * stage6CalmScale));
-    const scaledMax = Math.max(scaledMin, Math.round(maxMs * paceMult * stage6CalmScale));
-    const raw = Math.round(baseMs * paceMult * stage6CalmScale * mascotFactor * leverageFactor * jitterFactor);
+    const scaledMin = Math.max(260, Math.round(minMs * paceMult * goldilocksScale));
+    const scaledMax = Math.max(scaledMin, Math.round(maxMs * paceMult * goldilocksScale));
+    const raw = Math.round(baseMs * paceMult * goldilocksScale * mascotFactor * leverageFactor * jitterFactor);
     return Math.max(scaledMin, Math.min(scaledMax, raw));
   }
 
@@ -18239,12 +18245,15 @@ export class MultiGameController {
         ...(shoeDealCount > 0 ? { blackjackShoeDealCount: shoeDealCount } : {}),
         recommendedPostHumanSettleMs: this.getPostHumanLaydownSettleMs(),
         recommendedDwellMs: stagedDealerReveal
-          ? this.computeHumanizedStepDwellMs(
-              BLACKJACK_DEALER_CARD_STEP_MS,
-              this.blackjackResolvedDealerMascotId,
-              0.72,
-              BLACKJACK_DEALER_CARD_STEP_MS,
-              2350,
+          ? Math.max(
+              this.broadcastPacePreset === 'snappy' ? 280 : BLACKJACK_DEALER_CARD_STEP_MS,
+              this.computeHumanizedStepDwellMs(
+                BLACKJACK_DEALER_CARD_STEP_MS,
+                this.blackjackResolvedDealerMascotId,
+                0.72,
+                BLACKJACK_DEALER_CARD_STEP_MS,
+                2350,
+              ),
             )
           : kind === 'DOUBLE' || kind === 'SPLIT'
             ? 1650
@@ -18360,12 +18369,15 @@ export class MultiGameController {
         ? { blackjackShoeDealCount: pending.deferredShoeDealCount }
         : {}),
       recommendedDwellMs: stagedDealerReveal
-        ? this.computeHumanizedStepDwellMs(
-            BLACKJACK_DEALER_CARD_STEP_MS,
-            this.blackjackResolvedDealerMascotId,
-            0.75,
-            BLACKJACK_DEALER_CARD_STEP_MS,
-            2350,
+        ? Math.max(
+            this.broadcastPacePreset === 'snappy' ? 280 : BLACKJACK_DEALER_CARD_STEP_MS,
+            this.computeHumanizedStepDwellMs(
+              BLACKJACK_DEALER_CARD_STEP_MS,
+              this.blackjackResolvedDealerMascotId,
+              0.75,
+              BLACKJACK_DEALER_CARD_STEP_MS,
+              2350,
+            ),
           )
         : 1650,
     };
@@ -21784,12 +21796,15 @@ export class MultiGameController {
             directorBeats: this.drainDirectorBeats(),
             actionStatement: bjDealerCardStmt,
             blackjackShoeDealCount: 1,
-            recommendedDwellMs: this.computeHumanizedStepDwellMs(
-              BLACKJACK_DEALER_CARD_STEP_MS,
-              this.blackjackResolvedDealerMascotId,
-              partialEval.isBust ? 0.92 : 0.72,
-              BLACKJACK_DEALER_CARD_STEP_MS,
-              2350,
+            recommendedDwellMs: Math.max(
+              this.broadcastPacePreset === 'snappy' ? 280 : BLACKJACK_DEALER_CARD_STEP_MS,
+              this.computeHumanizedStepDwellMs(
+                BLACKJACK_DEALER_CARD_STEP_MS,
+                this.blackjackResolvedDealerMascotId,
+                partialEval.isBust ? 0.92 : 0.72,
+                BLACKJACK_DEALER_CARD_STEP_MS,
+                2350,
+              ),
             ),
           };
         }
@@ -21816,12 +21831,15 @@ export class MultiGameController {
           audioEvents: this.drainBanterChimes(settleAudio),
           directorBeats: this.drainDirectorBeats(),
           actionStatement: bjDealerFinalStmt,
-          recommendedDwellMs: this.computeHumanizedStepDwellMs(
-            BLACKJACK_DEALER_CARD_STEP_MS,
-            this.blackjackResolvedDealerMascotId,
-            0.68,
-            BROADCAST_TURN_COMPREHENSION_MIN_MS,
-            2250,
+          recommendedDwellMs: Math.max(
+            this.broadcastPacePreset === 'snappy' ? 280 : BLACKJACK_DEALER_CARD_STEP_MS,
+            this.computeHumanizedStepDwellMs(
+              BLACKJACK_DEALER_CARD_STEP_MS,
+              this.blackjackResolvedDealerMascotId,
+              0.68,
+              BROADCAST_TURN_COMPREHENSION_MIN_MS,
+              2250,
+            ),
           ),
         };
       }

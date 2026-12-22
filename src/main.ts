@@ -9182,11 +9182,11 @@ export class ClassicsApp {
     void this.audioEngine?.playMicroWinCelebration?.('qspade', { seatCompass: victimCompass });
   }
 
-  /** Audio Director Bug #2: Deduplicate Go Fish "Caught on the Line!" chime across beat + telemetry. */
+  /** Producer Mandate: Pure crisp card-slide on Go Fish catches (ZERO musical harp/chime riffs!). */
   private playGoFishCaughtOnTheLineChimeOnce(nowMs: number): void {
     if (nowMs - this.lastGoFishCaughtChimeMs < 1200) return;
     this.lastGoFishCaughtChimeMs = nowMs;
-    void this.audioEngine?.play?.('stolen_royal_chime');
+    void this.audioEngine?.play?.('card_slide', { gain: 0.56 });
   }
 
   /** Audio Director Bug #5: Deduplicated riffle audio paired with Crazy Eights stock recycle visuals. */
@@ -10540,6 +10540,8 @@ export class ClassicsApp {
         this.audioEngine.setBroadcastStyle?.(
           televisedStyleNow as Parameters<NonNullable<AudioEngine['setBroadcastStyle']>>[0],
         );
+        // Producer Mandate: SILENCE between-play TV musical bumpers, horror violin risers, and
+        // drama-moment effect-music jingles so background music + physical card foley stay clean!
         const bumperObj = (tvDir as typeof tvDir & { matchupBumper?: { id?: string; headline?: string } | null })
           .matchupBumper;
         const bumperKey = bumperObj
@@ -10547,21 +10549,16 @@ export class ClassicsApp {
           : '';
         if (bumperKey && bumperKey !== this.lastTvBumperAudioKey) {
           this.lastTvBumperAudioKey = bumperKey;
-          void this.audioEngine.playBroadcastChannelIdent?.(
-            televisedStyleNow as Parameters<NonNullable<AudioEngine['playBroadcastChannelIdent']>>[0],
-          );
         }
         const statCardId = tvDir.lowerThirdStatCard?.id ?? '';
         if (statCardId && statCardId !== this.lastTvLowerThirdAudioId) {
           this.lastTvLowerThirdAudioId = statCardId;
-          void this.audioEngine.playBroadcastLowerThirdTick?.();
         }
         const sweat = tvDir.spotlightSweat;
         if (sweat?.active && sweat.intensity01 >= 0.72) {
           const sweatKey = `${visual.gameId}:${sweat.reason}:${sweat.focusSeatId ?? ''}:${tvDir.seq}`;
           if (sweatKey !== this.lastTvSpotlightAudioKey) {
             this.lastTvSpotlightAudioKey = sweatKey;
-            void this.audioEngine.playBroadcastDramaticRiser?.();
           }
         }
         const dramaKind = (tvDir as typeof tvDir & { dramaMomentKind?: string | null }).dramaMomentKind;
@@ -10569,10 +10566,6 @@ export class ClassicsApp {
           const dramaAudioKey = `${visual.gameId}:${dramaKind}:${tvDir.seq}`;
           if (dramaAudioKey !== this.lastTvDramaMomentAudioKey) {
             this.lastTvDramaMomentAudioKey = dramaAudioKey;
-            const audioExt = this.audioEngine as AudioEngine & {
-              playBroadcastDramaMoment?: (kind: string) => Promise<void>;
-            };
-            void audioExt.playBroadcastDramaMoment?.(dramaKind);
           }
         }
         if (
@@ -11384,6 +11377,7 @@ export class ClassicsApp {
       void this.audioEngine.playShowdownStinger('war_tie');
     } else if (
       res.audioEvents.includes('hook_win') &&
+      this.config.gameId !== 'go_fish' &&
       !this.controller?.getVisualState?.()?.goFishHandoverBeat
     ) {
       void this.audioEngine.playShowdownStinger('hook_win');
@@ -11416,6 +11410,9 @@ export class ClassicsApp {
     );
     for (const ev of res.audioEvents) {
       if (ev === 'book_thump') continue;
+      if (this.config.gameId === 'go_fish' && (ev === 'hook_call' || ev === 'hook_win' || ev === 'hook_miss')) {
+        continue;
+      }
       if (ev === 'poker_hole_squeeze' && this.isContinuousCardSqueezeActive) continue;
       if (ev === 'blackjack_dealer_bust' && suppressRawBjDealerBust) continue;
       if (ev === 'blackjack_shoe_slide' && handledBlackjackShoeSlide) continue;
@@ -11765,49 +11762,52 @@ export class ClassicsApp {
                     true,
                   )
                 : resolveEnforcedCpuThinkMs(timing, drama.thinkMs, pacePreset, isFirstCpuAfterHuman);
-          // Stage 6 Law 4 (`[S6-TEMPO-01]` KILL Flat 1550ms Metronome Clamp!):
-          // Compute an organic personality/entropy-varied human hesitation range (`1,120–1,940ms` routine /
-          // `2,180–2,880ms` tank in default Broadcast; `1,620–2,420ms` / `2,720–3,420ms` Relaxed) so NO two
-          // consecutive rival turns feel like a fixed clockwork metronome!
+          // Goldilocks Human-Tempo Calibration (Clubhouse Games / Hoyle / PokerStars UX benchmark):
+          // Pre-action think glance: `500–880ms` routine (`440–660ms` Go Fish pre-ask, `1,100–1,500ms` big Poker tank)
+          // in default Broadcast so turns feel lively, organic, and responsive — NEVER sluggish!
           const mascotSpreadSeed =
             ((activeMascotId ? activeMascotId.charCodeAt(0) * 19 + activeMascotId.length * 37 : 29) +
               safetyIterations * 53 +
               Math.round((timing.decisionEntropy ?? 0.5) * 100)) %
             100;
           const organicFrac01 = mascotSpreadSeed / 99;
+          const isGoFishPreAsk = this.config.gameId === 'go_fish';
           const organicRoutineTargetMs =
             isBjDealerAutoReveal || liveTablePace === 'fast'
               ? 0
               : liveTablePace === 'relaxed'
                 ? Math.round(
                     isTankBeatNow
-                      ? 2720 + organicFrac01 * 700
-                      : 1620 + organicFrac01 * 800,
+                      ? 1600 + organicFrac01 * 480
+                      : isGoFishPreAsk
+                        ? 720 + organicFrac01 * 340
+                        : 880 + organicFrac01 * 460,
                   )
                 : Math.round(
                     isTankBeatNow
-                      ? 2180 + organicFrac01 * 700
-                      : 1120 + organicFrac01 * 820,
+                      ? 1100 + organicFrac01 * 420
+                      : isGoFishPreAsk
+                        ? 440 + organicFrac01 * 220
+                        : 500 + organicFrac01 * 380,
                   );
           const effectiveThinkMs =
             isBjDealerAutoReveal || liveTablePace === 'fast'
               ? rawThinkMs
               : Math.round(
                   Math.max(
-                    liveTablePace === 'relaxed' ? 1450 : 1040,
+                    liveTablePace === 'relaxed' ? 680 : isGoFishPreAsk ? 420 : 480,
                     Math.min(
-                      liveTablePace === 'relaxed' ? 3550 : 2980,
-                      rawThinkMs * 0.45 + organicRoutineTargetMs * 0.55,
+                      liveTablePace === 'relaxed' ? 2100 : isTankBeatNow ? 1550 : isGoFishPreAsk ? 700 : 940,
+                      rawThinkMs * 0.35 + organicRoutineTargetMs * 0.65,
                     ),
                   ),
                 );
-          // Protect Beat-2 on-camera Pre-Action Think pause in default Broadcast mode,
-          // while letting Fast mode stay snappy!
+          // Protect crisp on-camera Pre-Action Think glance while keeping turns lively!
           const thinkHastenFloorMs = isBjDealerAutoReveal
             ? effectiveThinkMs
             : liveTablePace === 'fast'
-              ? Math.min(effectiveThinkMs, Math.max(260, Math.round(effectiveThinkMs * 0.55)))
-              : Math.min(effectiveThinkMs, Math.max(980, Math.round(effectiveThinkMs * 0.88)));
+              ? Math.min(effectiveThinkMs, Math.max(180, Math.round(effectiveThinkMs * 0.55)))
+              : Math.min(effectiveThinkMs, Math.max(400, Math.round(effectiveThinkMs * 0.85)));
 
           // Beat 1 & Beat 2 (Phase-2 4-Beat TV Control-Room Rhythm — Cut FIRST, Think ON CAMERA, Play SECOND!):
           // Hard 0ms TV cut to Cam A (`iso_actor_0deg`) BEFORE `awaitCpuBeat(effectiveThinkMs)` starts!
@@ -12263,7 +12263,7 @@ export class ClassicsApp {
           } else if (isGoFishCpuAskCpu && gfAskBeatAfter) {
             controlRoomOverheadApplied = true;
             const paceGf = getTablePace(this.save);
-            const gfAskerHoldMs = paceGf === 'fast' ? 360 : paceGf === 'relaxed' ? 2150 : 1700;
+            const gfAskerHoldMs = paceGf === 'fast' ? 300 : paceGf === 'relaxed' ? 1300 : 920;
             const targetIdGf = gfAskBeatAfter.targetId;
             const targetRivalGf = stepVisualNow.rivals.find((r) => r.playerId === targetIdGf);
             const targetCompassGf = this.resolveCompassForSeatId(stepVisualNow, targetIdGf);
@@ -12275,8 +12275,8 @@ export class ClassicsApp {
               ) => Promise<void>;
             };
             void goFishBeatAudio.playGoFishBeat?.('ask', cpuSpatialCompass);
-            // Beat 1 calm hold on Asker (0°):
-            await this.awaitCpuBeat(gfAskerHoldMs, token, paceGf === 'fast' ? 240 : 1250);
+            // Beat 1 crisp readable hold on Asker (0°): `~920ms` (Goldilocks 3.5–4 w/s reading speed!)
+            await this.awaitCpuBeat(gfAskerHoldMs, token, paceGf === 'fast' ? 200 : 760);
             this.markCpuLoopProgress(timing?.leaseMs);
             if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
             // Beat 2: ONE single clean 0° cut straight onto Target (ZERO bounce-back!) + Beat 2 reply plaque + impact juice!
@@ -12357,7 +12357,7 @@ export class ClassicsApp {
                 reactionName: null,
                 reactionStatusLabel: null,
                 preActionThinkMs: 0,
-                postActionHoldMs: paceGf === 'fast' ? 420 : paceGf === 'relaxed' ? 2350 : 1950,
+                postActionHoldMs: paceGf === 'fast' ? 340 : paceGf === 'relaxed' ? 1400 : 1020,
                 activeRivalCount: stepVisualNow.rivals.length,
               },
               gfTargetCutNowMs,
@@ -12649,26 +12649,25 @@ export class ClassicsApp {
                   microVictoryDurationMs: freshStepMicroBeat?.durationMs,
                 },
               );
-          // Stage 6 Law 4 (+25% Calmer Human-Readable Post-Action Comprehension Stillness):
-          // Hold board, big 22px callout, and glowing arrival card completely STILL (`1,850–2,350ms` default Broadcast;
-          // `2,350–2,750ms` Relaxed; snappy `340–440ms` Fast) with subtle ±140ms organic jitter so total rival turn
-          // cadence lands smoothly in the `2,800–4,200ms` human rhythm window!
+          // Goldilocks Post-Action Comprehension Dwell (Clubhouse Games / PokerStars / 3.5–4 w/s reading speed):
+          // Hold 22px callout & glowing arrival card clearly (`950–1,150ms` default Broadcast; `1,350–1,550ms` Relaxed;
+          // `300–380ms` Fast) so total routine CPU turns land cleanly at `~1.7–2.1s` (and Go Fish 2-beat at `~2.5s`)!
           const hadLaydownRevealForDwell = hasPhysicalCardLaydownBeat(stepVisualNow, stepRes);
-          const dwellJitterMs = isFastPace ? 0 : Math.round(((safetyIterations * 41) % 280) - 120);
+          const dwellJitterMs = isFastPace ? 0 : Math.round(((safetyIterations * 41) % 180) - 80);
           if (isPassiveNoFeltAction && !freshStepMicroBeat) {
-            dwellMs = isFastPace ? 400 : isRelaxedPace ? 2450 + dwellJitterMs : 1920 + dwellJitterMs;
+            dwellMs = isFastPace ? 320 : isRelaxedPace ? 1320 + dwellJitterMs : 880 + dwellJitterMs;
           }
-          // Hold clear comprehension beat whenever an action statement or call fired in non-fast pace!
+          // Hold crisp readable beat whenever an action statement or call fired in non-fast pace!
           if (!isFastPace && stepRes.spokenCall) {
-            dwellMs = Math.max(dwellMs, (isRelaxedPace ? 2550 : 2050) + dwellJitterMs);
+            dwellMs = Math.max(dwellMs, (isRelaxedPace ? 1400 : 980) + dwellJitterMs);
           }
           let beatFloorMs = isFastPace
-            ? 260
+            ? 220
             : isPassiveNoFeltAction
-              ? 1680
-              : Math.max(1850, BROADCAST_TURN_COMPREHENSION_MIN_MS);
+              ? 780
+              : Math.max(920, BROADCAST_TURN_COMPREHENSION_MIN_MS);
           if (!isFastPace && stepRes.spokenCall) {
-            beatFloorMs = Math.max(beatFloorMs, 1750);
+            beatFloorMs = Math.max(beatFloorMs, 900);
           }
           if (!isFastPace && !isPassiveNoFeltAction) {
             const isBjDealerStep = this.config.gameId === 'blackjack';
@@ -12678,32 +12677,32 @@ export class ClassicsApp {
             );
             const isSpectatingNow = Boolean(stepVisualNow.spectatorFlow?.active);
             const gameSpecificMin = isGoFishAskBeat
-              ? Math.max(2050, GO_FISH_CPU_ASK_DWELL_MS)
+              ? Math.max(980, GO_FISH_CPU_ASK_DWELL_MS)
               : isBjDealerStep
-                ? Math.max(2150, BLACKJACK_DEALER_CARD_STEP_MS)
+                ? Math.max(1120, BLACKJACK_DEALER_CARD_STEP_MS)
                 : hadLaydownRevealForDwell
-                  ? 2250
+                  ? 1260
                   : isSpectatingNow
-                    ? Math.max(2050, SPECTATOR_TURN_BEAT_MS, stepVisualNow.spectatorFlow?.stepDwellMs ?? 0)
-                    : Math.max(1880, BROADCAST_TURN_COMPREHENSION_MIN_MS);
+                    ? Math.max(1020, SPECTATOR_TURN_BEAT_MS)
+                    : Math.max(960, BROADCAST_TURN_COMPREHENSION_MIN_MS);
             const paceTargetMin = isRelaxedPace
-              ? Math.max(2450, BROADCAST_TURN_COMPREHENSION_MAX_MS, Math.round(gameSpecificMin * 1.18))
+              ? Math.max(1380, BROADCAST_TURN_COMPREHENSION_MAX_MS, Math.round(gameSpecificMin * 1.28))
               : gameSpecificMin + Math.max(0, dwellJitterMs);
-            dwellMs = Math.max(dwellMs, paceTargetMin);
-            beatFloorMs = Math.max(beatFloorMs, Math.min(paceTargetMin, Math.max(2150, BROADCAST_TURN_COMPREHENSION_MAX_MS)));
+            dwellMs = Math.min(isRelaxedPace ? 1950 : 1480, Math.max(dwellMs, paceTargetMin));
+            beatFloorMs = Math.max(beatFloorMs, Math.min(paceTargetMin, isRelaxedPace ? 1350 : 1050));
           }
           if (freshStepMicroBeat || this.lastMicroWinChoreoHoldMs > 0) {
             if (freshStepMicroBeat) {
               this.lastDweltMicroVictoryId = freshStepMicroBeat.id;
             }
             const choreoHoldTarget =
-              this.lastMicroWinChoreoHoldMs || freshStepMicroBeat?.durationMs || 1850;
+              this.lastMicroWinChoreoHoldMs || freshStepMicroBeat?.durationMs || 1400;
             this.lastMicroWinChoreoHoldMs = 0;
             const calmHoldMs = isFastPace
-              ? Math.min(1150, Math.max(920, choreoHoldTarget))
-              : Math.max(1850, Math.min(2600, choreoHoldTarget));
+              ? Math.min(820, Math.max(640, choreoHoldTarget))
+              : Math.max(1250, Math.min(1800, choreoHoldTarget));
             dwellMs = Math.max(dwellMs, calmHoldMs);
-            beatFloorMs = isFastPace ? 620 : 960;
+            beatFloorMs = isFastPace ? 480 : 820;
           }
           await this.awaitCpuBeat(dwellMs, token, beatFloorMs);
           this.markCpuLoopProgress(timing?.leaseMs);

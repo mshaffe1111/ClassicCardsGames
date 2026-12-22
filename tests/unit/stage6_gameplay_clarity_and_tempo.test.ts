@@ -289,7 +289,7 @@ describe('Stage 6 — Gameplay Clarity, Sticky Cameras, Exact Go Fish Flow, Huma
       expect(s.headline.replace(/\b\d+s\b/g, 'NUMS'), `uppercase:${s.headline}`).toBe(
         s.headline.replace(/\b\d+s\b/g, 'NUMS').toUpperCase(),
       );
-      expect(s.postActionHoldMs ?? 0).toBeGreaterThanOrEqual(1350);
+      expect(s.postActionHoldMs ?? 0).toBeGreaterThanOrEqual(920);
     }
 
     // Sticky-Stage discipline: routine Poker raise ($60), Hearts lead, Crazy Eights wild, Old Maid pair, Gin take, BJ reveal NEVER ping-pong diagonal split!
@@ -340,11 +340,11 @@ describe('Stage 6 — Gameplay Clarity, Sticky Cameras, Exact Go Fish Flow, Huma
     }
   });
 
-  it('4. Law 4: Calmer non-robotic Broadcast tempo (`[2,800, 4,200]ms` total CPU turn budget) with naturalThinkMs (`750–1,950ms`) & postActionHoldMs (`>= 1,350ms`)', () => {
-    expect(PRE_ACTION_THINK_ROUTINE_MIN_MS).toBeGreaterThanOrEqual(1050);
-    expect(POST_ACTION_HOLD_MIN_MS).toBeGreaterThanOrEqual(1750);
-    expect(BROADCAST_TURN_COMPREHENSION_MIN_MS).toBeGreaterThanOrEqual(1750);
-    expect(GO_FISH_CPU_ASK_DWELL_MS).toBeGreaterThanOrEqual(2100);
+  it('4. Law 4: Goldilocks human-readable Broadcast tempo (`[1,450, 2,600]ms` total CPU turn budget) with naturalThinkMs (`460–1,150ms`) & postActionHoldMs (`>= 920ms`)', () => {
+    expect(PRE_ACTION_THINK_ROUTINE_MIN_MS).toBeGreaterThanOrEqual(480);
+    expect(POST_ACTION_HOLD_MIN_MS).toBeGreaterThanOrEqual(900);
+    expect(BROADCAST_TURN_COMPREHENSION_MIN_MS).toBeGreaterThanOrEqual(900);
+    expect(GO_FISH_CPU_ASK_DWELL_MS).toBeGreaterThanOrEqual(950);
 
     const games: GameId[] = ['poker_holdem', 'gin_rummy', 'crazy_eights', 'hearts'];
     const totalTurnBudgets: number[] = [];
@@ -388,15 +388,15 @@ describe('Stage 6 — Gameplay Clarity, Sticky Cameras, Exact Go Fish Flow, Huma
           const preMs = preBeat?.preActionThinkMs ?? step.actionStatement?.naturalThinkMs ?? 1100;
           totalTurnBudgets.push(preMs + step.recommendedDwellMs);
           if (gameId === 'gin_rummy') {
-            expect(preMs).toBeGreaterThanOrEqual(1450);
+            expect(preMs).toBeGreaterThanOrEqual(520);
             ginTurnBudgets.push(preMs + step.recommendedDwellMs);
           }
         }
         if (step.actionStatement?.naturalThinkMs) {
           naturalThinks.push(step.actionStatement.naturalThinkMs);
-          expect(step.actionStatement.naturalThinkMs).toBeGreaterThanOrEqual(750);
-          expect(step.actionStatement.naturalThinkMs).toBeLessThanOrEqual(1950);
-          expect(step.actionStatement.postActionHoldMs ?? 0).toBeGreaterThanOrEqual(1350);
+          expect(step.actionStatement.naturalThinkMs).toBeGreaterThanOrEqual(460);
+          expect(step.actionStatement.naturalThinkMs).toBeLessThanOrEqual(1150);
+          expect(step.actionStatement.postActionHoldMs ?? 0).toBeGreaterThanOrEqual(920);
         }
         if (step.completedTrickHold) ctrl.clearCompletedTrickHold();
       }
@@ -404,11 +404,11 @@ describe('Stage 6 — Gameplay Clarity, Sticky Cameras, Exact Go Fish Flow, Huma
 
     expect(totalTurnBudgets.length).toBeGreaterThanOrEqual(10);
     expect(ginTurnBudgets.length).toBeGreaterThanOrEqual(2);
-    expect(Math.min(...ginTurnBudgets)).toBeGreaterThanOrEqual(3100);
+    expect(Math.min(...ginTurnBudgets)).toBeGreaterThanOrEqual(1450);
     const sorted = [...totalTurnBudgets].sort((a, b) => a - b);
     const median = sorted[Math.floor(sorted.length / 2)];
-    expect(median).toBeGreaterThanOrEqual(2800);
-    expect(median).toBeLessThanOrEqual(4800);
+    expect(median).toBeGreaterThanOrEqual(1500);
+    expect(median).toBeLessThanOrEqual(2800);
     // Must NOT be robotic identical metronome intervals!
     expect(new Set(totalTurnBudgets).size).toBeGreaterThanOrEqual(6);
     expect(new Set(naturalThinks).size).toBeGreaterThanOrEqual(5);

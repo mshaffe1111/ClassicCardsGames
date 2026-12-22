@@ -585,8 +585,8 @@ describe('Phase 0 — Broadcast Telemetry Contract, Engine, Poker/BJ Math & Huma
       expect(snapN.tier).toBe('snap');
       expect(snapN.pacePreset).toBe('broadcast');
       expect(snapN.paceProfile).toBe('normal');
-      expect(snapN.thinkMs).toBeGreaterThanOrEqual(1000);
-      expect(snapN.thinkMs).toBeLessThanOrEqual(1850);
+      expect(snapN.thinkMs).toBeGreaterThanOrEqual(500);
+      expect(snapN.thinkMs).toBeLessThanOrEqual(1200);
       expect(snapN.postHumanSettleMs).toBeGreaterThanOrEqual(1200);
       expect(snapN.postHumanSettleMs).toBeLessThanOrEqual(1300);
 
@@ -599,8 +599,8 @@ describe('Phase 0 — Broadcast Telemetry Contract, Engine, Poker/BJ Math & Huma
         rngSeed: 6000 + s,
       });
       expect(considerN.tier).toBe('consider');
-      expect(considerN.thinkMs).toBeGreaterThanOrEqual(1450);
-      expect(considerN.thinkMs).toBeLessThanOrEqual(2750);
+      expect(considerN.thinkMs).toBeGreaterThanOrEqual(720);
+      expect(considerN.thinkMs).toBeLessThanOrEqual(1650);
       expect(considerN.thinkingPhaseSchedule).toBeDefined();
       expect(considerN.thinkingPhaseSchedule!.scanningHandEndMs).toBeLessThan(
         considerN.thinkingPhaseSchedule!.consideringCardEndMs,
@@ -616,8 +616,8 @@ describe('Phase 0 — Broadcast Telemetry Contract, Engine, Poker/BJ Math & Huma
         rngSeed: 7000 + s,
       });
       expect(dramaticN.tier).toBe('dramatic');
-      expect(dramaticN.thinkMs).toBeGreaterThanOrEqual(1800);
-      expect(dramaticN.thinkMs).toBeLessThanOrEqual(4100);
+      expect(dramaticN.thinkMs).toBeGreaterThanOrEqual(1050);
+      expect(dramaticN.thinkMs).toBeLessThanOrEqual(2400);
       expect(dramaticN.falsePull).toBe(true);
 
       const fastN = computeHumanTimingDecision({

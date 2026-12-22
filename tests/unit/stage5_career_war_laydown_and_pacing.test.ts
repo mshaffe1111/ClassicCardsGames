@@ -207,10 +207,10 @@ describe('Stage 5 — Unified Club Career (#3), Calm Pacing/Gating (#5/#7/#15), 
   });
 
   it('#5 + #7 + #15: enforces calmer Broadcast pacing floors, gates mid-hand splits/triptychs while Hero is active (unleashing when spectating), and suppresses Hand-1 filler lower-thirds', () => {
-    // #5 Calm pacing floors
-    expect(PRE_ACTION_THINK_ROUTINE_MIN_MS).toBeGreaterThanOrEqual(1050);
-    expect(POST_ACTION_HOLD_MIN_MS).toBeGreaterThanOrEqual(1650);
-    expect(PASSIVE_ACTION_HOLD_MIN_MS).toBeGreaterThanOrEqual(1450);
+    // #5 Goldilocks human-readable pacing floors (snappy ~1.7–2.2s routine turns, ~2.5s Go Fish 2-Beat)
+    expect(PRE_ACTION_THINK_ROUTINE_MIN_MS).toBeGreaterThanOrEqual(500);
+    expect(POST_ACTION_HOLD_MIN_MS).toBeGreaterThanOrEqual(920);
+    expect(PASSIVE_ACTION_HOLD_MIN_MS).toBeGreaterThanOrEqual(820);
     expect(TABLE_PACE_MULTIPLIERS.relaxed).toBeGreaterThanOrEqual(1.25);
 
     // #7 Active-play suppresses mid-hand diagonal_split; Spectating unleashes it!

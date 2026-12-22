@@ -1027,14 +1027,13 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       ];
       routineSpecs.push(ginRoutine.evaluateHumanTimingDecision('broadcast', 4000));
 
-      // Stage 3: Forced / trivial single-option plays in Broadcast pace obey 1250–1850ms routine pause
-      // AND 5 consecutive forced plays stay <= SIX_MAX_ROUTINE_WAVE_CEILING_MS (9500ms)!
+      // Goldilocks Broadcast pace: crisp readable pause without sluggish 5s waits
       expect(routineSpecs[0].tier).toBe('snap'); // Classic War Blitz single-card flip
-      expect(routineSpecs[0].thinkMs).toBeGreaterThanOrEqual(1250);
-      expect(routineSpecs[0].thinkMs).toBeLessThanOrEqual(2100);
+      expect(routineSpecs[0].thinkMs).toBeGreaterThanOrEqual(520);
+      expect(routineSpecs[0].thinkMs).toBeLessThanOrEqual(1350);
       for (const spec of routineSpecs.slice(1)) {
         expect(spec.tier).toBe('consider');
-        expect(spec.thinkMs).toBeGreaterThanOrEqual(1450);
+        expect(spec.thinkMs).toBeGreaterThanOrEqual(750);
       }
       const forcedFiveWave = Array.from({ length: 5 }, (_, idx) => {
         const w = new MultiGameController(
@@ -6407,8 +6406,8 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       expect(activeCpuId).toBeTruthy();
       const timing = ctrl.evaluateHumanTimingDecision('normal', 1400);
       expect(timing.tier).toBe('consider');
-      expect(timing.thinkMs).toBeGreaterThanOrEqual(1450);
-      expect(timing.thinkMs).toBeLessThanOrEqual(2750);
+      expect(timing.thinkMs).toBeGreaterThanOrEqual(720);
+      expect(timing.thinkMs).toBeLessThanOrEqual(1650);
 
       ctrl.setCpuDeliberationState(activeCpuId, 'scanning_cards', false, false, timing.thinkMs);
       let vis = ctrl.getVisualState();
@@ -9243,13 +9242,13 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       const normalThink = hrtPace.evaluateHumanTimingDecision('normal', 1500);
       const fastThink = hrtPace.evaluateHumanTimingDecision('fast', 1500);
       const relaxedThink = hrtPace.evaluateHumanTimingDecision('relaxed', 1500);
-      expect(normalThink.thinkMs).toBeGreaterThanOrEqual(1450);
-      expect(normalThink.thinkMs).toBeLessThanOrEqual(2750);
+      expect(normalThink.thinkMs).toBeGreaterThanOrEqual(720);
+      expect(normalThink.thinkMs).toBeLessThanOrEqual(1650);
       expect(fastThink.thinkMs).toBeLessThan(normalThink.thinkMs);
       expect(normalThink.thinkMs).toBeLessThan(relaxedThink.thinkMs);
       const cpuPlayRes = hrtPace.stepCpuTurn();
       expect(cpuPlayRes).not.toBeNull();
-      expect(cpuPlayRes!.recommendedDwellMs).toBeGreaterThanOrEqual(1550);
+      expect(cpuPlayRes!.recommendedDwellMs).toBeGreaterThanOrEqual(920);
 
       // =====================================================================
       // C. WAVE 14D: 2-TIER SITUATIONAL PLAYER CHAT & RIVAL REPLIES

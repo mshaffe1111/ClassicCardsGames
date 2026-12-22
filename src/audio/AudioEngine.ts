@@ -24,7 +24,6 @@ import {
   SFX_VARIANTS,
   SHOWDOWN_LOSS_VARIANTS,
   SHOWDOWN_SFX_URLS,
-  STAGE6_STORYTELLING_SFX_URLS,
   SUPERSTAR_WAVE_SFX_URLS,
   SURFACE_FOLEY_URLS,
   VENUE_DEFAULT_TRACK_INDEX,
@@ -601,7 +600,6 @@ export class AudioEngine {
     gainNode: GainNode;
     cacheKey: string;
   } | null = null;
-  private tensionPulseLoading = false;
   private masterLimiter: DynamicsCompressorNode | null = null;
   private animalVoiceBus: GainNode | null = null;
   private animalVoiceAnalyser: AnalyserNode | null = null;
@@ -2843,11 +2841,16 @@ export class AudioEngine {
   public setClutchMode(level01: number): void {
     if (this.disposed) return;
     const clamped = Number.isFinite(level01) ? clamp01(level01) : 0;
-    this.clutchModeLevel01 = clamped;
-    if (this.settings.ownMusicMode) {
+    // Producer Audio Mandate: NEVER muffle casual parlor games (Go Fish, etc.) or loop
+    // effect-type suspense drones (`tension_pulse.mp3`) underneath gameplay!
+    if (this.isCasualParlorGame() || this.settings.ownMusicMode) {
+      this.clutchModeLevel01 = 0;
       this.stopTensionPulseImmediate();
+      this.ensureContext();
+      this.applyBroadcastMixTargets(0.32);
       return;
     }
+    this.clutchModeLevel01 = clamped;
     this.ensureContext();
     this.applyBroadcastMixTargets(0.32);
     this.syncTensionPulseLayer(0.32);
@@ -4369,13 +4372,14 @@ export class AudioEngine {
     const now = ctx.currentTime;
 
     if (beat === 'ask') {
-      const askBuf = await this.loadBuffer(STAGE6_STORYTELLING_SFX_URLS.goFishAskKnock);
-      if (!askBuf || this.disposed || !this.sfxGain) return;
-      this.duckMixPocket(0.82, 0.90, -1.4, 0.42, 0.24);
+      // Producer Mandate: Pure dry physical table tap ONLY — ZERO musical guitar/chime riffs!
+      const tapUrl = this.pickVariantUrl('card_snap', SURFACE_FOLEY_URLS.wool_felt.slap);
+      const tapBuf = await this.loadBuffer(tapUrl);
+      if (!tapBuf || this.disposed || !this.sfxGain) return;
       this.scheduleLayeredBuffer(ctx, now, {
-        buffer: askBuf,
-        gain: 0.90,
-        playbackRate: this.nextAntiRepeatPitchRate('gofish:ask', 0.28),
+        buffer: tapBuf,
+        gain: 0.54,
+        playbackRate: this.nextAntiRepeatPitchRate('gofish:ask', 0.22),
         pan,
         alwaysCreatePanner: Boolean(seatCompass),
         sendToRoomTail: true,
@@ -4384,31 +4388,21 @@ export class AudioEngine {
     }
 
     if (beat === 'hit') {
+      // Producer Mandate: Crisp physical card slide(s) + snap ONLY — ZERO mandolin/harp jingles!
       const safeCards = clampRange(Math.trunc(Number.isFinite(cardCount) ? cardCount : 1), 1, 3);
-      const [catchBuf, slideBuf] = await Promise.all([
-        this.loadBuffer(STAGE6_STORYTELLING_SFX_URLS.goFishCatchChime),
+      const [slideBuf, snapBuf] = await Promise.all([
         this.loadBuffer(this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide)),
+        this.loadBuffer(this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap)),
       ]);
       if (this.disposed || !this.sfxGain) return;
       const t0 = ctx.currentTime;
-      const liftSemis = safeCards >= 3 ? 2 : safeCards === 2 ? 1 : 0;
-      this.duckMixPocket(0.72, 0.84, -2.0, 0.65, 0.32);
-      if (catchBuf) {
-        this.scheduleLayeredBuffer(ctx, t0, {
-          buffer: catchBuf,
-          gain: 0.88,
-          playbackRate: Math.pow(2, liftSemis / 12),
-          pan,
-          alwaysCreatePanner: Boolean(seatCompass),
-        });
-      }
       if (slideBuf) {
         const slideCount = Math.min(2, safeCards);
         for (let i = 0; i < slideCount; i += 1) {
           this.scheduleLayeredBuffer(ctx, t0, {
             buffer: slideBuf,
-            delaySec: 0.068 + i * 0.082,
-            gain: 0.62,
+            delaySec: i * 0.085,
+            gain: 0.68,
             playbackRate: 1.0 + i * 0.05,
             pan: clampRange(pan * (1 - i * 0.35), -0.5, 0.5),
             alwaysCreatePanner: Boolean(seatCompass),
@@ -4416,22 +4410,46 @@ export class AudioEngine {
           });
         }
       }
+      if (snapBuf) {
+        this.scheduleLayeredBuffer(ctx, t0, {
+          buffer: snapBuf,
+          delaySec: 0.04,
+          gain: 0.52,
+          playbackRate: this.nextAntiRepeatPitchRate('gofish:hit', 0.18),
+          pan,
+          alwaysCreatePanner: Boolean(seatCompass),
+        });
+      }
       return;
     }
 
-    // 'go_fish': warm playful dry wooden pond-plop rotating across pond_splash_01..02!
-    const plopUrl = this.pickVariantUrl('pond_splash', SFX_VARIANTS.pond_splash);
-    const plopBuf = await this.loadBuffer(plopUrl);
-    if (!plopBuf || this.disposed || !this.sfxGain) return;
-    this.duckMixPocket(0.78, 0.88, -1.6, 0.44, 0.26);
-    this.scheduleLayeredBuffer(ctx, now, {
-      buffer: plopBuf,
-      gain: 0.96,
-      playbackRate: this.nextAntiRepeatPitchRate('gofish:plop', 0.28),
-      pan,
-      alwaysCreatePanner: Boolean(seatCompass),
-      sendToRoomTail: true,
-    });
+    // 'go_fish': pure crisp physical card draw slide + soft subtle dry pond plop (ZERO music duck/jingle!)
+    const [slideBuf, plopBuf] = await Promise.all([
+      this.loadBuffer(this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide)),
+      this.loadBuffer(this.pickVariantUrl('pond_splash', SFX_VARIANTS.pond_splash)),
+    ]);
+    if (this.disposed || !this.sfxGain) return;
+    const tFish = ctx.currentTime;
+    if (slideBuf) {
+      this.scheduleLayeredBuffer(ctx, tFish, {
+        buffer: slideBuf,
+        gain: 0.62,
+        playbackRate: this.nextAntiRepeatPitchRate('gofish:draw', 0.22),
+        pan,
+        alwaysCreatePanner: Boolean(seatCompass),
+        sendToRoomTail: true,
+      });
+    }
+    if (plopBuf) {
+      this.scheduleLayeredBuffer(ctx, tFish, {
+        buffer: plopBuf,
+        delaySec: 0.04,
+        gain: 0.42,
+        playbackRate: this.nextAntiRepeatPitchRate('gofish:plop', 0.24),
+        pan,
+        alwaysCreatePanner: Boolean(seatCompass),
+      });
+    }
   }
 
   /**
@@ -7718,97 +7736,10 @@ export class AudioEngine {
     }
   }
 
-  private syncTensionPulseLayer(rampSec: number): void {
-    const clutchActive = this.clutchModeLevel01 >= 0.25;
-    if (
-      this.disposed ||
-      (this.isCasualParlorGame() && !clutchActive) ||
-      this.settings.ownMusicMode ||
-      this.musicPaused ||
-      this.masterMuted ||
-      this.settings.musicVolume <= 0.001 ||
-      !this.unlocked
-    ) {
-      this.stopTensionPulseImmediate();
-      return;
-    }
-    const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running' || !this.tensionBusGain) return;
-
-    const t = this.isCasualParlorGame() ? 0 : this.tensionLevel01;
-    // Stage 5 (#6 + Pillar 1 Clutch Mode): Casual turns NEVER play tension_pulse;
-    // activates cleanly on Casino high tension (>= 0.55) OR Superstar Clutch Mode (>= 0.25), capped <= 0.24!
-    if ((t < 0.55 && !clutchActive) || this.stareDownActive) {
-      if (this.activeTensionPulse) {
-        const active = this.activeTensionPulse;
-        this.activeTensionPulse = null;
-        this.fadeOutAndStop(active.source, active.gainNode, Math.max(120, Math.round(rampSec * 1000)), 'tension');
-      }
-      return;
-    }
-
-    const tensionGain = t >= 0.55 ? clampRange(((t - 0.55) / 0.45) * 0.22, 0.04, 0.22) : 0;
-    const clutchGain = clutchActive ? clampRange(((this.clutchModeLevel01 - 0.25) / 0.75) * 0.24, 0.08, 0.24) : 0;
-    const targetGain = Math.max(tensionGain, clutchGain);
-    if (this.activeTensionPulse) {
-      this.rampParam(this.activeTensionPulse.gainNode.gain, targetGain, rampSec, false);
-      return;
-    }
-
-    if (this.tensionPulseLoading) return;
-    this.tensionPulseLoading = true;
-    void this.loadBuffer(DYNAMIC_AMBIENCE_URLS.tension_pulse)
-      .then((buf) => {
-        this.tensionPulseLoading = false;
-        const stillClutch = this.clutchModeLevel01 >= 0.25;
-        if (
-          !buf ||
-          this.disposed ||
-          (this.isCasualParlorGame() && !stillClutch) ||
-          this.settings.ownMusicMode ||
-          this.musicPaused ||
-          this.masterMuted ||
-          this.settings.musicVolume <= 0.001 ||
-          (this.tensionLevel01 < 0.55 && !stillClutch) ||
-          this.stareDownActive ||
-          this.activeTensionPulse ||
-          !this.ctx ||
-          !this.tensionBusGain ||
-          this.ctx.state !== 'running'
-        ) {
-          return;
-        }
-        const now = this.ctx.currentTime;
-        const gainNode = this.ctx.createGain();
-        gainNode.gain.value = 0;
-        if (typeof gainNode.gain.setValueAtTime === 'function') {
-          gainNode.gain.setValueAtTime(0, now);
-          gainNode.gain.linearRampToValueAtTime(targetGain, now + Math.max(0.18, rampSec));
-        } else {
-          gainNode.gain.value = targetGain;
-        }
-        gainNode.connect(this.tensionBusGain);
-
-        if (this.liveHardwareSourceNodes.size >= 8) return;
-        const source = this.ctx.createBufferSource();
-        source.buffer = buf;
-        source.loop = true;
-        if (buf.duration > 2.0) {
-          source.loopStart = MP3_LOOP_LEAD_TRIM_SEC;
-          source.loopEnd = Math.max(1.0, buf.duration - MP3_LOOP_TAIL_TRIM_SEC);
-        }
-        source.connect(gainNode);
-        this.trackHardwareSourceNode(source);
-        source.start(now, buf.duration > 2.0 ? MP3_LOOP_LEAD_TRIM_SEC : 0);
-        this.activeTensionPulse = {
-          source,
-          gainNode,
-          cacheKey: DYNAMIC_AMBIENCE_URLS.tension_pulse,
-        };
-      })
-      .catch(() => {
-        this.tensionPulseLoading = false;
-      });
+  private syncTensionPulseLayer(_rampSec: number): void {
+    // Producer Audio Mandate: Permanently disable looping `tension_pulse.mp3` effect-type suspense drone!
+    // Background 14-station music + crisp physical tabletop foley carry the room cleanly without clashing drones.
+    this.stopTensionPulseImmediate();
   }
 
   private buildRoomTailImpulse(ctx: AudioContext, decaySec: number): AudioBuffer {

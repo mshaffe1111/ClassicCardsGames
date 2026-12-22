@@ -2686,7 +2686,7 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       await engine.setWorld('velvet_club');
       engine.setActiveGame('poker_holdem');
 
-      // Pillar 1: setClutchMode(1.0) ducks music -4 dB (~0.631) + 2400 Hz lowpass + warm tension_pulse underneath!
+      // Producer Audio Mandate: setClutchMode(1.0) gently focuses Casino music WITHOUT looping `tension_pulse.mp3` effect-drone!
       fetched.length = 0;
       engine.setClutchMode(1.0);
       await vi.advanceTimersByTimeAsync(120);
@@ -2694,7 +2694,7 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       expect(clutchMix.musicLowpassHz).toBe(2400);
       expect(clutchMix.musicTargetGain).toBeLessThanOrEqual(0.66);
       expect(clutchMix.musicTargetGain).toBeGreaterThanOrEqual(0.58);
-      expect(fetched.some((u) => u.includes('tension_pulse.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('tension_pulse.mp3'))).toBe(false);
 
       // playClutchCardSnap fires crisp real acoustic bass-weighted deciding snap!
       fetched.length = 0;
@@ -2706,13 +2706,14 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       expect(engine.getBroadcastMixState().musicLowpassHz).toBe(20000);
       expect(engine.getBroadcastMixState().musicTargetGain).toBeCloseTo(1.0, 2);
 
-      // Pillar 1 Casual-Game Clutch Proof: Old Maid Final-2 Clutch Mode activates tension_pulse, then clears cleanly!
+      // Producer Audio Mandate: Casual parlor games (Go Fish / Old Maid) NEVER muffle music or spawn `tension_pulse.mp3`!
       engine.setActiveGame('old_maid');
       const beforeCasualClutch = harness.sources.length;
       engine.setClutchMode(0.92);
       await vi.advanceTimersByTimeAsync(120);
-      expect(engine.getBroadcastMixState().musicLowpassHz).toBeLessThanOrEqual(4000);
-      expect(harness.sources.length).toBeGreaterThan(beforeCasualClutch);
+      expect(engine.getBroadcastMixState().musicLowpassHz).toBe(20000);
+      expect(harness.sources.length).toBe(beforeCasualClutch);
+      expect(fetched.some((u) => u.includes('tension_pulse.mp3'))).toBe(false);
       engine.setClutchMode(0);
       expect(engine.getBroadcastMixState().musicLowpassHz).toBe(20000);
 
@@ -2839,24 +2840,24 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       await engine.playRivalThinkFidget('west', 'barnaby', { isCasino: true });
       expect(fetched.some((u) => u.includes('chip_drag_tick'))).toBe(true);
 
-      // 2. playGoFishBeat('ask' | 'hit' | 'go_fish'): distinct unmistakable 3-beat storytelling + cardCount scaling!
+      // 2. playGoFishBeat('ask' | 'hit' | 'go_fish'): PURE physical tabletop foley ONLY — ZERO musical effect-riffs!
       engine.setActiveGame('go_fish');
       fetched.length = 0;
-      // Broadcast PiP ask banner MUST NOT collide with `gofish_ask_knock.mp3` during live Go Fish!
       await engine.playBroadcastSplitScreenStinger('gofish_ask');
       expect(fetched.some((u) => u.includes('tv_ask_sting.mp3'))).toBe(false);
       await engine.playGoFishBeat('ask', 'west');
-      expect(fetched.some((u) => u.includes('gofish_ask_knock.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('felt_tap_'))).toBe(true);
+      expect(fetched.some((u) => u.includes('gofish_ask_knock.mp3'))).toBe(false);
 
       const beforeHit2 = harness.sources.length;
       await engine.playGoFishBeat('hit', 'north', 2);
       const hit2Sources = harness.sources.slice(beforeHit2);
-      expect(fetched.some((u) => u.includes('gofish_catch_chime.mp3'))).toBe(true);
-      // 1 catch chime + 2 directional face-up card glide layers for catching 2 cards!
+      expect(fetched.some((u) => u.includes('gofish_catch_chime.mp3'))).toBe(false);
+      // 2 directional physical card glides + 1 crisp snap (ZERO mandolin/harp jingle!)
       expect(hit2Sources.length).toBeGreaterThanOrEqual(3);
-      expect(hit2Sources[0]?.playbackRate.value ?? 0).toBeGreaterThan(1.04);
 
       await engine.playGoFishBeat('go_fish', 'east');
+      expect(fetched.some((u) => u.includes('card_slide'))).toBe(true);
       expect(fetched.some((u) => u.includes('pond_splash_'))).toBe(true);
 
       // Permanent Zero-Voice & Own-Music 0.0000 leak lock!

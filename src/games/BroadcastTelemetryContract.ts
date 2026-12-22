@@ -94,13 +94,13 @@ export function getTablePaceMultiplier(
   return TABLE_PACE_MULTIPLIERS[norm];
 }
 
-/** Stage 6 calmer human think pause bounds at Broadcast (1.00×) pace (ms): non-robotic difficulty-weighted `1,050–1,650ms` routine, `1,500–2,250ms` medium, `2,050–2,950ms` tank decisions. */
-export const PRE_ACTION_THINK_ROUTINE_MIN_MS = 1050;
-export const PRE_ACTION_THINK_ROUTINE_MAX_MS = 1650;
-export const PRE_ACTION_THINK_MEDIUM_MIN_MS = 1500;
-export const PRE_ACTION_THINK_MEDIUM_MAX_MS = 2250;
-export const PRE_ACTION_THINK_TANK_MIN_MS = 2050;
-export const PRE_ACTION_THINK_TANK_MAX_MS = 2950;
+/** Goldilocks human think pause bounds at Broadcast (1.00×) pace (ms — Clubhouse Games / PokerStars UX benchmark): `520–880ms` routine, `780–1,150ms` medium, `1,100–1,550ms` tank decisions. */
+export const PRE_ACTION_THINK_ROUTINE_MIN_MS = 520;
+export const PRE_ACTION_THINK_ROUTINE_MAX_MS = 880;
+export const PRE_ACTION_THINK_MEDIUM_MIN_MS = 780;
+export const PRE_ACTION_THINK_MEDIUM_MAX_MS = 1150;
+export const PRE_ACTION_THINK_TANK_MIN_MS = 1100;
+export const PRE_ACTION_THINK_TANK_MAX_MS = 1550;
 
 /** Stage 4/6 hard character cap for crisp zero-word-salad Action Statement headlines. */
 export const ACTION_STATEMENT_MAX_CHARS = 38;
@@ -108,28 +108,28 @@ export const ACTION_STATEMENT_MAX_CHARS = 38;
 /** Stage 6 Sticky Stage minimum calm hold window (ms) between voluntary angle shifts. */
 export const STICKY_STAGE_MIN_HOLD_MS = 6500;
 
-/** Beat 4 calm post-action read/reaction stillness bounds at Broadcast (1.00×) pace (ms). */
-export const POST_ACTION_HOLD_MIN_MS = 1750;
-export const POST_ACTION_HOLD_MAX_MS = 2550;
+/** Beat 4 crisp post-action read/reaction stillness bounds at Broadcast (1.00×) pace (ms — 3.5–4 w/s human reading speed). */
+export const POST_ACTION_HOLD_MIN_MS = 950;
+export const POST_ACTION_HOLD_MAX_MS = 1350;
 
 /** Minimum post-action hold (ms) even on passive Fold / Check / Stand actions at Broadcast (1.00×) pace. */
-export const PASSIVE_ACTION_HOLD_MIN_MS = 1550;
+export const PASSIVE_ACTION_HOLD_MIN_MS = 840;
 
 /** Hard ceiling for brief `wide_rare` cold-open establishing cuts so Broadcast stays >= 95% Up-Close Multi-Cam / Above-Table + PiP (`<= 5%` wide, `0%` mid-hand). */
 export const WIDE_RARE_MAX_HOLD_MS = 750;
 
-/** Calm comprehension dwell floor (ms) after each rival action under default Stage 6 Broadcast pace (`1,750–2,550ms`). */
-export const BROADCAST_TURN_COMPREHENSION_MIN_MS = 1750;
-export const BROADCAST_TURN_COMPREHENSION_MAX_MS = 2550;
+/** Goldilocks comprehension dwell floor (ms) after each rival action under default Broadcast pace (`950–1,350ms`). */
+export const BROADCAST_TURN_COMPREHENSION_MIN_MS = 950;
+export const BROADCAST_TURN_COMPREHENSION_MAX_MS = 1350;
 
-/** Minimum per-card reveal/hit dwell (ms) for Casino Blackjack Dealer hole-flip and draws under Stage 6 Broadcast pace. */
-export const BLACKJACK_DEALER_CARD_STEP_MS = 1950;
+/** Minimum per-card reveal/hit dwell (ms) for Casino Blackjack Dealer hole-flip and draws under Broadcast pace. */
+export const BLACKJACK_DEALER_CARD_STEP_MS = 980;
 
-/** Minimum CPU-to-CPU Go Fish ask/reply dwell (ms) under Stage 6 Broadcast pace so Asker -> Target 2-beat exchanges are effortless to follow. */
-export const GO_FISH_CPU_ASK_DWELL_MS = 2250;
+/** Minimum CPU-to-CPU Go Fish Beat-2 dwell (ms) under Broadcast pace so Asker -> Target 2-beat exchanges complete cleanly in ~2.5s total. */
+export const GO_FISH_CPU_ASK_DWELL_MS = 1020;
 
 /** Minimum per-rival step dwell (ms) while player is spectating (folded Hold'em or cleared Old Maid). */
-export const SPECTATOR_TURN_BEAT_MS = 2050;
+export const SPECTATOR_TURN_BEAT_MS = 1050;
 
 export function normalizeTablePace(
   pace: TablePaceSetting | BroadcastPacePreset | BroadcastPaceProfile | undefined | null,

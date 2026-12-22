@@ -723,10 +723,11 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     expect(triggerRivalExprHearts).toHaveBeenCalledWith('cpu-east', 'smug_win', 1500);
     expect(triggerRivalExprHearts).toHaveBeenCalledWith('cpu-west', 'shock_jolt', 1500);
 
-    // Audio Bug #2: Go Fish Caught on the Line dedupes within 1200ms
+    // Audio Bug #2 + Producer Mandate: Go Fish catch fires dry card_slide once within 1200ms (ZERO musical chime!)
     (stub.playGoFishCaughtOnTheLineChimeOnce as (t: number) => void).call(stub, 8000);
     (stub.playGoFishCaughtOnTheLineChimeOnce as (t: number) => void).call(stub, 8050);
-    expect(playSpy.mock.calls.filter((c) => c[0] === 'stolen_royal_chime')).toHaveLength(1);
+    expect(playSpy.mock.calls.filter((c) => c[0] === 'card_slide')).toHaveLength(1);
+    expect(playSpy.mock.calls.filter((c) => c[0] === 'stolen_royal_chime')).toHaveLength(0);
 
     // Audio Bug #5: Crazy Eights recycle plays card_riffle once within 600ms
     (stub.playCrazyRecycleRiffleOnce as (t: number) => void).call(stub, 9000);
