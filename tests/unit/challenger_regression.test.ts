@@ -754,10 +754,25 @@ describe('Gate 2 Empirical Challenger — Regression & Stress Suite', () => {
         },
       });
       const reloadMock = vi.fn();
-      vi.stubGlobal('location', { reload: reloadMock });
+      const replaceMock = vi.fn();
+      const unregisterMock = vi.fn(async () => true);
+      vi.stubGlobal('location', {
+        href: 'https://mshaffe1111.github.io/ClassicCardsGames/',
+        replace: replaceMock,
+        reload: reloadMock,
+      });
+      vi.stubGlobal('navigator', {
+        onLine: true,
+        serviceWorker: {
+          getRegistrations: async () => [{ unregister: unregisterMock }],
+        },
+      });
 
       await applyAppUpdate();
       expect(deletedCacheKeys).toEqual(['workbox-precache-v2-old', 'runtime-cache']);
+      expect(unregisterMock).toHaveBeenCalledTimes(1);
+      expect(replaceMock).toHaveBeenCalledTimes(1);
+      expect(String(replaceMock.mock.calls[0]?.[0] ?? '')).toMatch(/\?_upd=\d+/);
       expect(localStorage.getItem(SAVE_STORAGE_KEY)).toBe(expectedSavedJson);
 
       // 3. OFFLINE (network error & non-ok HTTP)

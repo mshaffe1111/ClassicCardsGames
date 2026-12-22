@@ -4265,6 +4265,8 @@ export function renderParlorFolioModal(
 
     modalRoot.querySelector('[data-check-updates]')?.addEventListener('click', async () => {
       if (updateReady) {
+        updateStatusText = 'APPLYING UPDATE…';
+        render();
         await applyAppUpdate();
         return;
       }

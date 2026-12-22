@@ -8770,7 +8770,7 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     );
     const updRes = await checkForAppUpdate('./version.json');
     expect(fetchSpy).toHaveBeenCalledWith(
-      './version.json',
+      expect.stringMatching(/^\.\/version\.json\?_t=\d+$/),
       expect.objectContaining({ cache: 'no-store' }),
     );
     expect(updRes.status).toBe('up_to_date');

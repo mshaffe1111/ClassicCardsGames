@@ -1250,6 +1250,7 @@ export function renderStartScreenHub(
       if (checkingUpdate) return;
       if (updateReadyToApply) {
         checkingUpdate = true;
+        updateLbl.textContent = 'Updating…';
         await applyAppUpdate();
         return;
       }

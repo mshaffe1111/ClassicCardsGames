@@ -17,9 +17,6 @@ export interface UpdateCheckResult {
   message: string;
 }
 
-let swRegistration: ServiceWorkerRegistration | undefined;
-let swUpdateFn: ((reloadPage?: boolean) => Promise<void>) | undefined;
-
 export function getCurrentBuildId(): string {
   return typeof __APP_BUILD_ID__ === 'string' && __APP_BUILD_ID__.length > 0
     ? __APP_BUILD_ID__
@@ -60,7 +57,18 @@ export async function purgeStaleAssetCaches(
 }
 
 export function registerPwaServiceWorker(onUpdateReady?: () => void): void {
-  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+  if (typeof window === 'undefined') return;
+  // Clean one-time `_upd` cache-bust parameter after applyAppUpdate() completes cleanly.
+  try {
+    const cur = new URL(window.location.href);
+    if (cur.searchParams.has('_upd')) {
+      cur.searchParams.delete('_upd');
+      window.history?.replaceState?.(null, '', cur.toString());
+    }
+  } catch {
+    // Ignore restricted history/URL contexts
+  }
+  if (!('serviceWorker' in navigator)) return;
   // [BUG-VS1-09] Defer SW precache registration until first user interaction (or 18s post-load idle)
   // so cold Start-Screen boot NEVER double-downloads hashed JS/CSS chunks during initial paint (< 8 MB boot!).
   let started = false;
@@ -75,13 +83,10 @@ export function registerPwaServiceWorker(onUpdateReady?: () => void): void {
     window.removeEventListener('pointerdown', startRegistration);
     window.removeEventListener('keydown', startRegistration);
     try {
-      swUpdateFn = registerSW({
+      registerSW({
         immediate: true,
         onNeedRefresh() {
           onUpdateReady?.();
-        },
-        onRegistered(reg) {
-          swRegistration = reg;
         },
         onRegisterError() {
           // Ignore SW errors in dev or restricted contexts
@@ -117,7 +122,9 @@ export async function checkForAppUpdate(versionUrl: string = './version.json'): 
   }
 
   try {
-    const res = await fetch(versionUrl, {
+    const sep = versionUrl.includes('?') ? '&' : '?';
+    const bustedUrl = `${versionUrl}${sep}_t=${Date.now()}`;
+    const res = await fetch(bustedUrl, {
       cache: 'no-store',
       headers: {
         'Cache-Control': 'no-cache, no-store, must-revalidate',
@@ -167,8 +174,9 @@ export async function checkForAppUpdate(versionUrl: string = './version.json'): 
 }
 
 /**
- * Flushes stale Service Worker CacheStorage caches while preserving all
- * localStorage save data and IndexedDB custom photos, then reloads cleanly.
+ * Flushes stale Service Worker CacheStorage caches and unregisters stale SWs
+ * while preserving 100% of localStorage save data and IndexedDB custom photos,
+ * then forces a clean cache-busted reload into the newly deployed index.html.
  */
 export async function applyAppUpdate(): Promise<void> {
   if (typeof window === 'undefined') return;
@@ -182,16 +190,28 @@ export async function applyAppUpdate(): Promise<void> {
     // Continue update even if CacheStorage is restricted
   }
 
+  // Unregister every active/waiting Service Worker so no stale SW intercepts the reload.
+  // (Fixes silent no-op where `registerType: 'autoUpdate'` + `skipWaiting: true` leaves
+  // zero waiting workers and `swUpdateFn(true)` returned without reloading!)
   try {
-    if (swRegistration) {
-      await swRegistration.update();
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((reg) => reg.unregister().catch(() => false)));
     }
-    if (swUpdateFn) {
-      await swUpdateFn(true);
+  } catch {
+    // Continue to clean reload below
+  }
+
+  try {
+    const loc = window.location;
+    if (loc && typeof loc.href === 'string' && typeof loc.replace === 'function') {
+      const nextUrl = new URL(loc.href);
+      nextUrl.searchParams.set('_upd', String(Date.now()));
+      loc.replace(nextUrl.toString());
       return;
     }
   } catch {
-    // Fallback to clean reload below
+    // Fallback to reload() below
   }
 
   window.location.reload();

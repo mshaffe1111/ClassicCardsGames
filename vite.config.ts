@@ -75,7 +75,7 @@ export default defineConfig(({ command }) => {
           cleanupOutdatedCaches: true,
           runtimeCaching: [
             {
-              urlPattern: /version\.json$/,
+              urlPattern: /version\.json(\?.*)?$/,
               handler: 'NetworkOnly',
             },
             {

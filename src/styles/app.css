@@ -17234,14 +17234,67 @@ html body #broadcast-root .bc-layer .bc-banter::before {
   flex: 0 0 auto !important;
 }
 
-/* Portrait (`<= 759px`): ultra-clean 2-button top bar (Left ★ Daily, Right ⚙ Settings); zero 2nd-row gear stacks! */
+/* Portrait (`<= 759px`): clean 2+2 top utility rail (Left ★ Daily + ⛶ Fullscreen, Right ↻ Updates + ⚙ Settings)
+   stacked directly above the centered CLASSIC CARD GAMES crest so zero icon ever collides with the title! */
 @media (max-width: 759px) {
-  .start-hub--s4 .start-util-glyph .bookcloth-util-tab__label,
-  .start-hub--s4 .start-util-glyph .start-update-status-label,
-  .start-hub--s4 .start-util-glyph--fullscreen,
-  .start-hub--s4 .start-util-glyph--updates,
-  .start-hub--s4 .start-micro-icon {
+  #ui-root .start-hub--s4 .start-hub__topbar--s4 {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    gap: 6px !important;
+  }
+
+  #ui-root .start-hub--s4 .start-hub__utilities--s4 {
+    position: static !important;
+    inset: auto !important;
+    order: 1 !important;
+    width: 100% !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    gap: 8px !important;
+  }
+
+  #ui-root .start-hub--s4 .start-hub__brand-cluster {
+    order: 2 !important;
+    max-width: 100% !important;
+    margin: 2px auto 0 !important;
+  }
+
+  #ui-root .start-hub--s4 .start-util-glyph {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+
+  #ui-root .start-hub--s4 .start-util-glyph .bookcloth-util-tab__label,
+  #ui-root .start-hub--s4 .start-util-glyph--updates[data-update-status='idle'] .start-update-status-label,
+  #ui-root .start-hub--s4 .start-micro-icon {
     display: none !important;
+  }
+
+  #ui-root .start-hub--s4 .start-util-glyph--updates:not([data-update-status='idle']) {
+    position: fixed !important;
+    top: calc(max(var(--safe-top, 0px), env(safe-area-inset-top, 0px)) + 118px) !important;
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%) !important;
+    width: auto !important;
+    max-width: calc(100vw - 24px) !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    padding: 0 14px !important;
+    gap: 8px !important;
+    z-index: 36 !important;
+  }
+
+  #ui-root .start-hub--s4 .start-util-glyph--updates:not([data-update-status='idle']) .start-update-status-label {
+    display: inline !important;
+    font-size: 13px !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.03em !important;
+    white-space: nowrap !important;
+    color: #ffe8a3 !important;
   }
 }
 
@@ -26391,5 +26444,56 @@ body #ui-root .parlor-table-chrome .bj-vs-dealer-chip__dealer {
   body #ui-root .parlor-table-chrome .bj-vs-dealer-chip {
     font-size: 13.5px;
     padding: 3px 8px;
+  }
+}
+
+/* ============================================================================
+   STAGE 6.1 HOTFIX — PORTRAIT HOME SCREEN 2+2 UTILITY RAIL (DAILY, FULLSCREEN,
+   UPDATES, SETTINGS) FRAMING CLASSIC CARD GAMES WITH ZERO OVERLAP (390 & 448!)
+   ============================================================================ */
+@media (max-width: 759px) {
+  body #ui-root .start-hub--s4 .start-hub__club-wordmark {
+    font-size: clamp(22px, 5.8vw, 29px) !important;
+  }
+
+  body #ui-root .start-hub--s4 .start-util-glyph {
+    width: 38px !important;
+    height: 38px !important;
+    min-width: 38px !important;
+    min-height: 38px !important;
+  }
+
+  body #ui-root .start-hub--s4 .start-util-glyph--updates:not([data-update-status='idle']) {
+    position: fixed !important;
+    top: calc(max(var(--safe-top, 0px), env(safe-area-inset-top, 0px)) + 56px) !important;
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%) !important;
+    width: auto !important;
+    max-width: calc(100vw - 24px) !important;
+    height: 32px !important;
+    min-height: 32px !important;
+    padding: 0 13px !important;
+    gap: 7px !important;
+    z-index: 36 !important;
+  }
+}
+
+@media (max-width: 425px) {
+  body #ui-root .start-hub--s4 .start-hub__utilities-left,
+  body #ui-root .start-hub--s4 .start-hub__utilities-right {
+    gap: 5px !important;
+  }
+
+  body #ui-root .start-hub--s4 .start-util-glyph {
+    width: 35px !important;
+    height: 35px !important;
+    min-width: 35px !important;
+    min-height: 35px !important;
+  }
+
+  body #ui-root .start-hub--s4 .start-hub__club-wordmark {
+    font-size: clamp(18px, 4.9vw, 21px) !important;
+    letter-spacing: 0.05em !important;
   }
 }
