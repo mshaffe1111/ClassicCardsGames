@@ -165,8 +165,8 @@ body:has([data-testid='bc-split-screen-seam']) .parlor-table-chrome .quick-react
 body[data-broadcast-dual-monitors='1'] .parlor-table-chrome .seat-medallion-anchor,
 body[data-broadcast-dual-monitors='1'] .parlor-table-chrome .seat-edge-cue,
 body[data-broadcast-dual-monitors='1'] .parlor-table-chrome .poker-wing-rail,
-body:has([data-testid='bc-dual-monitors'][data-game='go_fish']:not(.bc-dual-monitors--studio-strip)) .parlor-table-chrome .turn-whisper-pill,
-body[data-broadcast-dual-monitors='1'] .parlor-table-chrome .gofish-target-strip,
+body:has([data-testid='bc-dual-monitors'][data-game='go_fish'][data-mode='interactive_target']:not(.bc-dual-monitors--studio-strip) [data-action='dual-monitor-ask']) .parlor-table-chrome .turn-whisper-pill,
+body[data-broadcast-interactive-gofish='1']:has([data-testid='bc-dual-monitors'][data-game='go_fish'][data-mode='interactive_target']:not(.bc-dual-monitors--studio-strip) [data-action='dual-monitor-ask']) .parlor-table-chrome .gofish-target-strip,
 body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .quick-react-toggle,
 body[data-broadcast-dual-monitors='1'] .parlor-table-chrome .quick-react-toggle,
 body[data-broadcast-dual-monitors='1'] .parlor-table-chrome .quick-react-bar,
@@ -175,7 +175,7 @@ body[data-broadcast-dual-monitors='1'] .bc-banter,
 body:has([data-testid='bc-dual-monitors']) .parlor-table-chrome .seat-medallion-anchor,
 body:has([data-testid='bc-dual-monitors']) .parlor-table-chrome .seat-edge-cue,
 body:has([data-testid='bc-dual-monitors']) .parlor-table-chrome .poker-wing-rail,
-body:has([data-testid='bc-dual-monitors'][data-game='go_fish']:not(.bc-dual-monitors--studio-strip)) .parlor-table-chrome .gofish-target-strip,
+body:has([data-testid='bc-dual-monitors'][data-game='go_fish'][data-mode='interactive_target']:not(.bc-dual-monitors--studio-strip) [data-action='dual-monitor-ask']) .parlor-table-chrome .gofish-target-strip,
 body:has([data-testid='bc-dual-monitors']) #ui-root .parlor-table-chrome .quick-react-toggle,
 body:has([data-testid='bc-dual-monitors']) .parlor-table-chrome .quick-react-toggle,
 body:has([data-testid='bc-dual-monitors']) .parlor-table-chrome .quick-react-bar,
@@ -11898,6 +11898,13 @@ html body #broadcast-root .bc-layer .bc-dual-monitors__bay-svg {
 
 html body #broadcast-root .bc-layer .bc-dual-monitor {
   z-index: 2;
+}
+html body #broadcast-root .bc-layer .bc-dual-monitor.is-targetable,
+html body #broadcast-root .bc-layer .bc-dual-monitor.is-targetable .bc-dual-monitor__window,
+html body #broadcast-root .bc-layer .bc-dual-monitor.is-targetable .bc-dual-monitor__panel,
+html body #broadcast-root .bc-layer .bc-dual-monitor__ask-btn:not(:disabled) {
+  pointer-events: auto !important;
+  cursor: pointer !important;
 }
 html body #broadcast-root .bc-layer .bc-dual-monitor.is-selected {
   z-index: 3;

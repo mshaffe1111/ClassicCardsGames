@@ -13634,17 +13634,15 @@ body[data-broadcast-dual-monitors='1']:not([data-camera-view-mode='classic_seate
 body[data-broadcast-dual-monitors='1']:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='head_turn_pov']):not([data-camera-preset='classic_seated']):not([data-camera-preset='head_turn_pov']) .quick-react-bar,
 body[data-broadcast-dual-monitors='1']:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='head_turn_pov']):not([data-camera-preset='classic_seated']):not([data-camera-preset='head_turn_pov']) .seat-medallion-anchor,
 body[data-broadcast-dual-monitors='1']:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='head_turn_pov']):not([data-camera-preset='classic_seated']):not([data-camera-preset='head_turn_pov']) .seat-edge-cue,
-body[data-broadcast-dual-monitors='1']:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='head_turn_pov']):not([data-camera-preset='classic_seated']):not([data-camera-preset='head_turn_pov']) .gofish-target-strip,
+body:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='head_turn_pov']):not([data-camera-preset='classic_seated']):not([data-camera-preset='head_turn_pov']):has([data-testid='bc-dual-monitors']:not([hidden]):not(.bc-dual-monitors--studio-strip) [data-action='dual-monitor-ask']:not([disabled])) .gofish-target-strip,
 body:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='head_turn_pov']):not([data-camera-preset='classic_seated']):not([data-camera-preset='head_turn_pov']):has([data-testid='bc-dual-monitors']:not([hidden])) .quick-react-toggle,
 body:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='head_turn_pov']):not([data-camera-preset='classic_seated']):not([data-camera-preset='head_turn_pov']):has([data-testid='bc-dual-monitors']:not([hidden])) .quick-react-bar,
 body:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='head_turn_pov']):not([data-camera-preset='classic_seated']):not([data-camera-preset='head_turn_pov']):has([data-testid='bc-dual-monitors']:not([hidden])) .seat-medallion-anchor,
 body:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='head_turn_pov']):not([data-camera-preset='classic_seated']):not([data-camera-preset='head_turn_pov']):has([data-testid='bc-dual-monitors']:not([hidden])) .seat-edge-cue,
-body:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='head_turn_pov']):not([data-camera-preset='classic_seated']):not([data-camera-preset='head_turn_pov']):has([data-testid='bc-dual-monitors']:not([hidden])) .gofish-target-strip,
 body:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='head_turn_pov']):not([data-camera-preset='classic_seated']):not([data-camera-preset='head_turn_pov']):has(.bc-dual-monitors:not([hidden])) .quick-react-toggle,
 body:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='head_turn_pov']):not([data-camera-preset='classic_seated']):not([data-camera-preset='head_turn_pov']):has(.bc-dual-monitors:not([hidden])) .quick-react-bar,
 body:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='head_turn_pov']):not([data-camera-preset='classic_seated']):not([data-camera-preset='head_turn_pov']):has(.bc-dual-monitors:not([hidden])) .seat-medallion-anchor,
-body:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='head_turn_pov']):not([data-camera-preset='classic_seated']):not([data-camera-preset='head_turn_pov']):has(.bc-dual-monitors:not([hidden])) .seat-edge-cue,
-body:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='head_turn_pov']):not([data-camera-preset='classic_seated']):not([data-camera-preset='head_turn_pov']):has(.bc-dual-monitors:not([hidden])) .gofish-target-strip {
+body:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='head_turn_pov']):not([data-camera-preset='classic_seated']):not([data-camera-preset='head_turn_pov']):has(.bc-dual-monitors:not([hidden])) .seat-edge-cue {
   display: none !important;
   pointer-events: none !important;
 }
@@ -27860,5 +27858,130 @@ body:has(#modal-root .spatial-tray) #ui-root .parlor-table-chrome .human-ledger-
     border-radius: 4px !important;
     padding: 0 9px !important;
     background-image: linear-gradient(180deg, rgba(46, 34, 22, 0.86) 0%, rgba(22, 16, 10, 0.94) 100%) !important;
+  }
+}
+
+/* ============================================================================
+   STAGE 7.5 EMERGENCY REAL-CLICK PLAYTHROUGH CLOSURES (`BUG-S75-01..04`):
+   1) `[BUG-S75-GF-P0]` (Gameplay `gf_t2_pre.png` + Lead): In Go Fish, whenever
+      `bc-dual-monitors` does NOT have live clickable `[data-action='dual-monitor-ask']`
+      monitors mounted (including when a PiP `HANK WATCHING` is up on Turn 2+!),
+      keep `.gofish-target-strip` & `.seat-edge-cue[data-gofish-target-switch='1']`
+      100% visible & clickable (`pointer-events: auto !important`)!
+   2) `[EMERG-P1-GF3P-02]` (`p448_gf3p_03_after_cam_switch.png`): On Portrait whenever
+      an armed `[data-testid='console-primary-cta']` (`Ask Hank: 10s ▸`, `Lay 3 Pairs ▸`,
+      `Draw Pond ▸`) is mounted, yield `.console-sort-btn` & clamp CTA width so it
+      NEVER overflows past `x = vw` on `360px`/`390px`/`448px`!
+   3) `[EMERG-P0-BJ-01]` (`p448_bj_s2.png`): Solid opaque compact Blackjack settlement
+      plaque docked strictly BELOW Hero's cards (`bottom: 126px`) & ABOVE Rebet dock
+      (ZERO translucent ghost overlapping `9♠ 3♠`!).
+   4) `[EMERG-P1-WAR-03]` (`p448_classic_war_01.png`): Classic War `"Tap your deck to flip"`
+      prompt is directly tappable (`pointer-events: auto`) & never suppressed on Turn 0/POV!
+   ============================================================================ */
+body:not(:has([data-testid='bc-dual-monitors']:not([hidden]):not(.bc-dual-monitors--studio-strip) [data-action='dual-monitor-ask']:not([disabled]))) #ui-root .parlor-table-chrome[data-game='go_fish'] .gofish-target-strip,
+body:not(:has([data-testid='bc-dual-monitors']:not([hidden]):not(.bc-dual-monitors--studio-strip) [data-action='dual-monitor-ask']:not([disabled]))) #ui-root .parlor-table-chrome[data-game='go_fish'] .seat-edge-cue[data-gofish-target-switch='1'] {
+  display: inline-flex !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+}
+
+@media (max-width: 759px) and (min-height: 540px) {
+  body #ui-root .parlor-table-chrome .parlor-thumb-console:has([data-testid='console-primary-cta']:not(.is-idle-hidden):not([hidden])) .console-sort-btn {
+    display: none !important;
+  }
+
+  body #ui-root .parlor-table-chrome .parlor-thumb-console:has([data-testid='console-primary-cta']:not(.is-idle-hidden):not([hidden])) .parlor-utility-tray {
+    gap: 1px !important;
+    flex-shrink: 0 !important;
+  }
+
+  body #ui-root .parlor-table-chrome .parlor-thumb-console:has([data-testid='console-primary-cta']:not(.is-idle-hidden):not([hidden])) .parlor-utility-tray .console-tool-btn--top-rail {
+    min-width: 34px !important;
+    padding: 0 4px !important;
+  }
+
+  body #ui-root .parlor-table-chrome .parlor-thumb-console [data-testid='console-primary-cta']:not(.is-idle-hidden):not([hidden]) {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    max-width: calc(100vw - 186px) !important;
+    padding: 0 10px !important;
+    font-size: clamp(13.5px, 3.6vw, 15.5px) !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+
+  /* `[EMERG-P0-BJ-01]` Compact opaque Blackjack settlement plaque cleanly BELOW Hero's cards & ABOVE Rebet dock! */
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .casino-dock-anchor.is-bj-hand-over .hand-outcome-ceremony {
+    opacity: 1 !important;
+    animation: none !important;
+    background-color: #140f0c !important;
+    background-image: linear-gradient(180deg, rgba(32, 22, 16, 0.98) 0%, rgba(12, 9, 8, 0.99) 100%) !important;
+    border: 1.5px solid rgba(236, 198, 114, 0.78) !important;
+    bottom: calc(var(--safe-bottom, 0px) + 126px) !important;
+    padding: 6px 12px !important;
+    gap: 2px !important;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.86) !important;
+  }
+
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .casino-dock-anchor.is-bj-hand-over .hand-outcome-ceremony__career-tick,
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .casino-dock-anchor.is-bj-hand-over .hand-outcome-ceremony__tape-read {
+    display: none !important;
+  }
+}
+
+/* `[EMERG-P1-WAR-03]` Classic War centered flip prompt is directly tappable & never hidden on Turn 0/POV! */
+body #ui-root .parlor-table-chrome[data-game='classic_war'] .turn-whisper-pill.is-war-flip-tap {
+  pointer-events: auto !important;
+  cursor: pointer !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  display: inline-flex !important;
+  border-color: rgba(242, 206, 124, 0.88) !important;
+}
+
+/* `[EMERG-P1-OM-TOPBAR & BUG-S75-06]` (`old_maid_ceremony.png` + `bj_solo_1p_h1_settled.png`):
+   1) Widen Portrait top-bar center slot to `[48px .. vw - 118px]` (`max-width: calc(100vw - 166px)`) so
+      `BLACKJACK · $975 · BET $100` NEVER clips bankroll into `$...` (keep numeric `.bc-game-bug__primary` &
+      `.bc-game-bug__secondary` `flex-shrink: 0`!).
+   2) Ellipsis-clamp ONLY overflowing long text titles (`.parlor-top-cornice__title` / `.bc-game-bug__text` /
+      Showdown banners like `SHOWDOWN · YOU DREW THE OLD MAID`) so they never collide with `[Classic]`/`[TV]`! */
+@media (max-width: 759px) and (min-height: 540px) {
+  body #ui-root .parlor-table-chrome .parlor-top-cornice__bridge,
+  body #broadcast-root .bc-game-bug {
+    max-width: calc(100vw - 166px) !important;
+    overflow: hidden !important;
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+  }
+
+  body #ui-root .parlor-table-chrome .parlor-top-cornice__bridge {
+    left: 48px !important;
+    right: 118px !important;
+  }
+
+  body #ui-root .parlor-table-chrome .parlor-top-cornice__title,
+  body #broadcast-root .bc-game-bug__text {
+    min-width: 0 !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+
+  body #broadcast-root .bc-game-bug__primary,
+  body #broadcast-root .bc-game-bug__secondary,
+  body #broadcast-root .bc-game-bug__meta {
+    flex-shrink: 0 !important;
+    white-space: nowrap !important;
+    letter-spacing: 0.02em !important;
+  }
+
+  body #broadcast-root .bc-game-bug[data-showdown='1'] .bc-game-bug__primary,
+  body #broadcast-root .bc-game-bug--showdown .bc-game-bug__primary {
+    flex-shrink: 1 !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
   }
 }

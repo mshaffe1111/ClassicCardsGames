@@ -6786,14 +6786,16 @@ export class ParlorTableStage implements TableStage {
     return this.cardPool.triggerSlowMoCardFlip(cardId, holdMs);
   }
 
-  /** Stage 5 C4 Pillar 1: Physically arcs the center clay pot stack straight to the winning seat (`Plate 22`)! */
+  /** Stage 5 C4 Pillar 1 + Stage 7.5 [P0-BJ-CRASH]: Physically arcs the center clay pot stack straight to the winning seat (`Plate 22`)! */
   public triggerPotSweepToSeat(seatOrId: string, amount = 250): boolean {
     if (this.disposed) return false;
     const raw = (seatOrId ?? '').trim().toLowerCase();
-    if (!raw) return false;
+    if (!raw || raw === 'push' || raw === 'tie' || raw === 'split' || raw === 'none') return false;
     let targetSeat: PokerSeatKey = 'south';
     if (raw === 'human' || raw === 'south' || raw === 'hero' || raw === 'you' || raw === 'player') {
       targetSeat = 'south';
+    } else if (raw === 'dealer' || raw === 'house' || raw === 'banker' || raw === 'north') {
+      targetSeat = 'north';
     } else {
       const anchors = this.partnerManager?.getDirectorSeatWorldAnchors() ?? [];
       const hit = this.resolveAnchorForSeatKey(raw, anchors);
@@ -7360,14 +7362,16 @@ export class ParlorTableStage implements TableStage {
       ? 5
       : (Math.max(1, Math.min(3, this.lastVisualState?.rivals.length ?? 3)) as 1 | 2 | 3);
     const rivalPoses = this.worldController.getActiveSeatPoses(rivalCount);
-    const seatScreenAnchors: PokerSeatScreenAnchor[] = [southPose, ...rivalPoses].map((pose) => ({
-      compass: pose.compass6Max ?? 'north',
-      seatPos: projectPoint(pose.seatPos),
-      handAnchorPos: projectPoint(pose.handAnchorPos),
-      betZonePos: projectPoint(pose.betZonePos ?? pose.handAnchorPos),
-      stackPos: projectPoint(pose.stackPos ?? pose.forearmsPos),
-      dealerPuckPos: pose.dealerPuckPos ? projectPoint(pose.dealerPuckPos) : undefined,
-    }));
+    const seatScreenAnchors: PokerSeatScreenAnchor[] = [southPose, ...rivalPoses]
+      .filter((pose): pose is NonNullable<typeof pose> => Boolean(pose))
+      .map((pose) => ({
+        compass: pose.compass6Max ?? 'north',
+        seatPos: projectPoint(pose.seatPos),
+        handAnchorPos: projectPoint(pose.handAnchorPos),
+        betZonePos: projectPoint(pose.betZonePos ?? pose.handAnchorPos),
+        stackPos: projectPoint(pose.stackPos ?? pose.forearmsPos ?? pose.handAnchorPos),
+        dealerPuckPos: pose.dealerPuckPos ? projectPoint(pose.dealerPuckPos) : undefined,
+      }));
 
     const communitySlotScreenAnchors = anchors.communitySlots.map((slot) => projectPoint(slot));
     const mainPotScreenAnchor = projectPoint(anchors.mainPotPos);
@@ -8767,6 +8771,26 @@ export class ParlorTableStage implements TableStage {
         return { el, kind: 'rival', rivalId: el.dataset.dropRival };
       }
     }
+    // Stage 7.5 [GFX-P0-02]: Studio Monitors hide [data-drop-rival] strips via app.css; allow dragging cards directly onto
+    // any live non-disabled, non-folded .bc-dual-monitor[data-seat-id] pane in Go Fish!
+    const monEls = document.querySelectorAll<HTMLElement>(
+      '.bc-dual-monitor[data-seat-id]:not(.is-disabled):not([data-folded="true"])',
+    );
+    for (const el of monEls) {
+      const seatId = el.dataset.seatId?.trim();
+      if (!seatId) continue;
+      const r = el.getBoundingClientRect();
+      if (
+        r.width > 0 &&
+        r.height > 0 &&
+        clientX >= r.left - 10 &&
+        clientX <= r.right + 10 &&
+        clientY >= r.top - 10 &&
+        clientY <= r.bottom + 10
+      ) {
+        return { el, kind: 'rival', rivalId: seatId };
+      }
+    }
     return null;
   }
 
@@ -9452,14 +9476,14 @@ export class ParlorTableStage implements TableStage {
         } else if (dropTarget?.kind === 'rival' && dropTarget.rivalId) {
           this.callbacks.onHandCardDropOnRival?.(g.initialCardId, dropTarget.rivalId);
         } else {
-          // Also check if dragged directly onto a 3D rival card fan or clickable table Trio/Layoff meld!
+          // Stage 7.5 [GFX-P0-02]: Check 3D rival card fan, 3D rival body/Studio Monitor/PiP seat hit, OR table Trio/Layoff meld!
           const dropHit = this.pickSceneHit(e.clientX, e.clientY);
-          if (
-            dropHit?.cardProxy?.kind === 'rival_blind_slot' &&
-            dropHit.cardProxy.rivalId &&
-            this.lastVisualState?.gameId === 'go_fish'
-          ) {
-            this.callbacks.onHandCardDropOnRival?.(g.initialCardId, dropHit.cardProxy.rivalId);
+          const droppedRivalId =
+            dropHit?.cardProxy?.kind === 'rival_blind_slot'
+              ? dropHit.cardProxy.rivalId
+              : dropHit?.rivalSeatId;
+          if (droppedRivalId && this.lastVisualState?.gameId === 'go_fish') {
+            this.callbacks.onHandCardDropOnRival?.(g.initialCardId, droppedRivalId);
           } else if (
             dropHit?.cardProxy?.kind === 'table_stack' &&
             (dropHit.cardProxy.key.startsWith('cap:') ||
@@ -9699,13 +9723,45 @@ export class ParlorTableStage implements TableStage {
       return { cardProxy: cardHits[0].object.userData.cardHitProxy as CardHitProxy };
     }
 
-    const partnerHits = this.raycaster.intersectObjects(
-      this.partnerManager.getRaycastProxies(),
-      false,
-    );
-    if (partnerHits.length > 0) {
-      const rid = partnerHits[0].object.userData.rivalSeatHitId as string | undefined;
-      if (rid) return { rivalSeatId: rid };
+    // Stage 7.5 [GFX-P0-01]: Hit-test live WebGL2 Studio Monitors & PiP scissor rects on the 3D canvas!
+    // In Overhead + Dual Monitors mode, rivals are hidden from main pass and outside main camera frustum, so canvas taps
+    // and card drops inside any live monitor/PiP rect MUST resolve directly to that rival's playerId.
+    const monitorRivalId = this.pickMonitorOrPipRivalAtScreenPoint(rect, clientX, clientY);
+    if (monitorRivalId) {
+      return { rivalSeatId: monitorRivalId };
+    }
+
+    // Stage 7.5 [EMERG-P1-GF-L915-06B]: When Dual Studio Monitors are active, NEVER let clicks on the dark monitor-bay
+    // wall pierce through into hidden 3D rival meshes seated behind the bay!
+    const dualMonitorBayActive =
+      !this.tableCamActive && !this.thumbDragActive && this.activeDualMonitorFeeds.length > 0;
+    if (dualMonitorBayActive) {
+      let bayMaxYNorm = 0;
+      for (const feed of this.activeDualMonitorFeeds) {
+        bayMaxYNorm = Math.max(bayMaxYNorm, feed.rectNorm.y + feed.rectNorm.h);
+      }
+      const clickYNorm = (clientY - rect.top) / Math.max(1, rect.height);
+      if (clickYNorm <= bayMaxYNorm + 0.035) {
+        return null;
+      }
+    }
+
+    if (!dualMonitorBayActive) {
+      const partnerHits = this.raycaster.intersectObjects(
+        this.partnerManager.getRaycastProxies(),
+        false,
+      );
+      if (partnerHits.length > 0) {
+        const rid = partnerHits[0].object.userData.rivalSeatHitId as string | undefined;
+        if (rid) return { rivalSeatId: rid };
+      }
+    }
+
+    // Stage 7.5 [GFX-P0-01B]: Generous 2D projected-body fallback for visible targetable rivals in Head-Turn POV,
+    // Iso 0-deg, Classic Seated, and Overhead cameras so tapping ears/shoulders/chest never falls through to empty baize!
+    const projectedRivalId = this.pickProjectedTargetableRivalAtScreenPoint(rect, clientX, clientY);
+    if (projectedRivalId) {
+      return { rivalSeatId: projectedRivalId };
     }
 
     const ctrlHits = this.raycaster.intersectObjects(
@@ -9720,6 +9776,142 @@ export class ParlorTableStage implements TableStage {
     }
 
     return null;
+  }
+
+  /**
+   * Stage 7.5 [GFX-P0-01]: Maps 3D canvas taps & upward card drags inside active WebGL2 Studio Monitors or PiP
+   * scissor rects directly back to the monitored rival's `playerId`, even while main camera is Overhead Felt!
+   */
+  private pickMonitorOrPipRivalAtScreenPoint(
+    rect: DOMRect,
+    clientX: number,
+    clientY: number,
+  ): string | null {
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const nx = (clientX - rect.left) / rect.width;
+    const ny = (clientY - rect.top) / rect.height;
+    if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return null;
+
+    const anchors = this.partnerManager?.getDirectorSeatWorldAnchors() ?? [];
+    const rivals = this.lastVisualState?.rivals ?? [];
+    const resolveTargetablePlayerId = (seatOrId: string, feedTargetable?: boolean): string | null => {
+      const anchor = this.resolveAnchorForSeatKey(seatOrId, anchors);
+      const pid = anchor?.playerId ?? seatOrId.trim();
+      if (!pid) return null;
+      const rv = rivals.find((r) => r.playerId === pid);
+      if (rv) {
+        if (rv.allowBlindSlotPick) return null;
+        if (rv.isTargetable) return rv.playerId;
+        if (this.lastVisualState?.gameId === 'go_fish' && rv.handCount > 0) return rv.playerId;
+        if (this.lastVisualState?.pokerHud?.canStareDownSeatIds?.includes(rv.playerId)) {
+          return rv.playerId;
+        }
+        return feedTargetable ? rv.playerId : null;
+      }
+      return feedTargetable ? pid : null;
+    };
+
+    const pad = 0.008;
+    if (!this.tableCamActive && !this.thumbDragActive && this.activeDualMonitorFeeds.length > 0) {
+      for (const feed of this.activeDualMonitorFeeds) {
+        const r = feed.rectNorm;
+        if (
+          nx >= r.x - pad &&
+          nx <= r.x + r.w + pad &&
+          ny >= r.y - pad &&
+          ny <= r.y + r.h + pad
+        ) {
+          const pid = resolveTargetablePlayerId(feed.seatOrId, feed.isTargetable);
+          if (pid) return pid;
+        }
+      }
+    }
+    if (this.activePipFeed) {
+      const r = this.activePipFeed.rectNorm;
+      if (
+        nx >= r.x - pad &&
+        nx <= r.x + r.w + pad &&
+        ny >= r.y - pad &&
+        ny <= r.y + r.h + pad
+      ) {
+        const pid = resolveTargetablePlayerId(this.activePipFeed.seatOrId, true);
+        if (pid) return pid;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Stage 7.5 [GFX-P0-01B]: Generous 2D projected-body hit fallback for visible seated targetable rivals
+   * across Head-Turn POV, Straight-On 0-deg Iso, Classic Seated & Overhead cameras (zero missed taps on ears/shoulders!).
+   */
+  private pickProjectedTargetableRivalAtScreenPoint(
+    rect: DOMRect,
+    clientX: number,
+    clientY: number,
+  ): string | null {
+    if (!this.partnerManager || !this.camera || rect.width <= 0 || rect.height <= 0) return null;
+    if (!this.tableCamActive && !this.thumbDragActive && this.activeDualMonitorFeeds.length > 0) {
+      return null;
+    }
+    const rivals = this.lastVisualState?.rivals ?? [];
+    if (rivals.length === 0) return null;
+    const headBounds = this.partnerManager.getPartnerHeadWorldBounds(false);
+    if (headBounds.length === 0) return null;
+
+    this.camera.updateMatrixWorld(true);
+    const tmp = new THREE.Vector3();
+    let bestId: string | null = null;
+    let bestDistSq = Number.POSITIVE_INFINITY;
+
+    for (const hb of headBounds) {
+      const rv = rivals.find((r) => r.playerId === hb.playerId);
+      if (!rv || rv.allowBlindSlotPick) continue;
+      const canTarget =
+        rv.isTargetable ||
+        (this.lastVisualState?.gameId === 'go_fish' && rv.handCount > 0) ||
+        Boolean(this.lastVisualState?.pokerHud?.canStareDownSeatIds?.includes(rv.playerId));
+      if (!canTarget) continue;
+
+      let minX = Number.POSITIVE_INFINITY;
+      let maxX = Number.NEGATIVE_INFINITY;
+      let minY = Number.POSITIVE_INFINITY;
+      let maxY = Number.NEGATIVE_INFINITY;
+      let validPts = 0;
+
+      const pts = [
+        ...hb.corners,
+        new THREE.Vector3(hb.center.x, hb.min.y - 0.22, hb.center.z),
+      ];
+      for (const p of pts) {
+        tmp.copy(p).project(this.camera);
+        if (tmp.z < -1 || tmp.z > 1) continue;
+        const sx = rect.left + (tmp.x * 0.5 + 0.5) * rect.width;
+        const sy = rect.top + (-tmp.y * 0.5 + 0.5) * rect.height;
+        if (sx < minX) minX = sx;
+        if (sx > maxX) maxX = sx;
+        if (sy < minY) minY = sy;
+        if (sy > maxY) maxY = sy;
+        validPts += 1;
+      }
+      if (validPts < 2) continue;
+
+      if (
+        clientX >= minX - 18 &&
+        clientX <= maxX + 18 &&
+        clientY >= minY - 14 &&
+        clientY <= maxY + 14
+      ) {
+        const cx = (minX + maxX) * 0.5;
+        const cy = (minY + maxY) * 0.5;
+        const dSq = (clientX - cx) * (clientX - cx) + (clientY - cy) * (clientY - cy);
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestId = rv.playerId;
+        }
+      }
+    }
+    return bestId;
   }
 
   private readonly onWheel = (e: WheelEvent): void => {

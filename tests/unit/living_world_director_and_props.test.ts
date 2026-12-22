@@ -36,6 +36,7 @@ import {
   type DirectorActionKey,
   type LobbySpatialTargetKind,
   type PokerBlackjackVisualState,
+  type PokerSeatKey,
 } from '../../src/scene';
 import {
   OVERHEAD_PITCH_FEATHER_START_DEG,
@@ -6455,5 +6456,58 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
 
     // GFX-BUG-15: Uniform Hearts Pass multi-select works for 1, 2, or 3 selected cards without 1.8x blowup
     expect(poolSrc).toContain('isUniformPassMultiSelect');
+  });
+
+  it('50. Stage 7.5 Emergency Zero-Bug Playthrough Regression Suite (GFX-P0-01..05 & EMERG-P0/P1: Monitor/PiP Picking, Dual-Monitor Bay Bleed Guard, Old Maid Departure/Deal Clamps, Crazy 8s & Go Fish Framing)', () => {
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    const poolSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardInstancedPool.ts'), 'utf8');
+
+    // GFX-P0-01 + GFX-P0-01B + EMERG-P1-GF-L915-06B: Studio Monitor / PiP raycast picking, 2D projected rival body fallback,
+    // and strict Dual-Monitor bay wall guard preventing clicks from piercing hidden 3D rivals behind the monitor bay
+    expect(stageSrc).toContain('private pickMonitorOrPipRivalAtScreenPoint(');
+    expect(stageSrc).toContain('private pickProjectedTargetableRivalAtScreenPoint(');
+    expect(stageSrc).toContain('const dualMonitorBayActive =');
+    expect(stageSrc).toContain('if (clickYNorm <= bayMaxYNorm + 0.035)');
+
+    // GFX-P0-02: Upward card-drag onto `.bc-dual-monitor[data-seat-id]` and 3D rival seat hits in Go Fish
+    expect(stageSrc).toContain('.bc-dual-monitor[data-seat-id]:not(.is-disabled):not([data-folded="true"])');
+    expect(stageSrc).toContain('dropHit?.rivalSeatId');
+
+    // GFX-P0-03: Never cull active Old Maid side-seat blind-pluck fan on narrow Portrait viewports
+    expect(poolSrc).toContain('!rival.allowBlindSlotPick && camera && aspectStacks < 0.98');
+
+    // EMERG-P0-OM-05A & 05B: Departing rival pair cards stay flat + +3.6cm forward ahead of held fan (zero Z-fighting shards)
+    // and human deal flights scale tightly to HAND_DEPTH_SCALE (zero giant A♥/Q♠ clipping left screen edge)
+    expect(poolSrc).toContain('let rivalFanDepartFlatten = 0;');
+    expect(poolSrc).toContain('const frontClear = (1.0 - THREE.MathUtils.smoothstep(p, 0.30, 0.55)) * 0.036;');
+    expect(poolSrc).toContain('const fastScaleEase = Math.pow(p, 0.42);');
+
+    // EMERG-P1-C8-04 + EMERG-P1-GF-L915-06 + GFX-P0-05: Portrait/Short-Landscape Crazy Eights & Go Fish clearance + War center tap zone
+    expect(poolSrc).toContain('const isShortLandGoFishRow = isShortLandscape && this.lastVisualState?.gameId === \'go_fish\';');
+    expect(poolSrc).toContain('? -48');
+    expect(poolSrc).toContain('new THREE.Vector3(0.02, 0.022, 0.175)');
+
+    // P0-BJ-CRASH: Unmapped seat keys ('dealer', 'house', 'push', 'unknown') NEVER crash PokerBlackjackPropsRig.stackPos!
+    expect(normalizePokerSeatKey('dealer' as unknown as PokerSeatKey)).toBe('north');
+    expect(normalizePokerSeatKey('house' as unknown as PokerSeatKey)).toBe('north');
+    expect(normalizePokerSeatKey('human' as unknown as PokerSeatKey)).toBe('south');
+    const bjRig = new PokerBlackjackPropsRig(new THREE.Scene(), new GLTFLoader(), 1);
+    expect(() =>
+      bjRig.triggerChipTransfer({
+        from: 'main_pot',
+        to: 'dealer' as unknown as PokerSeatKey,
+        amount: 50,
+        style: 'pot_sweep',
+      }),
+    ).not.toThrow();
+    expect(() =>
+      bjRig.triggerChipTransfer({
+        from: 'main_pot',
+        to: 'push' as unknown as PokerSeatKey,
+        amount: 50,
+        style: 'pot_sweep',
+      }),
+    ).not.toThrow();
+    bjRig.dispose();
   });
 });

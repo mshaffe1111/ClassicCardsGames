@@ -18122,14 +18122,34 @@ export class MultiGameController {
         );
       }
       this.syncBlackjackPostActionEffects(pre, next, audioEvents);
-      this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
+      // Stage 7.5 [BUG-S75-BJ-01]: Stage Dealer's hole-card flip cleanly when Natural 21 settles
+      // directly off `blackjackDeal` so the table NEVER slams into `hand_over` in 420ms ("game just ended")!
+      const stagedDealerReveal = this.maybeStartBlackjackDealerReveal(pre, next, audioEvents);
+      if (!stagedDealerReveal) {
+        this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
+      }
       return {
         audioEvents: this.drainBanterChimes(audioEvents),
         directorBeats: this.drainDirectorBeats(),
         ...(mergedTransfers.length > 0 ? { chipTransferEvents: mergedTransfers } : {}),
         ...(shoeDealCount > 0 ? { blackjackShoeDealCount: shoeDealCount } : {}),
         ...(sideBetWinMultiplier > 0 ? { blackjackSideBetWinMultiplier: sideBetWinMultiplier } : {}),
-        recommendedDwellMs: next.phase === 'dealer_peek' ? 920 : 620,
+        recommendedDwellMs: stagedDealerReveal
+          ? Math.max(
+              this.broadcastPacePreset === 'snappy' ? 280 : BLACKJACK_DEALER_CARD_STEP_MS,
+              this.computeHumanizedStepDwellMs(
+                BLACKJACK_DEALER_CARD_STEP_MS,
+                this.blackjackResolvedDealerMascotId,
+                0.85,
+                BLACKJACK_DEALER_CARD_STEP_MS,
+                2350,
+              ),
+            )
+          : next.phase === 'hand_over'
+            ? 1650
+            : next.phase === 'dealer_peek'
+              ? 920
+              : 620,
       };
     } catch (err) {
       return this.rejectTap(err instanceof Error ? err.message : 'Unable to deal Blackjack hand.', {
@@ -18529,7 +18549,12 @@ export class MultiGameController {
         });
       }
       this.syncBlackjackPostActionEffects(prev, next, audioEvents);
-      this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
+      // Stage 7.5 [BUG-S75-BJ-01]: Stage Dealer's hole-card reveal when Insurance/Even-Money resolves
+      // directly into `hand_over` (e.g. Hero Natural 21 or Dealer Blackjack) so the reveal is never skipped!
+      const stagedDealerReveal = this.maybeStartBlackjackDealerReveal(prev, next, audioEvents);
+      if (!stagedDealerReveal) {
+        this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
+      }
 
       const bjInsActionKind =
         actionType === 'TAKE_EVEN_MONEY'
@@ -21990,7 +22015,11 @@ export class MultiGameController {
           });
         }
         this.syncBlackjackPostActionEffects(prev, next, audioEvents);
-        this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
+        // Stage 7.5 [BUG-S75-BJ-01]: Stage Dealer's hole-card reveal if `RESOLVE_DEALER_PEEK` settles directly!
+        const stagedDealerReveal = this.maybeStartBlackjackDealerReveal(prev, next, audioEvents);
+        if (!stagedDealerReveal) {
+          this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
+        }
         return {
           audioEvents: this.drainBanterChimes(audioEvents),
           directorBeats: this.drainDirectorBeats(),
@@ -22025,7 +22054,11 @@ export class MultiGameController {
             next.dealerPeekBeat === 'dealer_blackjack_reveal' ? 'DEALER BLACKJACK!' : 'NO BLACKJACK',
         });
         this.syncBlackjackPostActionEffects(prev, next, audioEvents);
-        this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
+        // Stage 7.5 [BUG-S75-BJ-01]: Stage Dealer's hole-card reveal if `RESOLVE_DEALER_PEEK` settles directly!
+        const stagedDealerReveal = this.maybeStartBlackjackDealerReveal(prev, next, audioEvents);
+        if (!stagedDealerReveal) {
+          this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
+        }
         const dealerRevealEval = next.dealerHoleRevealed
           ? evaluateBlackjackHand(next.dealerCards.slice(0, 2), false)
           : undefined;
@@ -26894,7 +26927,9 @@ export class MultiGameController {
         handNumber: st.handNumber,
         isHandComplete,
         isMatchOver: st.phase === 'match_over',
-        winnerId: winners.length > 1 && winners.includes('human') ? 'draw' : topWinner.id,
+        // Stage 7.5 [BUG-S75-BJ-02]: Use `''` (never fake seat ID `'draw'`) on Poker Split Pot so
+        // `triggerPotSweepToSeat(summary.winnerId)` NEVER crashes on an unmapped `'draw'` seat!
+        winnerId: winners.length > 1 && winners.includes('human') ? '' : topWinner.id,
         winnerName:
           winners.length > 1
             ? winners.map((id) => st.seats.find((s) => s.id === id)?.name ?? id).join(' & ')
@@ -26978,7 +27013,9 @@ export class MultiGameController {
         if (outcome === 'even_money') return ' (Even Money)';
         return ` (${outcome.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())})`;
       };
-      const winnerId = net > 0 ? 'human' : net < 0 ? 'dealer' : 'draw';
+      // Stage 7.5 [BUG-S75-BJ-02]: On Blackjack Push (`net === 0`), return `''` (NEVER fake seat `'draw'`)
+      // so `openPostHandCeremony()` -> `triggerPotSweepToSeat(summary.winnerId)` NEVER crashes on `'draw'`!
+      const winnerId = net > 0 ? 'human' : net < 0 ? 'dealer' : '';
       const winnerName = net > 0 ? st.humanName : net < 0 ? bjDealerName : 'Push';
       const baseHeadline = isBigSideBetJackpot
         ? `21+3 ${sideBet!.label} (+${formatChipUsd(sideBet!.netPayoutChips)})`
@@ -29041,11 +29078,16 @@ export class MultiGameController {
       const isHeroReadyToPickGoFish = Boolean(
         state.isHumanTurn && gf.phase === 'awaiting_ask' && !gf.pendingHumanReply,
       );
+      const hasMultiTargetGoFishRivals =
+        gf.players.slice(1).filter((p) => p.hand.length > 0).length >= 2;
+      // Stage 7.5 [BUG-S75-GF-01]: Clear/suppress stale rival `activeAskBeat` once Hero is live to pick
+      // a target in 3P/4P Go Fish so Turn 2+ immediately restores 2-Up/3-Up Dual Studio Monitors!
       const goFishAskBeatActiveNow = Boolean(
         this.lastGoFishActiveAskBeat &&
           (gf.phase === 'awaiting_human_reply' ||
             !isHeroReadyToPickGoFish ||
-            Date.now() < this.lastGoFishActiveAskBeatExpiresAtMs),
+            (!hasMultiTargetGoFishRivals &&
+              Date.now() < this.lastGoFishActiveAskBeatExpiresAtMs)),
       );
       goFishMonitor = buildGoFishBroadcastMonitorTelemetry({
         isHeroTurn: isHeroReadyToPickGoFish,
@@ -29908,6 +29950,12 @@ export class MultiGameController {
       // AND preserve 2-Up Studio Monitors (`dual_target_select`) whenever Hero is picking their next target (incl. bonus turns!).
       const isGoFishAskBeatFresh = Boolean(
         this.lastGoFishActiveAskBeat &&
+          !(
+            state.isHumanTurn &&
+            gf.phase === 'awaiting_ask' &&
+            !gf.pendingHumanReply &&
+            gf.players.slice(1).filter((p) => p.hand.length > 0).length >= 2
+          ) &&
           (Date.now() < this.lastGoFishActiveAskBeatExpiresAtMs ||
             !(state.isHumanTurn && gf.phase === 'awaiting_ask')),
       );

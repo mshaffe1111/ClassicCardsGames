@@ -1692,7 +1692,13 @@ export class PokerBlackjackPropsRig {
   ): [number, number, number] {
     const seatMap = this.resolveSeatPoseMap();
     const canon = normalizePokerSeatKey(seatKey);
-    const pose = seatMap[canon];
+    // Stage 7.5 [P0-BJ-CRASH]: Always fall back to a valid SeatPose & safe coordinates if an unmapped seat key
+    // (e.g., 'dealer', 'house', 'push', or 1P solo seat) reaches triggerPotSweepToSeat / chip transfers!
+    const pose =
+      seatMap[canon] ??
+      seatMap.north ??
+      seatMap.south ??
+      (Object.values(seatMap)[0] as (typeof seatMap)[keyof typeof seatMap] | undefined);
     const isPortraitPoker = this.puckScale > 1.05 && this.activeMode === 'poker';
     if (preferZone === 'stack') {
       const p: readonly [number, number, number] =
@@ -1702,7 +1708,7 @@ export class PokerBlackjackPropsRig {
             : [-0.275, 0.0026, 0.218]
           : this.activeMode === 'poker' && canon === 'south'
             ? [-0.265, 0.0026, 0.178]
-            : (pose.stackPos ?? pose.forearmsPos);
+            : (pose?.stackPos ?? pose?.forearmsPos ?? [0, 0.0026, -0.18]);
       const cz =
         isPortraitPoker && canon === 'north'
           ? Math.min(p[2], -0.228)
@@ -1714,7 +1720,7 @@ export class PokerBlackjackPropsRig {
     const p: readonly [number, number, number] =
       this.activeMode === 'poker' && canon === 'south'
         ? [0.248, 0.0026, 0.148]
-        : (pose.betZonePos ?? pose.handAnchorPos);
+        : (pose?.betZonePos ?? pose?.handAnchorPos ?? [0, 0.0026, -0.06]);
     const cz =
       isPortraitPoker && canon === 'north'
         ? Math.min(p[2], -0.228)
@@ -2732,7 +2738,11 @@ export class PokerBlackjackPropsRig {
       if (isPortraitPoker && canon !== 'south') {
         return;
       }
-      const pose = seatMap[canon];
+      const pose =
+        seatMap[canon] ??
+        seatMap.north ??
+        seatMap.south ??
+        (Object.values(seatMap)[0] as (typeof seatMap)[keyof typeof seatMap] | undefined);
       const p =
         state.mode === 'blackjack' && canon === 'south'
           ? (bjSplitCount >= 3
@@ -2751,7 +2761,7 @@ export class PokerBlackjackPropsRig {
                   ? (isPortraitViewport ? ([0.246, 0.0026, 0.252] as const) : ([0.248, 0.0026, 0.224] as const))
               : state.mode === 'poker' && canon === 'south'
                 ? (isPortraitPoker ? ([-0.194, 0.0026, 0.206] as const) : ([-0.268, 0.0026, 0.178] as const))
-                : (pose.stackPos ?? pose.forearmsPos);
+                : (pose?.stackPos ?? pose?.forearmsPos ?? ([0, 0.0026, -0.18] as const));
       // Stage 7 [BUG-GFX-04]: Clear Portrait Poker Hero hole-card lane completely — tuck South stack neatly outward
       // (x=-0.194, z=0.206, 1-col) & park west_near/east_near rival stacks cleanly in upper flanks (z=-0.168, 1-col)
       // so Hero hole cards own wide-open unobstructed felt with ZERO edge crowding!
@@ -2828,7 +2838,11 @@ export class PokerBlackjackPropsRig {
         emitChipCluster(bx, 0.0026, bz, betAmt, 10, 700 + idx * 41);
         return;
       }
-      const pose = seatMap[canon];
+      const pose =
+        seatMap[canon] ??
+        seatMap.north ??
+        seatMap.south ??
+        (Object.values(seatMap)[0] as (typeof seatMap)[keyof typeof seatMap] | undefined);
       // Keep South active bet stack strictly outboard of South's 2 Hole Cards AND clear of South pucks;
       // in 4P Blackjack ([BUG-S3-WIDE-01 / BUG-S3-C5-01]), place West/East tablemate bet chips strictly south of dealt cards
       // (>= 6.5cm pure green felt clear of West/East dealt face-up cards at ±0.172/+0.062 Portrait, AND clear of discard tray/shoe)!
@@ -2843,7 +2857,7 @@ export class PokerBlackjackPropsRig {
                 ? (isPortraitViewport ? ([0.106, 0.0026, -0.068] as const) : ([0.180, 0.0026, -0.045] as const))
                 : state.mode === 'blackjack' && canon === 'east_near'
                   ? (isPortraitViewport ? ([0.142, 0.0026, 0.184] as const) : ([0.175, 0.0026, 0.125] as const))
-              : (pose.betZonePos ?? pose.handAnchorPos);
+              : (pose?.betZonePos ?? pose?.handAnchorPos ?? ([0, 0.0026, -0.06] as const));
       // Stage 5 C2 [Lead Defect G1 + Auditor BUG-S5-C1-01C FIX]:
       // Keep Portrait Poker side-seat bet chips strictly inside viewport (|betX| <= 0.184m) AND strictly CLEAR of the
       // 5-card River (z = -0.072m, bottom edge -0.022m): west_near/east_near bets sit in the clean open river below
@@ -2966,8 +2980,12 @@ export class PokerBlackjackPropsRig {
         return;
       }
       const canonicalSeat = normalizePokerSeatKey(seatKey);
-      const pose = seatMap[canonicalSeat];
-      const basePos = pose.dealerPuckPos ?? pose.betZonePos ?? pose.handAnchorPos;
+      const pose =
+        seatMap[canonicalSeat] ??
+        seatMap.north ??
+        seatMap.south ??
+        (Object.values(seatMap)[0] as (typeof seatMap)[keyof typeof seatMap] | undefined);
+      const basePos = pose?.dealerPuckPos ?? pose?.betZonePos ?? pose?.handAnchorPos ?? ([0, 0.0026, -0.18] as const);
       const isPortraitPuck = this.puckScale > 1.05;
       let rawPx = basePos[0] + offsetX;
       let rawPz = basePos[2] + offsetZ;

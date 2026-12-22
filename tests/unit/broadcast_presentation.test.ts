@@ -17841,9 +17841,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         { gameId: 'go_fish', activeRivalCount: 2, isHumanTurn: false },
         3_000,
       );
-      // Let tight ask expire -> restored Dual Monitor MUST immediately show fresh `3 CARDS` (never stale `5c`)!
+      // Let tight ask expire -> restored Dual Monitor MUST immediately show fresh `3c · 0 books` (never stale `5c`)!
       gfFreshDir.getCameraState(8_000);
-      expect(gfFreshDir.getRenderState(8_050).dualMonitors?.feeds[0]?.statLine).toBe('3 CARDS');
+      expect(gfFreshDir.getRenderState(8_050).dualMonitors?.feeds[0]?.statLine).toBe('3c · 0 books');
       // C7 Leap: Live Auto-Wired 3-Pane WebGL2 TV Triptych on 2-rival climax + Cohesive Match-Locked Auto Style!
       const tripAutoDir = createBroadcastDirector();
       tripAutoDir.onOrientationChange('portrait', { width: 448, height: 998 });
@@ -20125,6 +20125,82 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(gfNarrowHtml).toContain('13c · 10B');
     expect(gfNarrowHtml).not.toContain('5 CARDS · 0 BOOKS');
 
+    // 6d. [Stage 7.5 Emergency P0 `BUG-S75-GF-01`]: Calling `activateStudioMonitorsForMatch({ gameId: 'go_fish' })`
+    //     MUST NEVER mount dead non-interactive `studio_strip` (`isTargetable: false`) — always mounts clickable
+    //     `interactive_target` with `[ASK ...]` buttons & `data-action="dual-monitor-ask"`, AND `broadcast.css`
+    //     NEVER hides `.gofish-target-strip` unconditionally on `body[data-broadcast-dual-monitors='1']`!
+    const gfStudioDir = createBroadcastDirector();
+    gfStudioDir.onOrientationChange('portrait', { width: 448, height: 998 });
+    gfStudioDir.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: [
+          { seatId: 'cpu-1', mascotId: 'barnaby', heartRateBpm: 76, tension01: 0.2, tellState: 'calm' },
+          { seatId: 'cpu-2', mascotId: 'vesper', heartRateBpm: 74, tension01: 0.2, tellState: 'calm' },
+        ],
+        heartRateBpmBySeat: { 'cpu-1': 76, 'cpu-2': 74 },
+        peakHeartRateBpm: 76,
+        espnTickerLine: 'GO FISH LIVE · OCEAN 37',
+      },
+      {
+        gameId: 'go_fish',
+        activeRivalCount: 2,
+        isHumanTurn: true,
+        rivalStats: [
+          { seatId: 'cpu-1', mascotId: 'barnaby', name: 'Gus', handCount: 5, score: 0 },
+          { seatId: 'cpu-2', mascotId: 'vesper', name: 'Cleo', handCount: 5, score: 0 },
+        ],
+      },
+      1_900,
+    );
+    gfStudioDir.clearDualMonitorFeeds();
+    const gfStudioMon = gfStudioDir.activateStudioMonitorsForMatch(
+      { gameId: 'go_fish', activeSeatId: null, emitLowerThird: false },
+      2_000,
+    );
+    expect(gfStudioMon?.mode).toBe('interactive_target');
+    expect(gfStudioMon?.feeds.every((f) => f.isTargetable)).toBe(true);
+    expect(gfStudioMon?.feeds.some((f) => f.isSelected)).toBe(true);
+    const gfStudioHtml = renderBroadcastChromeMarkup(gfStudioDir.getRenderState(2_050));
+    expect(gfStudioHtml).toContain('data-mode="interactive_target"');
+    expect(gfStudioHtml).toContain('data-action="dual-monitor-ask"');
+    expect(gfStudioHtml).toContain('data-testid="bc-dual-monitor-ask-0"');
+    expect(gfStudioHtml).toContain('data-testid="bc-dual-monitor-ask-1"');
+
+    // 6e. [Stage 7.5 Emergency P0 `BUG-S75-GF-02` — Gameplay `gf_t2_pre.png`]: Turn 2+ stale CPU `activeAskBeat`
+    //     on Hero's turn MUST immediately clear `WATCHING` PiP & restore interactive 2-Up `[ASK ...]` monitors!
+    gfStudioDir.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: [
+          { seatId: 'cpu-1', mascotId: 'barnaby', heartRateBpm: 82, tension01: 0.3, tellState: 'calm' },
+          { seatId: 'cpu-2', mascotId: 'vesper', heartRateBpm: 76, tension01: 0.2, tellState: 'calm' },
+        ],
+        heartRateBpmBySeat: { 'cpu-1': 82, 'cpu-2': 76 },
+        peakHeartRateBpm: 82,
+        espnTickerLine: 'GO FISH',
+        goFishMonitor: {
+          active: true,
+          mode: 'tight_pip_ask',
+          askerId: 'cpu-1',
+          askerName: 'Gus',
+          targetId: 'cpu-2',
+          rivals: [
+            { seatId: 'cpu-1', mascotId: 'barnaby', name: 'Gus', title: 'Pig', handCount: 5, booksCompleted: 0, heartRateBpm: 82, suspicionMeter: 'LOW' },
+            { seatId: 'cpu-2', mascotId: 'vesper', name: 'Cleo', title: 'Cat', handCount: 5, booksCompleted: 0, heartRateBpm: 76, suspicionMeter: 'LOW', isWatchingPip: true },
+          ],
+          activeAskBeat: { seq: 9, askerId: 'cpu-1', askerName: 'Gus', targetId: 'cpu-2', targetName: 'Cleo', rank: 7, outcome: 'go_fish', count: 0, dwellMs: 1800 },
+        },
+      },
+      { gameId: 'go_fish', activeRivalCount: 2, isHumanTurn: true },
+      3_000,
+    );
+    const gfTurn2State = gfStudioDir.getRenderState(3_050);
+    expect(gfTurn2State.pipFeed).toBeNull();
+    expect(gfTurn2State.dualMonitors?.active).toBe(true);
+    expect(gfTurn2State.dualMonitors?.mode).toBe('interactive_target');
+    expect(gfTurn2State.dualMonitors?.feeds.length).toBe(2);
+
     // 7. CSS Discipline & Brace Balance (`BRACE_BAL === 0`)!
     const s7Css = fs.readFileSync(path.resolve(process.cwd(), 'src/presentation/broadcast.css'), 'utf8');
     const opens = (s7Css.match(/\{/g) ?? []).length;
@@ -20132,6 +20208,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(opens).toBe(closes);
     expect(s7Css).toContain('.bc-dual-monitors__bay-svg');
     expect(s7Css).toContain("data-monitor-count='5'] .bc-dual-monitor__panel");
+    expect(s7Css).not.toMatch(/body\[data-broadcast-dual-monitors='1'\]\s+\.parlor-table-chrome\s+\.gofish-target-strip/);
     expect(s7Css).not.toMatch(/clip-path:\s*polygon/i);
     expect(s7Css).not.toContain('text-overflow: ellipsis');
     expect(s7Css).not.toContain('scaleX(');

@@ -4705,23 +4705,28 @@ export class BroadcastDirector {
         if (
           !settleToIso &&
           !this.showdown?.active &&
-          !this.dualMonitors?.active &&
+          (!this.dualMonitors?.active ||
+            (this.lastKnownGameId === 'go_fish' && this.dualMonitors.mode !== 'interactive_target')) &&
           !this.isGoFishAwaitingHumanReply &&
           this.lastKnownActiveRivalCount >= 2
         ) {
           if (this.lastKnownGameId === 'go_fish' && this.lastGoFishInteractiveMonitors) {
-            // [Gameplay C5 `c5_01c`]: Refresh card counts from live telemetry so restored Dual Monitors NEVER show
-            // stale Turn-1 counts (e.g. `5 CARDS` after Gus already handed Hero a `3` -> `4 CARDS`!).
+            // [Gameplay C5 `c5_01c` + Stage 7.5 Lead `L4708`]: Refresh card counts from live telemetry so restored
+            // interactive Dual Monitors NEVER show stale Turn-1 counts or downgrade into `studio_strip`!
             this.dualMonitors = {
               ...this.lastGoFishInteractiveMonitors,
+              active: true,
+              mode: 'interactive_target',
               feeds: this.lastGoFishInteractiveMonitors.feeds.map((f) => {
                 const live = this.lastSeatTelemetryById[f.seatId.trim().toLowerCase()];
                 if (live && typeof live.handCount === 'number' && Number.isFinite(live.handCount)) {
                   const freshCnt = Math.max(0, Math.round(live.handCount));
-                  const refreshedStat = /\d+\s*CARDS?/i.test(f.statLine)
-                    ? f.statLine.replace(/\d+\s*CARDS?/i, `${freshCnt} ${freshCnt === 1 ? 'CARD' : 'CARDS'}`)
-                    : `${freshCnt} ${freshCnt === 1 ? 'CARD' : 'CARDS'}`;
-                  return { ...f, statLine: refreshedStat };
+                  const refreshedStat = /^\d+c\b/i.test(f.statLine)
+                    ? f.statLine.replace(/^\d+c\b/i, `${freshCnt}c`)
+                    : /\d+\s*CARDS?/i.test(f.statLine)
+                      ? f.statLine.replace(/\d+\s*CARDS?/i, `${freshCnt} ${freshCnt === 1 ? 'CARD' : 'CARDS'}`)
+                      : `${freshCnt}c`;
+                  return { ...f, statLine: refreshedStat, isTargetable: freshCnt > 0 };
                 }
                 return { ...f };
               }),
@@ -9819,13 +9824,15 @@ export class BroadcastDirector {
           : req.gameId !== 'go_fish' && entry.heartRateBpm
             ? `♥ ${entry.heartRateBpm} BPM`
             : 'LIVE';
+      const isGoFishStudioCall = req.gameId === 'go_fish';
+      const isGoFishRivalTargetable = isGoFishStudioCall ? entry.handCount !== 0 : false;
       candidates.push({
         seatId: k,
         mascotId: entry.mascotId,
         name: entry.name,
         statLine,
-        askButtonLabel: '',
-        isTargetable: false,
+        askButtonLabel: isGoFishStudioCall ? `ASK ${entry.name.toUpperCase()}` : '',
+        isTargetable: isGoFishRivalTargetable,
         isSelected: isActiveSeat,
         isFolded: Boolean(entry.isFolded),
         isAllIn: Boolean(entry.isAllIn),
@@ -9857,11 +9864,53 @@ export class BroadcastDirector {
       return i >= 0 ? i : 99;
     };
     candidates.sort((a, b) => seatOrderIdx(a.seatId) - seatOrderIdx(b.seatId));
+    // [Stage 7.5 Emergency P0 `BUG-S75-GF-01`]: NEVER mount Go Fish monitors as dead non-interactive `studio_strip`
+    // (`isTargetable: false`, zero `[ASK]` buttons)! Preserve the selected rival target & always keep Go Fish monitors
+    // in `'interactive_target'` mode so players can tap ANY rival face or `[ASK]` button in default TV Broadcast!
+    if (req.gameId === 'go_fish') {
+      const prevSelSeatLow = (
+        this.dualMonitors?.feeds.find((f) => f.isSelected && f.isTargetable)?.seatId ??
+        this.lastGoFishInteractiveMonitors?.feeds.find((f) => f.isSelected && f.isTargetable)?.seatId ??
+        ''
+      )
+        .trim()
+        .toLowerCase();
+      const firstTargetableGf = candidates.find((c) => c.isTargetable) ?? candidates[0];
+      const chosenGfSeatLow =
+        prevSelSeatLow && candidates.some((c) => c.seatId.trim().toLowerCase() === prevSelSeatLow && c.isTargetable)
+          ? prevSelSeatLow
+          : (firstTargetableGf?.seatId ?? '').trim().toLowerCase();
+      const tcGfStudio = this.tableCam.getSnapshot();
+      const compactNarrowGf = tcGfStudio.orientation === 'portrait' && ((tcGfStudio.viewportWidth || 448) <= 420 || candidates.length >= 3);
+      for (const c of candidates) {
+        c.isSelected = Boolean(c.isTargetable && c.seatId.trim().toLowerCase() === chosenGfSeatLow);
+        if (compactNarrowGf && c.statLine) {
+          c.statLine = c.statLine.replace(/^(\d+)c\s*·\s*(\d+)\s*books?$/i, '$1c · $2B');
+        }
+      }
+      const mountedGf = this.setDualMonitorFeeds({
+        gameId: 'go_fish',
+        mode: 'interactive_target',
+        promptTitle: 'CHOOSE YOUR TARGET',
+        promptSubtitle: 'GO FISH CHAMPIONSHIP',
+        networkLabel: 'GFTV',
+        tickerText: this.lastGoFishInteractiveMonitors?.tickerText ?? this.lastEspnTickerLine ?? null,
+        feeds: candidates,
+      });
+      if (mountedGf) {
+        this.lastGoFishInteractiveMonitors = {
+          ...mountedGf,
+          feeds: mountedGf.feeds.map((f) => ({ ...f })),
+        };
+        this.budgetDistinctEightCams.add('cam_4_dual_table_watch');
+      }
+      return mountedGf;
+    }
     const mounted = this.setDualMonitorFeeds({
       gameId: req.gameId,
       mode: 'studio_strip',
       promptTitle: '',
-      networkLabel: req.gameId === 'go_fish' ? 'GFTV' : req.gameId === 'old_maid' ? 'OMTV' : 'CPC TV',
+      networkLabel: req.gameId === 'old_maid' ? 'OMTV' : 'CPC TV',
       feeds: candidates,
     });
     if (mounted) {
@@ -9906,6 +9955,17 @@ export class BroadcastDirector {
       this.activeSplitScreen?.active
     ) {
       return null;
+    }
+    if (req.gameId === 'go_fish') {
+      return this.activateStudioMonitorsForMatch(
+        {
+          gameId: 'go_fish',
+          preferredSeatIds: req.preferredSeatIds,
+          maxFeeds: req.maxFeeds,
+          emitLowerThird: false,
+        },
+        nowMs,
+      );
     }
     const maxCount: 2 | 3 = req.maxFeeds ?? (this.lastKnownActiveRivalCount >= 3 ? 3 : 2);
     const elimSet = new Set(this.eliminatedSeatIds.map((e) => e.trim().toLowerCase()));
@@ -13339,6 +13399,9 @@ export class BroadcastDirector {
     ) {
       return null;
     }
+    if (req.gameId === 'go_fish') {
+      return this.activateStudioMonitorsForMatch({ gameId: 'go_fish', emitLowerThird: false }, nowMs);
+    }
     const elimSet = new Set(this.eliminatedSeatIds.map((e) => e.trim().toLowerCase()));
     const seenMascots = new Set<string>();
     const feeds: BroadcastDualMonitorFeedItem[] = [];
@@ -15856,22 +15919,51 @@ export class BroadcastDirector {
         this.isGoFishAwaitingHumanReply = true;
         this.goFishBonusReturnAtMs = 0;
       }
-      if (gfMon.mode === 'dual_target_select' && gfMon.rivals.length >= 2 && !gfAwaitingHumanReplyFlag) {
+      // [Stage 7.5 Emergency P0 `BUG-S75-GF-02` — Gameplay `gf_t2_pre.png`]:
+      // On Turn 2+ when Hero is ready to pick a target (`opts?.isHumanTurn === true && !gfAwaitingHumanReplyFlag`)
+      // and >=2 rivals hold cards, NEVER stay stranded on a stale CPU `tight_pip_ask` + `WATCHING` PiP or `idle`
+      // (`mons: []`) — immediately clear PiP and restore interactive 2-Up/3-Up `[ASK ...]` monitors!
+      const gfTargetableRivalCount = gfMon.rivals.filter((r) => r.handCount > 0).length;
+      const staleCpuBeatOnHeroTurn = Boolean(
+        gfMon.mode === 'tight_pip_ask' &&
+          opts?.isHumanTurn === true &&
+          !gfAwaitingHumanReplyFlag &&
+          gfTargetableRivalCount >= 2 &&
+          Boolean(gfMon.activeAskBeat?.askerId) &&
+          isDistinctNonHumanRivalId(gfMon.activeAskBeat?.askerId),
+      );
+      const idleHeroMultiRivalGoFish = Boolean(
+        gfMon.mode === 'idle' &&
+          opts?.isHumanTurn === true &&
+          !gfAwaitingHumanReplyFlag &&
+          gfTargetableRivalCount >= 2,
+      );
+      if (
+        (gfMon.mode === 'dual_target_select' || staleCpuBeatOnHeroTurn || idleHeroMultiRivalGoFish) &&
+        gfMon.rivals.length >= 2 &&
+        !gfAwaitingHumanReplyFlag
+      ) {
         this.pipFeed = null;
         this.lastGoFishPipFocusKey = '';
         const firstTargetableIdx = gfMon.rivals.findIndex((r) => r.handCount > 0);
         const explicitSelected = opts?.selectedTargetSeatId?.trim() || null;
+        const explicitSelectedLow = explicitSelected?.toLowerCase() ?? null;
         const preservedSelected =
-          !explicitSelected && this.dualMonitors?.active
-            ? this.dualMonitors.feeds.find((f) => f.isSelected && f.isTargetable)?.seatId ?? null
+          !explicitSelected
+            ? this.dualMonitors?.feeds.find((f) => f.isSelected && f.isTargetable)?.seatId ??
+              this.lastGoFishInteractiveMonitors?.feeds.find((f) => f.isSelected && f.isTargetable)?.seatId ??
+              null
             : null;
+        const preservedSelectedLow = preservedSelected?.trim().toLowerCase() ?? null;
+        const explicitMatch = explicitSelectedLow
+          ? gfMon.rivals.find((r) => r.seatId.trim().toLowerCase() === explicitSelectedLow && r.handCount > 0)?.seatId ?? null
+          : null;
+        const preservedMatch = preservedSelectedLow
+          ? gfMon.rivals.find((r) => r.seatId.trim().toLowerCase() === preservedSelectedLow && r.handCount > 0)?.seatId ?? null
+          : null;
         const activeTargetSeatId =
-          (explicitSelected && gfMon.rivals.some((r) => r.seatId === explicitSelected && r.handCount > 0)
-            ? explicitSelected
-            : null) ??
-          (preservedSelected && gfMon.rivals.some((r) => r.seatId === preservedSelected && r.handCount > 0)
-            ? preservedSelected
-            : null) ??
+          explicitMatch ??
+          preservedMatch ??
           (firstTargetableIdx >= 0 ? gfMon.rivals[firstTargetableIdx].seatId : null);
         const formatRankPluralUpper = (rank: number): string => {
           if (rank === 14 || rank === 1) return 'ACES';

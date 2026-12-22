@@ -860,17 +860,35 @@ function clampFinite(value: number | undefined, fallback: number, min: number, m
 }
 
 export function normalizePokerSeatKey(key: PokerSeatKey): SeatCompass6Max {
-  switch (key) {
+  const k = typeof key === 'string' ? key.trim().toLowerCase() : '';
+  switch (k) {
+    case 'south':
+    case 'human':
+    case 'hero':
+    case 'player':
+    case 'you':
+      return 'south';
     case 'west':
+    case 'west_near':
       return 'west_near';
     case 'north_west':
+    case 'northwest':
+    case 'west_far':
       return 'west_far';
     case 'north_east':
+    case 'northeast':
+    case 'east_far':
       return 'east_far';
     case 'east':
+    case 'east_near':
       return 'east_near';
+    case 'north':
+    case 'dealer':
+    case 'house':
+    case 'banker':
+      return 'north';
     default:
-      return key;
+      return key as SeatCompass6Max;
   }
 }
 

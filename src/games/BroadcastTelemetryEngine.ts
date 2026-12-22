@@ -5978,10 +5978,15 @@ export function buildGoFishBroadcastMonitorTelemetry(
   }
 
   let mode: GoFishBroadcastMonitorTelemetry['mode'] = 'idle';
-  if (input.pendingAskForHuman || input.activeAskBeat) {
+  if (input.pendingAskForHuman) {
     mode = 'tight_pip_ask';
   } else if (input.isHeroTurn && rivals.filter((r) => r.handCount > 0).length >= 2) {
+    // Stage 7.5 [BUG-S75-GF-01]: Whenever Hero is live to pick a rival with >= 2 targetable rivals,
+    // ALWAYS keep `dual_target_select` active (never let a prior CPU/Hero `activeAskBeat` trap Turn 2+
+    // inside single-rival `tight_pip_ask` with Dual Monitors unmounted!).
     mode = 'dual_target_select';
+  } else if (input.activeAskBeat) {
+    mode = 'tight_pip_ask';
   }
 
   const soughtRank =

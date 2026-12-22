@@ -3897,6 +3897,26 @@ export function renderParlorTableChrome(
     hoverPreview,
     state.ephemeralFeedback,
   );
+  // [Stage 7.5 EMERG-P1-WAR-03 (`p448_classic_war_01.png`)] Guarantee Classic War ALWAYS shows a
+  // crisp centered flip prompt (and makes it directly tappable to flip!) on Turn 0 & POV camera!
+  if (
+    visual.gameId === 'classic_war' &&
+    visual.phase === 'playing' &&
+    visual.isHumanTurn &&
+    !warSpoilsCollectDockHtml &&
+    !whisper.text
+  ) {
+    whisper.text = visual.coin.armed ? 'WAR! Tap to Flip ▸' : 'Tap your deck to flip ▸';
+  }
+  const isWarDirectFlipWhisper = Boolean(
+    visual.gameId === 'classic_war' &&
+      visual.phase === 'playing' &&
+      visual.isHumanTurn &&
+      !whisper.isRejection &&
+      !warSpoilsCollectDockHtml &&
+      visual.coin.enabled &&
+      Boolean(visual.humanHand[0]?.faceDown),
+  );
   const liveBcActionStmtEl =
     typeof document !== 'undefined'
       ? document.querySelector<HTMLElement>('[data-testid="bc-action-statement"]:not([hidden])')
@@ -3955,12 +3975,13 @@ export function renderParlorTableChrome(
     whisper.text
       ? `
       <div
-        class="turn-whisper-pill ${whisper.isRejection ? 'is-rejection' : ''} ${isHumanDecisionWhisper ? 'is-human-decision' : ''} ${isCompactPrompt ? 'is-compact-prompt' : ''} ${isBrightVenue ? 'is-bright-venue' : ''}"
+        class="turn-whisper-pill ${whisper.isRejection ? 'is-rejection' : ''} ${isHumanDecisionWhisper ? 'is-human-decision' : ''} ${isCompactPrompt ? 'is-compact-prompt' : ''} ${isBrightVenue ? 'is-bright-venue' : ''} ${isWarDirectFlipWhisper ? 'is-war-flip-tap' : ''}"
         data-testid="turn-whisper-pill"
+        ${isWarDirectFlipWhisper ? 'data-war-flip-tap="1" tabindex="0"' : ''}
         ${isCompactPrompt ? 'data-compact-candidate="1"' : ''}
         ${whisper.cardId ? `data-selected-card-id="${esc(whisper.cardId)}"` : ''}
         ${whisper.actionLabel ? `data-preview-action="${esc(whisper.actionLabel)}"` : ''}
-        role="${whisper.isRejection ? 'alert' : 'status'}"${whisperInlineStyle}
+        role="${whisper.isRejection ? 'alert' : isWarDirectFlipWhisper ? 'button' : 'status'}"${whisperInlineStyle}
       ><span class="turn-whisper-pill__ink">${whisperBodyHtml}</span></div>
     `
       : '';
@@ -5282,12 +5303,15 @@ export function renderParlorTableChrome(
               })()
             : '';
         const targetableRivals = visual.rivals.filter((r) => !isRivalSeatDeparted(visual, r) && r.isTargetable);
-        // [BUG-Q12-02] Only suppress `.gofish-target-strip` when Broadcast TV Dual Monitors are ACTUALLY
-        // rendered on screen — NEVER from raw Gameplay telemetry (`gfMonitor.active`) when Classic (`steady`)
-        // or Topdown mode is active!
-        const hasMountedDualMonitorsDom =
+        // [BUG-Q12-02 & Stage 7.5 P0 Go Fish Unselectable Rivals Fix]:
+        // ONLY suppress `.gofish-target-strip` when Broadcast TV Dual Monitors are ACTUALLY mounted
+        // in `interactive_target` mode with live clickable `[data-action="dual-monitor-ask"]` buttons!
+        // NEVER hide `.gofish-target-strip` when `studio_strip` (non-interactive!) is mounted!
+        const hasInteractiveGoFishMonitorsDom =
           typeof document !== 'undefined' &&
-          Boolean(document.querySelector('[data-testid="bc-dual-monitors"]:not([hidden])'));
+          document.querySelectorAll(
+            '[data-testid="bc-dual-monitors"]:not([hidden]):not(.bc-dual-monitors--studio-strip) .bc-dual-monitor [data-action="dual-monitor-ask"]:not([disabled])',
+          ).length >= 2;
         const hasBcLayerDom =
           typeof document !== 'undefined' &&
           Boolean(document.querySelector('[data-testid="bc-layer"], .bc-layer'));
@@ -5296,13 +5320,13 @@ export function renderParlorTableChrome(
             state.cameraIntensity !== 'steady' &&
             state.cameraMode !== 'topdown' &&
             !state.tableCamActive &&
-            (hasMountedDualMonitorsDom
+            (hasInteractiveGoFishMonitorsDom
               ? true
               : hasBcLayerDom
                 ? false
                 : gfMonitor
                   ? Boolean(gfMonitor.active && gfMonitor.mode === 'dual_target_select')
-                  : typeof document !== 'undefined' && document.body?.dataset?.broadcastDualMonitors === '1'),
+                  : false),
         );
         const showClassicTargetStrip =
           visual.phase === 'playing' &&
@@ -6412,6 +6436,12 @@ export function renderParlorTableChrome(
   }
 
   // --- Wire Zero-Box Casino Blackjack Wager, 21+3 Side Bet, Rebet & Deal, Insurance & Turn Controls ---
+  uiRoot
+    .querySelector<HTMLElement>('[data-war-flip-tap="1"]')
+    ?.addEventListener('click', (evt) => {
+      evt.stopPropagation();
+      callbacks.onPrimaryCoin();
+    });
   uiRoot
     .querySelector<HTMLButtonElement>('[data-bj-peel-reveal="1"]')
     ?.addEventListener('click', () => callbacks.onBlackjackRevealDoubleCard?.());
@@ -13425,6 +13455,14 @@ export function syncLiveCameraProjectionChrome(
       bodyCamPresetLive === 'head_turn_pov' ||
       bodyCamViewModeLive === 'classic_seated' ||
       bodyCamViewModeLive === 'head_turn_pov';
+    // [Stage 7.5 P0 Go Fish Turn 2/3 Fix (Gameplay `gf_t2_pre.png` + Lead)]:
+    // NEVER hide `.seat-edge-cue[data-gofish-target-switch="1"]` or `[data-testid="gofish-target-strip"]`
+    // unless `>= 2` clickable `[data-action="dual-monitor-ask"]` Dual Monitors are ACTUALLY mounted in the DOM!
+    const hasInteractiveAskMonitors =
+      typeof document !== 'undefined' &&
+      document.querySelectorAll(
+        '[data-testid="bc-dual-monitors"]:not([hidden]):not(.bc-dual-monitors--studio-strip) .bc-dual-monitor [data-action="dual-monitor-ask"]:not([disabled])',
+      ).length >= 2;
     const hideSeatChromeForMultiFeed =
       !isClassicOrPovCamera && (dualMonVisible || isSplitFeedVisible);
     uiRoot
@@ -13432,18 +13470,24 @@ export function syncLiveCameraProjectionChrome(
         '.seat-medallion-anchor, .seat-edge-cue, .poker-wing-rail, .quick-react-toggle, .quick-react-bar',
       )
       .forEach((el) => {
-        el.classList.toggle('is-multifeed-hidden', hideSeatChromeForMultiFeed);
-        if (isClassicOrPovCamera) {
+        const isLiveGoFishFallbackCue =
+          state.visual.gameId === 'go_fish' &&
+          el.classList.contains('seat-edge-cue') &&
+          el.dataset.gofishTargetSwitch === '1' &&
+          !hasInteractiveAskMonitors;
+        el.classList.toggle('is-multifeed-hidden', hideSeatChromeForMultiFeed && !isLiveGoFishFallbackCue);
+        if (isClassicOrPovCamera || isLiveGoFishFallbackCue) {
           el.classList.remove('is-macro-hidden');
         }
       });
     const gfStripLiveEl = uiRoot.querySelector<HTMLElement>('[data-testid="gofish-target-strip"]');
     if (gfStripLiveEl) {
-      gfStripLiveEl.hidden = hideSeatChromeForMultiFeed;
-      gfStripLiveEl.style.display = hideSeatChromeForMultiFeed ? 'none' : '';
+      const hideGfStripNow = !isClassicOrPovCamera && (hasInteractiveAskMonitors || isSplitFeedVisible);
+      gfStripLiveEl.hidden = hideGfStripNow;
+      gfStripLiveEl.style.display = hideGfStripNow ? 'none' : '';
       // [BUG-Q12-02] Dynamically dock Classic 3P Go Fish `.gofish-target-strip` in the Portrait thumb zone
       // strictly ABOVE Hero's hand cards (`minHandY`) and strictly CLEAR of Ocean/Pond & turn-whisper prompt!
-      if (!hideSeatChromeForMultiFeed && !isLandscapeScreen && !isDesktopScreen && vw > 0 && vh > 0) {
+      if (!hideGfStripNow && !isLandscapeScreen && !isDesktopScreen && vw > 0 && vh > 0) {
         const stripH = Math.max(46, Math.ceil(gfStripLiveEl.getBoundingClientRect().height || 50));
         const safeHandTop = validHandRects.length > 0 && minHandY < vh ? minHandY : Math.round(vh * 0.72);
         const targetBottomPx = Math.max(82, Math.round(vh - safeHandTop + 8));

@@ -5221,6 +5221,8 @@ export class CardInstancedPool {
         state.gameId === 'classic_war' && (isWarFourthRevealActive || isWarSpoilsRevealFanActive);
       const isPortraitCenterShift =
         this.viewportWidth / Math.max(1, this.viewportHeight) < 0.85;
+      const isShortLandCenterShift =
+        this.viewportWidth / Math.max(1, this.viewportHeight) > 1.55 && this.viewportHeight < 520;
       const pondX =
         state.gameId === 'classic_war'
           ? isWarSpoilsShowcase
@@ -5250,13 +5252,18 @@ export class CardInstancedPool {
                 : isFanned || state.gameId === 'go_fish'
                   ? -0.118
                   : -0.040
-            : state.gameId === 'gin_rummy'
-              ? -0.044
-              : state.gameId === 'crazy_eights'
-                ? -0.036
-                : state.gameId === 'go_fish'
-                  ? 0.018
-                  : 0.0;
+            : isShortLandCenterShift && (isFanned || state.gameId === 'go_fish')
+              // Stage 7.5 [EMERG-P1-GF-L915-06]: Push Landscape 915x412 Go Fish Ocean Pond cleanly north above Hero's 5 cards!
+              ? -0.138
+              : state.gameId === 'gin_rummy'
+                ? -0.044
+                : state.gameId === 'crazy_eights'
+                  ? isShortLandCenterShift
+                    ? -0.095
+                    : -0.036
+                  : state.gameId === 'go_fish'
+                    ? 0.018
+                    : 0.0;
 
       const isKbFocused =
         this.keyboardFocusTarget?.kind === 'pond' && this.keyboardFocusTarget.key === 'pond';
@@ -5266,8 +5273,8 @@ export class CardInstancedPool {
         // (eliminates messy jagged 20-card mound while keeping every card crisp, clickable & 0px overlap with 13-book wings!)
         const pondSpanX = isPortraitCenterShift ? 0.198 : 0.202;
         const pondCardScale = isPortraitCenterShift ? 0.80 : 0.84;
-        const pondMinZ = isPortraitCenterShift ? -0.164 : -0.066;
-        const pondMaxZ = isPortraitCenterShift ? -0.068 : 0.034;
+        const pondMinZ = isPortraitCenterShift ? -0.164 : isShortLandCenterShift ? -0.182 : -0.066;
+        const pondMaxZ = isPortraitCenterShift ? -0.068 : isShortLandCenterShift ? -0.088 : 0.034;
         for (let i = 0; i < visibleSlices; i += 1) {
           const t = visibleSlices > 1 ? i / (visibleSlices - 1) : 0.5;
           const jitterSeed = Math.sin((i + 1) * 12.9898 + state.pond.count * 0.37) * 43758.5453;
@@ -5375,6 +5382,15 @@ export class CardInstancedPool {
             state.gameId === 'classic_war' ? [0.18, 0.08, 0.17] : [0.15, 0.06, 0.19],
             { kind: 'pond', key: 'pond', slotIndex: 0 },
           );
+          // Stage 7.5 [GFX-P0-05]: Generous lower-center War felt tap zone so Portrait thumb taps NEVER miss the left-side draw deck!
+          if (state.gameId === 'classic_war' && !isThreeCardWarPiles) {
+            this.acquireProxy(
+              new THREE.Vector3(0.02, 0.022, 0.175),
+              new THREE.Euler(0, 0, 0),
+              [0.42, 0.06, 0.22],
+              { kind: 'pond', key: 'pond', slotIndex: 0 },
+            );
+          }
         }
       }
     }
@@ -5504,13 +5520,16 @@ export class CardInstancedPool {
 
       const isPortraitCenter =
         this.viewportWidth / Math.max(1, this.viewportHeight) < 0.85;
+      const isShortLandCenter =
+        this.viewportWidth / Math.max(1, this.viewportHeight) > 1.55 && this.viewportHeight < 520;
       const portraitCenterNorthZ = isPortraitCenter ? -0.118 : 0.0;
-      // BUG-Q21-01 & BUG-Q21-02 + [BUG-RM3-08] FIX: Keep Portrait Crazy Eights Stock/Discard cleanly north (-0.132m)
-      // and Wide Desktop/Landscape at -0.036m Z (strictly inside centerWell [-0.12, +0.12]!).
+      // BUG-Q21-01 & BUG-Q21-02 + [BUG-RM3-08] + Stage 7.5 [EMERG-P1-C8-04] FIX:
+      // Keep Portrait Crazy Eights Stock/Discard at -0.132m, Short-Landscape at -0.095m (cleanly above hand!),
+      // and Wide Desktop at -0.036m Z (strictly inside centerWell [-0.12, +0.12]!).
       const dualPileCenterZ = isPortraitCenter ? portraitCenterNorthZ : -0.036;
 
       if (state.gameId === 'crazy_eights') {
-        const crazyZ = isPortraitCenter ? -0.132 : dualPileCenterZ;
+        const crazyZ = isPortraitCenter ? -0.132 : isShortLandCenter ? -0.095 : dualPileCenterZ;
         if (isTopWildEight) {
           adjX = 0.0;
           adjZ = crazyZ;
@@ -7377,9 +7396,9 @@ export class CardInstancedPool {
           continue;
         }
       }
-      // Step 3 / BUG-058 / [BUG-RM1-02B]: On narrow/tablet viewports (aspect < 0.98), skip off-screen side fans ONLY on the
-      // main pass — NEVER cull Gus/Cleo's held card fans during Dual TV Monitor / PiP / Split-Screen isolated passes!
-      if (!isIsolatedRivalPass && !this.directorAllowAllRivalFans && camera && aspectStacks < 0.98 && (comp === 'west' || comp === 'east')) {
+      // Step 3 / BUG-058 / [BUG-RM1-02B] / Stage 7.5 [GFX-P0-03]: On narrow/tablet viewports (aspect < 0.98), skip off-screen
+      // side fans ONLY on the main pass — NEVER cull Dual TV Monitor / PiP / Split-Screen passes OR an active Old Maid blind-pluck fan!
+      if (!isIsolatedRivalPass && !this.directorAllowAllRivalFans && !rival.allowBlindSlotPick && camera && aspectStacks < 0.98 && (comp === 'west' || comp === 'east')) {
         const projAnchor = anchor.pos.clone().project(camera);
         if (Math.abs(projAnchor.x) > 1.02) {
           continue;
@@ -8100,12 +8119,18 @@ export class CardInstancedPool {
         pos.addScaledVector(camToward, 0.024 * heroEnv);
       }
       if (isHumanHandDeal && camera) {
-        // Keep dealt cards proportionally perspective-matched as they cross near the camera lens (kills giant Frame-1 10♦ billboard!)
+        // Stage 7.5 [EMERG-P0-OM-05B]: Keep dealt cards strictly scale-matched to Hero's HAND_DEPTH_SCALE (0.42x)
+        // as they approach the near-lens hand (kills giant A♥ / Q♠ clipping off the left edge on 25-card Old Maid deals!)
         const distToCam = pos.distanceTo(camera.position);
-        const maxPerspectiveScale = THREE.MathUtils.clamp(distToCam * 0.72, endSc * 0.96, 1.0);
+        const fastScaleEase = Math.pow(p, 0.42);
+        flightScale = Math.min(flightScale, THREE.MathUtils.lerp(startSc, endSc, fastScaleEase));
+        const maxPerspectiveScale =
+          p > 0.35
+            ? Math.min(endSc * 1.05, Math.max(endSc * 0.96, distToCam * 0.56))
+            : THREE.MathUtils.clamp(distToCam * 0.64, endSc * 0.96, 0.92);
         flightScale = Math.min(flightScale, maxPerspectiveScale);
         const camForwardToViewer = new THREE.Vector3(0, 0, 1).applyQuaternion(camera.quaternion);
-        pos.addScaledVector(camForwardToViewer, 0.012 * Math.sin(p * Math.PI));
+        pos.addScaledVector(camForwardToViewer, 0.008 * Math.sin(p * Math.PI));
         if (p > 0.55) {
           const matchSlot = this.lastHandPlacements.find((hp) => hp.hc.card.id === f.card.id);
           const targetQuat = matchSlot
@@ -8138,9 +8163,19 @@ export class CardInstancedPool {
       };
       let rivalFanLandingBlend = 0;
       let rivalFanFlexFlatten = 0;
-      if (!f.isMonitorRimFlight && f.kind === 'deal_or_play' && typeof f.fromEndpoint === 'object' && 'rivalId' in f.fromEndpoint && p < 0.34) {
+      let rivalFanDepartFlatten = 0;
+      if (!f.isMonitorRimFlight && f.kind === 'deal_or_play' && typeof f.fromEndpoint === 'object' && 'rivalId' in f.fromEndpoint && p < 0.55) {
+        // Stage 7.5 [EMERG-P0-OM-05A]: Keep departing rival pair/play cards flat (zero aeroArch/Twist) and push +3.6cm
+        // strictly FORWARD toward the table ahead of the held fan so departing face-up cards NEVER Z-fight through red backs!
+        const srcAnchor = this.rivalHandAnchors.get(f.fromEndpoint.rivalId);
         const srcQuat = computeRivalFanFlightQuat(f.fromEndpoint.rivalId);
-        if (srcQuat) {
+        rivalFanDepartFlatten = 1.0 - THREE.MathUtils.smoothstep(p, 0.22, 0.52);
+        if (srcAnchor) {
+          const frontClear = (1.0 - THREE.MathUtils.smoothstep(p, 0.30, 0.55)) * 0.036;
+          pos.x += Math.sin(srcAnchor.rotY) * frontClear;
+          pos.z += Math.cos(srcAnchor.rotY) * frontClear;
+        }
+        if (srcQuat && p < 0.34) {
           const peelOutT = 1.0 - THREE.MathUtils.smoothstep(p, 0.0, 0.34);
           const flightQuat = new THREE.Quaternion().setFromEuler(flightEuler);
           flightQuat.slerp(srcQuat, peelOutT);
@@ -8176,7 +8211,7 @@ export class CardInstancedPool {
       if (pos.z < 0.42 && pos.y <= 0.024 && flightScale > 0.12) {
         pushTableCardShadow(pos.x, pos.z, yaw, flightScale, Math.min(0.009, Math.max(0.004, pos.y)), true);
       }
-      const flexDamp = 1.0 - Math.max(rivalFanLandingBlend, rivalFanFlexFlatten);
+      const flexDamp = 1.0 - Math.max(rivalFanLandingBlend, rivalFanFlexFlatten, rivalFanDepartFlatten);
       const aeroCardFlex = isTrickSweep || isHumanHandDeal ? 0 : Math.sin(p * Math.PI) * 0.16 * flexDamp;
       const aeroTwist = isTrickSweep ? 0 : THREE.MathUtils.clamp(-travelDx * 0.95, -0.75, 0.75) * bankEnv * flexDamp;
       const aeroArch = isTrickSweep ? 0 : Math.sin(p * Math.PI) * 0.65 * flexDamp;
@@ -8887,8 +8922,10 @@ export class CardInstancedPool {
           : hand.length >= 11
             ? 0.60
             : this.lastVisualState?.gameId === 'crazy_eights'
-              ? 0.56
-              : 0.66
+              ? 0.50
+              : this.lastVisualState?.gameId === 'go_fish'
+                ? 0.52
+                : 0.66
         : isPortrait
           ? hand.length >= 13
             ? 0.545
@@ -8961,10 +8998,11 @@ export class CardInstancedPool {
       const ext = computeCardHalfExtents(cardScale, maxRoll, false);
       const padLeft = visHalfW * (isPortrait ? (useTwoTier ? 0.006 : n >= 11 ? 0.014 : 0.030) : isShortLandscape ? 0.222 : 0.026);
       const padRight = visHalfW * (isPortrait ? (useTwoTier ? 0.006 : n >= 11 ? 0.014 : 0.030) : isShortLandscape ? 0.145 : 0.026);
-      // Stage 5 C5 (`[DEFECT-C4-03]` `16_crazy8_conservatory_l998` bottom pips clipping bar FIX):
-      // Lift Landscape Crazy Eights foreground hand cleanly above bottom bar (`padY 0.232 -> 0.315` -> >=18px pure felt clearance!)
+      // Stage 7.5 [EMERG-P1-C8-04 & EMERG-P1-GF-L915-06]: Tuck Short-Landscape Crazy Eights & Go Fish hands cleanly
+      // above the bottom bar while uncovering Stock, Discard upcard & Go Fish Ocean Pond on the tabletop above!
       const isShortLandCrazy8 = isShortLandscape && this.lastVisualState?.gameId === 'crazy_eights';
-      const padY = visHalfH * (isShortLandCrazy8 ? 0.315 : isShortLandscape ? 0.185 : isPortrait ? (useTwoTier ? 0.145 : isPortraitGinSingle ? 0.115 : n >= 11 ? 0.142 : 0.148) : isDesktopCenterPileGame ? 0.018 : 0.024);
+      const isShortLandGoFish = isShortLandscape && this.lastVisualState?.gameId === 'go_fish';
+      const padY = visHalfH * (isShortLandCrazy8 ? 0.145 : isShortLandGoFish ? 0.125 : isShortLandscape ? 0.185 : isPortrait ? (useTwoTier ? 0.145 : isPortraitGinSingle ? 0.115 : n >= 11 ? 0.142 : 0.148) : isDesktopCenterPileGame ? 0.018 : 0.024);
       const viewOffsetCompYSlot = -camViewOffYNorm * (2 * visHalfH);
       const maxDownY = Math.max(0.05, visHalfH - ext.hy - archDrop - padY);
       const centerY = -Math.min(halfVisH * rowYFrac, maxDownY) + viewOffsetCompYSlot;
@@ -9240,11 +9278,12 @@ export class CardInstancedPool {
       const baseExt = computeCardHalfExtents(cardScale, maxRoll, false);
       const safePadLeft = baseVisHalfW * (isPortrait ? (useTwoTier ? 0.006 : nCards >= 11 ? 0.014 : 0.030) : isShortLandscape ? 0.222 : 0.026);
       const safePadRight = baseVisHalfW * (isPortrait ? (useTwoTier ? 0.006 : nCards >= 11 ? 0.014 : 0.030) : isShortLandscape ? 0.145 : 0.026);
-      // Stage 5 C5 (`[C4-GFX-02B]` `14_crazy8_conservatory_l998` bottom pips clipping bottom bar FIX):
-      // Keep Short-Landscape Gin at 0.120 while lifting Short-Landscape Crazy Eights to 0.255 (+24px clean clearance above bottom rail!)
+      // Stage 7.5 [EMERG-P1-C8-04 & EMERG-P1-GF-L915-06]: Keep Short-Landscape Crazy Eights (0.115) & Go Fish (0.105)
+      // tucked cleanly above the 46px bottom rail so Stock, Discard upcard & Ocean Pond sit wide open above Hero's hand!
       const isShortLandCrazy8Row = isShortLandscape && this.lastVisualState?.gameId === 'crazy_eights';
+      const isShortLandGoFishRow = isShortLandscape && this.lastVisualState?.gameId === 'go_fish';
       const isShortLandGinRow = isShortLandscape && this.lastVisualState?.gameId === 'gin_rummy';
-      const safePadY = baseVisHalfH * (isShortLandCrazy8Row ? 0.255 : isShortLandGinRow ? 0.120 : isShortLandscape ? 0.185 : isPortrait ? (useTwoTier ? 0.172 : isPortraitGinSingle ? 0.140 : nCards >= 11 ? 0.168 : 0.174) : isDesktopCenterPileGame ? 0.008 : 0.024);
+      const safePadY = baseVisHalfH * (isShortLandCrazy8Row ? 0.115 : isShortLandGoFishRow ? 0.105 : isShortLandGinRow ? 0.120 : isShortLandscape ? 0.185 : isPortrait ? (useTwoTier ? 0.172 : isPortraitGinSingle ? 0.140 : nCards >= 11 ? 0.168 : 0.174) : isDesktopCenterPileGame ? 0.008 : 0.024);
       const viewOffsetCompY = -camViewOffYNorm * (2 * baseVisHalfH);
 
       const maxDownwardCenterY = Math.max(
@@ -9279,14 +9318,15 @@ export class CardInstancedPool {
             ? -16
             : -24
           : 0;
-      // [BUG-RM3-08] + Stage 4 C3 `[BUG-S4-C2-02B]`: Only dip Portrait Crazy Eights hand when full-room seated view is active;
-      // when 2-Up/3-Up Studio Monitors lift the table (`camViewOffYNorm < -0.01`), Stock & Discard are already wide open above hand!
+      // [BUG-RM3-08] + Stage 7.5 [EMERG-P1-C8-04]: Dip single-row Portrait Crazy Eights hand cleanly into the open
+      // lower felt band in POV/seated cameras (`camViewOffYNorm > -0.01`) so Stock & Discard upcard are 100% unblocked!
       const crazyEightsPortraitDipPx =
         isPortrait &&
+        !useTwoTier &&
         camViewOffYNorm > -0.01 &&
         this.lastVisualState?.gameId === 'crazy_eights' &&
         this.lastVisualState.phase === 'playing'
-          ? -14
+          ? -48
           : 0;
       const extraSituationalDipPx = oldMaidBlindDipPx + war3CardHandDipPx + rivalTurnDipPx + crazyEightsPortraitDipPx;
       const effectiveDipPx =

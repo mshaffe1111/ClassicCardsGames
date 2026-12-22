@@ -1078,4 +1078,110 @@ describe('Stage 7 Deep Bug Hunt — Permanent Hostile Regression Suite (Batch #1
       }
     }
   });
+
+  it('[BUG-S75-GF-01] 3P Go Fish Turn 2+ immediately restores dual_target_select even while prior rival GO FISH ask beat has not expired', () => {
+    const gf = new MultiGameController({
+      gameId: 'go_fish',
+      playerCount: 3,
+      opponents: ['barnaby', 'mochi'],
+      difficulty: 'club',
+      seed: 7080,
+      tablePace: 'fast',
+    });
+    // Simulate Turn 2: CPU Gus just finished a GO FISH ask beat (`expiresAt` in the future!) while it is now Hero's turn!
+    const anyGf = gf as unknown as {
+      lastGoFishActiveAskBeat: {
+        seq: number;
+        askerId: string;
+        askerName: string;
+        targetId: string;
+        targetName: string;
+        rank: number;
+        outcome: 'go_fish';
+      } | null;
+      lastGoFishActiveAskBeatExpiresAtMs: number;
+    };
+    anyGf.lastGoFishActiveAskBeat = {
+      seq: 99,
+      askerId: 'cpu-1',
+      askerName: 'Gus',
+      targetId: 'cpu-2',
+      targetName: 'Hank',
+      rank: 6,
+      outcome: 'go_fish',
+    };
+    anyGf.lastGoFishActiveAskBeatExpiresAtMs = Date.now() + 5000;
+
+    const vis = gf.getVisualState();
+    expect(vis.isHumanTurn).toBe(true);
+    expect(vis.rivals.length).toBe(2);
+    expect(vis.northStarTelemetry?.goFishMonitor?.mode).toBe('dual_target_select');
+    expect(vis.northStarTelemetry?.recommendedCameraBeat?.kind).not.toBe('pip_react');
+  });
+
+  it('[BUG-S75-BJ-01] Solo Blackjack Natural 21 on Deal stages Dealer hole-card reveal instead of slamming straight into hand_over', () => {
+    const bj = new MultiGameController({
+      gameId: 'blackjack',
+      playerCount: 1,
+      opponents: [],
+      difficulty: 'club',
+      seed: 7080,
+    });
+    const anyBj = bj as unknown as {
+      blackjackState: { shoe: Array<{ id: string; suit: string; rank: number }> };
+    };
+    // Stack shoe top so Solo Hero gets A♠ + K♥ (Natural 21) vs Dealer 9♠ + 7♥ (no peek!)
+    const stacked = [
+      { id: 'spades-14-s75', suit: 'spades', rank: 14 },
+      { id: 'spades-9-s75', suit: 'spades', rank: 9 },
+      { id: 'hearts-13-s75', suit: 'hearts', rank: 13 },
+      { id: 'hearts-7-s75', suit: 'hearts', rank: 7 },
+    ];
+    for (let i = stacked.length - 1; i >= 0; i -= 1) {
+      anyBj.blackjackState.shoe.push(stacked[i]);
+    }
+    const dealRes = bj.blackjackDeal(25);
+    expect(dealRes?.audioEvents).toContain('blackjack_natural_21');
+    expect(bj.isRoundOrMatchOver()).toBe(false);
+    expect(bj.isCpuTurn()).toBe(true);
+    // Stepping Dealer reveal finishes cleanly into hand_over with Natural 21 payout!
+    let guard = 0;
+    while (bj.isCpuTurn() && !bj.isRoundOrMatchOver() && guard < 10) {
+      bj.stepCpuTurn();
+      guard += 1;
+    }
+    expect(bj.isRoundOrMatchOver()).toBe(true);
+    expect(bj.getVisualState().handOutcome?.heroOutcome).toBe('win');
+  });
+
+  it('[BUG-S75-BJ-02] Blackjack Push returns empty winnerId (never unmapped "draw") so pot-sweep never crashes', () => {
+    const bj = new MultiGameController({
+      gameId: 'blackjack',
+      playerCount: 1,
+      opponents: [],
+      difficulty: 'club',
+      seed: 7080,
+    });
+    const anyBj = bj as unknown as {
+      blackjackState: { shoe: Array<{ id: string; suit: string; rank: number }> };
+    };
+    // Stack shoe top so Solo Hero gets 10♠ + 9♥ (19) and Dealer gets 10♦ + 9♣ (19) -> Push!
+    const stacked = [
+      { id: 'spades-10-p2', suit: 'spades', rank: 10 },
+      { id: 'diamonds-10-p2', suit: 'diamonds', rank: 10 },
+      { id: 'hearts-9-p2', suit: 'hearts', rank: 9 },
+      { id: 'clubs-9-p2', suit: 'clubs', rank: 9 },
+    ];
+    for (let i = stacked.length - 1; i >= 0; i -= 1) {
+      anyBj.blackjackState.shoe.push(stacked[i]);
+    }
+    bj.blackjackDeal(25);
+    while (bj.isCpuTurn() && !bj.isRoundOrMatchOver()) bj.stepCpuTurn();
+    bj.blackjackStand();
+    while (bj.isCpuTurn() && !bj.isRoundOrMatchOver()) bj.stepCpuTurn();
+    expect(bj.isRoundOrMatchOver()).toBe(true);
+    const sum = bj.getPostHandSummary();
+    expect(sum.winnerId).toBe('');
+    expect(sum.winnerName).toBe('Push');
+  });
 });

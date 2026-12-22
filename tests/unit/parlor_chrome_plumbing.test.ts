@@ -10276,24 +10276,37 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
       secondChip?.click();
       expect(onRivalSeat).toHaveBeenCalledWith(gfVis.rivals[1].playerId);
 
-      // When Broadcast Dual Monitors are active, Classic target strip auto-yields (zero duplicate ASK bars!)
+      // When Broadcast Dual Monitors are ACTUALLY mounted in DOM with >=2 interactive ASK buttons,
+      // Classic target strip auto-yields (zero duplicate ASK bars!)
       gfVis.northStarTelemetry.goFishMonitor!.active = true;
       gfVis.northStarTelemetry.goFishMonitor!.mode = 'dual_target_select';
-      renderParlorTableChrome(
-        host,
-        {
-          visual: gfVis,
-          stagedCard: null,
-          activePopover: null,
-          activeHint: null,
-          lastCompletedTrick: null,
-          handedness: 'right',
-          fourColorSuits: false,
-          useBroadcastHud: true,
-        },
-        makeNoopCallbacks(),
-      );
-      expect(host.querySelector('[data-testid="gofish-target-strip"]')).toBeNull();
+      const mockDualMon = document.createElement('section');
+      mockDualMon.className = 'bc-dual-monitors';
+      mockDualMon.setAttribute('data-testid', 'bc-dual-monitors');
+      mockDualMon.setAttribute('data-mode', 'interactive_target');
+      mockDualMon.innerHTML =
+        '<div class="bc-dual-monitor"><button type="button" data-action="dual-monitor-ask" data-seat-id="cpu-1">ASK</button></div>' +
+        '<div class="bc-dual-monitor"><button type="button" data-action="dual-monitor-ask" data-seat-id="cpu-2">ASK</button></div>';
+      document.body.appendChild(mockDualMon);
+      try {
+        renderParlorTableChrome(
+          host,
+          {
+            visual: gfVis,
+            stagedCard: null,
+            activePopover: null,
+            activeHint: null,
+            lastCompletedTrick: null,
+            handedness: 'right',
+            fourColorSuits: false,
+            useBroadcastHud: true,
+          },
+          makeNoopCallbacks(),
+        );
+        expect(host.querySelector('[data-testid="gofish-target-strip"]')).toBeNull();
+      } finally {
+        mockDualMon.remove();
+      }
 
       // 19d. Gameplay Catch (`Pot • $75` zero `"Cards"` leak), Portrait Left-Handed Casino ledger mirroring,
       // and `[BUG-PLAY-10]` Portrait Hearts disabled `Pass 0/3` ledger clearance >= 50px!
@@ -13463,7 +13476,92 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
       expect(appCss).toContain('white-space: nowrap !important;');
       expect(appCss).toContain('bottom: calc(96px + var(--safe-bottom, 0px)) !important;');
       expect(appCss).toContain('text-transform: none !important;');
+      // 6. [Stage 7.5 Emergency Real-Click Locks]:
+      //    (a) Go Fish Turn 2+ fallback: when NO interactive Dual Monitors exist in DOM, `.gofish-target-strip`
+      //        stays visible (`hidden === false`) even if `document.body.dataset.broadcastDualMonitors = '1'`!
+      //    (b) Classic War Turn 0 / POV: centered `[data-war-flip-tap="1"]` is rendered & clicking it calls `onPrimaryCoin`!
+      setViewport(448, 998);
+      const liveBcLayerMock = document.createElement('div');
+      liveBcLayerMock.className = 'bc-layer';
+      liveBcLayerMock.setAttribute('data-testid', 'bc-layer');
+      document.body.appendChild(liveBcLayerMock);
+      document.body.dataset.broadcastDualMonitors = '1';
+      try {
+        const gfVis = makeController('go_fish', {
+          playerCount: 3,
+          opponents: ['barnaby', 'hank'],
+          seed: 7501,
+        }).getVisualState();
+        gfVis.phase = 'playing';
+        gfVis.isHumanTurn = true;
+        gfVis.pond.isClickable = false;
+        gfVis.rivals.forEach((r, idx) => {
+          r.isTargetable = true;
+          r.isSelectedTarget = idx === 0;
+        });
+        renderParlorTableChrome(
+          host,
+          {
+            visual: gfVis,
+            stagedCard: null,
+            activePopover: null,
+            activeHint: null,
+            lastCompletedTrick: null,
+            handedness: 'right',
+            fourColorSuits: false,
+            useBroadcastHud: true,
+          },
+          makeNoopCallbacks(),
+        );
+        syncLiveCameraProjectionChrome(host, {
+          visual: gfVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        });
+        const gfFallbackStrip = host.querySelector<HTMLElement>('[data-testid="gofish-target-strip"]');
+        expect(gfFallbackStrip).not.toBeNull();
+        expect(gfFallbackStrip?.hidden).toBe(false);
+      } finally {
+        liveBcLayerMock.remove();
+        delete document.body.dataset.broadcastDualMonitors;
+      }
+
+      const warVis = makeController('classic_war', { playerCount: 2, seed: 7502 }).getVisualState();
+      warVis.phase = 'playing';
+      warVis.isHumanTurn = true;
+      warVis.diegeticPrompt = '';
+      const warCbs = makeNoopCallbacks();
+      const warFlipSpy = vi.fn();
+      warCbs.onPrimaryCoin = warFlipSpy;
+      renderParlorTableChrome(
+        host,
+        {
+          visual: warVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        warCbs,
+      );
+      const warFlipBtn = host.querySelector<HTMLElement>('[data-war-flip-tap="1"]');
+      expect(warFlipBtn).not.toBeNull();
+      warFlipBtn?.click();
+      expect(warFlipSpy).toHaveBeenCalledTimes(1);
+
+      expect(appCss).toContain('.turn-whisper-pill.is-war-flip-tap');
+      expect(appCss).toContain("data-game='blackjack'] .casino-dock-anchor.is-bj-hand-over .hand-outcome-ceremony");
+      expect(appCss).toContain("data-gofish-target-switch='1'");
     } finally {
+      delete document.body.dataset.broadcastDualMonitors;
       resetCasinoChromeTransientState();
       host.remove();
     }

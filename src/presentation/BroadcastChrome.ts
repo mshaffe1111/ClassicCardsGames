@@ -3228,7 +3228,12 @@ function renderDualMonitorsMarkup(
       };
       resolvedRects.push(rect);
       const feedName = String(feed.name ?? 'Rival').trim() || 'Rival';
-      const canAsk = Boolean(feed.isTargetable && !isStudioStrip);
+      // [Stage 7.5 Emergency P0 `BUG-S75-GF-01`]: In Go Fish (outside Showdown), NEVER lock rival monitors into
+      // dead `is-disabled` / `pointer-events: none` — keep rival portraits clickable even during studio fallback!
+      const canAsk = Boolean(
+        (feed.isTargetable && !isStudioStrip) ||
+          (dual.gameId === 'go_fish' && !isShowdownStrip && !feed.isFolded && (feed.isTargetable || isStudioStrip)),
+      );
       const disabledAttr = canAsk ? '' : 'disabled aria-disabled="true"';
       const askLabel = String(feed.askButtonLabel ?? '').trim() || `ASK ${feedName.toUpperCase()}`;
       const isActiveSelected = Boolean(feed.isSelected && (isStudioStrip || feed.isTargetable));
@@ -3343,6 +3348,7 @@ function renderDualMonitorsMarkup(
           data-seat-id="${esc(feed.seatId)}"
           data-mascot-id="${esc(feed.mascotId)}"
           data-selected="${isActiveSelected ? 'true' : 'false'}"
+          ${canAsk ? 'data-action="dual-monitor-ask"' : ''}
           ${feed.isFolded ? 'data-folded="true"' : ''}
           ${feed.isAllIn ? 'data-all-in="true"' : ''}
           ${feed.isDanger ? 'data-danger="true"' : ''}
@@ -4623,6 +4629,17 @@ export class BroadcastChrome {
       } else {
         delete document.body.dataset.broadcastDualMonitors;
       }
+      const hasInteractiveGoFishMonitors = Boolean(
+        dualActive &&
+          state.dualMonitors?.gameId === 'go_fish' &&
+          (state.dualMonitors.mode ?? 'interactive_target') === 'interactive_target' &&
+          dualFeedList.some((f) => f.isTargetable),
+      );
+      if (hasInteractiveGoFishMonitors) {
+        document.body.dataset.broadcastInteractiveGofish = '1';
+      } else {
+        delete document.body.dataset.broadcastInteractiveGofish;
+      }
     }
     const actionStmtSuppressed = Boolean(state.showdown?.active || state.tableCam.active || splitActive);
     const actionStmtActive = Boolean(!actionStmtSuppressed && state.actionStatement?.active);
@@ -5281,6 +5298,7 @@ export class BroadcastChrome {
       delete document.body.dataset.tableHeat;
       delete document.body.dataset.splitScreenMode;
       delete document.body.dataset.broadcastDualMonitors;
+      delete document.body.dataset.broadcastInteractiveGofish;
       delete document.body.dataset.broadcastPipActive;
       document
         .querySelectorAll('.bc-whisper-yields-pip')
@@ -5515,6 +5533,14 @@ export class BroadcastChrome {
     }
     const target = ev.target as HTMLElement | null;
     if (!target) return;
+
+    // [Stage 7.5 Emergency P0 `BUG-S75-GF-01`]: Stop pointerdown propagation on interactive Go Fish monitor
+    // targets so underlying 3D table/canvas orbit handlers NEVER swallow a touchscreen tap before `click` fires!
+    const dualAskEl = target.closest<HTMLElement>('[data-action="dual-monitor-ask"]');
+    if (dualAskEl && !dualAskEl.hasAttribute('disabled')) {
+      ev.stopPropagation();
+      return;
+    }
 
     const camBtn = target.closest<HTMLElement>('[data-action="table-cam"]');
     if (camBtn) {

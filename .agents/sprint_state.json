@@ -1,13 +1,13 @@
 {
   "mode": "PARKED",
-  "wave": "STAGE 7 — FULL-STUDIO MAJOR BUG HUNT & CLEANUP (GOLD MASTER SHIPPED)",
-  "waveName": "STAGE 7 — FULL-STUDIO MAJOR BUG HUNT & CLEANUP",
-  "startedAtIso": "2026-12-22T20:55:00Z",
-  "completedAtIso": "2026-12-22T22:16:21Z",
-  "deadlineIso": "2026-12-22T22:10:00Z",
-  "targetPriceTier": "$30+ AAA Flagship (Zero-Clutter Clean Broadcast, Print-Crisp Cards, Zero Action Music, Zero Major Bugs)",
-  "goldMasterBuildId": "20261222-221427-g4",
-  "baselineBuildId": "20261222-183250-g4",
+  "wave": "STAGE 7.5 — EMERGENCY 30-MIN ZERO-BUG REAL-CLICK PLAYTHROUGH SWEEP (GOLD MASTER SHIPPED)",
+  "waveName": "STAGE 7.5 — EMERGENCY 30-MIN ZERO-BUG REAL-CLICK PLAYTHROUGH SWEEP",
+  "startedAtIso": "2026-12-22T22:34:00Z",
+  "completedAtIso": "2026-12-22T23:11:30Z",
+  "deadlineIso": "2026-12-22T23:04:00Z",
+  "targetPriceTier": "$30+ AAA Flagship (ZERO Gameplay/Click/Match-End Bugs Across All 8 Games)",
+  "goldMasterBuildId": "20261222-230528-g4",
+  "baselineBuildId": "20261222-221427-g4",
   "northStarPlates": "docs/north_star_benchmarks/ (01b-09 + Portrait-First 10-22, ZERO CIRCLES)",
   "frozenPods": [
     "990a9287-ff38-41c2-b9a4-c7623e5eb914",
@@ -18,5 +18,5 @@
     "b80bf3d8-9941-46ee-a0d0-1c982952d86b",
     "efbf4953-680c-45d1-bf2f-9d74ebf8fc02"
   ],
-  "notes": "Stage 7 Gold Master buildId=20261222-221427-g4 shipped to main and gh-pages (TSC=0, 45/45 Vitest 778/778 PASS, verify-audio 175/175 PASS 14.96 MB 0 voices 0 action music, 4/4 North Star Gate V2 PASS, unanimous 7/7 GO). Studio PARKED cleanly awaiting Producer feedback."
+  "notes": "Stage 7.5 Gold Master buildId=20261222-230528-g4 shipped to main and gh-pages (TSC=0, 45/45 Vitest 782/782 PASS, verify-audio 175/175 PASS 14.96 MB 0 voices, 4/4 North Star Gate V2 PASS, all 8 games real-click verified with 0 errors). Studio PARKED cleanly awaiting Producer feedback."
 }

@@ -1792,6 +1792,7 @@ export class ClassicsApp {
   private fullscreenSettleTimer: ReturnType<typeof setTimeout> | null = null;
   private oldMaidEyesOverCardsDonor: string | null = null;
   private goFishTargetLockKey: string | null = null;
+  private isSyncingGoFishTelemetry = false;
   private actionClubDirectionReversedThisHand = false;
   private lastActionClubTurnDir: 'cw' | 'ccw' | null = null;
   private actionClubReverseFlashSeq = 0;
@@ -3099,17 +3100,26 @@ export class ClassicsApp {
       ) {
         if (viewMode === 'tv_broadcast') {
           if (isMultiRivalTvMount && this.broadcastDirector) {
-            // Producer 12:52 PM Emergency Kill (`15/100` 6-Max Cardboard Wide View):
-            // NEVER allow 3P–6P `TV Cam` to open on the wide 5-cutout table (`monitorCount=0`)!
-            // Mount Steep Overhead Felt + 2-Up..5-Up Straight-On 0° Studio Monitors immediately at t=0ms!
-            this.broadcastDirector.activateStudioMonitorsForMatch?.(
-              {
-                gameId: this.config.gameId,
-                activeSeatId: null,
-                emitLowerThird: false,
-              },
-              stageSyncNowMs,
-            );
+            // [Stage 7.5 P0 Go Fish]: On Go Fish multi-rival turns, ALWAYS sync interactive_target
+            // monitors via North Star telemetry instead of downgrading to non-interactive `studio_strip`!
+            if (
+              this.config.gameId === 'go_fish' &&
+              liveVis?.northStarTelemetry?.goFishMonitor?.mode === 'dual_target_select'
+            ) {
+              this.syncBroadcastVisualTelemetry(liveVis);
+            } else {
+              // Producer 12:52 PM Emergency Kill (`15/100` 6-Max Cardboard Wide View):
+              // NEVER allow 3P–6P `TV Cam` to open on the wide 5-cutout table (`monitorCount=0`)!
+              // Mount Steep Overhead Felt + 2-Up..5-Up Straight-On 0° Studio Monitors immediately at t=0ms!
+              this.broadcastDirector.activateStudioMonitorsForMatch?.(
+                {
+                  gameId: this.config.gameId,
+                  activeSeatId: null,
+                  emitLowerThird: false,
+                },
+                stageSyncNowMs,
+              );
+            }
           }
           director.setShot?.(
             syncedDirector?.shotRequest ?? {
@@ -3976,9 +3986,16 @@ export class ClassicsApp {
         masked.blackjackBroadcastSnapshot?.handNumber ??
         0;
       const sweepKey = `${this.config.gameId}:${sweepHandNum}:${clutch.potSweepWinnerSeatId}`;
-      if (sweepKey !== this.lastClutchPotSweepKey) {
+      if (
+        sweepKey !== this.lastClutchPotSweepKey &&
+        !/^(?:push|tie|draw|none)$/i.test(String(clutch.potSweepWinnerSeatId ?? '').trim())
+      ) {
         this.lastClutchPotSweepKey = sweepKey;
-        dirSuperstar?.triggerPotSweepToSeat?.(clutch.potSweepWinnerSeatId);
+        try {
+          dirSuperstar?.triggerPotSweepToSeat?.(clutch.potSweepWinnerSeatId);
+        } catch {
+          // Never let a 3D chip-sweep animation crash live table telemetry!
+        }
       }
     }
     if (dirSuperstar?.setRivalTemperament) {
@@ -4397,6 +4414,7 @@ export class ClassicsApp {
   private syncGoFishTargetLockCamera(
     visual: TableSceneVisualState,
     forceUserSwitch = false,
+    fromTelemetrySync = false,
   ): void {
     const tcActive = Boolean(this.broadcastDirector?.tableCam.getSnapshot().active);
     if (!forceUserSwitch && this.broadcastDirector?.hasActiveProtectedShot(performance.now())) {
@@ -4427,15 +4445,33 @@ export class ClassicsApp {
       // into single-rival `eyes_over_cards` even if `syncGoFishTargetLockCamera` runs before monitors mount!
       const gfMonNowMs = performance.now();
       const dirGfMon = this.tableStage.getDirectorApi?.();
-      if (!this.broadcastDirector.getRenderState?.(gfMonNowMs)?.dualMonitors?.active) {
-        this.broadcastDirector.activateStudioMonitorsForMatch?.(
-          {
-            gameId: 'go_fish',
-            activeSeatId: null,
-            emitLowerThird: false,
-          },
-          gfMonNowMs,
-        );
+      const curGfDual = this.broadcastDirector.getRenderState?.(gfMonNowMs)?.dualMonitors;
+      const needsInteractiveGfUpgrade =
+        !curGfDual?.active || (visual.isHumanTurn && curGfDual.mode !== 'interactive_target');
+      if (needsInteractiveGfUpgrade) {
+        if (
+          !fromTelemetrySync &&
+          !this.isSyncingGoFishTelemetry &&
+          visual.northStarTelemetry?.goFishMonitor?.rivals?.length
+        ) {
+          this.isSyncingGoFishTelemetry = true;
+          try {
+            this.syncBroadcastVisualTelemetry(visual);
+          } finally {
+            this.isSyncingGoFishTelemetry = false;
+          }
+        }
+        const postSyncDual = this.broadcastDirector.getRenderState?.(gfMonNowMs)?.dualMonitors;
+        if (!postSyncDual?.active || (visual.isHumanTurn && postSyncDual.mode !== 'interactive_target')) {
+          this.broadcastDirector.activateStudioMonitorsForMatch?.(
+            {
+              gameId: 'go_fish',
+              activeSeatId: null,
+              emitLowerThird: false,
+            },
+            gfMonNowMs,
+          );
+        }
       }
       if (dirGfMon?.setShot && dirGfMon.getShotState?.().activePreset !== 'overhead_felt_action') {
         dirGfMon.setShot({
@@ -4774,6 +4810,50 @@ export class ClassicsApp {
     // stay 100% LOCKED straight-on 0° on the asking rival — NEVER yank the camera away while Hero replies!
     if (this.config.gameId === 'go_fish' && visual.pendingGoFishReply) {
       return null;
+    }
+    // [Stage 7.5 P0 Go Fish Turn 2/3/N Guarantee]: When a 3P/4P Go Fish CPU turn finishes and hands
+    // control back to Hero to Ask a rival, ALWAYS exit `iso_actor_0deg` + stale PiP and restore
+    // clickable `interactive_target` Dual/3-Up Monitors over `overhead_felt_action`!
+    if (
+      this.config.gameId === 'go_fish' &&
+      rivalCount >= 2 &&
+      visual.isHumanTurn &&
+      !visual.pendingGoFishReply &&
+      !visual.pond.isClickable
+    ) {
+      this.broadcastDirector.clearPipReactionFeed?.();
+      this.syncBroadcastVisualTelemetry(visual);
+      const gfDualNow = this.broadcastDirector.getRenderState(nowMs).dualMonitors;
+      if (!gfDualNow?.active || gfDualNow.mode !== 'interactive_target') {
+        this.broadcastDirector.activateStudioMonitorsForMatch?.(
+          {
+            gameId: 'go_fish',
+            activeSeatId: null,
+            emitLowerThird: false,
+          },
+          nowMs,
+        );
+      }
+      const gfHeroShot = {
+        preset: 'overhead_felt_action' as const,
+        steepTableOnlyOverhead: true,
+        blendMs: 0,
+        holdMs: 0,
+      };
+      director.setShot(gfHeroShot);
+      this.syncDirectorMultiFeeds(nowMs);
+      this.syncBodyCameraPresetDataset(visual);
+      this.renderBroadcastHud();
+      return {
+        accepted: true,
+        reason: 'applied',
+        tier: 1,
+        cutawayKind: 'overhead_felt_action',
+        directorOwned: true,
+        shotRequest: gfHeroShot,
+        leanDeg: 0,
+        cooldownRemainingMs: 0,
+      };
     }
     // Stage 6 Law 1 (Sticky Stage): On 2P/Dealer tables (`rivalCount <= 1` or Blackjack), `iso_actor_0deg`
     // IS the calm straight-on Hero view (`02b`/`12`) — NEVER force-rotate out of it mid-hand!
@@ -8719,9 +8799,10 @@ export class ClassicsApp {
         if (token !== this.runToken) return;
         this.isResolving = false;
         if (!this.isFolioOpen && this.controller?.isRoundOrMatchOver()) {
-          const useSteadyFastBj =
-            getCameraIntensity(this.save) === 'steady' || !this.broadcastDirector;
-          if (!useSteadyFastBj || !this.handleBlackjackFastOnTableSettlement()) {
+          // [Stage 7.5 P0 Blackjack]: For routine non-match-over Blackjack hands (`canRebetAndDeal && !canRebuy`),
+          // ALWAYS settle directly on the live table across ALL camera modes instead of slamming Broadcast's
+          // full-screen `RIVAL WINS` Showdown modal over `New Bet / 2× Rebet / Rebet & Deal`!
+          if (!this.handleBlackjackFastOnTableSettlement()) {
             this.openPostHandCeremony();
           }
         }
@@ -11203,7 +11284,7 @@ export class ClassicsApp {
     }
 
     // 9.5. Portrait Go Fish Target-Lock ("Ask Cam"): swing smoothly onto locked rival on human turn!
-    this.syncGoFishTargetLockCamera(visual);
+    this.syncGoFishTargetLockCamera(visual, false, true);
 
     // 10. Quiet Per-Game TV Show Broadcast Bug (suppresses redundant pills in War/standard Gin/Go Fish/normal Crazy 8s,
     //     while surfacing Oklahoma Gin `KNOCK ≤ X` / `GIN ONLY` / `♠ 2×` & Action Club `↻ CW` / `↺ CCW` + Jack Reverse flash!)
@@ -12725,10 +12806,10 @@ export class ClassicsApp {
           );
           if (token === this.runToken) {
             this.isResolving = false;
-            if (!this.isFolioOpen) {
-              const useSteadyFastBj =
-                getCameraIntensity(this.save) === 'steady' || !this.broadcastDirector;
-              if (!useSteadyFastBj || !this.handleBlackjackFastOnTableSettlement()) {
+            if (!this.isFolioOpen && this.controller?.isRoundOrMatchOver()) {
+              // [Stage 7.5 P0 Blackjack]: Re-check `isRoundOrMatchOver()` after settlement dwell AND keep
+              // routine Blackjack hands on the live felt Rebet dock across ALL camera modes!
+              if (!this.handleBlackjackFastOnTableSettlement()) {
                 this.openPostHandCeremony();
               }
             }
@@ -12800,6 +12881,14 @@ export class ClassicsApp {
                   dirNow?.getShotState?.().isDirectorOwned
                 ) {
                   const turnDec = this.requestBroadcastPlayerTurnShot(visNow, false);
+                  if (
+                    this.config.gameId === 'go_fish' &&
+                    visNow?.isHumanTurn &&
+                    !visNow.pendingGoFishReply &&
+                    !visNow.pond.isClickable
+                  ) {
+                    this.syncGoFishTargetLockCamera(visNow, true);
+                  }
                   const presetNow = dirNow.getShotState?.().activePreset;
                   const alreadyOnPlayableTvCam =
                     getCameraIntensity(this.save) !== 'steady' &&
@@ -12818,6 +12907,14 @@ export class ClassicsApp {
             } else if (!this.isThumbCamDragging && !this.tableStage.hasCustomCameraOrbit?.()) {
               const visNow = visAtHeroResume;
               const turnDec = this.requestBroadcastPlayerTurnShot(visNow, false);
+              if (
+                this.config.gameId === 'go_fish' &&
+                visNow?.isHumanTurn &&
+                !visNow.pendingGoFishReply &&
+                !visNow.pond.isClickable
+              ) {
+                this.syncGoFishTargetLockCamera(visNow, true);
+              }
               const presetNow = director.getShotState?.().activePreset;
               const alreadyOnPlayableTvCam =
                 getCameraIntensity(this.save) !== 'steady' &&
@@ -12972,6 +13069,7 @@ export class ClassicsApp {
       bjDirApi.setShot({
         preset: 'iso_actor_0deg',
         focusSeatOrId: 'north',
+        preserveFeltContext: true,
         blendMs: 0,
       });
     }
@@ -12984,11 +13082,15 @@ export class ClassicsApp {
       )?.setHighlightedWinningCardIds?.(bjOutcome.winningCardIds);
     }
     if (bjOutcome?.heroOutcome === 'win' || bjOutcome?.heroOutcome === 'loss') {
-      (
-        this.tableStage.getDirectorApi?.() as
-          | { triggerPotSweepToSeat?: (seatId: string) => void }
-          | undefined
-      )?.triggerPotSweepToSeat?.(bjOutcome.heroOutcome === 'win' ? 'human' : 'north');
+      try {
+        (
+          this.tableStage.getDirectorApi?.() as
+            | { triggerPotSweepToSeat?: (seatId: string) => void }
+            | undefined
+        )?.triggerPotSweepToSeat?.(bjOutcome.heroOutcome === 'win' ? 'human' : 'north');
+      } catch {
+        // Never let a 3D chip-sweep prop abort Blackjack post-hand settlement!
+      }
     }
     const bjAudioCue = bjOutcome?.audioCue;
     const dealerBusted = /\bbust\b/i.test(bjHud.dealerTotalLabel ?? '');
@@ -14078,20 +14180,26 @@ export class ClassicsApp {
           | undefined
       )?.setHighlightedWinningCardIds?.(winningHighlightCardIds);
     }
+    const isPushOutcomeNow = universalHandOutcome?.heroOutcome === 'push';
     if (
       isComplete &&
+      !isPushOutcomeNow &&
       (summary.gameId === 'poker_holdem' || summary.gameId === 'blackjack') &&
-      summary.winnerId
+      summary.winnerId &&
+      !/^(?:push|tie|draw|none)$/i.test(String(summary.winnerId).trim())
     ) {
-      (
-        director as
-          | { triggerPotSweepToSeat?: (seatId: string) => void }
-          | undefined
-      )?.triggerPotSweepToSeat?.(summary.winnerId);
+      try {
+        (
+          director as
+            | { triggerPotSweepToSeat?: (seatId: string) => void }
+            | undefined
+        )?.triggerPotSweepToSeat?.(summary.winnerId);
+      } catch {
+        // Never let a 3D chip-sweep throw abort `setShowdownState()` and leave a dead buttonless table!
+      }
     }
     // Stage 5 C1 Cold-Eye Fix (Defect C1-11A): NEVER fall back to stale prior-hand `save.career.lastHandCareerDelta`
     // on a Push or $0 hand! Only display a payout tag when THIS hand actually recorded/computed a real chip delta.
-    const isPushOutcomeNow = universalHandOutcome?.heroOutcome === 'push';
     const rawHandPayout =
       recordedCareerDelta !== null
         ? recordedCareerDelta
@@ -14809,18 +14917,30 @@ export class ClassicsApp {
         onBlackjackPlaceSideBet: (amountChips) =>
           void this.handleUserResult(this.controller?.blackjackPlaceSideBet?.(amountChips) ?? null),
         onBlackjackRebetAndDeal: (multiplier) => {
+          // [Stage 7.5 P0 Blackjack]: Cancel any in-flight prior-hand settlement dwell/timers & clear any
+          // stale showdown sheet so tapping `Rebet & Deal` early can NEVER fire a late showdown over Hand N+1!
+          this.cancelActiveCpuLoopAndDeliberation();
+          this.clearGinShowdownTimers();
           this.resetCasinoPerHandTrackers();
+          this.activeShowdownSummary = null;
+          this.broadcastDirector?.setShowdownState(null);
           void this.handleUserResult(this.controller?.blackjackRebetAndDeal?.(multiplier ?? 1) ?? null);
         },
         onBlackjackNewBet: () => {
           if (!this.controller || this.config.gameId !== 'blackjack') return;
+          this.cancelActiveCpuLoopAndDeliberation();
+          this.clearGinShowdownTimers();
           this.resetCasinoPerHandTrackers();
           this.activeShowdownSummary = null;
           this.broadcastDirector?.setShowdownState(null);
           void this.handleUserResult(this.controller.startNextHand());
         },
         onBlackjackDeal: (betChips) => {
+          this.cancelActiveCpuLoopAndDeliberation();
+          this.clearGinShowdownTimers();
           this.resetCasinoPerHandTrackers();
+          this.activeShowdownSummary = null;
+          this.broadcastDirector?.setShowdownState(null);
           void this.handleUserResult(this.controller?.blackjackDeal(betChips) ?? null);
         },
         onBlackjackHit: () =>
@@ -15344,9 +15464,7 @@ export class ClassicsApp {
         this.syncDirectorMultiFeeds();
         if (this.mode === 'table' && this.controller) {
           if (this.controller.isRoundOrMatchOver()) {
-            const useSteadyFastBj =
-              getCameraIntensity(this.save) === 'steady' || !this.broadcastDirector;
-            if (!useSteadyFastBj || !this.handleBlackjackFastOnTableSettlement()) {
+            if (!this.handleBlackjackFastOnTableSettlement()) {
               this.openPostHandCeremony();
             }
           } else if (!this.cpuLoopActive && !this.isResolving && this.controller.isCpuTurn()) {

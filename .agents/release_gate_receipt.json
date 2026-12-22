@@ -1,9 +1,9 @@
 {
-  "buildId": "20261222-221427-g4",
-  "indexBundle": "index-PgDMglhr.js",
-  "cssBundle": "index-DFan2ioP.css",
-  "verifiedAtEpoch": 1797977781,
-  "verifiedAtIso": "2026-12-22T22:16:21Z",
+  "buildId": "20261222-230528-g4",
+  "indexBundle": "index-DpbZYuRN.js",
+  "cssBundle": "index-BWKwlxE3.css",
+  "verifiedAtEpoch": 1797981090,
+  "verifiedAtIso": "2026-12-22T23:11:30Z",
   "venuesInspected": 6,
   "venues": [
     "aquarium_slate",
@@ -39,12 +39,12 @@
     "war_flip_impact.mp3",
     "crowd_studio_gasp.mp3"
   ],
-  "verifyAudioPassed": "175/175 PASS + LIVE-MIX PHONE-EQ BALANCE GATE PASS (14.96 MB <= 15.50 MB, 175/175 exact SHA-256 public/===dist/ parity on 20261222-221427-g4, 0 voices [ZERO-VOICE GATE PASS], 0 awful action music across all 14/14 music tracks & 42+ rebuilt SFX, leather_card_slap_01.wav vocal bleed purged, poker_staredown_heartbeat 0ms double-fire & infinite-loop leak eliminated across all 8/8 live foreground Edge games, Own Music Mode live -140.0 dBFS / 0.0000 leak, >53s continuous WebAudio DJ crossfade verified live without --autoplay-policy)",
+  "verifyAudioPassed": "175/175 PASS + LIVE-MIX PHONE-EQ BALANCE GATE PASS (14.96 MB <= 15.50 MB, 175/175 exact SHA-256 public/===dist/ parity on 20261222-230528-g4, 0 voices [ZERO-VOICE GATE PASS], 0 awful action music, Own Music Mode leak = 0.0000, 6-Venue Amb spread = 1.53 dB)",
   "tscErrors": 0,
   "vitestPassed": true,
-  "vitestSummary": "Whole-repo TSC_EXIT=0; 45/45 Vitest files (778/778 tests PASS): includes Gameplay 34/34 suites (537/537 incl. new stage7_deep_bug_hunt 26/26), Broadcast 54/54 (incl. Test #54), Mobile UI parlor_chrome_plumbing 57/57 (incl. P32), Graphics 77/77 (incl. Test #49), Audio 40/40 (incl. Tests #24-26), challenger_regression 8/8.",
+  "vitestSummary": "Whole-repo TSC_EXIT=0; 45/45 Vitest files (782/782 tests PASS): includes stage7_deep_bug_hunt 29/29, broadcast_presentation 54/54, parlor_chrome_plumbing 57/57, living_world_director_and_props 50/50, Audio 40/40, Gameplay 34/34 suites, challenger_regression 8/8.",
   "auditorInteractiveSignOff": true,
   "aestheticParityChecked": true,
-  "aestheticParitySummary": "4/4 official North Star Visual Gate V2 PASS (buildId=20261222-221427-g4, failedChecks=0): 01b_park_hector (charSharp 126.7%, tblSharp 104.2%, hudCraft 91.6%, eyeMinLum 89.2, paletteSim 0.863), 02b_aquarium_gus (charSharp 140.2%, tblSharp 117.3%, hudCraft 101.1%, eyeMinLum 92.0, paletteSim 0.881), 03c_pullman_cleo (charSharp 96.3%, tblSharp 91.7%, hudCraft 86.1%, eyeMinLum 83.5, paletteSim 0.905), 04b_park_6max (charSharp 115.8%, tblSharp 110.4%, hudCraft 93.2%, eyeMinLum 93.0, paletteSim 0.925). Print-crisp 2-corner cards (+145% Hold'em hole sharpness 309->757, 2x across all 10 collector decks 732..1366, zero halos, zero stairstep jaggies, neutral burgundy held backs), 0px cornice-to-bay seam, Portrait 6-Max 3+2 5-Up wall, Old Maid 0deg straight-on donors, zero circles (MAX_CIRC=0), NON_AUDIO_MB=34.873 <= 35.00.",
-  "auditorSummary": "Stage 7 Full-Studio Cleanup, Crisp Cards, Clean PiPs/Broadcast, Zero Action Music & Major Bug Hunt (buildId=20261222-221427-g4): Unanimous 7/7 Studio Gold Master GO + Principal Auditor Split Gate A & Gate B GO across 130+ visible foreground 3x DPR screenshots, 11 400%/1:1 macro grids, 14/14 music & 64+ raw-ear SFX audits, 45/45 Vitest (778/778 PASS), 0 console/page/404 errors, 0 voices, 0 action music, 0 API key leaks, and 180+ concrete bugs closed across all 7 lanes."
+  "aestheticParitySummary": "4/4 official North Star Visual Gate V2 PASS (buildId=20261222-230528-g4, failedChecks=0): 01b_park_hector (charSharp 130.0%, tblSharp 107.0%, hudCraft 90.7%, eyeMinLum 90.4, paletteSim 0.856), 02b_aquarium_gus (charSharp 140.5%, tblSharp 121.8%, hudCraft 101.1%, eyeMinLum 89.8, paletteSim 0.886), 03c_pullman_cleo (charSharp 101.2%, tblSharp 94.8%, hudCraft 86.0%, eyeMinLum 83.1, paletteSim 0.905), 04b_park_6max (charSharp 109.0%, tblSharp 111.5%, hudCraft 86.2%, eyeMinLum 90.1, paletteSim 0.925). NON_AUDIO_MB=34.873 <= 35.00.",
+  "auditorSummary": "Stage 7.5 Emergency 30-Minute Real-Click Playthrough & Zero-Bug Sweep (buildId=20261222-230528-g4): Fixed BOTH Producer P0s + 14 live real-click bugs across all 8 games — (1) Go Fish Turn 1-3+ unselectable rivals fixed across 4 layers (Gameplay dual_target_select lock, Broadcast interactive_target + pointerdown stopPropagation, Lead Turn 2/3 monitor restore + recursion guard, Mobile UI fallback target strip/edge cues, Graphics direct monitor tap/drag & dark-bay raycast guard); (2) Blackjack dead-screen crash & premature showdown stomp fixed across 4 layers (Gameplay winnerId '' on Push + Natural 21 Dealer reveal, Graphics null-safe PokerBlackjackPropsRig stackPos & seat mapping, Lead live-table settlement across all cameras + settlement timer cancel + try/catch + preserveFeltContext:true, Mobile UI opaque non-overlapping ceremony plaque + unclipped BLACKJACK $975 BET $25 top bar); (3) Old Maid card-shard Z-fighting & top-bar clip, Classic War Turn-0 Flip CTA + center-felt tap proxy, Crazy Eights Portrait/Landscape hand overlap, and Landscape Go Fish pond lift all verified live with 0 console/page errors across all 8 games."
 }
