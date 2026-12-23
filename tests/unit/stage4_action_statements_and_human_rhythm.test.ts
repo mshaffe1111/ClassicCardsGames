@@ -391,9 +391,9 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
       rank,
     });
 
-    // 1. Go Fish Aces plural hygiene + Hook x2 + Cap-4th + Refill + YOU grammar + zero word-salad engine headline
-    expect(buildGoFishMascotAskHeadline('barnaby', 'Aces', false, 1)).toBe('Do you have any Aces?');
-    expect(buildGoFishMascotAskHeadline('vesper', 'Kings', true, 2)).toBe('HOOK ×2! Do you have any Kings?');
+    // 1. Go Fish Aces plural hygiene + Hook x2 + Cap-4th + Refill + YOU grammar + Stage 8 concise phrasing
+    expect(buildGoFishMascotAskHeadline('barnaby', 'Aces', false, 1)).toBe('Got any Aces?');
+    expect(buildGoFishMascotAskHeadline('vesper', 'Kings', true, 2)).toBe('HOOK ×2! Got any Kings?');
     const gfAskAces = buildGoFishAskStatement({
       seq: 1,
       actorSeatId: 'cpu-1',
@@ -403,7 +403,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
       rank: 14,
       isAskingHuman: true,
     });
-    expect(gfAskAces.headline).toBe('GUS: "DO YOU HAVE ANY ACES?"');
+    expect(gfAskAces.headline).toBe('GUS: "GOT ANY ACES?"');
     expect(gfAskAces.triggerDiagonalSplit).toBe(false);
 
     const gfHookAsk = buildGoFishAskStatement({
@@ -794,7 +794,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
   });
 
   it('Wave 4.5: emits 5 non-repetitive TV Broadcast Styles, 8 Channel Identities, Triptych, Spotlight Sweat, Cutaways, Lower-Thirds & 60Hz stability across all 8 games', () => {
-    // 1. Consecutive hands NEVER repeat broadcastStyle or televisedStyle; consecutive splits NEVER repeat splitVariant
+    // 1. Stage 8 Single Canonical TV Style Lock: all hands & retired preferences normalize cleanly to 'championship_wsop'
     let prevTelevised = selectRotatingTelevisedStyle({
       gameId: 'poker_holdem',
       handNumber: 1,
@@ -802,7 +802,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
       isTankSpot: false,
       isHotStreakOrComeback: false,
     });
-    const seenTelevised = new Set([prevTelevised]);
+    expect(prevTelevised).toBe('championship_wsop');
     for (let h = 2; h <= 5; h += 1) {
       const nextTel = selectRotatingTelevisedStyle({
         gameId: 'poker_holdem',
@@ -812,16 +812,14 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
         isTankSpot: false,
         isHotStreakOrComeback: false,
       });
-      expect(nextTel).not.toBe(prevTelevised);
-      seenTelevised.add(nextTel);
+      expect(nextTel).toBe('championship_wsop');
       prevTelevised = nextTel;
     }
-    expect(seenTelevised.size).toBe(4);
 
-    // Explicit user preference locks televisedStyle; invalid values normalize back to 'auto'
-    expect(DEFAULT_BROADCAST_PREFERENCES.broadcastStyle).toBe('auto');
-    expect(getBroadcastStyle(createDefaultSaveState())).toBe('auto');
-    expect(normalizeBroadcastStyle('invalid_theme')).toBe('auto');
+    // Legacy preferences & invalid values all normalize cleanly to canonical 'championship_wsop'
+    expect(DEFAULT_BROADCAST_PREFERENCES.broadcastStyle).toBe('championship_wsop');
+    expect(getBroadcastStyle(createDefaultSaveState())).toBe('championship_wsop');
+    expect(normalizeBroadcastStyle('invalid_theme')).toBe('championship_wsop');
     expect(
       selectRotatingTelevisedStyle({
         gameId: 'go_fish',
@@ -831,7 +829,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
         isTankSpot: false,
         isHotStreakOrComeback: true,
       }),
-    ).toBe('late_night_cinema');
+    ).toBe('championship_wsop');
 
     let prevStyle = selectRotatingTvBroadcastStyle({
       gameId: 'poker_holdem',
@@ -937,7 +935,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
     });
     expect(holdemNoWide.kind).not.toBe('wide_rare');
 
-    // Distinct Hand-1 televisedStyle across games & venues (Hearts -> Grand Slam, Hold'em Park -> WSOP, Go Fish -> Showtime, Velvet BJ -> Late Night)
+    // Stage 8 Single Canonical TV Style Lock: all games & venues resolve cleanly to 'championship_wsop'
     expect(
       selectRotatingTelevisedStyle({
         gameId: 'hearts',
@@ -947,7 +945,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
         isTankSpot: false,
         isHotStreakOrComeback: false,
       }),
-    ).toBe('grand_slam_invitational');
+    ).toBe('championship_wsop');
     expect(
       selectRotatingTelevisedStyle({
         gameId: 'poker_holdem',
@@ -967,7 +965,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
         isTankSpot: false,
         isHotStreakOrComeback: false,
       }),
-    ).toBe('studio_showtime');
+    ).toBe('championship_wsop');
     expect(
       selectRotatingTelevisedStyle({
         gameId: 'blackjack',
@@ -977,7 +975,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
         isTankSpot: false,
         isHotStreakOrComeback: false,
       }),
-    ).toBe('late_night_cinema');
+    ).toBe('championship_wsop');
 
     // Go Fish miss headline includes rank clarity (`(No 7s)`) <= 38 chars;
     // Hero-asks-Rival stays off Diagonal Split so Gus's face never gets slashed during Hero's bonus turn!
@@ -1179,10 +1177,10 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
         vis1.tvBroadcastDirector!.matchupBumper?.showOnMatchOpen,
         `${gameId} must open Hand 1 with matchupBumper.showOnMatchOpen = true`,
       ).toBe(true);
-      // Fixed style override immediately takes effect and increments seq cleanly
+      // Stage 8 Single Canonical TV Style Lock: any override normalizes to canonical 'championship_wsop'
       ctrl.setBroadcastStylePreference('late_night_cinema');
       const visLocked = ctrl.getVisualState();
-      expect(visLocked.tvBroadcastDirector!.televisedStyle).toBe('late_night_cinema');
+      expect(visLocked.tvBroadcastDirector!.televisedStyle).toBe('championship_wsop');
       expect(visLocked.tvBroadcastDirector!.seq).toBeGreaterThan(vis1.tvBroadcastDirector!.seq);
       ctrl.setBroadcastStylePreference('auto');
       if (vis1.tvBroadcastDirector!.lowerThirdStatCard) {
@@ -1268,7 +1266,8 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
         }
       }
     }
-    expect(globalStylesSeen.size).toBeGreaterThanOrEqual(4);
+    // Stage 8 Single Canonical TV Style Lock: unified heirloom broadcast look across all 8 games
+    expect([...globalStylesSeen]).toEqual(['championship_wsop']);
     expect(globalShotsSeen.size).toBeGreaterThanOrEqual(5);
 
     // 6. C5/C6 live controller regression locks:
@@ -1481,7 +1480,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
     expect(bjInsSummary.handOutcome?.reasonLine).toContain('Insurance paid 2:1');
     expect(bjInsSummary.handOutcome?.headline).not.toMatch(/SPLIT EVEN/i);
 
-    // (e) Blackjack Hand 1 defaults to late_night_cinema even on non-Velvet venues (never Poker WSOP!)
+    // (e) Stage 8 Unified Look Lock: Blackjack Hand 1 resolves cleanly to canonical championship_wsop
     expect(
       selectRotatingTelevisedStyle({
         gameId: 'blackjack',
@@ -1491,7 +1490,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
         isTankSpot: false,
         isHotStreakOrComeback: false,
       }),
-    ).toBe('late_night_cinema');
+    ).toBe('championship_wsop');
 
     // (h) Old Maid post-lay 51-card strict zero-duplicate invariant (humanHand ∩ tableStacks === ∅)
     const omClean = makeController('old_maid', 608);
@@ -1582,10 +1581,10 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
       'Matt',
     );
     const bjPreDealStyle = bjH0ToH1.getVisualState().tvBroadcastDirector?.televisedStyle;
-    expect(bjPreDealStyle).toBe('late_night_cinema');
+    expect(bjPreDealStyle).toBe('championship_wsop');
     bjH0ToH1.blackjackDeal(25);
     const bjH1DealtStyle = bjH0ToH1.getVisualState().tvBroadcastDirector?.televisedStyle;
-    expect(bjH1DealtStyle).toBe('late_night_cinema');
+    expect(bjH1DealtStyle).toBe('championship_wsop');
     for (let h = 1; h <= 6; h += 1) {
       expect(
         selectRotatingTelevisedStyle({
@@ -1596,7 +1595,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
           isTankSpot: false,
           isHotStreakOrComeback: false,
         }),
-      ).not.toBe('championship_wsop');
+      ).toBe('championship_wsop');
     }
 
     // (l) C6 live-caught regression lock: LRU Lower-Third rotation NEVER repeats recentSlotOrder[0]

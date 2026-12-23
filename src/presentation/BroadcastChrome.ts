@@ -51,15 +51,10 @@ export interface BroadcastChromeCallbacks {
   onScrubReplayTurn?: (stepIndex: number) => void;
   onRematch?: () => void;
   onReturnLobby?: () => void;
-  /** North Star `08`/`09`: Fired when the player taps an interactive Rival TV Monitor (`▲ ASK <NAME> ▲`). */
   onDualMonitorAsk?: (seatId: string) => void;
-  /** Stage 3.1 `#4 WORST`: Fired when the player taps once to dismiss a protected dramatic Split-Screen early. */
   onDismissSplitScreen?: () => void;
-  /** Wave 4.5: Fired when the player taps the Hand-1 Matchup Tale-of-the-Tape Bumper to skip it in 1 frame. */
   onDismissMatchupBumper?: () => void;
-  /** Stage 5 `#15`: Fired when the player taps during Beat 1/2 of the 3-Beat Tabletop Result Stage to jump straight to Beat 3 (`result_strip`). */
   onAdvanceShowdownResultBeat?: () => void;
-  /** North Star `07`–`09`: Single-source `[0..1]` scissor rects synced 1:1 with Graphics' `CinemaPostPipeline`. */
   onScissorRectsChanged?: (rects: {
     pipRectNorm: BroadcastNormalizedScissorRect | null;
     dualMonitorRectsNorm: Array<{ seatId: string; rectNorm: BroadcastNormalizedScissorRect }>;
@@ -78,7 +73,6 @@ export interface BanterCorridorPlacement {
   top: number;
   maxWidth: number;
   slotId: string;
-  /** True when every Compact Landscape sky corridor collides with 6-Max Sky-Rail / Game Bug -> yield cleanly instead of overlapping! */
   suppressed?: boolean;
 }
 
@@ -88,12 +82,6 @@ function banterRectOverlapArea(a: BanterCorridorRect, b: BanterCorridorRect, pad
   return ox * oy;
 }
 
-/**
- * `[BUG-059]` Zero-Collision Desktop (`1280×800`) & Landscape (`844×390`) Banter Corridor Solver:
- * Evaluates clean broadcast sky/shoulder corridors against every live HUD button (`[🏠]`, `[💬]`,
- * `[You ledger]`, `[🎥 TV ⚙]`) and every visible rival nameplate (`.seat-medallion-anchor`),
- * picking the guaranteed `0px`-overlap slot so banter NEVER covers `[💬]`, West `Glimmer`, or `◇ Gus`!
- */
 export function solveNonCollidingBanterRect(params: {
   vw: number;
   vh: number;
@@ -103,7 +91,6 @@ export function solveNonCollidingBanterRect(params: {
   banterHeight: number;
   obstacles: readonly BanterCorridorRect[];
   hasSideSeats?: boolean;
-  /** True on Compact Landscape (`vh < 540`) 6-Max tables where >=4 rival Sky-Rail medallions fill Row 1/2 edge-to-edge. */
   crowdedSkyRail?: boolean;
 }): BanterCorridorPlacement | null {
   const { vw, vh, orientation, handedness, obstacles } = params;
@@ -114,7 +101,6 @@ export function solveNonCollidingBanterRect(params: {
   const bw = Math.max(180, Math.min(isCompactLandscape ? 286 : 310, Math.round(params.banterWidth || 260)));
   const bh = Math.max(30, Math.min(54, Math.round(params.banterHeight || 38)));
 
-  // Protect North rival's tightened `fov 39` hair tuft in 1v1 Landscape so banter never brushes their head!
   const effectiveObstacles: BanterCorridorRect[] = [...obstacles];
   if (isCompactLandscape && !params.hasSideSeats) {
     effectiveObstacles.push({
@@ -134,11 +120,8 @@ export function solveNonCollidingBanterRect(params: {
 
   const candidates: Array<BanterCorridorPlacement> = isCompactLandscape
     ? [
-        // 1. Open top-left Pullman wood shoulder (right of [🏠] x=8..52, above [💬] y=54..98, clear of centered Row-0 Poker bug!)
         { slotId: 'land-top-left', left: 60, top: 4, maxWidth: landTopLeftMaxW },
-        // 2. Open top-right shoulder (left of [🎥 TV ⚙])
         { slotId: 'land-top-right', left: Math.max(60, vw - 152 - bw), top: 4, maxWidth: Math.min(286, Math.max(200, Math.floor(vw * 0.34))) },
-        // 3. Top-center overhead trim (fallback when left & right shoulders are occupied)
         { slotId: 'land-top-center', left: Math.round((vw - bw) / 2), top: 2, maxWidth: Math.min(340, vw - 260) },
       ]
     : handedness === 'left'
@@ -149,13 +132,9 @@ export function solveNonCollidingBanterRect(params: {
           { slotId: 'desk-top-left-beside-chat', left: 64, top: 54, maxWidth: 300 },
         ]
       : [
-          // 1. Primary left shoulder cleanly right of [💬] (`x=10..54`) & below `You` ledger (`y=12..36`)
           { slotId: 'desk-top-left-beside-chat', left: 64, top: 54, maxWidth: 300 },
-          // 2. Top-left-center sky (`x=244..544`, `y=8..48`) — guaranteed open in 4P Hearts above West & left of Cleo!
           { slotId: 'desk-top-left-sky', left: 244, top: 8, maxWidth: 296 },
-          // 3. Top-right-center sky (`x=706..1014`, `y=8..48`) — guaranteed open right of Cleo & above East!
           { slotId: 'desk-top-right-sky', left: Math.min(vw - 170 - bw, Math.round(vw * 0.56)), top: 8, maxWidth: 308 },
-          // 4. Lower left shoulder (`y=108`) clear below `[💬]` & `westBadge`
           { slotId: 'desk-mid-left-clear', left: 64, top: 108, maxWidth: 288 },
         ];
 
@@ -187,9 +166,6 @@ export function solveNonCollidingBanterRect(params: {
       best = { ...cand, left: clampedLeft };
     }
   }
-  // [ah_07_l844 & p1_02_l915 6-Max Sky-Rail Guard]: On compact Landscape (`vh < 540`), NEVER stamp banter
-  // directly across `$25/$50 · POT $75 · PRE` or rival seat medallions when every sky corridor collides —
-  // yield cleanly (spoken VO & `[💬]` Chat log still carry the line with 0px HUD overlap)!
   if (isCompactLandscape && bestScore > 0) {
     return { ...best, suppressed: true };
   }
@@ -201,12 +177,6 @@ export interface PortraitGameBugCorridor {
   maxWidth: number;
 }
 
-/**
- * `[BUG-Q12-BUG-CLASSIC]` Live-rect Portrait Show-Bug Corridor Solver (`07_p412_oldmaid3p_pluck_classic.png`):
- * Centers `.bc-game-bug` mathematically between `[🏠]` (`homeRight`) and the right top-bar cluster
- * (`[🎥 TV]` ~64px OR wider `[🎥 Classic]` ~98px + `[⚙]`) so the Show Bug NEVER collides with `[🎥 Classic]`
- * across `360px`, `390px`, `412px`, or `448px` Portrait!
- */
 export function solvePortraitGameBugCorridor(params: {
   vw: number;
   vh: number;
@@ -237,11 +207,6 @@ function escapeRegExp(literal: string): string {
   return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/**
- * Formats banter copy with at most 1 kinetic gold emphasis word, strictly XSS-escaped.
- * Uses whole-token boundary matching first so `"War"` never matches inside `"Beware"`
- * while preserving suit symbols like `Q♠` or `A♠`.
- */
 export function renderEmphasisTextHtml(rawText: string, explicitEmphasis?: string | null): string {
   const safeText = enforceMobileBanterLength(rawText, BANTER_MAX_MOBILE_CHARS);
   const emphasis = pickEmphasisWord(safeText, explicitEmphasis ?? undefined);
@@ -262,8 +227,6 @@ function renderViewfinderMarkup(state: BroadcastChromeState): string {
   if (!state.tableCam.active) return '';
   const modeClass = state.tableCam.isLocked ? 'is-locked' : 'is-peek';
   const tallyText = state.tableCam.tallyLabel;
-  // `[BUG-047]` When top-bar `Top` view mode owns Overhead (`tallyLabel === ''`), keep subtle
-  // gossamer corner brackets ONLY — zero red `● LOCKED` tally stamp duplicating `Top`!
   const tallyHtml = tallyText
     ? `
       <div class="bc-tally ${modeClass}" data-testid="bc-table-cam-tally">
@@ -316,12 +279,6 @@ function renderTableCamButtonMarkup(state: BroadcastChromeState): string {
   `;
 }
 
-/**
- * Broadcast Typographic Grammar Engine (`BUG-042`):
- * Expands abbreviated plural face ranks (`Ks` -> `Kings`, `As` -> `Aces`, `Qs` -> `Queens`, `Js` -> `Jacks`)
- * so uppercase broadcast badges NEVER read `"BOOK OF KS!"` (Kansas) or `"BOOK OF AS!"`, while fitting
- * strictly inside `CHYRON_MAX_BADGE_CHARS` without truncating `"Book of Queens"`!
- */
 export function formatBroadcastChyronBadge(
   rawBadge: string,
   maxChars: number = CHYRON_MAX_BADGE_CHARS,
@@ -445,7 +402,6 @@ function prewarmMascotAvatar(rawUrl: string): void {
     img.decoding = 'sync';
     img.src = rawUrl;
   } catch {
-    // Non-fatal in headless/JSDOM environments
   }
 }
 
@@ -473,10 +429,8 @@ function readLiveNorthSeatStatCompact(): string {
   );
   const raw = (statsEl?.textContent ?? '').replace(/\s+/g, ' ').trim();
   if (!raw) return '';
-  // Compact verbose `"26 cards"` -> `"26c"` so North's live card count stays visible during Portrait banter (`BUG-047`)!
   const cardMatch = raw.match(/(\d+)\s*(?:cards?|c)\b/i);
   if (cardMatch) return `${cardMatch[1]}c`;
-  // [BUG-PLAY-02] NEVER slice through dollar amounts (`CALL $700` -> `CALL $7`)! Preserve full intact cash/action tokens!
   const cleanTokens = raw
     .replace(/\s*[•·]\s*/g, ' ')
     .replace(/\s+/g, ' ')
@@ -503,16 +457,12 @@ function renderBanterRailMarkup(
   const isHumanQuip = banter.seatId === 'human';
   const lineHtml = renderEmphasisTextHtml(banter.text, banter.emphasisWord);
   const cardinalCompass = banter.seatCompass ? normalizeToCardinalCompass(banter.seatCompass) : 'north';
-  // `[BUG-047]` & `[BUG-059]` When North rival's badge yields cleanly on Portrait or Compact Landscape
-  // during North's banter, surface North's live card count (` · 26c`) or intact Poker action right on the speaker line!
   const northStatCompact =
     !isHumanQuip &&
     (orientation === 'portrait' || orientation === 'landscape') &&
     cardinalCompass === 'north'
       ? readLiveNorthSeatStatCompact()
       : '';
-  // [BUG-PLAY-03A] Keep `.bc-banter` header strictly single-line (<= 2 lines total with copy) so it NEVER
-  // wraps down into `Shelldon • $500 ▸` wing rails! Strip redundant `• TO YOU` / flavor adjective when stack/action is live.
   const hasCashOrActionStat = Boolean(
     northStatCompact && /\$|\b(?:CALL|RAISE|BET|ALL-IN|CHECK|FOLD|SB|BB)\b/i.test(northStatCompact),
   );
@@ -618,10 +568,6 @@ function renderShowdownCardBadge(cardLabel: string): string {
   return `<span class="bc-card-pill ${suitClass}" aria-label="${esc(safeLabel)}"><span class="bc-card-pill__rank">${esc(rank)}</span><span class="sr-only">${suit}</span>${renderSuitGlyphSvg(suit)}</span>`;
 }
 
-/**
- * Miniature sculpted ivory playing-card chip used on the main Showdown dock (`bc-showdown-winning-cards`),
- * Plate `05` Poker All-In Split-Screen hole/board cards, and legal Plate `06` Spectator X-Ray reveals.
- */
 function renderMiniPlayingCardHtml(cardLabel: string, compact = false): string {
   const cleaned = String(cardLabel ?? '').trim();
   const m = cleaned.match(/^([A-Z0-9]+)([♠♣♥♦])$/i);
@@ -741,11 +687,6 @@ function formatUsdCompact(amount: number): string {
   return `$${safe.toLocaleString('en-US')}`;
 }
 
-/**
- * Formats 6-digit High-Roller Whale bankrolls & pots (`>= $10,000`) cleanly for narrow `360px` Portrait
- * (`$125,000` -> `$125K`, `$50,500` -> `$50.5K`, `$1,200,000` -> `$1.2M`) while keeping exact `$125,000`
- * in DOM `textContent` and on Landscape/Desktop via pure CSS `::before { content: attr(data-usd-compact); }`!
- */
 export function formatUsdResponsiveCompact(amount: number): string {
   const safe = Math.max(0, Math.round(Number.isFinite(amount) ? amount : 0));
   if (safe >= 1_000_000) {
@@ -849,7 +790,6 @@ function renderRevealedHandsRowsHtml(
       }
 
       const denseClass = renderedCardCount >= 10 ? ' is-dense-hand' : '';
-      // [BUG-Q19-01] Never duplicate `Mucked · Mucked` when `rh.mucked` is already rendered!
       const showHandRankTag = Boolean(
         rh.handRankLabel && !(rh.mucked && /^\s*mucked\s*$/i.test(rh.handRankLabel)),
       );
@@ -870,8 +810,6 @@ function renderRevealedHandsRowsHtml(
 
 function resolveEffectiveGameBug(state: BroadcastChromeState): BroadcastGameBugState | null {
   if (state.gameBug) return state.gameBug;
-  // [BUG-RM2-02A] Never leave the top-center sculpted bronze cornice bay 100% empty solid black on Match-Over / Showdown
-  // (e.g., Classic War `HANK WINS THE WAR` when `shouldShowLiveBroadcastGameBug` returned false)!
   if (state.showdown?.active && !state.tableCam.active) {
     const label = normalizeBroadcastWinnerLabel(state.showdown.winnerLabel);
     const prefix = state.showdown.isMatchOver ? 'FINAL' : 'SHOWDOWN';
@@ -899,11 +837,9 @@ function renderGameBugMarkup(
     bug.focusVignette && !state.tableCam.active
       ? `<div class="bc-focus-vignette bc-focus-vignette--${esc(bug.gameId)}" data-testid="bc-oldmaid-vignette" aria-hidden="true"></div>`
       : '';
-  // Unified single top broadcast slot: high-priority chyron cleanly suppresses Show Bug!
   if (suppressBugForChyron) {
     return vignetteHtml;
   }
-  // `HOLDEM_WSOP`: Dedicated compact single-line televised bug (`BLINDS $10/$20 · POT $140 · TURN` + pulsing `ALL-IN!`)
   if (
     bug.gameId === 'poker_holdem' &&
     (bug.pokerBlindsText !== undefined ||
@@ -919,8 +855,15 @@ function renderGameBugMarkup(
       typeof bug.pokerPotAmount === 'number'
         ? `<span class="bc-game-bug__pot${pulsePotBump ? ' is-pot-bump' : ''}" data-testid="bc-game-bug-poker-pot">POT ${renderUsdResponsiveHtml(bug.pokerPotAmount)}</span>`
         : '';
-    const streetPart = bug.pokerStreet
-      ? `<span class="bc-game-bug__street" data-testid="bc-game-bug-poker-street">${esc(bug.pokerStreet)}</span>`
+    const rawStreetLabel = bug.pokerStreet ?? '';
+    const displayStreetLabel =
+      rawStreetLabel === 'SHOWDOWN'
+        ? state.orientation === 'portrait'
+          ? ''
+          : 'SD'
+        : rawStreetLabel;
+    const streetPart = displayStreetLabel
+      ? `<span class="bc-game-bug__street" data-testid="bc-game-bug-poker-street">${esc(displayStreetLabel)}</span>`
       : '';
     const alertLabel = bug.alertText ?? (isAllIn ? 'ALL-IN!' : '');
     const alertPart = alertLabel
@@ -944,7 +887,6 @@ function renderGameBugMarkup(
     `;
   }
 
-  // `BLACKJACK_VIP`: Dedicated compact high-roller Row-0 bug (`SHOE 284c · BANK $1,250 · BET $50` / `HAND 1/2`)
   if (
     bug.gameId === 'blackjack' &&
     (typeof bug.blackjackShoeRemaining === 'number' ||
@@ -956,8 +898,6 @@ function renderGameBugMarkup(
       typeof bug.blackjackTotalHands === 'number' &&
       bug.blackjackTotalHands >= 2 &&
       typeof bug.blackjackActiveHandIndex === 'number';
-    // [Producer Live Pixel 11 Pro XL `media_1`]: Shoe card count (`292`) is ALREADY in the bottom walnut rail —
-    // show crisp `BLACKJACK · $935 · BET $35` (or `HAND 1/2 · $935 · BET $35` on splits) with ZERO redundant `292c · `!
     const titlePart = !hasSplitHands
       ? `<span class="bc-game-bug__title" data-testid="bc-game-bug-bj-title">BLACKJACK</span>`
       : '';
@@ -992,8 +932,6 @@ function renderGameBugMarkup(
     `;
   }
 
-  // Pass P #1 + `[BUG-RM1-11A]`: When Crazy Eights `1 CARD!` alert fires alongside suit bug, keep top bar crisp;
-  // guarantee Classic War NEVER renders a blank empty cornice bay!
   const isNonTvGameBugMode =
     state.cameraViewMode === 'classic_seated' || state.cameraViewMode === 'head_turn_pov';
   const stripNonTvNetworkPrefix = (raw: string): string =>
@@ -1008,7 +946,6 @@ function renderGameBugMarkup(
       ? rawPrimaryText.replace(/^(?:ACTIVE|WILD)\s+SUIT:\s*/i, '')
       : rawPrimaryText;
 
-  // `[BUG-056]` Persistent Oklahoma Gin Knock Limit (`KNOCK ≤ N` / `GIN ONLY`) + `♠ 2×` badge!
   const oklahomaKnockHtml =
     bug.gameId === 'gin_rummy' && typeof bug.knockLimit === 'number'
       ? `<span class="bc-game-bug__oklahoma${bug.knockLimit === 0 ? ' is-gin-only' : ''}" data-testid="bc-game-bug-knock">${
@@ -1020,7 +957,6 @@ function renderGameBugMarkup(
       ? `<span class="bc-game-bug__double-spades" data-testid="bc-game-bug-spades-2x">♠ 2×</span>`
       : '';
 
-  // `[BUG-057]` Live 4P Crazy Eights: Action Club CW (`↻`) / CCW (`↺`) turn-direction glyph + monotonic Reverse flash!
   const shouldFlashReverse = playReverseFlash ?? ((bug.reverseFlashSeq ?? 0) > 0);
   const turnDirHtml =
     bug.gameId === 'crazy_eights' && bug.turnDirection
@@ -1146,7 +1082,6 @@ function formatStandingScoreDisplay(value: number, isCurrencyGame = false): stri
 const BC_BOLT_ICON_SVG =
   '<svg class="bc-icon-bolt" viewBox="0 0 12 14" width="11" height="13" aria-hidden="true" focusable="false"><path d="M7.2 0.8L1.6 7.8h3.7L4.4 13.2 10.4 6.2H6.7L7.2 0.8z" fill="currentColor"/></svg>';
 
-/** Superstar C5 Zero-OS-Emoji Inline Geometric Brass/Ember Flame & Sapphire Frost Crystal Icons (ZERO circles!) */
 const BC_FLAME_ICON_SVG =
   '<svg class="bc-icon-flame" viewBox="0 0 12 14" width="11" height="12" aria-hidden="true" focusable="false"><path d="M6.4 0.6L9.8 5.2L8.6 6.4L10.6 9.4L6.2 13.4L1.8 9.2L3.6 5.6L4.9 6.6L6.4 0.6Z" fill="currentColor"/></svg>';
 
@@ -1198,7 +1133,7 @@ function renderShowdownMarkup(
         /\$\d/.test(showdown.winnerLabel ?? '') ||
         /\$\d/.test(showdown.scoreSummary ?? ''),
     );
-  const mainDockWinningCards = (() => {
+  const mainDockWinningCardsRaw = (() => {
     if (showdown.xrayOpen || showdown.suppressRedundantCardPills) return null;
     if (showdown.pokerBreakdown?.winningCards && showdown.pokerBreakdown.winningCards.length > 0) {
       return {
@@ -1227,6 +1162,20 @@ function renderShowdownMarkup(
     }
     return null;
   })();
+  const showdownHeaderNorm = `${showdown.winnerLabel ?? ''} ${showdown.scoreSummary ?? ''}`.toLowerCase();
+  const mainDockWinningCards = mainDockWinningCardsRaw
+    ? {
+        ...mainDockWinningCardsRaw,
+        label:
+          showdown.gameId === 'poker_holdem' &&
+          mainDockWinningCardsRaw.label &&
+          showdownHeaderNorm.includes(
+            mainDockWinningCardsRaw.label.replace(/\s*\([^)]*\)/g, '').trim().toLowerCase(),
+          )
+            ? 'BEST 5'
+            : mainDockWinningCardsRaw.label,
+      }
+    : null;
   const mainDockWinningCardsHtml = mainDockWinningCards
     ? `
       <div class="bc-showdown__cards" data-testid="bc-showdown-winning-cards" data-four-color="${showdown.fourColorSuits ? 'true' : 'false'}">
@@ -1360,8 +1309,6 @@ function renderShowdownMarkup(
         raw,
       ) ||
       /\bfirst option on\b/i.test(raw);
-    // Pass O #4 + [BUG-040]: Remove duplicate per-seat score summary line above the Hearts Showdown grid
-    // (including strings like `"You: 0 (+0) • Hector: 5 (+5)..."` that omit the literal `"pts"` token)!
     if (hasHeartsStandingsGrid) {
       const looksLikePerSeatScoreDump =
         /\bpts?\b/i.test(raw) || /\([+-]?\d+\)/.test(raw) || /•/.test(raw) || /:\s*-?\d+/.test(raw);
@@ -1439,7 +1386,6 @@ function renderShowdownMarkup(
     careerDeltaNum !== null && careerDeltaNum !== 0
       ? `${careerDeltaNum > 0 ? '+' : '-'}$${Math.abs(careerDeltaNum).toLocaleString('en-US')}`
       : '';
-  // [Gameplay C4 `s5c4d_02`]: Deduplicate twin `+$50` pills when `payoutLabel` (`Hold’em +$50`) already shows the exact delta!
   const careerDeltaText =
     rawCareerDeltaText && payoutLabelClean.includes(rawCareerDeltaText) ? '' : rawCareerDeltaText;
   const careerBankrollText =
@@ -1455,18 +1401,18 @@ function renderShowdownMarkup(
       </div>
     `
     : '';
-  // [Exec Driver C4 `D1_holdem_showdown_plate22_p448.png`]: Dedupe `matchHighlight` when identical to `scoreSummary`
-  // (`"You took $125 uncontested"` never prints twice in the Result Stage dock!).
+  const matchHighlightNorm = matchHighlightClean.replace(/\s*\([^)]*\)/g, '').trim().toLowerCase();
   const matchHighlightDeduped =
     matchHighlightClean &&
-    sanitizedScoreSummary &&
-    matchHighlightClean.toLowerCase() === sanitizedScoreSummary.toLowerCase()
+    (
+      (sanitizedScoreSummary && sanitizedScoreSummary.toLowerCase().includes(matchHighlightNorm)) ||
+      (safeWinnerLabel && safeWinnerLabel.toLowerCase().includes(matchHighlightNorm))
+    )
       ? ''
       : matchHighlightClean;
   const matchHighlightHtml = matchHighlightDeduped
     ? `<div class="bc-showdown__highlight" data-testid="bc-showdown-highlight">${esc(matchHighlightDeduped)}</div>`
     : '';
-  // [Superstar Pillar 3 — Plate `22` Gleaming Antique-Brass Bounty & Hot-Streak Pill (Zero OS Emojis!)]
   const bountyClean = String(showdown.bountyLabel ?? '').trim();
   const bountyHtml = bountyClean
     ? `<div class="bc-showdown__bounty" data-testid="bc-showdown-bounty">${esc(bountyClean.toUpperCase())}</div>`
@@ -1479,12 +1425,10 @@ function renderShowdownMarkup(
     hotStreakMult > 1
       ? `<span class="bc-showdown__streak" data-testid="bc-showdown-streak">${BC_FLAME_ICON_SVG}<span>${hotStreakMult}× HOT STREAK</span></span>`
       : '';
-  // [Superstar Pillar 5 — Plate `22` Inlaid Emerald-Glass SVG `LIVE MOMENTUM SPARKLINE` (100% Chamfered Rectangles, ZERO circles!)]
   const showdownSparklineHtml =
     !showdown.xrayOpen && (safeReplaySteps.length >= 2 || Boolean(tp))
       ? renderResultStageMomentumSparklineSvg(showdown, outcomeTone === 'win')
       : '';
-  // [Superstar Pillar 2 — Plate `22` Insider `"TAPE READ:"` Post-Hand Breakdown Bar]
   const tapeReadClean = String(showdown.tapeBreakdownLine ?? '').trim();
   const tapeReadHtml = tapeReadClean
     ? `<div class="bc-showdown__tape-read" data-testid="bc-showdown-tape-read">${renderInlineCardChipsHtml(tapeReadClean)}</div>`
@@ -1590,18 +1534,12 @@ function renderShowdownMarkup(
   `;
 }
 
-/**
- * Superstar Wave Plate `22` (`22_superstar_tape_breakdown_replay_sparkline_TARGET.jpg`):
- * Inlaid Emerald-Glass SVG `LIVE MOMENTUM SPARKLINE` (`18% -> 64% -> 100%`) directly inside Result Stage Beat 3!
- * 100% chamfered rectangles & diamond SVG markers — ZERO circles!
- */
 function renderResultStageMomentumSparklineSvg(
   showdown: BroadcastShowdownState,
   isPositiveSwing: boolean,
 ): string {
   const steps = Array.isArray(showdown.replaySteps) ? showdown.replaySteps : [];
   const tp = showdown.turningPoint;
-  // [Gameplay + Auditor `[BUG-C4-P0-16]`]: Preserve honest `0%` on Hero losses (`Number(0) || 50` previously corrupted `0%` -> `50%`!).
   const safePct = (val: unknown, fb: number): number =>
     typeof val === 'number' && Number.isFinite(val) ? Math.max(0, Math.min(100, Math.round(val))) : fb;
   const rawPts: number[] =
@@ -1840,7 +1778,6 @@ function renderXRayDrawerMarkup(
     `
     : '';
 
-  // `HOLDEM_WSOP` ESPN X-Ray Breakdown: Winning Hand Rank Crown Badge (`FLUSH • A♥ HIGH`) + inline 5 winning cards + Main/Side Pot Breakdown
   const pokerWinningCardsHtml =
     showdown.pokerBreakdown?.winningCards && showdown.pokerBreakdown.winningCards.length > 0
       ? `<span class="bc-xray__poker-cards" data-testid="bc-xray-poker-cards">${showdown.pokerBreakdown.winningCards.slice(0, 5).map(renderShowdownCardBadge).join('')}</span>`
@@ -1877,7 +1814,6 @@ function renderXRayDrawerMarkup(
     `
     : '';
 
-  // `BLACKJACK_VIP` High-Roller X-Ray Breakdown: Dealer Total + inline Dealer Cards vs Hand 1..4 Outcome Summary (zero clip across 360x660..1280x800!)
   const bjDealerCardsHtml =
     showdown.blackjackBreakdown?.dealerCards && showdown.blackjackBreakdown.dealerCards.length > 0
       ? `<span class="bc-xray__bj-dealer-cards" data-testid="bc-xray-bj-dealer-cards">${showdown.blackjackBreakdown.dealerCards.slice(0, 7).map(renderShowdownCardBadge).join('')}</span>`
@@ -2007,15 +1943,11 @@ function renderXRayDrawerMarkup(
     swingHtml || ginHtml || pokerHtml || blackjackHtml || warCountsHtml || confessionsHtml || (!revealedHandsHtml && dossierHtml),
   );
   const hasHandsPane = Boolean(revealedHandsHtml);
-  // Zero-Void Symmetric Column Balance:
-  // - When `revealedHands` is present, place `RIVAL READ` dossier right beneath Rival Hands so Left & Right columns match height & 360x660 has 0px overflow!
-  // - When `revealedHands` is absent, balance BOTH `BLUFF CONFESSED` & `RIVAL READ` cleanly above Riffle in the Right Column!
   const placeDossierInRightCol = Boolean(dossierHtml) && Boolean(hasHandsPane || swingHtml || pokerHtml || blackjackHtml || ginHtml);
   const balanceConfessionsToRight = !hasHandsPane && Boolean(confessionsHtml) && Boolean(swingHtml || pokerHtml || blackjackHtml || ginHtml);
   const resolvedTab: 'play' | 'hands' =
     hasPrimaryPane && hasHandsPane ? activeTab : hasHandsPane ? 'hands' : 'play';
 
-  // Persistent Sportscenter Verdict Banner + 1-Tap Portrait `KEY PLAY | HANDS` Switcher (zero hidden scroll!)
   const isCurrencyShowdown = showdown.gameId === 'poker_holdem' || showdown.gameId === 'blackjack';
   const topStandingsCompact = (showdown.standings ?? [])
     .slice(0, 2)
@@ -2108,7 +2040,6 @@ function renderOpticalPulseMarkup(
   suppressForShowdown: boolean,
 ): string {
   if (!pulse || suppressForShowdown) return '';
-  // Avoid double-stacking when heartsBrokenPulseActive is already rendering the crimson shockwave
   if (pulse.kind === 'hearts_dread') return '';
   const suitCls = pulse.suitAccent ? ` bc-optical-pulse--suit-${esc(pulse.suitAccent)}` : '';
   const pulseInt = Math.max(0.24, Math.min(1, Number.isFinite(pulse.intensity01) ? pulse.intensity01 : 0.78)).toFixed(2);
@@ -2164,7 +2095,6 @@ function hasRichNorthStarSplitTelemetry(split: BroadcastSplitScreenState | null 
 
 function hasVisibleAllInEquity(state: BroadcastChromeState): boolean {
   const eq = state.allInEquity;
-  // When North Star Plate `05` Art-Deco Split-Screen owns live Win % contender cards, suppress the redundant slim bar!
   if (state.splitScreen?.active && typeof state.splitScreen.primaryWinPct === 'number') {
     return false;
   }
@@ -2179,12 +2109,6 @@ function hasVisibleAllInEquity(state: BroadcastChromeState): boolean {
   );
 }
 
-/**
- * HOME RUN #2 — Honest Live ESPN / Triton Poker All-In Equity Strip (`.bc-equity-strip`):
- * Strictly gated to legally face-up `all_in_runout` (`isFaceUpRunout === true`).
- * Shares 1:1 canonical CSS classes with Mobile UI (`app.css`) and overlays FLUSH onto the `46%`
- * Portrait brass seam (`<= 30px` tall -> `0px` vertical stack tax even on `360x660`!).
- */
 function renderAllInEquityMarkup(state: BroadcastChromeState): string {
   if (!hasVisibleAllInEquity(state)) return '';
   const eq: BroadcastAllInEquityState = state.allInEquity!;
@@ -2233,10 +2157,6 @@ function renderAllInEquityMarkup(state: BroadcastChromeState): string {
   `;
 }
 
-/**
- * HOME RUN #1 — Sergio Leone / Casino Royale Stare-Down Chiaroscuro Room-Dim Vignette:
- * ZERO AI text slop ("Gus seems nervous!") — pure theatrical darkness framing the rival's eyes!
- */
 function renderStareDownVignetteMarkup(
   stareDown: BroadcastStareDownState | null | undefined,
   suppress: boolean,
@@ -2252,10 +2172,6 @@ function renderStareDownVignetteMarkup(
   `;
 }
 
-/**
- * Tactile Felt Prompt Cue (`"↑ SWIPE TO SWEAT THE RIVER"` / `"TAP TO PEEL DOUBLE!"`):
- * Floats cleanly in Graphics' verified open lower-felt corridor with 0px card/pot/equity collision!
- */
 function renderTableCueMarkup(
   cue: BroadcastTableCueState | null | undefined,
   splitSweatCue: string | null | undefined,
@@ -2263,7 +2179,6 @@ function renderTableCueMarkup(
 ): string {
   if (suppress) return '';
   const activeKind = cue?.kind ?? (splitSweatCue ? 'river_sweat' : null);
-  // [R7 unseen_04] Never duplicate ParlorTableChrome's `↑ Peel or Tap to Reveal Double` prompt on Blackjack Double-Down.
   if (activeKind === 'blackjack_double_peel') return '';
   const label = cue?.label ?? splitSweatCue ?? '';
   if (!activeKind || !label.trim()) return '';
@@ -2332,8 +2247,6 @@ function renderSplitContenderCardHtml(params: {
     ? `<span class="bc-split-card__bluff" data-testid="bc-split-${side}-bluff">${esc(bluffLabel)}</span>`
     : '';
   const metaTail = [bluffHtml, bpmHtml].filter(Boolean).join('');
-  // [Stage 7 `BUG-BC-15` — Auditor `[BUG-S7-SPLIT-01]` `d07_holdem_allin_action.png`]:
-  // Deduplicate redundant `RAISED` / `ALL-IN` / `CALLED` stackLabel when top corner `badgeText` already says `RAISE` / `ALL-IN` / `CALL`!
   const normVerb = (s: string | null | undefined): string =>
     String(s ?? '')
       .trim()
@@ -2378,7 +2291,6 @@ function renderSplitContenderCardHtml(params: {
 }
 
 function formatBroadcastAskText(raw: string | null | undefined): string {
-  // [BUG-PLAY-07B] Conjugate "YOU ASKS" -> "YOU ASK" & keep numeric rank plurals lowercase (`5s`, `8s`, `4s`, `10s`)!
   return String(raw ?? '')
     .trim()
     .toUpperCase()
@@ -2386,11 +2298,6 @@ function formatBroadcastAskText(raw: string | null | undefined): string {
     .replace(/\b(10|[2-9])S\b/g, '$1s');
 }
 
-/**
- * [VS1-FINAL-03 / p8_02a] Defensive split-screen Poker tag enrichment:
- * If a split-screen contender tag arrives as a bare action (`CLEO • BET` / `CLEO • RAISE` with no `$`),
- * look up that seat's live DOM bet badge (`BET $150` / `RAISE $300`) so real dollar amounts never drop!
- */
 function enrichPokerSplitTagWithLiveBet(rawTag: string | null | undefined): string {
   const trimmed = (rawTag ?? '').trim();
   if (!trimmed || trimmed.includes('$') || typeof document === 'undefined') {
@@ -2416,59 +2323,21 @@ function enrichPokerSplitTagWithLiveBet(rawTag: string | null | undefined): stri
 
 function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
   const split = state.splitScreen;
-  const liveBodyPreset =
-    typeof document !== 'undefined' ? (document.body?.dataset.cameraPreset ?? '').trim() : '';
-  // [Mobile UI C4.8 P0 `07_bj_outcome_ceremony_p448.png`]: NEVER mount an empty phantom horizontal 46% diamond
-  // split-seam from a stale `body.dataset.cameraPreset === 'split_screen_duel'` when `state.splitScreen` is null!
-  const bodyBlocksSplit =
-    liveBodyPreset === 'head_turn_pov' || liveBodyPreset === 'classic_seated';
   const active =
     Boolean(split?.active) &&
-    !bodyBlocksSplit &&
+    state.cameraViewMode !== 'classic_seated' &&
     !state.showdown?.active &&
     !state.tableCam.active;
   if (!active) return '';
   const mode = split?.mode ?? 'rival_vs_felt';
-  // Stage 4 / Wave 4.5 Signature Broadcast Layouts: `'diagonal'`, `'triptych'` (3-Pane TV Control-Room T-Bar!),
-  // plus `'side_by_side'` / `'stacked'` fallbacks!
-  const resolvedLayout: 'side_by_side' | 'stacked' | 'diagonal' | 'triptych' =
-    split?.splitLayout === 'triptych'
-      ? 'triptych'
-      : split?.splitLayout === 'diagonal'
-        ? 'diagonal'
-        : split?.splitLayout === 'side_by_side' || split?.splitLayout === 'stacked'
-          ? split.splitLayout
-          : state.orientation === 'portrait'
-            ? 'stacked'
-            : 'side_by_side';
-  const triptychTopPct = state.orientation === 'portrait' ? 10.6 : 7.2;
-  const triptychBottomPct = 46.2;
-  const triptychSvgHtml =
-    resolvedLayout === 'triptych'
-      ? `
-      <svg
-        class="bc-diag-beam bc-triptych-beam bc-diag-beam--animated"
-        data-testid="bc-triptych-split"
-        viewBox="0 0 100 100"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id="bc-trip-gold-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stop-color="#9e7429" />
-            <stop offset="30%" stop-color="#f7dc8d" />
-            <stop offset="50%" stop-color="#fff4cc" />
-            <stop offset="70%" stop-color="#dfad49" />
-            <stop offset="100%" stop-color="#8b621c" />
-          </linearGradient>
-        </defs>
-        <line x1="0" y1="${triptychBottomPct}" x2="100" y2="${triptychBottomPct}" stroke="rgba(8, 9, 14, 0.94)" stroke-width="8" vector-effect="non-scaling-stroke" />
-        <line x1="50" y1="${triptychTopPct}" x2="50" y2="${triptychBottomPct}" stroke="rgba(8, 9, 14, 0.94)" stroke-width="8" vector-effect="non-scaling-stroke" />
-        <line x1="0" y1="${triptychBottomPct}" x2="100" y2="${triptychBottomPct}" stroke="url(#bc-trip-gold-grad)" stroke-width="3.4" vector-effect="non-scaling-stroke" />
-        <line x1="50" y1="${triptychTopPct}" x2="50" y2="${triptychBottomPct}" stroke="url(#bc-trip-gold-grad)" stroke-width="3.2" vector-effect="non-scaling-stroke" />
-      </svg>
-    `
-      : '';
+  const resolvedLayout: 'side_by_side' | 'stacked' | 'diagonal' =
+    split?.splitLayout === 'diagonal' && split?.gameId !== 'poker_holdem'
+      ? 'diagonal'
+      : split?.splitLayout === 'side_by_side' || split?.splitLayout === 'stacked'
+        ? split.splitLayout
+        : state.orientation === 'portrait'
+          ? 'stacked'
+          : 'side_by_side';
   const diagCut =
     resolvedLayout === 'diagonal'
       ? (split?.diagonalCutLineNorm ??
@@ -2533,18 +2402,12 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
       </svg>
     `
     : '';
-  const diagStyleAttr =
-    resolvedLayout === 'triptych'
-      ? ` style="--bc-diag-mx:50.00%;--bc-diag-my:${triptychBottomPct.toFixed(2)}%;"`
-      : diagCut
-        ? ` style="--bc-diag-mx:${diagMidXPct}%;--bc-diag-my:${diagMidYPct}%;"`
-        : '';
+  const diagStyleAttr = diagCut
+    ? ` style="--bc-diag-mx:${diagMidXPct}%;--bc-diag-my:${diagMidYPct}%;"`
+    : '';
   const isRich = hasRichNorthStarSplitTelemetry(split);
   const equityOwnsSeam = hasVisibleAllInEquity(state);
   const chyronOwnsHeadline = Boolean(state.chyron && isChyronAllowedForOddsMode(state.chyron, state.oddsMode));
-  // [Gameplay C1 Live P0 Catch `gf_cpu_beat1_ask.png`, `war_live.png` + C3 `c3_06b_bj_diag_p448.png` Guard]:
-  // Carry Stage 4's live factual ActionStatement directly onto the forged-gold diagonal slash banner, EXCEPT do
-  // NOT let a stale tablemate statement (`SUNNY STANDS · 18`) overwrite a Blackjack `DEALER BUSTS!` / `DEALER PEEK` reveal!
   const rawLiveDiagStmt =
     resolvedLayout === 'diagonal' && state.actionStatement?.active ? state.actionStatement : null;
   const isStaleTablemateOverBjDealer = Boolean(
@@ -2572,6 +2435,7 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
       !chyronOwnsHeadline &&
       !split.dismissible &&
       resolvedLayout !== 'diagonal' &&
+      split.gameId !== 'poker_holdem' &&
       (livePotSegment || networkLabel)
         ? `
           <div class="bc-split-live-bar" data-testid="bc-split-live-header">
@@ -2596,7 +2460,6 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
         ? liveDiagPrimary
         : headline
       : subHeadline;
-    // [BUG-S4-C2-07] NEVER echo identical headline text twice in the diagonal slash crest!
     const crestSubText =
       rawCrestSubText && normCrest(rawCrestSubText) !== normCrest(crestTitleText)
         ? rawCrestSubText
@@ -2642,8 +2505,6 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
       /dealer|^north$/i.test(String(split.primarySeatOrId ?? '').trim()) ||
       /dealer/i.test(String(split.primaryName ?? '').trim());
     const primaryNameAlreadySaysDealer = /\bdealer\b/i.test(String(split.primaryName ?? '').trim());
-    // [BUG-S4-C2-08 + C3 `c3_06b`]: Never overhang red ribbons (`PEEK`/`RAISE`) over rival names on compact diagonal plaques,
-    // NEVER tag a non-Dealer tablemate (`Gus`) as `DEALER`, and NEVER stamp redundant `DEALER` above `HOUSE DEALER`!
     const primaryBadgeText = hasLegalXRay
       ? 'X-RAY'
       : resolvedLayout === 'diagonal'
@@ -2658,8 +2519,6 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
           : split.reason === 'blackjack_dealer_reveal' && primaryIsActualDealer && !primaryNameAlreadySaysDealer
             ? 'PEEK'
             : null;
-    // [BUG-S3-C2-03] NEVER stamp a rival/dealer badge (e.g. `DEALER`) onto Hero's `YOUR HAND` / `BOARD` pane
-    // in `rival_vs_felt` mode — secondary contender badges belong ONLY on 2-rival `rival_vs_rival` duels!
     const secondaryBadgeText =
       resolvedLayout === 'diagonal'
         ? null
@@ -2669,10 +2528,6 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
             defaultSplitBadge.toUpperCase() !== String(split.secondaryName ?? '').trim().toUpperCase()
           ? defaultSplitBadge
           : null;
-    // [Gameplay C7 P0 `c7_10_poker_showdown_board_fit_p448.png`]: Prevent cross-attributed rival action badges!
-    // If center headline explicitly names `secondaryName` (`"GUS BETS $80"`) and NOT `primaryName` (`"CLEO"`),
-    // while `primarySubtitle` carries that action verb (`BET $80`) and `secondarySubtitle` is empty, route the
-    // action subtitle onto `secondaryName` (`GUS`) so Cleo NEVER displays Gus's `BET $80`!
     let resolvedPrimarySubtitle = split.primarySubtitle;
     let resolvedSecondarySubtitle = split.secondarySubtitle;
     if (mode === 'rival_vs_rival' && split.primaryName && split.secondaryName && split.headline) {
@@ -2787,17 +2642,14 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
       ? `<button type="button" class="bc-split-dismiss" data-action="dismiss-split" data-testid="bc-split-dismiss" aria-label="Skip split-screen">SKIP ▸</button>`
       : '';
 
-    // [Superstar Plate `17` + Lead/Gameplay C4 Catch `s5c4_05` Blackjack `dealer_peek`]:
-    // Sculpted chamfered riveted-brass center duel medallion (`50/50 · LIVE DUEL` / `ALL-IN · LIVE DUEL`) straddling
-    // the `14°` slash on true duels — OMITTED on Blackjack `dealer_peek`/`dealer_reveal` so it NEVER collides with
-    // `DEALER PEEK / CHECKING FOR 21`! On true duels, CSS lifts `.bc-split-seam__crest` cleanly below the badge (`+8px` gap).
     const isBlackjackDealerSplit =
       split.gameId === 'blackjack' ||
       split.reason === 'blackjack_dealer_reveal' ||
       /peek/i.test(String(split.reason ?? ''));
     const isWarClashSplit = split.gameId === 'classic_war' || split.reason === 'war_tie_duel';
+    const isPokerHoldemSplit = split.gameId === 'poker_holdem';
     const diagDuelBadgeHtml =
-      resolvedLayout === 'diagonal' && !isBlackjackDealerSplit && !isWarClashSplit
+      resolvedLayout === 'diagonal' && !isBlackjackDealerSplit && !isWarClashSplit && !isPokerHoldemSplit
         ? (() => {
             const topRatio =
               split.reason === 'old_maid_final_two'
@@ -2820,7 +2672,7 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
         data-split-theme="${esc(split.gameId ?? 'poker_holdem')}"${diagStyleAttr}
         aria-hidden="true"
       >
-        ${resolvedLayout === 'triptych' ? triptychSvgHtml : resolvedLayout === 'diagonal' ? (isWarClashSplit ? '' : diagSvgHtml) : '<span class="bc-split-seam__line bc-split-seam__line--artdeco"></span>'}
+        ${resolvedLayout === 'diagonal' ? (isWarClashSplit ? '' : diagSvgHtml) : '<span class="bc-split-seam__line bc-split-seam__line--artdeco"></span>'}
         ${diagDuelBadgeHtml}
         ${liveHeaderHtml}
         ${dismissBtnHtml}
@@ -2832,8 +2684,6 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
     `;
   }
 
-  // Legacy lightweight split-screen (War clash / routine 3-bet) — upgraded onto antique-brass tokens
-  // and carries Stage 4 live ActionStatement (`WAR ON 2s! 3 Cards Down`) right across the diagonal slash!
   const emblemParts = liveDiagPrimary
     ? [liveDiagResponse || liveDiagPrimary, liveDiagResponse ? liveDiagPrimary : split?.equityLabel?.trim()].filter(Boolean) as string[]
     : ([split?.headline?.trim(), split?.equityLabel?.trim()].filter(Boolean) as string[]);
@@ -2856,8 +2706,6 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
     ? `<div class="bc-split-seam__tag bc-split-seam__tag--secondary" data-testid="bc-split-secondary-tag">${tintRedSuitGlyphsHtml(resolvedSecondaryTag)}</div>`
     : '';
 
-  // [BUG-RM2-01] Never draw a bare unlabeled horizontal seam (`──── ◆ ────`) slicing across Hank's elbows
-  // during Classic War interactive Tie flips when the top `⚔ FLIP WAR!` chyron already owns the headline!
   if (split?.reason === 'war_tie_duel' && !emblemHtml && !primaryTagHtml && !secondaryTagHtml && !equityOwnsSeam) {
     return '';
   }
@@ -2874,7 +2722,7 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
       data-split-layout="${esc(resolvedLayout)}"${diagStyleAttr}
       aria-hidden="true"
     >
-      ${resolvedLayout === 'triptych' ? triptychSvgHtml : resolvedLayout === 'diagonal' ? diagSvgHtml : '<span class="bc-split-seam__line"></span>'}
+      ${resolvedLayout === 'diagonal' ? diagSvgHtml : '<span class="bc-split-seam__line"></span>'}
       ${dismissLiteHtml}
       ${emblemHtml || (equityOwnsSeam ? '' : '<span class="bc-split-seam__pip"></span>')}
       ${primaryTagHtml}
@@ -2891,12 +2739,6 @@ function parseCssPxValue(raw: string | null | undefined): number {
   return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
 }
 
-/**
- * Stage 3.1 Live Safe-Area Layout Bus (`#1 WORST`):
- * Measures real live DOM `.table-topbar` / `--cornice-bottom` / `--safe-top` / `--safe-bottom`
- * (including `48px` top / `24px` bottom Pixel 11 Pro XL cutouts!) and merges with `state.safeAreaInsets`
- * so BOTH WebGL2 scissor rects AND `.bc-pip-cam` / `.bc-dual-monitors` clear the top bar with `0.0px` drift!
- */
 export function measureLiveBroadcastSafeAreaInsets(
   stateInsets?: BroadcastSafeAreaInsets | null,
 ): BroadcastSafeAreaInsets {
@@ -2929,7 +2771,6 @@ export function measureLiveBroadcastSafeAreaInsets(
       if (cssCorniceBottom > 0) {
         corniceBottomPx = Math.max(corniceBottomPx, cssCorniceBottom);
       }
-      // Measure actual live rendered top cornice / topbar bottom so even custom phones/cutouts NEVER collide!
       const topBarEl = document.querySelector<HTMLElement>(
         '.parlor-top-cornice, .table-topbar, [data-testid="table-topbar"], .parlor-table-chrome .topbar',
       );
@@ -2940,7 +2781,6 @@ export function measureLiveBroadcastSafeAreaInsets(
         }
       }
     } catch {
-      // Ignore in non-DOM / jsdom environments
     }
   }
   return {
@@ -2952,10 +2792,6 @@ export function measureLiveBroadcastSafeAreaInsets(
   };
 }
 
-/**
- * [Stage 3.1 Plate 07 / `c6_01` Fix] Strip redundant rank/ocean echo from `.bc-waveform-banner__sub`
- * so `"MATCH FOR QUEENS! +1 CARD · YOU GO AGAIN · OCEAN 37"` becomes crisp single-line `"+1 CARD · YOU GO AGAIN"`!
- */
 function condenseGoFishWaveformSubline(
   rawSubline: string | null | undefined,
   outcomeLabel: string | null | undefined,
@@ -2999,10 +2835,6 @@ function formatRectNormInlineStyle(rect: BroadcastNormalizedScissorRect): string
   return `left:${pct(rect.x)};top:${pct(rect.y)};width:${pct(rect.w)};height:${pct(rect.h)};`;
 }
 
-/**
- * North Star Plate `07`: Live WebGL2 `~96×96` PiP Reaction Cam Bezel + Animated Waveform Ask Banner.
- * Positioned from Single-Source `rectNorm` (`0.0px` drift with Graphics' `CinemaPostPipeline` scissor rect!).
- */
 function renderPipFeedMarkup(
   state: BroadcastChromeState,
   overrideRectNorm?: BroadcastNormalizedScissorRect | null,
@@ -3036,7 +2868,6 @@ function renderPipFeedMarkup(
     liveInsets,
   ).pipWindowRectNorm;
   const baseRect = overrideRectNorm ?? pip.rectNorm ?? solvedPip;
-  // [Stage 3.1 #1 WORST Safe-Area Floor]: NEVER let a stale 0px-inset `rectNorm` render behind `--cornice-bottom`!
   const rectNorm: BroadcastNormalizedScissorRect = {
     ...baseRect,
     y: Math.max(baseRect.y, solvedPip.y),
@@ -3049,8 +2880,6 @@ function renderPipFeedMarkup(
 
   const pipName = String(pip.name ?? 'Rival').trim() || 'Rival';
   const pipStatus = String(pip.statusLabel ?? 'WATCHING').trim() || 'WATCHING';
-  // [Gameplay p2q10_03 Fix] Compact verbose `WATCHING · 5c` when BPM (`♥90`) is also rendered so
-  // caption stays crisp on one clean line!
   const compactWatchMatch = bpmHtml ? pipStatus.match(/^WATCHING\s*[·•]\s*(\d+c)$/i) : null;
   const pipStatusDisplay = compactWatchMatch ? compactWatchMatch[1] : pipStatus;
   const askAskerRaw = String(pip.askBanner?.askerName ?? '').trim();
@@ -3072,8 +2901,6 @@ function renderPipFeedMarkup(
     ? `<span class="bc-waveform-banner__outcome is-${esc(askOutcomeTone)}" data-testid="bc-waveform-outcome">${esc(askOutcomeLabel)}</span>`
     : '';
 
-  // [Gameplay C1 Catch `s4_04_gofish_beat2_resp_p448.png`]: Suppress legacy Stage-3 waveform ask banner whenever
-  // Stage 4's crisp `18–22px` Action Statement Banner (`bc-action-statement`) already owns the outcome callout!
   const askBannerHtml =
     pip.askBanner && !state.actionStatement?.active
       ? `
@@ -3092,7 +2919,6 @@ function renderPipFeedMarkup(
 
   const isHighBpm =
     typeof pip.heartRateBpm === 'number' && Number.isFinite(pip.heartRateBpm) && pip.heartRateBpm >= 96;
-  // [Superstar Pillar 2 — Plate `21` Zero-OS-Emoji SVG]: Chamfered `TILTED` / `LOCKED IN` micro-tag inside bottom caption footer!
   const pipTempHtml =
     pip.temperament === 'tilted'
       ? `<span class="bc-temp-badge bc-temp-badge--tilted" data-testid="bc-pip-temperament">${BC_FLAME_ICON_SVG}<span>${esc(pip.temperamentLabel || 'TILTED')}</span></span>`
@@ -3127,15 +2953,6 @@ function renderPipFeedMarkup(
   `;
 }
 
-/**
- * Stage 4 Multi-Monitor Studio Deck (`renderDualMonitorsMarkup` — 2-Up 3P & 3-Up 4P Straight-On `0°` Monitors):
- * - **KILLS** chunky muddy brown wood lower slabs (`~46–55%` height) & tacky floating `"✓ TARGETED"` stickers!
- * - Live WebGL2 `0°` animal feed fills **`100%`** of the sleek smoked-velvet & hairline-brass bezel, with ONLY
- *   a sleek translucent velvet lower-third overlay (`<= 22%` height) at the bottom lip (`Name + 1 stat line`,
- *   plus compact gold `[ASK]` pill strictly when interactive in Go Fish) so `>= 78%` pure portrait breathes!
- * - Supports BOTH **2-Up** (3P games) AND **3-Up Portrait Studio Strip** (4P games: Hearts, Poker, Crazy 8s,
- *   Go Fish 4P, Old Maid 4P, Blackjack 4P) synced `1:1` to `tripleWindowRectsNorm` / `dualWindowRectsNorm`!
- */
 function renderDualMonitorsMarkup(
   state: BroadcastChromeState,
   overrideRects?: readonly BroadcastNormalizedScissorRect[] | null,
@@ -3195,27 +3012,34 @@ function renderDualMonitorsMarkup(
   const activeSelectedFeed = !isStudioStrip
     ? visibleFeeds.find((f) => f.isSelected && f.isTargetable)
     : undefined;
-  // [BUG-S4-C1-04 + Auditor `BUG-S4-C3-14`]: When a Go Fish card is already staged in the bottom CTA
-  // (`Ask Gus: 9s ▸`), NEVER keep stale `"TAP A CARD TO ASK GUS"` on screen — mirror the live staged ask cleanly!
   let stagedGoFishAskLabel = '';
+  let isLiveDrawPondCta = false;
   if (dual.gameId === 'go_fish' && !isStudioStrip && typeof document !== 'undefined') {
     const primaryBtn = document.querySelector<HTMLElement>(
-      '.parlor-table-chrome .primary-cta-btn, .parlor-table-chrome button.primary-action, [data-testid="primary-action-btn"]',
+      '.parlor-table-chrome .primary-cta-btn, .parlor-table-chrome button.primary-action, .parlor-table-chrome .parlor-primary-cta, [data-testid="primary-action-btn"]',
     );
     const btnTxt = (primaryBtn?.textContent ?? '').replace(/\s+/g, ' ').trim();
-    const askMatch = btnTxt.match(/^ASK\s+([A-Z][A-Z0-9 '\-]{0,16}):\s*([2-9]|10|[JQKA]|ACES|KINGS|QUEENS|JACKS)S?\b/i);
-    if (askMatch) {
-      stagedGoFishAskLabel = `READY: ASK ${askMatch[1].trim().toUpperCase()} FOR ${formatBroadcastAskText(askMatch[2])}${/^(?:ACES|KINGS|QUEENS|JACKS)$/i.test(askMatch[2]) ? '' : 's'}`;
+    if (/^draw\s+(?:from\s+)?pond\b|^go\s+fish\b/i.test(btnTxt)) {
+      isLiveDrawPondCta = true;
+    } else {
+      const askMatch = btnTxt.match(/^ASK\s+([A-Z][A-Z0-9 '\-]{0,16}):\s*([2-9]|10|[JQKA]|ACES|KINGS|QUEENS|JACKS)S?\b/i);
+      if (askMatch) {
+        stagedGoFishAskLabel = `READY: ASK ${askMatch[1].trim().toUpperCase()} FOR ${formatBroadcastAskText(askMatch[2])}${/^(?:ACES|KINGS|QUEENS|JACKS)$/i.test(askMatch[2]) ? '' : 's'}`;
+      }
     }
   }
-  const promptTitleSafe =
-    stagedGoFishAskLabel ||
-    (dual.gameId === 'go_fish' &&
-    activeSelectedFeed &&
-    /^choose\s+your\s+target$/i.test(rawPromptTitle)
-      ? `TAP A CARD TO ASK ${String(activeSelectedFeed.name ?? 'RIVAL').trim().toUpperCase()}`
-      : rawPromptTitle);
-  const promptSubSafe = String(dual.promptSubtitle ?? '').trim();
+  const isGoFishPondWait = Boolean(
+    dual.gameId === 'go_fish' && !isShowdownStrip && (dual.awaitingPondTap || isLiveDrawPondCta),
+  );
+  const promptTitleSafe = isGoFishPondWait
+    ? 'GO FISH! · TAP OCEAN POND TO DRAW'
+    : stagedGoFishAskLabel ||
+      (dual.gameId === 'go_fish' &&
+      activeSelectedFeed &&
+      /^choose\s+your\s+target$/i.test(rawPromptTitle)
+        ? `TAP A CARD TO ASK ${String(activeSelectedFeed.name ?? 'RIVAL').trim().toUpperCase()}`
+        : rawPromptTitle);
+  const promptSubSafe = isGoFishPondWait ? '' : String(dual.promptSubtitle ?? '').trim();
   const resolvedRects: BroadcastNormalizedScissorRect[] = [];
 
   const monitorsHtml = visibleFeeds
@@ -3228,16 +3052,14 @@ function renderDualMonitorsMarkup(
       };
       resolvedRects.push(rect);
       const feedName = String(feed.name ?? 'Rival').trim() || 'Rival';
-      // [Stage 7.5 Emergency P0 `BUG-S75-GF-01`]: In Go Fish (outside Showdown), NEVER lock rival monitors into
-      // dead `is-disabled` / `pointer-events: none` — keep rival portraits clickable even during studio fallback!
       const canAsk = Boolean(
-        (feed.isTargetable && !isStudioStrip) ||
-          (dual.gameId === 'go_fish' && !isShowdownStrip && !feed.isFolded && (feed.isTargetable || isStudioStrip)),
+        !isGoFishPondWait &&
+          ((feed.isTargetable && !isStudioStrip) ||
+            (dual.gameId === 'go_fish' && !isShowdownStrip && !feed.isFolded && (feed.isTargetable || isStudioStrip))),
       );
       const disabledAttr = canAsk ? '' : 'disabled aria-disabled="true"';
       const askLabel = String(feed.askButtonLabel ?? '').trim() || `ASK ${feedName.toUpperCase()}`;
-      const isActiveSelected = Boolean(feed.isSelected && (isStudioStrip || feed.isTargetable));
-      // [BUG-S4-C1-06] Compact Landscape Go Fish uses crisp zero-clip `✓ GUS` / `ASK CLEO` buttons!
+      const isActiveSelected = Boolean(!isGoFishPondWait && feed.isSelected && (isStudioStrip || feed.isTargetable));
       const btnText = isCompactLandscape
         ? isActiveSelected
           ? `✓ ${feedName.toUpperCase()}`
@@ -3246,10 +3068,6 @@ function renderDualMonitorsMarkup(
           ? `✓ ASKING ${feedName.toUpperCase()}`
           : `ASK ${feedName.toUpperCase()}`;
       const rawCompactStat = String(feed.statLine ?? '').trim();
-      // [Lead `17/18` + Exec Driver `15/20/21` + Gameplay `s5c3_04` + Mobile UI `c3_10`]:
-      // 1. Strip redundant `"FOLDED · "` / `"FOLD"` & `"ALL-IN · "` / `"ALL-IN"` whenever the inline badge already owns it!
-      // 2. On narrow Compact Landscape 4-Up/5-Up (`156px` wide), compact multi-segment stats (`$2,450 · CALL $50` -> `CALL $50`,
-      //    `$2,475 · ♥64` -> `$2,475`, `$2,500 · FACING BET` -> `$2,500`) so ZERO digits ever clip off the right border!
       const isNarrowTightTile = Boolean(
         (isCompactLandscape && feedCount >= 3) ||
           (state.orientation === 'portrait' && feedCount >= 4) ||
@@ -3258,9 +3076,6 @@ function renderDualMonitorsMarkup(
       let cleanedStat = rawCompactStat;
       if (feed.isFolded) {
         cleanedStat = cleanedStat.replace(/^fold(?:ed)?(?:\s*[·•\-:]\s*)?/i, '').trim();
-        // [Exec Driver `18b`/`20`/`21` + Graphics `17` + Gameplay `s5c4_11`]:
-        // On narrow 4/5-Up Landscape & RedZone right-column mini tiles (`156–164px` wide), omit trailing `$stack`
-        // beside `[FOLD]` so `GLIMMER [FOLD]`, `SHELLDON [FOLD]`, `CAMILLE [FOLD]`, `HECTOR [FOLD]` NEVER clip!
         if (isNarrowTightTile && (isCompactLandscape || isRedZoneMosaic)) {
           cleanedStat = '';
         }
@@ -3268,14 +3083,9 @@ function renderDualMonitorsMarkup(
       if (feed.isAllIn) {
         cleanedStat = cleanedStat.replace(/^all[- ]?in(?:\s*[·•\-:]\s*)?/i, '').trim();
       }
-      // [Stage 7 `BUG-BC-20` — `s7_02_holdem_6max_park_p448.png`]: On Portrait 4-Up/5-Up `138px`-wide single-row tiles,
-      // strip trailing `· ♥106` BPM suffix when a `$stack` or action is present so `GLIMMER $495` NEVER clips `'6'`!
       if (state.orientation === 'portrait' && feedCount >= 4 && cleanedStat) {
         cleanedStat = cleanedStat.replace(/\s*[·•]\s*♥\s*\d+(?:\s*BPM)?/gi, '').trim();
       }
-      // [Stage 7 `[S7-EXEC-03]` / `BUG-BC-25` — `S7_04_gofish_rocco_p390.png`]: Belt-and-suspenders compaction for
-      // Portrait Go Fish 2-Up/3-Up monitors (including live `448 -> 390` resize!) so `ROCCO`/`SHELLDON`/`GLIMMER`
-      // NEVER clip `"5 CARDS · 0 BOOKS"` against the right antique-brass frame!
       if (state.orientation === 'portrait' && dual.gameId === 'go_fish' && cleanedStat) {
         const gfStatMatch = cleanedStat.match(/^(\d+)\s*(?:CARDS?|c)\s*[·•]\s*(\d+)\s*(?:BOOKS?|B)\b/i);
         if (gfStatMatch) {
@@ -3309,19 +3119,15 @@ function renderDualMonitorsMarkup(
       const allInCls = feed.isAllIn ? ' is-all-in' : '';
       const dangerCls = feed.isDanger ? ' is-danger' : '';
       const isNarrowLandscapeActiveDot = Boolean(isCompactLandscape && feedCount >= 4 && isActiveSelected && !feed.isFolded && !feed.isAllIn);
-      // [Plate `14` + Plate `20` + Plate `21` + Exec Driver `09..12`]:
-      // All status & Pillar-2 temperament tags live strictly inside the bottom nameplate strip — NEVER over animal eyes!
+      const tempLabelTilted = isNarrowTightTile || feedCount >= 3 ? 'TILT' : (feed.temperamentLabel || 'TILTED');
+      const tempLabelIce = isNarrowTightTile || feedCount >= 3 ? 'LOCKED' : (feed.temperamentLabel || 'LOCKED IN');
       const tempBadgeHtml =
-        !isCompactLandscape && !feed.isFolded && feed.temperament === 'tilted'
-          ? `<span class="bc-temp-badge bc-temp-badge--tilted" data-testid="bc-monitor-temperament">${BC_FLAME_ICON_SVG}<span>${esc(feed.temperamentLabel || 'TILTED')}</span></span>`
-          : !isCompactLandscape && !feed.isFolded && feed.temperament === 'ice_cold'
-            ? `<span class="bc-temp-badge bc-temp-badge--ice" data-testid="bc-monitor-temperament">${BC_FROST_ICON_SVG}<span>${esc(feed.temperamentLabel || 'LOCKED IN')}</span></span>`
+        !isCompactLandscape && feedCount <= 3 && !feed.isFolded && feed.temperament === 'tilted'
+          ? `<span class="bc-temp-badge bc-temp-badge--tilted" data-testid="bc-monitor-temperament">${BC_FLAME_ICON_SVG}<span>${esc(tempLabelTilted)}</span></span>`
+          : !isCompactLandscape && feedCount <= 3 && !feed.isFolded && feed.temperament === 'ice_cold'
+            ? `<span class="bc-temp-badge bc-temp-badge--ice" data-testid="bc-monitor-temperament">${BC_FROST_ICON_SVG}<span>${esc(tempLabelIce)}</span></span>`
             : '';
       const foldBadgeLabel = isNarrowTightTile || feedCount >= 4 ? 'FOLD' : 'FOLDED';
-      // [Stage 7 `BUG-BC-01` — `01_poker_4p_main.png` `LIMMER` & `gm_05` `ECTOR`]:
-      // Move `LIVE` (`data-testid="bc-monitor-on-air"`) and status badges (`FOLDED`/`ALL-IN`/`1 CARD!`/showdown)
-      // OUT of `.bc-dual-monitor__name-line` to a crisp top-right corner tally inside `.bc-dual-monitor__window`
-      // so 8-char rival names (`GLIMMER`, `SHELLDON`, `HECTOR`) own 100% of nameplate width with ZERO left-edge clipping!
       const cornerStatusTagHtml = feed.isFolded
         ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--folded" data-testid="bc-monitor-folded-badge">${foldBadgeLabel}</span>`
         : feed.isAllIn
@@ -3396,10 +3202,6 @@ function renderDualMonitorsMarkup(
   const maxY = Math.max(...resolvedRects.map((r) => r.y + r.h));
   const bottomEdgePct = maxY * 100;
   const tripleBoundsStyle = `left:${(minX * 100).toFixed(3)}%;top:${(minY * 100).toFixed(3)}%;width:${((maxX - minX) * 100).toFixed(3)}%;height:${((maxY - minY) * 100).toFixed(3)}%;`;
-  // [Stage 7 `BUG-BC-02` + `[BUG-S7-R1REG-01]`]:
-  // GPU-native SVG `<mask>` starts strictly BELOW `#ui-root .parlor-top-cornice` (`bayTopPx = minY*vh - 6px`)
-  // so the top bar (`[🏠]`, `$25/$50 · POT`, `[📹 TV]`, `[⚙]`) shines at 100% full brightness while every
-  // side margin, inter-monitor crack, 2-row 5-Up gap, and bottom housing lip is sealed cleanly in obsidian!
   const bayVw = Math.max(
     320,
     Math.round(state.tableCam.viewportWidth || (state.orientation === 'landscape' ? 998 : 448)),
@@ -3423,8 +3225,6 @@ function renderDualMonitorsMarkup(
           ? Math.round((liveInsets.safeTopPx ?? 0) + 46)
           : 0;
   const defaultBayTopPx = Math.max(0, Math.round(minY * bayVh) - bayPadTop);
-  // [Stage 7 `BUG-BC-18` — Lead `02_poker_4p.png`]: Seal flush (`0px` seam!) right against `.parlor-top-cornice`'s
-  // bottom brass edge so zero Pullman curtain / Aquarium grout strip peeks between top bar and monitors!
   const bayTopPx =
     measuredCorniceBottom > 0 && measuredCorniceBottom <= Math.round(minY * bayVh)
       ? Math.max(0, measuredCorniceBottom - 1)
@@ -3441,6 +3241,13 @@ function renderDualMonitorsMarkup(
       return `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" rx="10" ry="10" fill="#000000" />`;
     })
     .join('');
+  const bayMinX = resolvedRects.reduce((acc, r) => Math.min(acc, r.x), 1);
+  const bayMaxX = resolvedRects.reduce((acc, r) => Math.max(acc, r.x + r.w), 0);
+  const bayRectX = isCompactLandscape ? Math.max(0, Math.round(bayMinX * bayVw) - 8) : 0;
+  const bayRectW = isCompactLandscape
+    ? Math.min(bayVw - bayRectX, Math.round((bayMaxX - bayMinX) * bayVw) + 16)
+    : bayVw;
+  const bayCornerRx = isCompactLandscape ? 10 : 0;
   const monitorBayBackdropSvgHtml = !isCornerLoupes
     ? `<svg class="bc-dual-monitors__bay-svg" data-testid="bc-monitor-bay-backdrop" data-bay-top-px="${bayTopPx}" viewBox="0 0 ${bayVw} ${bayVh}" preserveAspectRatio="none" aria-hidden="true">
         <defs>
@@ -3454,13 +3261,13 @@ function renderDualMonitorsMarkup(
             <stop offset="100%" stop-color="#05070d" stop-opacity="0" />
           </linearGradient>
           <mask id="bc-monitor-bay-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="${bayVw}" height="${bayVh}">
-            <rect x="0" y="${bayTopPx}" width="${bayVw}" height="${bayHeightPx}" fill="#ffffff" />
+            <rect x="${bayRectX}" y="${bayTopPx}" width="${bayRectW}" height="${bayHeightPx}" rx="${bayCornerRx}" ry="${bayCornerRx}" fill="#ffffff" />
             ${bayCutoutRectsHtml}
           </mask>
         </defs>
         <rect x="0" y="${bayTopPx}" width="${bayVw}" height="${bayHeightPx}" fill="url(#bc-monitor-bay-fill)" mask="url(#bc-monitor-bay-mask)" />
-        <rect x="0" y="${Math.max(0, bayBottomPx - 1.5).toFixed(1)}" width="${bayVw}" height="1.5" fill="rgba(226,190,114,0.46)" />
-        <rect x="0" y="${bayBottomPx}" width="${bayVw}" height="${bayShadowH}" fill="url(#bc-monitor-bay-shadow)" />
+        <rect x="${bayRectX}" y="${Math.max(0, bayBottomPx - 1.5).toFixed(1)}" width="${bayRectW}" height="1.5" fill="rgba(226,190,114,0.46)" />
+        <rect x="${bayRectX}" y="${bayBottomPx}" width="${bayRectW}" height="${bayShadowH}" fill="url(#bc-monitor-bay-shadow)" />
       </svg>`
     : '';
 
@@ -3481,11 +3288,12 @@ function renderDualMonitorsMarkup(
 
   return `
     <section
-      class="bc-dual-monitors${isTriple ? ' bc-dual-monitors--triple' : ''}${isStudioStrip ? ' bc-dual-monitors--studio-strip' : ''}${isReactionStrip ? ' bc-dual-monitors--reaction-strip' : ''}${isShowdownStrip ? ' bc-dual-monitors--showdown-reaction' : ''}${isCornerLoupes ? ' bc-dual-monitors--corner-loupes bc-rect-corner-cams' : ''}${isRedZoneMosaic ? ' bc-dual-monitors--redzone-mosaic bc-redzone-mosaic' : ''}"
+      class="bc-dual-monitors${isTriple ? ' bc-dual-monitors--triple' : ''}${isStudioStrip ? ' bc-dual-monitors--studio-strip' : ''}${isReactionStrip ? ' bc-dual-monitors--reaction-strip' : ''}${isShowdownStrip ? ' bc-dual-monitors--showdown-reaction' : ''}${isCornerLoupes ? ' bc-dual-monitors--corner-loupes bc-rect-corner-cams' : ''}${isRedZoneMosaic ? ' bc-dual-monitors--redzone-mosaic bc-redzone-mosaic' : ''}${isGoFishPondWait ? ' bc-dual-monitors--pond-wait' : ''}"
       data-testid="bc-dual-monitors"
       data-monitor-count="${feedCount}"
       data-game="${esc(dual.gameId)}"
       data-mode="${esc(dual.mode ?? 'interactive_target')}"
+      ${isGoFishPondWait ? 'data-pond-wait="true"' : ''}
       style="--bc-dual-window-bottom:${bottomEdgePct.toFixed(2)}%;"
       aria-label="${isStudioStrip ? 'Live Rival Studio Monitors' : 'Choose Rival Target'}"
     >
@@ -3536,12 +3344,6 @@ function renderDualMonitorsMarkup(
   `;
 }
 
-/**
- * Stage 4 Dedicated Large (`18–22px` Bold) Zero-Overlap Action Statement Banner (`renderActionStatementMarkup`):
- * Replaces chatty AI flavor banter across ALL 8 games with crisp, instant-read factual action/result callouts
- * (`GUS → CLEO: "Do you have any 7s?"` -> `CLEO: "Go Fish!"`) parked cleanly in its zero-overlap studio lane!
- */
-/** Renders standalone playing-card tokens (`Q♠`, `A♥`, `10♣`, `K♦`) as crisp inline miniature ivory card chips! */
 function renderInlineCardChipsHtml(text: string): string {
   const escaped = esc(text);
   return escaped.replace(/(^|[\s(·•-])(10|[2-9JQKA])([♠♥♦♣])(?=$|[\s),.!?:·•-])/g, (_m, lead, rank, suit) => {
@@ -3569,11 +3371,6 @@ function renderActionStatementMarkup(
     : '';
   const tone = stmt.tone ?? 'gold';
   const displayHeadline = responseText ? responseText : primaryText;
-  // [Stage 6 Law 3 — ONE Unmistakable 20–24px Hero Action Plaque w/ Crisp Inline Card Chips]:
-  // Omit redundant secondary context paragraphs ("no reading a book") and append any explicit
-  // `inlineCardLabels` (`['7♥', '7♠']`, `['Q♠']`) not already embedded in the headline text!
-  // [Stage 7 `BUG-BC-13` — Auditor `[BUG-S7-BC-02]` `r1_06`]: Never echo redundant Flop cards (`[3♦] [9♦] [J♣]`)
-  // inside routine Hold'em `CHECKS`/`FOLDS`/`CALLS`/`BETS`/`RAISES` action plaques right above the live board!
   const suppressRedundantPokerBoardChips =
     stmt.gameId === 'poker_holdem' &&
     /\b(checks?|folds?|calls?|bets?|raises?|all[- ]?in)\b/i.test(displayHeadline);
@@ -3640,7 +3437,6 @@ function renderTvLowerThirdMarkup(
   `;
 }
 
-/** Wave 4.5 ESPN/WSOP Live TV Lower-Third Stat Card (`tvBroadcastDirector.lowerThirdStatCard`, zero card/face overlap!). */
 function renderTvStatCardMarkup(
   statCard: BroadcastChromeState['tvStatCard'],
   suppressOverlay: boolean,
@@ -3653,7 +3449,6 @@ function renderTvStatCardMarkup(
   const tone = statCard.tone ?? 'gold';
   const eyebrow = String(statCard.eyebrow ?? 'LIVE STAT').trim().toUpperCase();
   const rawNetTag = channelCode ? String(channelCode).trim().toUpperCase() : 'LIVE';
-  // [C2 Live Eye-Audit `c2_01` & Exec Driver #4]: Normalize legacy `WSOC` -> `WSOP`, and NEVER leak `WSOP` onto non-Hold'em games!
   let netTag = rawNetTag === 'WSOC' ? 'WSOP' : rawNetTag;
   if (netTag === 'WSOP' && gameId && gameId !== 'poker_holdem') {
     const fallbackByGame: Partial<Record<BroadcastGameBugState['gameId'], string>> = {
@@ -3690,7 +3485,6 @@ function renderTvStatCardMarkup(
   `;
 }
 
-/** Wave 4.5 Bystander Silent Reaction Cutaway Tag (`GUS · SWEATING`, `CLEO · PLOTTING`). */
 function renderReactionCutawayMarkup(
   cutaway: BroadcastChromeState['reactionCutaway'],
   suppressOverlay: boolean,
@@ -3711,125 +3505,11 @@ function renderReactionCutawayMarkup(
   `;
 }
 
-/** Wave 4.5 Persistent Zero-Overlap Prime-Time Network Watermark Bug (`[data-testid="bc-channel-bug"]`)
- *  Immediately distinguishes WSOP / GRAND SLAM / SHOWTIME / NOIR in 0.5 seconds even on idle Turn-0 frames! */
-function resolveLiveTelevisedStyle(stateStyle: string | undefined): string {
-  if (typeof document !== 'undefined' && document.body) {
-    // [C3-BUG-05]: Honor ONLY explicit non-auto user Settings preference (`dataset.broadcastStylePref`).
-    // When preference is `'auto'` (or unset), trust `BroadcastDirector`'s per-game `stateStyle` instead of stale
-    // per-game `dataset.broadcastStyle` left behind by Blackjack (`late_night_cinema`)!
-    const explicitPref = (document.body.dataset.broadcastStylePref ?? '').trim();
-    if (
-      explicitPref === 'championship_wsop' ||
-      explicitPref === 'grand_slam_invitational' ||
-      explicitPref === 'studio_showtime' ||
-      explicitPref === 'late_night_cinema'
-    ) {
-      return explicitPref;
-    }
-    if (!stateStyle) {
-      const bodyFallback = (document.body.dataset.broadcastStyle ?? '').trim();
-      if (
-        bodyFallback === 'championship_wsop' ||
-        bodyFallback === 'grand_slam_invitational' ||
-        bodyFallback === 'studio_showtime' ||
-        bodyFallback === 'late_night_cinema'
-      ) {
-        return bodyFallback;
-      }
-    }
-  }
-  return stateStyle || 'championship_wsop';
+/** Stage 8 Unified Heirloom Broadcast Look — always normalized to `'championship_wsop'`. */
+function resolveLiveTelevisedStyle(_stateStyle: string | undefined): string {
+  return 'championship_wsop';
 }
 
-function renderChannelBugMarkup(
-  televisedStyle: string,
-  suppressOverlay: boolean,
-  standingsTicker?: BroadcastChromeState['standingsTicker'],
-  gameId?: BroadcastGameBugState['gameId'] | null,
-): string {
-  if (suppressOverlay) return '';
-  // [Exec Driver C2 #4 `07_war_4thcard`]: NEVER brand Classic War / Hearts / Gin / Blackjack as `WSOP MAIN EVENT`!
-  const wsopGameBrand: { name: string; sub: string } = (() => {
-    switch (gameId) {
-      case 'classic_war':
-        return { name: 'WAR ROOM', sub: 'CHAMPIONSHIP' };
-      case 'blackjack':
-        return { name: 'VIP 21', sub: 'HIGH LIMIT' };
-      case 'hearts':
-        return { name: 'HEARTS', sub: 'CHAMPIONSHIP' };
-      case 'go_fish':
-        return { name: 'GO FISH', sub: 'CHAMPIONSHIP' };
-      case 'old_maid':
-        return { name: 'OLD MAID', sub: 'SHOWDOWN' };
-      case 'crazy_eights':
-        return { name: 'CRAZY 8s', sub: 'CHAMPIONSHIP' };
-      case 'gin_rummy':
-        return { name: 'GIN RUMMY', sub: 'MASTERS' };
-      default:
-        return { name: 'WSOP', sub: 'MAIN EVENT' };
-    }
-  })();
-  const metaByStyle: Record<string, { icon: string; name: string; sub: string }> = {
-    championship_wsop: { icon: '■', name: wsopGameBrand.name, sub: wsopGameBrand.sub },
-    grand_slam_invitational: {
-      icon: '◆',
-      name: 'GRAND SLAM',
-      sub: gameId === 'hearts' ? 'HEARTS' : 'INVITATIONAL',
-    },
-    studio_showtime: { icon: '★', name: 'SHOWTIME', sub: 'PRIME LIVE' },
-    late_night_cinema: { icon: '■', name: 'REC', sub: 'NOIR 24P' },
-  };
-  const m = metaByStyle[televisedStyle] ?? metaByStyle.championship_wsop;
-  const rows = Array.isArray(standingsTicker) ? standingsTicker.filter((r) => r && r.name && r.stat).slice(0, 3) : [];
-  const hasStandings = rows.length > 0;
-  // [Stage 7 `BUG-BC-04` & `BUG-BC-06`]: Kill cluttered floating corner network stickers (`WSOP MAIN EVENT`,
-  // `SHOWTIME PRIME LIVE`, `GRAND SLAM HEARTS`) whenever there are NO live off-PiP standings rows!
-  if (!hasStandings) return '';
-  // [C6 Live Eye-Audit Catch `c6_05_style_grand_slam_p448.png`]: Keep `GRAND SLAM` compact (`GRAND SLAM · LIVE`)
-  // inside the `<= 210px` Portrait Standings Scorebug so `INVITATIONAL` NEVER overflows the emerald right border!
-  const resolvedSub =
-    hasStandings && televisedStyle === 'grand_slam_invitational' ? 'LIVE' : m.sub;
-  const standingsHtml = hasStandings
-    ? `
-      <div class="bc-standings-ticker" data-testid="bc-standings-ticker">
-        ${rows
-          .map(
-            (r) => `
-          <div class="bc-standings-ticker__row${r.isFolded ? ' is-folded' : ''}${r.isDanger ? ' is-danger' : ''}" data-seat-id="${esc(r.seatId)}">
-            <span class="bc-standings-ticker__name">${esc(r.name)}</span>
-            <span class="bc-standings-ticker__stat">${esc(r.stat)}</span>
-          </div>`,
-          )
-          .join('')}
-      </div>`
-    : '';
-  return `
-    <div
-      class="bc-channel-bug bc-channel-bug--${esc(televisedStyle)}${hasStandings ? ' has-standings' : ''}"
-      data-testid="bc-channel-bug"
-      data-televised-style="${esc(televisedStyle)}"
-      aria-hidden="true"
-    >
-      <div class="bc-channel-bug__header">
-        <span class="bc-channel-bug__mark">${m.icon}</span>
-        <span class="bc-channel-bug__name">${esc(m.name)}</span>
-        <span class="bc-channel-bug__sub">${esc(resolvedSub)}</span>
-      </div>
-      ${standingsHtml}
-    </div>
-  `;
-}
-
-/**
- * Stage 5 `#1 + #10` Silent Camera-Matched Broadcast Transitions (ZERO swoosh/whoosh audio!):
- * - `straight_cut`: Zero DOM flash (clean TV control-room cut).
- * - `graphic_bar_wipe`: Sleek top/bottom network accent ribbon sweep.
- * - `split_slide_in`: Twin crisp lateral matte shutters framing split-screen entry.
- * - `shutter_blink`: Subtle 175ms cinema camera aperture blink.
- * - `tag_slide_out`: Restrained corner broadcast bar glide.
- * - `light_slash`: Rare P0 climax diagonal highlight (cooldown-throttled `>= 12s` in `BroadcastDirector`).
- */
 function renderBroadcastWipeMarkup(
   seq: number | undefined,
   tone: string | undefined,
@@ -3850,7 +3530,6 @@ function renderBroadcastWipeMarkup(
   return `<div class="bc-broadcast-wipe bc-broadcast-wipe--${esc(tone ?? 'gold')} bc-broadcast-wipe--style-${esc(styleSlug)} bc-broadcast-wipe--kind-${esc(kind)}" data-testid="bc-broadcast-wipe" data-wipe-seq="${seq}" data-televised-style="${esc(styleSlug)}" data-transition-kind="${esc(kind)}" aria-hidden="true">${innerHtml}</div>`;
 }
 
-/** Wave 4.5 Hand-1 Skippable Televised Matchup Tale-of-the-Tape Bumper (`1,550ms`, 1-frame tap dismiss!). */
 function renderMatchupBumperMarkup(
   bumper: BroadcastChromeState['matchupBumper'],
   suppressOverlay: boolean,
@@ -3877,7 +3556,6 @@ function renderMatchupBumperMarkup(
   `;
 }
 
-/** Wave 4.5 Live `INSTANT REPLAY` / `KEY PLAY` / `MATCH POINT` Drama Stamp. */
 function renderKeyPlayBadgeMarkup(
   badge: BroadcastChromeState['keyPlayBadge'],
   suppressOverlay: boolean,
@@ -3899,13 +3577,7 @@ function renderKeyPlayBadgeMarkup(
   `;
 }
 
-/**
- * Pure, deterministic zero-box HTML markup renderer for all Broadcast Chrome elements.
- */
 export function renderBroadcastChromeMarkup(state: BroadcastChromeState): string {
-  // Suppress ALL chyrons during X-Ray inspection so 100% of North's 3D melds stay clear,
-  // and suppress Poker/Blackjack duplicate chyrons during `.bc-showdown` (`[BUG-PLAY-SD-01]` — never print the
-  // winning hand summary twice above the Showdown dock!), while letting Gin `KNOCK! / LAYOFFS / UNDERCUT!` P0 display!
   const allowShowdownCeremonyChyron = Boolean(
     state.showdown?.active &&
       !state.showdown.xrayOpen &&
@@ -3928,9 +3600,6 @@ export function renderBroadcastChromeMarkup(state: BroadcastChromeState): string
       state.cameraViewMode !== 'classic_seated' &&
       state.cameraViewMode !== 'head_turn_pov',
   );
-  // [Gameplay P0 2-Tier Chat + Live Comedy Fix] Keep ALL rival banter & 2-Tier Chat comebacks live left of
-  // non-waveform PiP! When the speaking rival IS the animal currently inside the live PiP window, hide ONLY
-  // `.bc-banter__coin` so they speak directly into the plaque with ZERO duplicate portrait face!
   const pipSameSpeakerMarkup = Boolean(
     pipActiveMarkup &&
       state.banter &&
@@ -3938,7 +3607,6 @@ export function renderBroadcastChromeMarkup(state: BroadcastChromeState): string
       state.pipFeed &&
       (state.banter.seatId === state.pipFeed.seatId || state.banter.mascotId === state.pipFeed.mascotId),
   );
-  // Enforce strict Landscape mutual exclusion defensively even on direct render() calls
   const { chyron, banter } = resolveLandscapeSlotExclusion(
     state.orientation,
     allowedChyron,
@@ -3976,19 +3644,6 @@ export function renderBroadcastChromeMarkup(state: BroadcastChromeState): string
   const statCardSuppressedMarkup = Boolean(
     suppressLowerThirdForStage4 || Boolean(state.tvLowerThird?.active) || kpVisibleMarkup || mbVisibleMarkup,
   );
-  const statCardVisibleMarkup = Boolean(
-    !statCardSuppressedMarkup && state.tvStatCard?.active && state.tvStatCard.headline?.trim(),
-  );
-  const channelBugSuppressedMarkup = Boolean(
-    suppressOverlay ||
-      isNonTvViewModeMarkup ||
-      state.splitScreen?.active ||
-      state.dualMonitors?.active ||
-      actionStmtVisible ||
-      statCardVisibleMarkup ||
-      mbVisibleMarkup ||
-      kpVisibleMarkup,
-  );
 
   return `
     ${renderHeatAuraMarkup(state.decisionHeat, suppressOverlay)}
@@ -4011,7 +3666,6 @@ export function renderBroadcastChromeMarkup(state: BroadcastChromeState): string
     ${renderReactionCutawayMarkup(state.reactionCutaway, suppressLowerThirdForStage4 || Boolean(state.dualMonitors?.active))}
     ${renderMatchupBumperMarkup(state.matchupBumper, suppressLowerThirdForStage4)}
     ${renderKeyPlayBadgeMarkup(state.keyPlayBadge, suppressOverlay || isNonTvViewModeMarkup || actionStmtVisible || Boolean(state.splitScreen?.active))}
-    ${renderChannelBugMarkup(resolveLiveTelevisedStyle(state.televisedStyle), channelBugSuppressedMarkup, state.standingsTicker, state.gameBug?.gameId ?? state.dualMonitors?.gameId ?? null)}
     ${renderBroadcastWipeMarkup(state.broadcastWipeSeq, state.broadcastWipeTone, resolveLiveTelevisedStyle(state.televisedStyle), state.broadcastTransitionKind)}
     ${renderTableCamButtonMarkup(state)}
     ${renderShowdownMarkup(state.showdown, state.oddsMode)}
@@ -4060,11 +3714,6 @@ function showdownStructureKey(
   return `${oddsMode}|${showdown.gameId ?? ''}|${showdown.resultStageBeat ?? 'result_strip'}|${showdown.payoutLabel ?? ''}|${showdown.bountyLabel ?? ''}|${showdown.tapeBreakdownLine ?? ''}|${showdown.hotStreakMultiplier ?? 1}|${showdown.lastHandCareerDelta ?? ''}|${showdown.careerBankrollAfter ?? ''}|${showdown.careerTierLabel ?? ''}|${showdown.matchHighlight ?? ''}|${showdown.suppressRedundantCardPills ? 1 : 0}|${showdown.fourColorSuits ? 1 : 0}|${showdown.winnerLabel}|${showdown.scoreSummary}|${showdown.canDealNextHand ? 1 : 0}|${showdown.isMatchOver ? 1 : 0}|${showdown.showMatchActions ? 1 : 0}|${showdown.xrayOpen ? 1 : 0}|${tp}|${confs}|${dossierKey}|${steps}|${standingsKey}|${trophiesKey}|${handsKey}|${ginKey}|${pokerKey}|${bjKey}`;
 }
 
-/**
- * Self-contained Mobile-First Broadcast Chrome controller ready to mount into `uiRoot`.
- * Uses persistent keyed DOM slots so live renders NEVER destroy active pointer capture,
- * drop keyboard focus, or re-trigger CSS enter animations on unchanged elements!
- */
 export class BroadcastChrome {
   private host: HTMLElement | null = null;
   private rootEl: HTMLDivElement | null = null;
@@ -4088,7 +3737,6 @@ export class BroadcastChrome {
   private reactionCutawaySlot: HTMLDivElement | null = null;
   private matchupBumperSlot: HTMLDivElement | null = null;
   private keyPlayBadgeSlot: HTMLDivElement | null = null;
-  private channelBugSlot: HTMLDivElement | null = null;
   private broadcastWipeSlot: HTMLDivElement | null = null;
   private tableCamBtn: HTMLButtonElement | null = null;
   private tableCamLockDot: HTMLSpanElement | null = null;
@@ -4117,7 +3765,6 @@ export class BroadcastChrome {
   private lastReactionCutawayKey = '';
   private lastMatchupBumperKey = '';
   private lastKeyPlayBadgeKey = '';
-  private lastChannelBugKey = '';
   private lastBroadcastWipeSeq = 0;
   private lastShowdownKey = '';
   private manualSkippedShowdownSig = '';
@@ -4184,11 +3831,9 @@ export class BroadcastChrome {
     this.reactionCutawaySlot = makeSlot('reactionCutaway');
     this.matchupBumperSlot = makeSlot('matchupBumper');
     this.keyPlayBadgeSlot = makeSlot('keyPlayBadge');
-    this.channelBugSlot = makeSlot('channelBug');
     this.broadcastWipeSlot = makeSlot('broadcastWipe');
     this.showdownSlot = makeSlot('showdown');
 
-    // Persistent Table-Cam button (updated in place so pointer capture & focus never break!)
     const btnWrapper = document.createElement('div');
     btnWrapper.innerHTML = renderTableCamButtonMarkup({
       orientation: 'portrait',
@@ -4232,7 +3877,6 @@ export class BroadcastChrome {
     el.appendChild(this.reactionCutawaySlot);
     el.appendChild(this.matchupBumperSlot);
     el.appendChild(this.keyPlayBadgeSlot);
-    el.appendChild(this.channelBugSlot);
     el.appendChild(this.broadcastWipeSlot);
     el.appendChild(camBtn);
     el.appendChild(this.showdownSlot);
@@ -4244,35 +3888,11 @@ export class BroadcastChrome {
     if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined' && document.body) {
       this.bodyClassObserver = new MutationObserver(() => {
         this.syncModalScissorSuppression();
-        // Live Settings TV Style Switcher reactivity (`BUG-S4-Q6-02`): immediately update `data-televised-style` &
-        // persistent Channel Bug in 1 frame the millisecond Mobile UI updates `body.dataset.broadcastStyle`!
-        if (this.rootEl && this.lastState) {
-          const liveStyle = resolveLiveTelevisedStyle(this.lastState.televisedStyle);
-          if (this.rootEl.dataset.televisedStyle !== liveStyle) {
-            this.rootEl.dataset.televisedStyle = liveStyle;
-            const sup = Boolean(
-              this.lastState.showdown?.active ||
-                this.lastState.tableCam.active ||
-                this.lastState.splitScreen?.active ||
-                this.lastState.dualMonitors?.active ||
-                this.lastState.cameraViewMode === 'classic_seated' ||
-                this.lastState.cameraViewMode === 'head_turn_pov',
-            );
-            const bugGameId = this.lastState.gameBug?.gameId ?? this.lastState.dualMonitors?.gameId ?? null;
-            const nextBugKey = sup ? 'off' : `on:${liveStyle}:${bugGameId ?? ''}`;
-            if (this.channelBugSlot && nextBugKey !== this.lastChannelBugKey) {
-              this.lastChannelBugKey = nextBugKey;
-              this.channelBugSlot.innerHTML = renderChannelBugMarkup(liveStyle, sup, this.lastState.standingsTicker, bugGameId);
-            }
-          }
-        }
       });
       this.bodyClassObserver.observe(document.body, {
         attributes: true,
-        attributeFilter: ['class', 'data-folio-open', 'data-broadcast-style'],
+        attributeFilter: ['class', 'data-folio-open'],
       });
-      // [Lead C2 P0 `06_ingame_music_switcher_448.png`]: Also observe `#ui-root` & `#modal-root` so opening ANY
-      // Music Switcher `.parlor-popover` or `#modal-root.is-open` zeroes WebGL2 scissor cutouts in 1 frame!
       const uiRootEl = document.getElementById('ui-root');
       const modalRootEl = document.getElementById('modal-root');
       if (uiRootEl || modalRootEl) {
@@ -4369,7 +3989,6 @@ export class BroadcastChrome {
       document.body.dataset.televisedStyle = televisedStyle;
     }
 
-    // Shared `🔥 TABLE HEAT` Body Hook (1:1 synced with Mobile UI `app.css` rails/pot/rank glow!)
     const heatTier = state.tableHeatTier ?? state.momentum?.tableHeatTier ?? 0;
     this.rootEl.dataset.tableHeat = String(heatTier);
     this.rootEl.classList.toggle('is-table-heat', heatTier >= 2);
@@ -4385,10 +4004,8 @@ export class BroadcastChrome {
       }
     }
 
-    // 1. Update persistent Table-Cam button in place (zero DOM replacement!)
     this.syncTableCamButton(state);
 
-    // 1a. Heat-Coupled Living Decision-Beat Peripheral Aura (zero-box tension rim glow on Tier 2+ / Old Maid hover tells)
     const dh = state.decisionHeat;
     const dhSuppressed = Boolean(state.showdown?.active || state.tableCam.active);
     const dhKey =
@@ -4400,7 +4017,6 @@ export class BroadcastChrome {
       this.heatAuraSlot.innerHTML = renderHeatAuraMarkup(dh, dhSuppressed);
     }
 
-    // 1a-2. Sergio Leone Stare-Down Chiaroscuro Room-Dim Vignette (ZERO cheat text!)
     const sdVigKey =
       state.stareDown?.active && !dhSuppressed ? `on:${state.stareDown.targetSeatId}` : 'off';
     if (this.stareDownSlot && sdVigKey !== this.lastStareDownKey) {
@@ -4408,7 +4024,6 @@ export class BroadcastChrome {
       this.stareDownSlot.innerHTML = renderStareDownVignetteMarkup(state.stareDown, dhSuppressed);
     }
 
-    // 1b. Diegetic Broken Hearts crimson edge pulse & Per-Game Broadcast Optical Lens Pulse
     const hpKey =
       state.heartsBrokenPulseActive && !state.showdown?.active
         ? `on:${state.heartsBrokenPulseSeq ?? 1}`
@@ -4427,11 +4042,9 @@ export class BroadcastChrome {
       this.opticalPulseSlot.innerHTML = renderOpticalPulseMarkup(op, Boolean(state.showdown?.active));
     }
 
-    // 1c. True 3D Split-Screen brushed-brass hairline seam (46% Portrait horizontal / 50% Landscape & Desktop vertical)
     const liveBodyPresetNow =
       typeof document !== 'undefined' ? (document.body?.dataset.cameraPreset ?? '').trim() : '';
-    const bodyBlocksSplit =
-      liveBodyPresetNow === 'head_turn_pov' || liveBodyPresetNow === 'classic_seated';
+    const bodyBlocksSplit = state.cameraViewMode === 'classic_seated';
     const splitActive =
       Boolean(state.splitScreen?.active) &&
       !bodyBlocksSplit &&
@@ -4468,9 +4081,6 @@ export class BroadcastChrome {
       this.splitSeamSlot.innerHTML = renderSplitScreenSeamMarkup(state);
     }
 
-    // 1c-2. Stage 3.1 Safe-Area-Locked Bold `2.6×` PiP Reaction Cam & Dual Monitors (`#1` & `#5` WORST)
-    // [Gameplay + Lead C5 P0 `c5_04_conservatory_hearts_p448.png`]: Suppress Corner PiP while Hand-1 Matchup Bumper
-    // owns the upper-center/right sky lane so the Bumper NEVER covers `BEAU ♥93`'s face!
     const matchupBumperLiveEarly = Boolean(
       !state.showdown?.active &&
         !state.tableCam.active &&
@@ -4486,8 +4096,6 @@ export class BroadcastChrome {
       state.tableCam.viewportHeight,
       liveSafeInsets,
     );
-    // [Auditor P0 `BUG-S4-C7-01` `d03g_poker_showdown_or_runout.png`]: Belt-and-suspenders DOM hard-lock!
-    // NEVER draw an empty hollow `.bc-pip-cam` box when `pipFeed.seatId` equals the active straight-on main camera focus!
     const pipSeatNormDom = String(state.pipFeed?.seatId ?? '').trim().toLowerCase();
     const pipMainSeatNormDom = String(state.pipFeed?.mainSeatId ?? '').trim().toLowerCase();
     const camFocusSeatNormDom = String(state.mainCameraFocusSeatId ?? '').trim().toLowerCase();
@@ -4511,7 +4119,6 @@ export class BroadcastChrome {
         !matchupBumperLiveEarly,
     );
     const rawPipRect = pipActive ? (state.pipFeed!.rectNorm ?? multiRectsFallback.pipWindowRectNorm) : null;
-    // Enforce live safe-area floor so a stale `0px`-inset `rectNorm` NEVER puts Hector's head behind `[📹 TV | ⚙]`!
     const pipRect = rawPipRect
       ? {
           ...rawPipRect,
@@ -4656,9 +4263,22 @@ export class BroadcastChrome {
         delete document.body.dataset.stickyStageActive;
       }
     }
+    const livePrimaryCtaTxt =
+      dualActive && state.dualMonitors?.gameId === 'go_fish' && typeof document !== 'undefined'
+        ? (
+            document.querySelector<HTMLElement>(
+              '.parlor-table-chrome .primary-cta-btn, .parlor-table-chrome button.primary-action, [data-testid="primary-action-btn"]',
+            )?.textContent ?? ''
+          )
+            .replace(/\s+/g, ' ')
+            .trim()
+        : '';
+    const livePondWaitKey = Boolean(
+      state.dualMonitors?.awaitingPondTap || /^draw\s+(?:from\s+)?pond\b|^go\s+fish\b/i.test(livePrimaryCtaTxt),
+    );
     const dualKey =
       dualActive && state.dualMonitors
-        ? `on:${state.orientation}|${state.tableCam.viewportWidth}x${state.tableCam.viewportHeight}|${dualFeedList.length}|${actionStmtActive ? 1 : 0}|${state.dualMonitors.gameId}|${state.dualMonitors.mode ?? 'interactive_target'}|${state.dualMonitors.promptTitle}|${state.dualMonitors.promptSubtitle ?? ''}|${state.dualMonitors.tickerText ?? ''}|${dualFeedList
+        ? `on:${state.orientation}|${state.tableCam.viewportWidth}x${state.tableCam.viewportHeight}|${dualFeedList.length}|${actionStmtActive ? 1 : 0}|${livePondWaitKey ? 1 : 0}|${state.dualMonitors.gameId}|${state.dualMonitors.mode ?? 'interactive_target'}|${state.dualMonitors.promptTitle}|${state.dualMonitors.promptSubtitle ?? ''}|${state.dualMonitors.tickerText ?? ''}|${dualFeedList
             .map((f, idx) => {
               const r = dualRectEntries[idx]?.rectNorm;
               return `${f.seatId}:${f.mascotId}:${f.statLine}:${f.subtitle ?? ''}:${f.temperament ?? ''}:${f.memoryClue ?? ''}:${f.isTargetable ? 1 : 0}:${f.isSelected ? 1 : 0}:${f.isFolded ? 1 : 0}:${f.isAllIn ? 1 : 0}:${f.isDanger ? 1 : 0}:${r ? `${r.x},${r.y},${r.w},${r.h}` : ''}`;
@@ -4680,7 +4300,6 @@ export class BroadcastChrome {
       }
     }
 
-    // 1c-2b. Stage 4 Dedicated Large (`18–22px`) Zero-Overlap Action Statement Banner Slot
     const stmt = state.actionStatement;
     const stmtKey =
       actionStmtActive && stmt
@@ -4691,7 +4310,6 @@ export class BroadcastChrome {
       this.actionStatementSlot.innerHTML = renderActionStatementMarkup(stmt, actionStmtSuppressed);
     }
 
-    // 1c-3. Stage 3.1 Persistent Lower-Third Broadcast Action Stamp (yields cleanly to Stage 4 Action Statement!)
     const suppressStamp = Boolean(state.showdown?.active || state.tableCam.active || actionStmtActive);
     const stampKey =
       !suppressStamp && state.actionStamp?.active
@@ -4702,9 +4320,6 @@ export class BroadcastChrome {
       this.actionStampSlot.innerHTML = renderActionStampMarkup(state.actionStamp, suppressStamp);
     }
 
-    // Emit single-source `[0..1]` scissor rects cleanly whenever PiP / Dual Monitors change or clear!
-    // [Mobile UI Live Catch]: Suppress WebGL2 scissored PiP / Dual Monitors whenever a Settings/Rulebook
-    // modal (`body.has-modal-open`) is open so zero unframed character portraits float behind modals!
     this.lastEmittedPipRect = pipRect ? { ...pipRect } : null;
     this.lastEmittedDualRects = dualRectEntries.map((e) => ({
       seatId: e.seatId,
@@ -4712,7 +4327,6 @@ export class BroadcastChrome {
     }));
     this.syncModalScissorSuppression();
 
-    // 1d. Honest Live ESPN / Triton All-In Equity Strip (`.bc-equity-strip`, flush on 46% brass seam!)
     const eq = state.allInEquity;
     const eqKey =
       eqVisible && eq
@@ -4723,7 +4337,6 @@ export class BroadcastChrome {
       this.allInEquitySlot.innerHTML = renderAllInEquityMarkup(state);
     }
 
-    // 1e. Tactile Felt Prompt Cue (`"↑ SWIPE TO SWEAT THE RIVER"` / `"TAP TO PEEL DOUBLE!"`)
     const cueKind = state.tableCue?.kind ?? (state.splitScreen?.sweatCueText ? 'river_sweat' : '');
     const cueLabel = state.tableCue?.label ?? state.splitScreen?.sweatCueText ?? '';
     const cueKey = !dhSuppressed && cueKind && cueLabel ? `${cueKind}|${cueLabel}` : 'off';
@@ -4736,7 +4349,6 @@ export class BroadcastChrome {
       );
     }
 
-    // 2. Viewfinder slot (updates only when active/mode/tally changes)
     const vfKey = state.tableCam.active
       ? `${state.tableCam.mode}|${state.tableCam.tallyLabel}`
       : 'off';
@@ -4745,9 +4357,6 @@ export class BroadcastChrome {
       this.viewfinderSlot.innerHTML = renderViewfinderMarkup(state);
     }
 
-    // Resolve oddsMode & strict Landscape mutual exclusion FIRST so Show Bug cleanly yields to active Chyron!
-    // Suppress ALL chyrons during X-Ray inspection AND suppress duplicate Poker/Blackjack chyrons during
-    // `.bc-showdown` (`[BUG-PLAY-SD-01]` & `[BUG-MARATHON-02]`), while keeping Gin `KNOCK! / LAYOFFS / UNDERCUT!` P0!
     const allowShowdownCeremonyChyron = Boolean(
       state.showdown?.active &&
         !state.showdown.xrayOpen &&
@@ -4761,8 +4370,6 @@ export class BroadcastChrome {
       isChyronAllowedForOddsMode(state.chyron, state.oddsMode)
         ? state.chyron
         : null;
-    // [Gameplay P0 2-Tier Chat + Live Comedy Fix] Keep ALL rival banter & 2-Tier Chat comebacks 100% visible
-    // left of non-waveform PiP; suppress ONLY `.bc-banter__coin` when speaking rival matches `pipFeed` (zero dup face!).
     const { chyron: rawChyron, banter: rawSlotBanter } = resolveLandscapeSlotExclusion(
       state.orientation,
       allowedChyron,
@@ -4779,9 +4386,6 @@ export class BroadcastChrome {
     this.rootEl.dataset.hasChyron = hasVisibleChyron ? 'true' : 'false';
     this.rootEl.dataset.escalationTier = String(state.momentum?.escalationTier ?? 0);
 
-    // 2b. Per-Game Broadcast Show Bug & Focus Vignette slot (yields top slot cleanly when Chyron is active;
-    //     keeps Hearts ♥ SAFE · Q♠ LIVE & Crazy Eights suit visible during locked Overhead Table-Cam,
-    //     and synthesizes a crisp `FINAL · ...` cornice fallback on Showdown/Match-Over `[BUG-RM2-02A]`!)
     const bug: BroadcastGameBugState | null = resolveEffectiveGameBug(state);
     const bugVisibleNow = Boolean(
       bug && (!state.tableCam.active || shouldKeepBugVisibleInTableCam(bug)),
@@ -4812,7 +4416,6 @@ export class BroadcastChrome {
       this.positionNonCollidingGameBug(state);
     }
 
-    // 3. Chyron slot
     const chyronKey = chyron
       ? `${chyron.badge}|${chyron.detail}|${chyron.tone}|${chyron.priority}|${chyron.startedAtMs}|${chyron.gameId ?? ''}|${chyron.escalationTier ?? 0}|${chyron.streakLabel ?? ''}|${chyron.suitAccent ?? ''}|${chyron.strikeStep ?? 0}|${chyron.streetStep ?? 0}`
       : 'off';
@@ -4821,7 +4424,6 @@ export class BroadcastChrome {
       this.chyronSlot.innerHTML = renderChyronMarkup(chyron, state.oddsMode, state.gameBug?.gameId);
     }
 
-    // 4. Banter rail slot
     const northStatNow =
       banter &&
       (state.orientation === 'portrait' || state.orientation === 'landscape') &&
@@ -4858,7 +4460,6 @@ export class BroadcastChrome {
       this.positionNonCollidingBanter(state);
     }
 
-    // 5. Showdown + X-Ray slot (in-place riffle scrubber sync preserves drag capture & keyboard focus!)
     const activeShowdownSig = state.showdown?.active
       ? `${state.showdown.gameId ?? ''}|${state.showdown.winnerLabel}|${state.showdown.scoreSummary}`
       : '';
@@ -4880,8 +4481,6 @@ export class BroadcastChrome {
       }
     }
 
-    // 5.5. Sculpted Carved-Walnut & Brass ESPN/WSOP 8-Camera TV Lower-Third slot (yields cleanly to Action Statement
-    // AND Classic Seated / Head-Turn POV pure-tabletop modes — Exec Driver C5 P0 `13_conservatory_wide_war_d1280`!)
     const isNonTvViewMode =
       state.cameraViewMode === 'classic_seated' || state.cameraViewMode === 'head_turn_pov';
     const lt = state.tvLowerThird;
@@ -4904,9 +4503,6 @@ export class BroadcastChrome {
       this.tvLowerThirdSlot.innerHTML = renderTvLowerThirdMarkup(lt, ltSuppressed);
     }
 
-    // 5.6. Wave 4.5 ESPN/WSOP Lower-Third Stat Card + Bystander Cutaway + 200ms Broadcast Transition Wipe
-    // [Mobile UI C4.8 P0 `07_bj` & Exec Driver C5 P0 `05_velvet_bj` / `13_conservatory_wide_war`]:
-    // Yield `tvStatCard` whenever `keyPlayBadge` (`INSTANT REPLAY`), `matchupBumper`, or `classic_seated`/`head_turn_pov` is live!
     const kpActiveNow = Boolean(
       !state.showdown?.active &&
         !state.tableCam.active &&
@@ -4974,34 +4570,6 @@ export class BroadcastChrome {
       this.keyPlayBadgeSlot.innerHTML = renderKeyPlayBadgeMarkup(kp, kpSuppressed);
     }
 
-    // [Exec Driver C5 P0 `03_6max_park_classic`, `03_poker_postcall_flop`, `11_gin_live_draw`]:
-    // Hide TV Network Channel Bug in `classic_seated`/`head_turn_pov` AND whenever Action Statement,
-    // Stat Card, Bumper, Key Play, or Go Fish Monitor Prompt is live (`0px` collisions guaranteed in DOM + CSS!).
-    const cbSuppressed = Boolean(
-      state.showdown?.active ||
-        state.tableCam.active ||
-        splitActive ||
-        dualActive ||
-        isNonTvViewMode ||
-        actionStmtActive ||
-        scActiveNow ||
-        mbActiveNow ||
-        kpActiveNow,
-    );
-    const standingsSig =
-      !cbSuppressed && Array.isArray(state.standingsTicker) && state.standingsTicker.length > 0
-        ? state.standingsTicker.map((r) => `${r.seatId}:${r.stat}:${r.isFolded ? 'f' : ''}:${r.isDanger ? 'd' : ''}`).join('|')
-        : '';
-    const bugGameIdNow = state.gameBug?.gameId ?? state.dualMonitors?.gameId ?? null;
-    const cbKey = cbSuppressed ? 'off' : `on:${televisedStyle}:${bugGameIdNow ?? ''}:${standingsSig}`;
-    if (this.channelBugSlot && cbKey !== this.lastChannelBugKey) {
-      this.lastChannelBugKey = cbKey;
-      this.channelBugSlot.innerHTML = renderChannelBugMarkup(televisedStyle, cbSuppressed, state.standingsTicker, bugGameIdNow);
-    }
-
-    // 6. `[BUG-S3-M8-04]` Dynamic Portrait `.turn-whisper-pill` PiP-Clearance Guard:
-    // ONLY shifts `.turn-whisper-pill` into the open left corridor when its actual live rect overlaps
-    // `[data-testid="bc-pip-cam"]` (+ caption), keeping felt-anchored prompts (`y = 580..680px`) dead-centered!
     this.syncWhisperPipClearance(state, pipActive);
   }
 
@@ -5020,7 +4588,6 @@ export class BroadcastChrome {
     }
     const pr = pipEl.getBoundingClientRect();
     const wr = whisperEl.getBoundingClientRect();
-    // Include ~36px below `.bc-pip-cam` for the walnut name/meta caption plate!
     const pipBottomWithCaption = pr.bottom + 36;
     const verticalOverlap =
       pr.width > 1 &&
@@ -5032,11 +4599,6 @@ export class BroadcastChrome {
     whisperEl.classList.toggle('bc-whisper-yields-pip', verticalOverlap);
   }
 
-  /**
-   * `[BUG-059]` Live DOM Corridor Placement for Desktop (`1280×800`) & Compact Landscape (`844×390`):
-   * Dynamically nudges `.bc-banter` into the first `0px`-overlap corridor clear of `[💬]`, `[🏠]`,
-   * `[You ledger]`, `[🎥 TV ⚙]`, `.bc-game-bug`, and EVERY visible `.seat-medallion-anchor`!
-   */
   private positionNonCollidingBanter(state: BroadcastChromeState): void {
     if (!this.banterSlot || typeof window === 'undefined' || typeof document === 'undefined') return;
     const banterEl = this.banterSlot.querySelector<HTMLElement>('[data-testid="bc-banter-rail"]');
@@ -5137,11 +4699,6 @@ export class BroadcastChrome {
     banterEl.dataset.corridorSlot = placement.slotId;
   }
 
-  /**
-   * `[BUG-Q12-BUG-CLASSIC]` Dynamically centers Portrait `.bc-game-bug` inside the real live
-   * `[🏠] ... [🎥 Classic/TV][⚙]` gap so switching to wider `[🎥 Classic]` (`~98px`) NEVER overlaps
-   * `♠ OLD MAID · 15 PAIRS` or `$25/$50 · POT $125 · PRE` on `360–448px` Portrait!
-   */
   private positionNonCollidingGameBug(state: BroadcastChromeState): void {
     if (!this.gameBugSlot || typeof window === 'undefined' || typeof document === 'undefined') return;
     const bugEl = this.gameBugSlot.querySelector<HTMLElement>('[data-testid="bc-game-bug"]');
@@ -5192,9 +4749,6 @@ export class BroadcastChrome {
     });
     if (!corridor) return;
 
-    // On modern flagship Portrait phones (`vw >= 400px`), Mobile UI's carved-walnut top cornice has its
-    // obsidian center bay dead-centered at `vw / 2`. Prefer exact `vw / 2` symmetry whenever both sides
-    // still clear `[🏠]` and `[🎥 TV ⚙]` cleanly (>= 176px centered span), eliminating the -32px Hearts/Crazy8s shift!
     const symmetricHalfSpan = Math.min(vw / 2 - homeRight - 8, rightClusterLeft - vw / 2 - 8);
     const symmetricMaxW = Math.floor(symmetricHalfSpan * 2);
     const useSymmetricCenter = vw >= 400 && symmetricMaxW >= 176;
@@ -5212,8 +4766,6 @@ export class BroadcastChrome {
   }
 
   private syncModalScissorSuppression(): void {
-    // [Lead C2 P0 `06_ingame_music_switcher_448.png`]: Suppress WebGL2 scissored PiP & Studio Monitor feeds
-    // whenever ANY modal, folio, or `.parlor-popover` (Music Switcher, Quick Audio, Settings) is open!
     const modalOpen =
       typeof document !== 'undefined' &&
       Boolean(
@@ -5409,7 +4961,6 @@ export class BroadcastChrome {
     const winPct = this.showdownSlot.querySelector<HTMLElement>('[data-role="riffle-winpct"]');
     if (winPct) winPct.textContent = `${Math.round(curStep.winPct)}% Win`;
 
-    // Sync live Sportscenter SVG sparkline chamfered playhead smoothly on every scrub tick!
     const sparkHead = this.showdownSlot.querySelector<SVGElement>('[data-role="spark-playhead"]');
     if (sparkHead && total >= 2) {
       const clampedWin = Math.max(4, Math.min(96, Math.round(curStep.winPct)));
@@ -5425,7 +4976,6 @@ export class BroadcastChrome {
     const nextBtn = this.showdownSlot.querySelector<HTMLButtonElement>('[data-testid="bc-riffle-next"]');
     if (nextBtn) nextBtn.disabled = curIdx >= total - 1;
 
-    // Live Classic War X-Ray Deck-Count Chip Sync: update deck-count strip + desktop standings live on every scrub step!
     if (showdown.gameId === 'classic_war') {
       const warCounts = extractWarSnapshotDeckCounts(curStep.tableSnapshot);
       const warCountsEl = this.showdownSlot.querySelector<HTMLElement>(
@@ -5465,7 +5015,6 @@ export class BroadcastChrome {
       }
     }
 
-    // Live X-Ray Rewind: swap revealed hands in-place when scrubbing turns without disturbing slider capture/focus!
     const handsEl = this.showdownSlot.querySelector<HTMLElement>('[data-testid="bc-xray-hands"]');
     if (handsEl) {
       const stepHasHands = Boolean(curStep.revealedHands && curStep.revealedHands.length > 0);
@@ -5527,15 +5076,12 @@ export class BroadcastChrome {
   }
 
   private readonly handlePointerDown = (ev: PointerEvent): void => {
-    // Ignore secondary mouse buttons (right/middle click)
     if (ev.pointerType === 'mouse' && typeof ev.button === 'number' && ev.button !== 0) {
       return;
     }
     const target = ev.target as HTMLElement | null;
     if (!target) return;
 
-    // [Stage 7.5 Emergency P0 `BUG-S75-GF-01`]: Stop pointerdown propagation on interactive Go Fish monitor
-    // targets so underlying 3D table/canvas orbit handlers NEVER swallow a touchscreen tap before `click` fires!
     const dualAskEl = target.closest<HTMLElement>('[data-action="dual-monitor-ask"]');
     if (dualAskEl && !dualAskEl.hasAttribute('disabled')) {
       ev.stopPropagation();
@@ -5549,7 +5095,6 @@ export class BroadcastChrome {
       try {
         camBtn.setPointerCapture?.(ev.pointerId);
       } catch {
-        // Ignore in jsdom / unsupported environments
       }
       this.bindWindowPointerListeners();
       this.callbacks.onTableCamPointerDown?.(this.eventTimestampMs(ev));
@@ -5563,7 +5108,6 @@ export class BroadcastChrome {
       try {
         track.setPointerCapture?.(ev.pointerId);
       } catch {
-        // Ignore in jsdom / unsupported environments
       }
       this.bindWindowPointerListeners();
       const idx = this.computeScrubIndexFromClientX(track, ev.clientX);
@@ -5618,7 +5162,6 @@ export class BroadcastChrome {
     if (action === 'dual-monitor-ask') {
       const seatId = actionEl.dataset.seatId?.trim();
       if (seatId) {
-        // [BUG-PLAY-04] Immediate 0ms tactile active-monitor switch before next engine render tick!
         const monitors = this.dualMonitorsSlot?.querySelectorAll<HTMLElement>('.bc-dual-monitor');
         monitors?.forEach((mon) => {
           const isMatch = mon.dataset.seatId === seatId && !mon.classList.contains('is-disabled');

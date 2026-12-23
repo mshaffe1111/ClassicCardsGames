@@ -114,7 +114,7 @@ const DANGLING_SUFFIX_WORDS = new Set([
   'from',
 ]);
 
-export function stripEllipsis(raw: string): string {
+function stripEllipsis(raw: string): string {
   return raw
     .replace(ELLIPSIS_PATTERN, ' ')
     .replace(/\s+/g, ' ')
@@ -5841,6 +5841,8 @@ export interface GoFishPublicAskHistoryEvent {
 
 export interface BuildGoFishBroadcastMonitorInput {
   isHeroTurn: boolean;
+  /** Stage 8 [S8-BASE-01]: True when Hero must tap the Ocean Pond (`awaiting_pond_tap` or 0-match Go Fish reply). */
+  awaitingPondTap?: boolean;
   oceanCount: number;
   humanHand: readonly Card[];
   selectedHeroRank?: Rank | null;
@@ -5891,14 +5893,37 @@ export function buildGoFishBroadcastMonitorTelemetry(
 ): GoFishBroadcastMonitorTelemetry {
   const retired = input.retiredRanks ?? new Set<Rank>();
   const soughtBySeat = new Map<string, Rank[]>();
+  const invalidatedBySeat = new Map<string, Set<Rank>>();
+  const refillLockedSeats = new Set<string>();
   const recentMissBySeat = new Map<string, boolean>();
   const recentRobbedBySeat = new Map<string, boolean>();
 
+  const markInvalidated = (seatId: string, rank: Rank): void => {
+    let set = invalidatedBySeat.get(seatId);
+    if (!set) {
+      set = new Set<Rank>();
+      invalidatedBySeat.set(seatId, set);
+    }
+    set.add(rank);
+  };
+
+  // Walk newest -> oldest so any subsequent robbery (`ask_hit` target), denial (`ask_miss` target),
+  // meld (`book_meld`/`trio_meld`/`cap_fourth`), or empty-hand `refill` cleanly invalidates stale older asks!
   for (let i = input.publicHistory.length - 1; i >= 0; i -= 1) {
     const ev = input.publicHistory[i];
+    if (ev.kind === 'refill') {
+      refillLockedSeats.add(ev.actorId);
+      continue;
+    }
     if (
       ev.rank !== undefined &&
-      !retired.has(ev.rank) &&
+      (ev.kind === 'book_meld' || ev.kind === 'trio_meld' || ev.kind === 'cap_fourth')
+    ) {
+      markInvalidated(ev.actorId, ev.rank);
+      continue;
+    }
+    if (
+      ev.rank !== undefined &&
       (ev.kind === 'ask' ||
         ev.kind === 'hook_ask' ||
         ev.kind === 'ask_hit' ||
@@ -5906,16 +5931,26 @@ export function buildGoFishBroadcastMonitorTelemetry(
         ev.kind === 'hook_win' ||
         ev.kind === 'hook_loss')
     ) {
-      const list = soughtBySeat.get(ev.actorId) ?? [];
-      if (!list.includes(ev.rank) && list.length < 3) {
-        list.push(ev.rank);
-        soughtBySeat.set(ev.actorId, list);
+      if (
+        !retired.has(ev.rank) &&
+        !refillLockedSeats.has(ev.actorId) &&
+        !invalidatedBySeat.get(ev.actorId)?.has(ev.rank)
+      ) {
+        const list = soughtBySeat.get(ev.actorId) ?? [];
+        if (!list.includes(ev.rank) && list.length < 3) {
+          list.push(ev.rank);
+          soughtBySeat.set(ev.actorId, list);
+        }
       }
       if (!recentMissBySeat.has(ev.actorId) && (ev.kind === 'ask_miss' || ev.kind === 'hook_loss')) {
         recentMissBySeat.set(ev.actorId, true);
       }
-      if (ev.targetId && !recentRobbedBySeat.has(ev.targetId) && (ev.kind === 'ask_hit' || ev.kind === 'hook_win')) {
-        recentRobbedBySeat.set(ev.targetId, true);
+      if (ev.targetId) {
+        // Target either handed away every copy of `ev.rank` (`ask_hit`/`hook_win`) OR confirmed holding 0 (`ask_miss`/`hook_loss`).
+        markInvalidated(ev.targetId, ev.rank);
+        if (!recentRobbedBySeat.has(ev.targetId) && (ev.kind === 'ask_hit' || ev.kind === 'hook_win')) {
+          recentRobbedBySeat.set(ev.targetId, true);
+        }
       }
     }
   }
@@ -5977,9 +6012,12 @@ export function buildGoFishBroadcastMonitorTelemetry(
       .map((c) => c.id);
   }
 
+  const isAwaitingPondTap = Boolean(input.awaitingPondTap);
   let mode: GoFishBroadcastMonitorTelemetry['mode'] = 'idle';
   if (input.pendingAskForHuman) {
     mode = 'tight_pip_ask';
+  } else if (isAwaitingPondTap) {
+    mode = input.activeAskBeat ? 'tight_pip_ask' : 'idle';
   } else if (input.isHeroTurn && rivals.filter((r) => r.handCount > 0).length >= 2) {
     // Stage 7.5 [BUG-S75-GF-01]: Whenever Hero is live to pick a rival with >= 2 targetable rivals,
     // ALWAYS keep `dual_target_select` active (never let a prior CPU/Hero `activeAskBeat` trap Turn 2+
@@ -5991,20 +6029,24 @@ export function buildGoFishBroadcastMonitorTelemetry(
 
   const soughtRank =
     input.pendingAskForHuman?.rank ?? input.activeAskBeat?.rank ?? input.selectedHeroRank ?? undefined;
-  const askBannerText = input.pendingAskForHuman
-    ? stripEllipsis(
-        input.pendingAskForHuman.headline ||
-          `${input.pendingAskForHuman.askerName.toUpperCase()}: GOT ANY ${formatBroadcastRankPlural(input.pendingAskForHuman.rank)}?`,
-      )
-    : input.activeAskBeat
+  const askBannerText = isAwaitingPondTap && !input.pendingAskForHuman
+    ? 'GO FISH! TAP THE POND TO DRAW'
+    : input.pendingAskForHuman
       ? stripEllipsis(
-          `${input.activeAskBeat.askerName.toUpperCase()} ${conjugateAskVerb(input.activeAskBeat.askerName)} ${input.activeAskBeat.targetName.toUpperCase()} FOR ${formatBroadcastRankPlural(input.activeAskBeat.rank)}`,
+          input.pendingAskForHuman.headline ||
+            `${input.pendingAskForHuman.askerName.toUpperCase()}: GOT ANY ${formatBroadcastRankPlural(input.pendingAskForHuman.rank)}?`,
         )
-      : undefined;
+      : input.activeAskBeat
+        ? stripEllipsis(
+            `${input.activeAskBeat.askerName.toUpperCase()} ${conjugateAskVerb(input.activeAskBeat.askerName)} ${input.activeAskBeat.targetName.toUpperCase()} FOR ${formatBroadcastRankPlural(input.activeAskBeat.rank)}`,
+          )
+        : undefined;
 
   // Build crisp public-memory ESPN commentary ticker (<= 96 chars, zero hidden-card peeking!)
   let espnCommentaryTicker: string;
-  if (input.pendingAskForHuman) {
+  if (isAwaitingPondTap && !input.pendingAskForHuman) {
+    espnCommentaryTicker = `GO FISH! TAP THE POND TO DRAW · OCEAN ${input.oceanCount}`;
+  } else if (input.pendingAskForHuman) {
     const rkPlural = formatBroadcastRankPlural(input.pendingAskForHuman.rank);
     const askerU = input.pendingAskForHuman.askerName.toUpperCase();
     espnCommentaryTicker = mustGiveMatchingCards
@@ -6056,6 +6098,7 @@ export function buildGoFishBroadcastMonitorTelemetry(
     ...(input.lastAskSummary ? { lastAskSummary: stripEllipsis(input.lastAskSummary) } : {}),
     ...(input.activeAskBeat !== undefined ? { activeAskBeat: input.activeAskBeat } : {}),
     awaitingHumanReply: Boolean(input.pendingAskForHuman),
+    awaitingPondTap: isAwaitingPondTap,
     mustGiveMatchingCards,
     highlightMatchingCardIds,
     oceanCount: Math.max(0, input.oceanCount),

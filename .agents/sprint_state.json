@@ -1,22 +1,13 @@
 {
   "mode": "PARKED",
-  "wave": "STAGE 7.5 — EMERGENCY 30-MIN ZERO-BUG REAL-CLICK PLAYTHROUGH SWEEP (GOLD MASTER SHIPPED)",
-  "waveName": "STAGE 7.5 — EMERGENCY 30-MIN ZERO-BUG REAL-CLICK PLAYTHROUGH SWEEP",
-  "startedAtIso": "2026-12-22T22:34:00Z",
-  "completedAtIso": "2026-12-22T23:11:30Z",
-  "deadlineIso": "2026-12-22T23:04:00Z",
-  "targetPriceTier": "$30+ AAA Flagship (ZERO Gameplay/Click/Match-End Bugs Across All 8 Games)",
-  "goldMasterBuildId": "20261222-230528-g4",
-  "baselineBuildId": "20261222-221427-g4",
+  "wave": "STAGE 8 GOLD MASTER SHIPPED (20261223-004845-g4) — REAL SURGERY BLOAT CUT & FLAGSHIP POKER + GO FISH",
+  "waveName": "STAGE 8 — REAL SURGERY BLOAT CUT & FLAGSHIP POKER + GO FISH (SHIPPED)",
+  "startedAtIso": "2026-12-22T23:37:00Z",
+  "deadlineIso": "2026-12-23T01:07:00Z",
+  "targetPriceTier": "$30+ AAA Flagship 2-Game Vertical Slice (Texas Hold'em 2P/4P/6-Max + Go Fish 2P/3P + Real Surgery Bloat Cut)",
+  "goldMasterBuildId": "20261223-004845-g4",
+  "baselineBuildId": "20261222-230528-g4",
   "northStarPlates": "docs/north_star_benchmarks/ (01b-09 + Portrait-First 10-22, ZERO CIRCLES)",
-  "frozenPods": [
-    "990a9287-ff38-41c2-b9a4-c7623e5eb914",
-    "b01840e6-ce91-4d7d-b3af-bcc807b39bd4",
-    "e769921b-c8a5-45d8-9fe6-bf331ea7e97f",
-    "7e20b448-5d25-4621-806a-18b01fad072a",
-    "086ef4f8-4f3e-4912-b2af-b061157d9713",
-    "b80bf3d8-9941-46ee-a0d0-1c982952d86b",
-    "efbf4953-680c-45d1-bf2f-9d74ebf8fc02"
-  ],
-  "notes": "Stage 7.5 Gold Master buildId=20261222-230528-g4 shipped to main and gh-pages (TSC=0, 45/45 Vitest 782/782 PASS, verify-audio 175/175 PASS 14.96 MB 0 voices, 4/4 North Star Gate V2 PASS, all 8 games real-click verified with 0 errors). Studio PARKED cleanly awaiting Producer feedback."
+  "frozenPods": [],
+  "notes": "Stage 8 Gold Master 20261223-004845-g4 certified unanimous 7/7 Studio GO (TSC=0, 46/46 Vitest 792/792 PASS, verify-audio 175/175 + SHA-256 parity, North Star Gate V2 4/4 PASS, -41,129 src LOC, -4,103 !important, -912 KB JS/CSS) and deployed to GitHub Pages. Studio PARKED cleanly awaiting Producer feedback."
 }

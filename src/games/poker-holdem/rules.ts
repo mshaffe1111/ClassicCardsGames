@@ -1493,7 +1493,7 @@ const POKER_CONFESSION_BANKS: Readonly<
         'Never folding a pair when I’m this curious!',
       ],
       caught: [
-        'Whoa, you actually called me down light?!',
+        'You actually called me down light?!',
         'Sharp sniff—thought my big bet scared you!',
       ],
     },
@@ -1555,7 +1555,7 @@ const POKER_CONFESSION_BANKS: Readonly<
         'Let you build my pot for me. How generous.',
       ],
       caught: [
-        'Laid a velvet trap and you stepped right over.',
+        'Laid a quiet trap and you stepped right over.',
         'Too subtle for my own good—you escaped clean.',
       ],
     },
@@ -1703,7 +1703,7 @@ const POKER_CONFESSION_BANKS: Readonly<
         'Nice try—I know a hollow river shove!',
       ],
       caught: [
-        'Whoa, you actually called?! Zero fear!',
+        'You actually called?! Zero fear!',
         'Ice-cold hero call—wrecked my whole stunt!',
       ],
     },
@@ -1741,7 +1741,7 @@ const POKER_CONFESSION_BANKS: Readonly<
     },
     hero_call: {
       fooled: [
-        'Whoa, lucky call! Almost folded that pair!',
+        'Lucky call! Almost folded that pair!',
         'Yay! Actually caught a bluff for once!',
       ],
       caught: [
@@ -1751,7 +1751,7 @@ const POKER_CONFESSION_BANKS: Readonly<
     },
     cooler: {
       fooled: [
-        'Whoa—two mega hands at the exact same time!',
+        'Two mega hands at the exact same time!',
         'What a wild river clash! Good game!',
       ],
       caught: [

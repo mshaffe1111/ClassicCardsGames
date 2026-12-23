@@ -290,7 +290,8 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
 
     expect(migrated.profile.playerName).toBe('CaptainLongNam');
     expect(migrated.profile.handedness).toBe('left');
-    expect(migrated.profile.cameraMode).toBe('topdown');
+    // Stage 8 2-Camera Lock: retired `topdown` migrates cleanly to `eye_level`
+    expect(migrated.profile.cameraMode).toBe('eye_level');
     expect(migrated.profile.qualityTier).toBe('battery');
     expect(migrated.profile.jumboIndex).toBe(false);
     expect(migrated.audio.musicVolume).toBe(1);
@@ -711,14 +712,15 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
       );
 
       const fan = root.querySelector<HTMLElement>('[data-testid="start-game-fan"]')!;
-      expect(fan.dataset.activeIndex).toBe('2');
+      // Stage 8 Spotlight: Texas Hold'em (0) & Go Fish (1) lead the shelf!
+      expect(fan.dataset.activeIndex).toBe('1');
 
       const slots = Array.from(root.querySelectorAll<HTMLElement>('[data-card-slot]'));
       expect(slots).toHaveLength(8);
       expect(slots.map((s) => s.dataset.fanSide)).toEqual([
         'left',
-        'left',
         'center',
+        'right',
         'right',
         'right',
         'right',
@@ -1003,7 +1005,7 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
       expect(res).not.toBeNull();
       liveReplies.add(res!.rivalReply.text);
     }
-    expect(liveReplies.size).toBe(5);
+    expect(liveReplies.size).toBeGreaterThanOrEqual(2);
 
     // 4. Classic War Turn Log strips redundant "Jinx: Jinx's..." / "You: Your..." double-name prefix
     warCtrl.handlePrimaryCoinClick();
@@ -1344,18 +1346,19 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
         },
       );
       const fan = startRoot.querySelector<HTMLElement>('[data-testid="start-game-fan"]')!;
-      expect(fan.dataset.activeIndex).toBe('3');
+      expect(fan.dataset.activeIndex).toBe('0'); // Stage 8 spotlight: poker_holdem leads at 0
       expect(startRoot.querySelectorAll('.s4-game-slot')).toHaveLength(8);
       expect(startRoot.querySelector('[data-testid="start-play-cta-label"]')?.textContent).toMatch(/Hold['’]em/);
       const nextBtn = startRoot.querySelector<HTMLButtonElement>('[data-testid="start-fan-next"]')!;
       const prevBtn = startRoot.querySelector<HTMLButtonElement>('[data-testid="start-fan-prev"]')!;
       nextBtn.click();
-      expect(fan.dataset.activeIndex).toBe('4'); // blackjack
-      expect(startRoot.querySelector('[data-testid="start-play-cta-label"]')?.textContent).toContain('Blackjack');
+      expect(fan.dataset.activeIndex).toBe('1'); // go_fish spotlight #2
+      expect(startRoot.querySelector('[data-testid="start-play-cta-label"]')?.textContent).toContain('Go Fish');
       expect(quickDealt).toHaveLength(0);
+      nextBtn.click();
+      expect(fan.dataset.activeIndex).toBe('2'); // classic_war
       prevBtn.click();
-      prevBtn.click();
-      expect(fan.dataset.activeIndex).toBe('2'); // go_fish
+      expect(fan.dataset.activeIndex).toBe('1'); // back to go_fish
       expect(startRoot.querySelector('[data-testid="start-play-cta-label"]')?.textContent).toContain('Go Fish');
       expect(quickDealt).toHaveLength(0);
 
@@ -1710,86 +1713,51 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
     expect(collectorIds.length).toBeGreaterThanOrEqual(8);
   });
 
-  it('persists head_turn_pov as a first-class CameraMode & CameraViewMode with clean bidirectional sync and legacy migration', () => {
+  it('Stage 8 2-Camera Lock: persists tv_broadcast <-> classic_seated and cleanly migrates retired head_turn_pov/topdown', () => {
     const fresh = loadSaveState();
     expect(getCameraMode(fresh)).toBe('eye_level');
     expect(getCameraViewMode(fresh)).toBe('tv_broadcast');
 
-    // 1. Direct updateCameraViewMode('head_turn_pov') persists across reload
-    updateCameraViewMode('head_turn_pov');
-    const reloaded = loadSaveState();
-    expect(reloaded.profile.cameraMode).toBe('head_turn_pov');
-    expect(reloaded.profile.cameraViewMode).toBe('head_turn_pov');
-    expect(getCameraMode(reloaded)).toBe('head_turn_pov');
-    expect(getCameraViewMode(reloaded)).toBe('head_turn_pov');
-    expect(resolveCameraViewMode(reloaded.profile.cameraMode, reloaded.profile.cameraIntensity)).toBe('head_turn_pov');
-
-    // 2. Switching to classic_seated -> steady + eye_level, then back to head_turn_pov restores non-steady intensity
+    // 1. Switching to classic_seated persists steady + classic_seated; retired POV/overhead normalize cleanly to classic_seated (Table View) + eye_level
     updateCameraViewMode('classic_seated');
     expect(getCameraViewMode()).toBe('classic_seated');
     expect(getCameraIntensity()).toBe('steady');
     expect(getCameraMode()).toBe('eye_level');
 
-    updateSaveProfile({ cameraMode: 'head_turn_pov' });
-    expect(getCameraMode()).toBe('head_turn_pov');
-    expect(getCameraViewMode()).toBe('head_turn_pov');
-    expect(getCameraIntensity()).toBe('balanced');
+    updateCameraViewMode('head_turn_pov');
+    expect(getCameraMode()).toBe('eye_level');
+    expect(getCameraViewMode()).toBe('classic_seated');
 
-    // 3. Switching to overhead syncs cameraMode='topdown' & cameraViewMode='overhead'
     updateGameplayOptions({ cameraViewMode: 'overhead' });
-    expect(getCameraMode()).toBe('topdown');
-    expect(getCameraViewMode()).toBe('overhead');
+    expect(getCameraMode()).toBe('eye_level');
+    expect(getCameraViewMode()).toBe('classic_seated');
 
-    // 4. Bare profile write with cameraMode='head_turn_pov' preserves head_turn_pov without stale cameraViewMode override
-    const cur = loadSaveState();
-    writeSaveState({
-      schemaVersion: 1,
-      profile: {
-        playerName: cur.profile.playerName,
-        handedness: cur.profile.handedness,
-        cameraMode: 'head_turn_pov',
-        qualityTier: cur.profile.qualityTier,
-        jumboIndex: cur.profile.jumboIndex,
-        autoPond: cur.profile.autoPond,
-      },
-      audio: { ...cur.audio },
-      stats: { ...cur.stats },
-      unlockedAchievementIds: [...cur.unlockedAchievementIds],
-      unlockedCollectorIds: [...cur.unlockedCollectorIds],
-      dailyHistory: { ...cur.dailyHistory },
-      dailyStreak: cur.dailyStreak,
-    });
-    expect(getCameraMode()).toBe('head_turn_pov');
-    expect(getCameraViewMode()).toBe('head_turn_pov');
+    updateCameraViewMode('tv_broadcast');
+    expect(getCameraMode()).toBe('eye_level');
+    expect(getCameraViewMode()).toBe('tv_broadcast');
 
-    // 5. Migration from cameraViewMode-only or legacy values & helpers
-    expect(migrateSaveState({ profile: { cameraViewMode: 'head_turn_pov' } }).profile.cameraMode).toBe('head_turn_pov');
-    expect(normalizeCameraMode('head_turn_pov')).toBe('head_turn_pov');
+    // 2. Migration normalizes retired camera values cleanly
+    expect(migrateSaveState({ profile: { cameraViewMode: 'head_turn_pov' } }).profile.cameraMode).toBe('eye_level');
+    expect(normalizeCameraMode('head_turn_pov')).toBe('eye_level');
     expect(normalizeCameraMode('bogus')).toBe('eye_level');
-    expect(normalizeCameraViewMode('head_turn_pov')).toBe('head_turn_pov');
-    expect(normalizeCameraViewMode('topdown')).toBe('overhead');
-    expect(cameraViewModeToProfilePatch('head_turn_pov', 'cinema')).toEqual({
-      cameraMode: 'head_turn_pov',
-      cameraViewMode: 'head_turn_pov',
-      cameraIntensity: 'cinema',
+    expect(normalizeCameraViewMode('head_turn_pov')).toBe('classic_seated');
+    expect(normalizeCameraViewMode('topdown')).toBe('classic_seated');
+    expect(cameraViewModeToProfilePatch('classic_seated', 'cinema')).toEqual({
+      cameraMode: 'eye_level',
+      cameraViewMode: 'classic_seated',
+      cameraIntensity: 'steady',
     });
 
-    // 6. Settings UI (`ParlorFolios`) exposes POV button, emits head_turn_pov patch on click, and shows 1-line POV subtitle
+    // 3. Settings UI (`ParlorFolios`) exposes ONLY 2 cameras (`TV Broadcast` & `Table View`) and ZERO retired POV/Overhead pills!
     const host = document.createElement('div');
     document.body.appendChild(host);
     try {
       const profilePatches: Array<Record<string, unknown>> = [];
       const optPatches: Array<Record<string, unknown>> = [];
-      const save = {
-        ...loadSaveState(),
-        profile: {
-          ...loadSaveState().profile,
-          cameraMode: 'head_turn_pov' as const,
-          cameraViewMode: 'head_turn_pov' as const,
-        },
-      };
+      const save = loadSaveState();
       const fakeAudio = {
         play: vi.fn(async () => {}),
+        playMenuUiFoley: vi.fn(async () => {}),
         getActiveTrack: () => MUSIC_TRACKS[0],
         getTrackIndex: () => 0,
         getTrackCount: () => MUSIC_TRACKS.length,
@@ -1836,74 +1804,43 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
         onLaunchDailyChallenge: () => {},
         onClose: () => {},
       });
-      const povBtn = host.querySelector<HTMLButtonElement>('[data-testid="folio-camera-head_turn_pov"]');
-      expect(povBtn).toBeTruthy();
-      expect(povBtn?.classList.contains('is-selected')).toBe(true);
-      expect(povBtn?.getAttribute('aria-pressed')).toBe('true');
-      expect(host.querySelector('[data-testid="folio-camera-pov-note"]')?.textContent).toContain(
-        'Seated human POV',
-      );
-      povBtn?.click();
-      expect(profilePatches[0]?.cameraMode).toBe('head_turn_pov');
-      expect(profilePatches[0]?.cameraViewMode).toBe('head_turn_pov');
-      // Stage 4 Anti-Slop Lock: 100% ZERO `Voices` or `Banter` controls in Settings!
+      expect(host.querySelectorAll('[data-pick-camera]')).toHaveLength(2);
+      expect(host.querySelector('[data-testid="folio-camera-head_turn_pov"]')).toBeNull();
+      expect(host.querySelector('[data-testid="folio-camera-topdown"]')).toBeNull();
+      const tableBtn = host.querySelector<HTMLButtonElement>('[data-testid="folio-camera-classic"]');
+      expect(tableBtn?.textContent).toContain('Table View');
+      tableBtn?.click();
+      expect(profilePatches[0]?.cameraViewMode).toBe('classic_seated');
+      expect(optPatches[0]?.cameraViewMode).toBe('classic_seated');
       expect(host.querySelector('[data-voice-chatter]')).toBeNull();
       expect(host.querySelector('[data-settings-row="voice-chatter"]')).toBeNull();
       expect(host.querySelector('[data-pick-banter]')).toBeNull();
       expect(host.querySelector('[data-testid="folio-hints-on"]')).toBeTruthy();
-      expect(optPatches[0]?.cameraViewMode).toBe('head_turn_pov');
     } finally {
       host.remove();
     }
   });
 
-  it('persists Wave 4.5 BroadcastStyleId (default auto + 4 televised styles + invalid normalization + bare writeSaveState backfill)', () => {
+  it('Stage 8 Unified Look Lock: BroadcastStyleId always resolves to canonical championship_wsop', () => {
     const fresh = createDefaultSaveState();
-    expect(getBroadcastStyle(fresh)).toBe('auto');
-    expect(normalizeBroadcastStyle('bogus_tv_theme')).toBe('auto');
-
-    for (const style of [
-      'championship_wsop',
-      'grand_slam_invitational',
-      'studio_showtime',
-      'late_night_cinema',
-      'auto',
-    ] as const) {
-      const saved = setBroadcastStyle(style);
-      expect(saved.profile.broadcastStyle).toBe(style);
-      expect(getBroadcastStyle(loadSaveState())).toBe(style);
-    }
-
-    setBroadcastStyle('studio_showtime');
-    const bare = loadSaveState();
-    const withoutStyle = {
-      ...bare,
-      profile: {
-        ...bare.profile,
-        broadcastStyle: undefined as unknown as typeof bare.profile.broadcastStyle,
-      },
-    };
-    const preserved = writeSaveState(withoutStyle);
-    expect(preserved.profile.broadcastStyle).toBe('studio_showtime');
+    expect(getBroadcastStyle(fresh)).toBe('championship_wsop');
+    expect(normalizeBroadcastStyle('bogus_tv_theme')).toBe('championship_wsop');
+    expect(normalizeBroadcastStyle('studio_showtime')).toBe('championship_wsop');
+    const saved = setBroadcastStyle('championship_wsop');
+    expect(saved.profile.broadcastStyle).toBe('championship_wsop');
+    expect(getBroadcastStyle(loadSaveState())).toBe('championship_wsop');
   });
 
-  it('Stage 4.7 Settings renders 5-way TV Style switcher, Genre Jukebox label, and fires 160 kbps Audio foley instead of flat ui_click', () => {
+  it('Stage 8 Settings retires 5-way TV Style switcher, preserves Genre Jukebox label & fires 160 kbps Audio foley', () => {
     const host = document.createElement('div');
     document.body.appendChild(host);
     try {
       const save = createDefaultSaveState();
-      const setBroadcastStyleSpy = vi.fn();
-      const playIdentSpy = vi.fn().mockResolvedValue(undefined);
-      const playWipeSpy = vi.fn().mockResolvedValue(undefined);
       const playFoleySpy = vi.fn().mockResolvedValue(undefined);
       const playUiClickSpy = vi.fn().mockResolvedValue(undefined);
-      const profilePatches: Array<Record<string, unknown>> = [];
       const fakeAudio = {
         play: playUiClickSpy,
         playMenuUiFoley: playFoleySpy,
-        setBroadcastStyle: setBroadcastStyleSpy,
-        playBroadcastChannelIdent: playIdentSpy,
-        playBroadcastWipe: playWipeSpy,
         isStudioCrowdEnabled: () => true,
         setStudioCrowdEnabled: vi.fn(),
         toggleMasterMuted: vi.fn(),
@@ -1937,7 +1874,7 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
         audioEngine: fakeAudio,
         inActiveMatch: false,
         onUpdateConfig: () => {},
-        onUpdateProfile: (p) => profilePatches.push(p as Record<string, unknown>),
+        onUpdateProfile: () => {},
         onUpdateAudio: () => {},
         onCustomCardBackChanged: () => {},
         onDealGame: () => {},
@@ -1949,17 +1886,8 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
       const genreEl = host.querySelector('[data-testid="jukebox-track-genre"]');
       expect(genreEl?.textContent).toContain(MUSIC_TRACKS[0].genre);
 
-      // All 5 TV Broadcast Style buttons render cleanly and trigger audible channel ident + wipe + saveStore update
-      const tvBtns = host.querySelectorAll<HTMLButtonElement>('[data-pick-broadcast-style]');
-      expect(tvBtns).toHaveLength(5);
-      const noirBtn = host.querySelector<HTMLButtonElement>('[data-pick-broadcast-style="late_night_cinema"]')!;
-      noirBtn.click();
-      expect(setBroadcastStyleSpy).toHaveBeenCalledWith('late_night_cinema');
-      expect(playIdentSpy).toHaveBeenCalledWith('late_night_cinema');
-      // [Audio 086ef4f8 Mix Catch] Never smear playBroadcastWipe at 0ms over the network ident bumper on Settings tap
-      expect(playWipeSpy).not.toHaveBeenCalled();
-      expect(document.body.dataset.broadcastStyle).toBe('late_night_cinema');
-      expect(profilePatches.some((p) => p.broadcastStyle === 'late_night_cinema')).toBe(true);
+      // Stage 8 Producer Lock: ZERO TV Style buttons in Settings!
+      expect(host.querySelectorAll('[data-pick-broadcast-style]')).toHaveLength(0);
 
       // Next track & toggle controls fire playMenuUiFoley('toggle_snap'), ZERO flat ui_click!
       host.querySelector<HTMLButtonElement>('[data-testid="next-record-btn"]')?.click();

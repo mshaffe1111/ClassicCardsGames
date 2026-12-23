@@ -694,25 +694,23 @@ function main() {
     }
   }
 
-  // 6. Real Own Music Mode Source Audit + Stage 3 Live-Mix Phone-Speaker Balance Gate!
+  // 6. Real Own Music Mode Source Audit + Stage 8 Zero-Voice DSP Purge & Live-Mix Phone-Speaker Balance Gate!
   const engineSrc = fs.readFileSync(path.join(ROOT, 'src', 'audio', 'AudioEngine.ts'), 'utf8');
   if (!engineSrc.includes('this.tensionBusGain') || !engineSrc.includes('this.stopTensionPulseImmediate()')) {
     failures.push('AudioEngine missing tensionBusGain / stopTensionPulseImmediate Own Music Mode protection');
   }
-  if (!engineSrc.includes('animalVoiceAnalyser.connect(voiceBusGain)')) {
-    failures.push('Stage-3 bus regression: animalVoiceAnalyser MUST connect to decoupled voiceBusGain (NEVER sfx!)');
+  if (/animalVoiceAnalyser|voiceBusGain|voiceSafetyLimiter/.test(engineSrc)) {
+    failures.push('Stage-8 bloat regression: dead Stage-4 voice DSP nodes (animalVoiceAnalyser/voiceBusGain/voiceSafetyLimiter) must stay purged from AudioEngine.ts!');
   }
   if (!engineSrc.includes('roomConvolver.connect(sfxSafetyLimiter ?? sfxBroadcastGain)')) {
     failures.push('Stage-3 bus regression: roomConvolver MUST connect to sfxSafetyLimiter (NEVER bypass directly to master!)');
   }
   const sfxCalMatch = engineSrc.match(/SFX_BUS_CALIBRATION\s*=\s*([0-9.]+)/);
-  const voiceCalMatch = engineSrc.match(/VOICE_BUS_CALIBRATION\s*=\s*([0-9.]+)/);
   const ambCalMatch = engineSrc.match(/AMBIENCE_BUS_CALIBRATION\s*=\s*([0-9.]+)/);
   const defMusicMatch = engineSrc.match(/musicVolume:\s*([0-9.]+)/);
   const defAmbMatch = engineSrc.match(/ambienceVolume:\s*([0-9.]+)/);
   const defSfxMatch = engineSrc.match(/sfxVolume:\s*([0-9.]+)/);
   const sfxCal = sfxCalMatch ? Number(sfxCalMatch[1]) : NaN;
-  const voiceCal = voiceCalMatch ? Number(voiceCalMatch[1]) : NaN;
   const ambCal = ambCalMatch ? Number(ambCalMatch[1]) : NaN;
   const defMusic = defMusicMatch ? Number(defMusicMatch[1]) : 0.58;
   const defAmb = defAmbMatch ? Number(defAmbMatch[1]) : 0.36;
@@ -720,13 +718,9 @@ function main() {
   if (!Number.isFinite(sfxCal) || sfxCal > 0.22) {
     failures.push(`Stage-3 SFX_BUS_CALIBRATION ${sfxCal} > 0.22 (must stay -7..-9 dB calibrated below Release B 0.46!)`);
   }
-  if (!Number.isFinite(voiceCal) || voiceCal < 0.42) {
-    failures.push(`Stage-3 VOICE_BUS_CALIBRATION ${voiceCal} < 0.42 (decoupled voices must stay clear & audible!)`);
-  }
 
   const musicEffGainDb = 20 * Math.log10(Math.pow(defMusic, 1.5));
   const sfxEffGainDb = 20 * Math.log10(Math.pow(defSfx, 1.5) * sfxCal);
-  const voiceEffGainDb = 20 * Math.log10(Math.pow(defSfx, 1.5) * voiceCal);
   const ambEffGainDb = 20 * Math.log10(Math.pow(defAmb, 1.5) * ambCal);
 
   // Measure effective real-gain phone-speaker mix across music, hero SFX, stingers, mascots, voices & ambiences

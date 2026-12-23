@@ -337,17 +337,9 @@ import {
 import {
   BanterPriorityScheduler,
   ParlorBanterEngine,
-  buildBlackjackCardsLiveQuip,
-  buildBlackjackPreDealGreeting,
-  buildBlackjackRailCamaraderieQuip,
-  buildGoFishPublicMemoryTrapQuip,
-  buildHeartsMidTrickQueenGasp,
   buildPokerFlashBluffQuip,
-  buildPokerBotVsBotQuip,
   buildPokerRabbitHuntQuip,
   buildPokerStareDownObservation,
-  buildPokerTableActionQuip,
-  buildPokerTiltCallbackQuip,
   buildSeatDepartureQuip,
   buildShowdownTurningPointCallback,
   classifyBanterPriority,
@@ -368,7 +360,6 @@ import {
   type PlayerChatOutcomeKind,
   type PlayerChatPhraseOption,
   type PlayerChatVocalMood,
-  type PokerBotVsBotActionKind,
   type PokerTableActionQuipKind,
   type RivalChatReply,
 } from '../ui/ParlorBanterEngine';
@@ -592,24 +583,6 @@ function formatPossessiveName(name: string): string {
 function capitalizeWord(word: string): string {
   if (!word) return word;
   return `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
-}
-
-function formatStolenRoyalsLabel(royals: readonly Card[]): string {
-  if (royals.length === 0) return '';
-  if (royals.length === 1) {
-    const c = royals[0];
-    return `${getRankLabel(c.rank)} of ${capitalizeWord(c.suit)}`;
-  }
-  const allSameRank = royals.every((c) => c.rank === royals[0].rank);
-  if (allSameRank) {
-    const countWords: Record<number, string> = { 2: 'two', 3: 'three', 4: 'four' };
-    const prefix = countWords[royals.length] ?? String(royals.length);
-    return `${prefix} ${getRankPluralLabel(royals[0].rank)}`;
-  }
-  if (royals.length === 2) {
-    return `${getRankLabel(royals[0].rank)} & ${getRankLabel(royals[1].rank)}`;
-  }
-  return `${royals.length} Royals`;
 }
 
 const GIN_SUIT_BIT: Readonly<Record<Suit, number>> = {
@@ -1297,7 +1270,6 @@ export class MultiGameController {
   private lastBanterExpiresAtMs = 0;
   private static liveSessionBanterSalt = 0;
   private banterSeedCounter = 17;
-  private pendingBanterChimes: AudioEventId[] = [];
   private directorBeatSeq = 0;
   private pendingDirectorBeats: DirectorGameplayBeat[] = [];
   private lastDirectorBeat?: DirectorGameplayBeat;
@@ -2327,22 +2299,6 @@ export class MultiGameController {
     this.activeTableEventPopExpiresAtMs = Date.now() + durationMs;
   }
 
-  private queueBanterChime(_mascotId: MascotId | undefined): void {
-    // Stage 4 Zero-Voice Law: never emit mascot_* vocal chimes during gameplay.
-  }
-
-  private drainBanterChimes(audioEvents: AudioEventId[]): AudioEventId[] {
-    if (this.pendingBanterChimes.length === 0) return audioEvents;
-    const out = [...audioEvents];
-    for (const chime of this.pendingBanterChimes) {
-      if (!out.includes(chime)) {
-        out.push(chime);
-      }
-    }
-    this.pendingBanterChimes = [];
-    return out;
-  }
-
   private getCurrentBroadcastTurnSeq(): number {
     if (this.goFishSession) return this.goFishSession.getState().turnNumber;
     if (this.warState) return this.warState.roundNumber;
@@ -2353,16 +2309,6 @@ export class MultiGameController {
     if (this.pokerState) return Math.max(1, this.pokerState.history.length);
     if (this.blackjackState) return Math.max(1, this.blackjackState.history.length);
     return 1;
-  }
-
-  private resolveEffectiveBanterMode(requested?: BanterMaxLengthMode): BanterMaxLengthMode {
-    if (this.banterMaxLengthMode === 'mobile_active') return 'mobile_active';
-    return requested ?? this.banterMaxLengthMode;
-  }
-
-  private sanitizeBanterHeadlineForMode(headline: string, mode: BanterMaxLengthMode): string {
-    if (mode !== 'mobile_active') return headline;
-    return clampMobileBanterText(headline);
   }
 
   private resolveActualHandWinnerId(): string | null {
@@ -2580,64 +2526,23 @@ export class MultiGameController {
       this.postHandBroadcastSummary = null;
     }
 
-    // Bug 7A & 7B: Skip end-of-hand celebration/groan on Draws (effectiveWinnerId === null)
-    // and NEVER overwrite an already-emitted P0/P1 climax banter from this exact step at 0ms!
     if (!isDraw && !climaxAlreadyEmitted) {
       let endTrigger: BanterTrigger;
       let endPosture: PartnerDecisionPosture;
-      const extraCtx: Partial<BanterContext> = {};
-
       if (moonShooterId && !summary.isMatchOver) {
         endTrigger = 'hearts_moon_shot';
         endPosture = 'surprised_jolt';
-        if (moonShooterId !== 'human') {
-          const coBystander = rivals.find(
-            (r) => r.playerId !== moonShooterId && r.playerId !== speaker.playerId,
-          );
-          if (coBystander) {
-            extraCtx.targetPlayerId = coBystander.playerId;
-            extraCtx.targetMascot = coBystander.mascotId;
-            extraCtx.targetName = coBystander.name;
-          }
-        }
       } else if (oldMaidLoserId && oldMaidLoserId === speaker.playerId) {
-        // Hard invariant: the Q♠ / odd-Queen holder ALWAYS speaks defeat ('old_maid_caught'),
-        // NEVER 'match_win', 'hand_win_celebration', or 'oldmaid_safe_escape'!
         endTrigger = 'old_maid_caught';
         endPosture = 'caught_groan';
-        extraCtx.isClassicMode = this.oldMaidState?.config.mode === 'classic';
       } else if (summary.isMatchOver) {
         endTrigger = humanWon ? 'match_bust' : 'match_win';
         endPosture = humanWon ? 'caught_groan' : 'celebrate_nod';
-        if (this.oldMaidState) {
-          extraCtx.isClassicMode = this.oldMaidState.config.mode === 'classic';
-        }
-        if (this.activeShowdownCallback) {
-          extraCtx.overrideHeadline = this.activeShowdownCallback.text;
-        }
       } else {
         endTrigger = humanWon ? 'hand_loss_groan' : 'hand_win_celebration';
         endPosture = humanWon ? 'caught_groan' : 'celebrate_nod';
-        if (this.oldMaidState) {
-          extraCtx.isClassicMode = this.oldMaidState.config.mode === 'classic';
-        }
-        if (this.activeShowdownCallback) {
-          extraCtx.overrideHeadline = this.activeShowdownCallback.text;
-        }
       }
-
-      this.emitTableBanter(
-        {
-          trigger: endTrigger,
-          speakerId: speaker.playerId,
-          speakerMascot: speaker.mascotId,
-          targetPlayerId: 'human',
-          targetName: this.playerName,
-          ...extraCtx,
-        },
-        true,
-        endPosture,
-      );
+      this.emitTableBanter({ trigger: endTrigger, speakerId: speaker.playerId, speakerMascot: speaker.mascotId }, true, endPosture);
     }
 
     if (summary.isMatchOver && !isDraw) {
@@ -2726,95 +2631,45 @@ export class MultiGameController {
         intensity: 'normal',
       });
       if (!actor.isHuman && actor.mascotId) {
-        this.emitTableBanter(
-          {
-            trigger: 'gofish_refill_announce',
-            speakerId: actor.id,
-            speakerMascot: actor.mascotId,
-            handCount: actor.hand.length,
-          },
-          false,
-        );
+        this.emitTableBanter({ trigger: 'gofish_refill_announce', speakerId: actor.id, speakerMascot: actor.mascotId }, false);
       }
     });
   }
 
-  /**
-   * Emits the match-opening rival greeting banter, partner chime, and 3D riffle-shuffle beat
-   * cleanly when launching a live table match.
-   */
   public triggerOpeningDealBeat(): StepExecutionResult {
     const rivals = this.getSeatedRivalSummaries();
-    const isBlackjackPreDeal = Boolean(this.blackjackState && this.blackjackState.phase === 'betting');
     if (rivals.length > 0 && !(this.heartsState && this.heartsState.phase === 'passing')) {
       const lead = rivals[0];
-      this.emitTableBanter(
-        {
-          trigger: 'opening_deal',
-          speakerId: lead.playerId,
-          speakerMascot: lead.mascotId,
-          targetName: this.playerName,
-          ...(isBlackjackPreDeal
-            ? {
-                overrideHeadline: buildBlackjackPreDealGreeting(
-                  lead.mascotId,
-                  this.blackjackState?.handNumber ?? 0,
-                ),
-              }
-            : {}),
-        },
-        false,
-        'speaking',
-      );
+      this.emitTableBanter({ trigger: 'opening_deal', speakerId: lead.playerId, speakerMascot: lead.mascotId }, false, 'speaking');
     }
     if (!this.pendingDirectorBeats.some((b) => b.kind === 'hand_deal_shuffle')) {
-      this.pushDirectorBeat({
-        kind: 'hand_deal_shuffle',
-        actorCompass: 'south',
-        intensity: 'normal',
-      });
+      this.pushDirectorBeat({ kind: 'hand_deal_shuffle', actorCompass: 'south', intensity: 'normal' });
     }
     return {
-      audioEvents: this.drainBanterChimes([]),
+      audioEvents: [],
       flights: this.getOpeningDealFlights(),
       directorBeats: this.drainDirectorBeats(),
     };
   }
 
-  /**
-   * Lightweight 2-way human quick-reaction bar: immediately triggers an in-character reply,
-   * physical reaction posture, and partner chime from a seated rival.
-   */
   public triggerHumanQuickReaction(reaction: HumanQuickReactionId): StepExecutionResult | null {
-    const reactionMap: Record<
-      HumanQuickReactionId,
-      { trigger: BanterTrigger; posture: PartnerDecisionPosture }
-    > = {
+    const postureMap: Record<HumanQuickReactionId, { trigger: BanterTrigger; posture: PartnerDecisionPosture }> = {
       nice_play: { trigger: 'human_react_nice_play', posture: 'celebrate_nod' },
       no_way: { trigger: 'human_react_no_way', posture: 'surprised_jolt' },
       go_fish_taunt: { trigger: 'human_react_go_fish', posture: 'confident_lean' },
       bluff_check: { trigger: 'human_react_bluff_check', posture: 'confident_lean' },
       good_game: { trigger: 'human_react_good_game', posture: 'celebrate_nod' },
     };
-    const spec = reactionMap[reaction];
-    if (!spec) return null;
-
+    const spec = postureMap[reaction];
     const rivals = this.getSeatedRivalSummaries();
-    if (rivals.length === 0) return null;
-
-    // Player-tapped quick reactions ALWAYS preempt active banter for an immediate P0 reply!
+    if (!spec || rivals.length === 0) return null;
     this.banterScheduler.forceExpire();
-
     this.banterSeedCounter = (this.banterSeedCounter * 1664525 + 1013904223) >>> 0;
     const activeCpuId = this.getActiveCpuPlayerId();
     const speaker =
-      (this.goFishSelectedTargetId
-        ? rivals.find((r) => r.playerId === this.goFishSelectedTargetId)
-        : undefined) ??
+      (this.goFishSelectedTargetId ? rivals.find((r) => r.playerId === this.goFishSelectedTargetId) : undefined) ??
       (activeCpuId ? rivals.find((r) => r.playerId === activeCpuId) : undefined) ??
       rivals[this.banterSeedCounter % rivals.length];
-
-    const effectiveMode = this.resolveEffectiveBanterMode();
     const exchange = this.banterEngine.generateExchange(
       {
         gameId: this.config.gameId,
@@ -2823,59 +2678,28 @@ export class MultiGameController {
         speakerMascot: speaker.mascotId,
         targetName: this.playerName,
         otherSeatedRivals: rivals,
-        maxLengthMode: effectiveMode,
+        maxLengthMode: this.banterMaxLengthMode,
         priorityOverride: 'P0',
       },
       this.banterSeedCounter,
     );
-
     const now = Date.now();
-    const quickSched = this.banterScheduler.tryAccept(
-      {
-        speakerId: exchange.primary.playerId,
-        priority: 'P0',
-        protectedDwellMs: exchange.protectedDwellMs,
-        isRoutineTurn: false,
-      },
-      now,
-      this.banterFrequency,
-    );
-    if (quickSched.accepted) {
-      this.banterEngine.markSpokenStep(true);
-    }
     this.activeBanterSlips.clear();
-    this.lastBanterExpiresAtMs = now + Math.max(exchange.protectedDwellMs + 1600, exchange.reply ? 5800 : 4800);
+    this.lastBanterExpiresAtMs = now + 4800;
     this.activeBanterSlips.set(exchange.primary.playerId, {
-      headline: this.sanitizeBanterHeadlineForMode(exchange.primary.headline, effectiveMode),
+      headline: exchange.primary.headline,
       detail: exchange.primary.detail,
       tone: exchange.primary.tone,
       isHighDrama: true,
     });
     this.triggerPartnerReaction(exchange.primary.playerId, spec.posture, 2400);
-    this.queueBanterChime(exchange.primary.mascotId);
-
-    if (exchange.reply) {
-      this.activeBanterSlips.set(exchange.reply.playerId, {
-        headline: this.sanitizeBanterHeadlineForMode(exchange.reply.headline, effectiveMode),
-        detail: exchange.reply.detail,
-        tone: exchange.reply.tone,
-        isHighDrama: true,
-        staggerMs: exchange.reply.staggerMs ?? 850,
-      });
-      this.triggerPartnerReaction(exchange.reply.playerId, 'speaking', 2700);
-    }
-
     return {
-      audioEvents: this.drainBanterChimes(['ui_click']),
+      audioEvents: ['ui_click'],
       isPassiveDuringCpuTurn: this.isCpuTurn(),
       directorBeats: this.drainDirectorBeats(),
     };
   }
 
-  /**
-   * Computes live situational Player Chat context from the active game table so the 2-Tier
-   * Chat menu can auto-highlight the most natural category (`Brag`, `Congratulate`, `Tease`, `Groan`, `Table Talk`).
-   */
   public getPlayerChatContext(): PlayerChatContext {
     const gameId = this.config.gameId;
     const isMatchOver = this.isMatchOver();
@@ -2884,151 +2708,80 @@ export class MultiGameController {
     let humanLeading = false;
     let isHighTension = false;
 
-    if (this.warState) {
-      const [human, cpu] = this.warState.players;
-      humanLeading = getTotalWarCards(human) >= getTotalWarCards(cpu);
-      if (this.warState.phase === 'in_war_tie') {
-        lastOutcome = 'war_tie_active';
-        isHighTension = true;
-      } else if (this.warState.lastDuel?.winnerId === 'human') {
-        lastOutcome = this.warState.lastDuel.wasWar ? 'human_win_war' : 'human_win_flip';
-      } else if (this.warState.lastDuel?.winnerId) {
-        lastOutcome = this.warState.lastDuel.wasWar ? 'human_lost_war' : 'rival_win_flip';
-      }
+    if (this.pokerState) {
+      const st = this.pokerState;
+      const human = st.seats[0];
+      const bb = Math.max(1, st.config.bigBlind);
+      const humanToCall = human ? Math.max(0, st.currentBet - human.streetBet) : 0;
+      humanLeading = (human?.stack ?? 0) >= Math.max(0, ...st.seats.slice(1).map((s) => s.stack));
+      isHighTension = st.phase === 'all_in_runout' || st.street === 'river' || st.potChips >= bb * 8 || humanToCall >= bb * 4;
+      if (st.phase === 'hand_over' || st.phase === 'match_over') {
+        const winners = st.postHandXRay?.winnerSeatIds ?? [];
+        if (winners.includes('human')) lastOutcome = 'human_win_hand';
+        else if (winners.length > 0) lastOutcome = human && !human.folded ? 'human_lost_hand' : 'rival_win_hand';
+      } else if (humanToCall >= bb * 4) lastOutcome = 'poker_pressure';
+      else if (st.lastBeat?.actionBeat === 'all_in_shove') lastOutcome = 'rival_big_play';
     } else if (this.goFishSession) {
       const st = this.goFishSession.getState();
-      const human = st.players[0];
-      const maxCpuScore = Math.max(...st.players.slice(1).map((p) => p.score), 0);
-      humanLeading = human.score >= maxCpuScore;
+      humanLeading = st.players[0].score >= Math.max(...st.players.slice(1).map((p) => p.score), 0);
       const lastEv = st.history[st.history.length - 1];
       if (lastEv?.actorId === 'human') {
-        if (lastEv.kind === 'book_meld' || lastEv.kind === 'trio_meld' || lastEv.kind === 'cap_fourth') {
-          lastOutcome = 'human_book_or_meld';
-        } else if (lastEv.kind === 'fish_draw') {
-          lastOutcome = 'human_go_fish';
-        } else if (lastEv.kind === 'ask_hit' || lastEv.kind === 'fished_wish') {
-          lastOutcome = 'human_win_flip';
-        }
+        if (lastEv.kind === 'book_meld' || lastEv.kind === 'trio_meld' || lastEv.kind === 'cap_fourth') lastOutcome = 'human_book_or_meld';
+        else if (lastEv.kind === 'fish_draw') lastOutcome = 'human_go_fish';
+        else if (lastEv.kind === 'ask_hit' || lastEv.kind === 'fished_wish') lastOutcome = 'human_win_flip';
       } else if (lastEv && (lastEv.kind === 'book_meld' || lastEv.kind === 'trio_meld' || lastEv.kind === 'ask_hit')) {
         lastOutcome = 'rival_big_play';
       }
       isHighTension = st.pond.length <= 6;
+    } else if (this.blackjackState) {
+      const st = this.blackjackState;
+      humanLeading = st.humanBankrollChips >= st.config.startingBankroll;
+      isHighTension = st.phase === 'dealer_peek' || st.phase === 'insurance_offer' || st.humanHands.length > 1;
+      if (st.phase === 'hand_over') {
+        const net = st.humanHands.reduce((a, h) => a + (h.netPayoutChips ?? 0), 0) + st.humanInsuranceNetPayoutChips;
+        if (net > 0) lastOutcome = 'human_win_hand';
+        else if (net < 0) lastOutcome = 'human_lost_hand';
+      }
+    } else if (this.warState) {
+      const [h, c] = this.warState.players;
+      humanLeading = getTotalWarCards(h) >= getTotalWarCards(c);
+      if (this.warState.phase === 'in_war_tie') { lastOutcome = 'war_tie_active'; isHighTension = true; }
+      else if (this.warState.lastDuel?.winnerId === 'human') lastOutcome = this.warState.lastDuel.wasWar ? 'human_win_war' : 'human_win_flip';
+      else if (this.warState.lastDuel?.winnerId) lastOutcome = this.warState.lastDuel.wasWar ? 'human_lost_war' : 'rival_win_flip';
     } else if (this.oldMaidState) {
       const st = this.oldMaidState;
-      const lastEv = st.history[st.history.length - 1];
       humanLeading = st.players[0].isSafe || st.players[0].hand.length <= 2;
       isHighTension = st.players.filter((p) => !p.isSafe && p.hand.length > 0).length <= 2;
-      if (st.oldMaidLoserId === 'human') {
-        lastOutcome = 'human_ate_queen';
-      } else if (st.oldMaidLoserId && st.oldMaidLoserId !== 'human') {
-        lastOutcome = 'human_win_hand';
-      } else if (lastEv?.actorId === 'human' && lastEv.kind === 'pick_pair') {
-        lastOutcome = 'human_pair';
-      } else if (st.donorTell || st.humanJuttedCardId || isHighTension) {
-        lastOutcome = 'old_maid_tension';
-      } else if (lastEv && lastEv.actorId !== 'human' && lastEv.kind === 'pick_pair') {
-        lastOutcome = 'rival_big_play';
-      }
+      if (st.oldMaidLoserId === 'human') lastOutcome = 'human_ate_queen';
+      else if (st.oldMaidLoserId) lastOutcome = 'human_win_hand';
+      else if (isHighTension) lastOutcome = 'old_maid_tension';
     } else if (this.heartsState) {
       const st = this.heartsState;
-      const humanScore = st.players[0].totalScore + st.players[0].handPoints;
-      const minCpuScore = Math.min(...st.players.slice(1).map((p) => p.totalScore + p.handPoints));
-      humanLeading = humanScore <= minCpuScore;
-      const lastTrick = st.lastCompletedTrick;
-      const queenInLast = lastTrick?.plays.some((p) => p.card.id === QUEEN_OF_SPADES_ID);
-      if (queenInLast && lastTrick?.winnerId === 'human') {
-        lastOutcome = 'human_ate_queen';
-      } else if (queenInLast && lastTrick?.winnerId && lastTrick.winnerId !== 'human') {
-        lastOutcome = 'human_win_flip';
-      } else if (st.moonShooterId && st.moonShooterId !== 'human') {
-        lastOutcome = 'rival_big_play';
-      } else if (st.moonShooterId === 'human') {
-        lastOutcome = 'human_win_hand';
-      } else if (st.currentTrick.some((p) => p.card.id === QUEEN_OF_SPADES_ID)) {
-        isHighTension = true;
+      humanLeading = st.players[0].totalScore + st.players[0].handPoints <= Math.min(...st.players.slice(1).map((p) => p.totalScore + p.handPoints));
+      if (st.moonShooterId === 'human') lastOutcome = 'human_win_hand';
+      else if (st.moonShooterId) lastOutcome = 'rival_big_play';
+      else if (st.lastCompletedTrick?.plays.some((p) => p.card.id === QUEEN_OF_SPADES_ID)) {
+        lastOutcome = st.lastCompletedTrick.winnerId === 'human' ? 'human_ate_queen' : 'human_win_flip';
       }
     } else if (this.crazyState) {
       const st = this.crazyState;
-      const humanLen = st.players[0].hand.length;
-      const minCpuLen = Math.min(...st.players.slice(1).map((p) => p.hand.length));
-      humanLeading = humanLen <= minCpuLen;
-      isHighTension = humanLen <= 1 || minCpuLen <= 1 || st.pendingDrawCount > 0;
-      const crazyWinner =
-        st.phase === 'hand_over' || st.phase === 'match_over'
-          ? st.players.find((p) => p.hand.length === 0)?.id
-          : undefined;
-      if (crazyWinner === 'human') {
-        lastOutcome = 'human_win_hand';
-      } else if (crazyWinner && crazyWinner !== 'human') {
-        lastOutcome = 'rival_win_hand';
-      } else if (isHighTension) {
-        lastOutcome = 'one_card_tension';
-      }
+      humanLeading = st.players[0].hand.length <= Math.min(...st.players.slice(1).map((p) => p.hand.length));
+      isHighTension = st.players[0].hand.length <= 1 || st.pendingDrawCount > 0;
+      const w = (st.phase === 'hand_over' || st.phase === 'match_over') ? st.players.find((p) => p.hand.length === 0)?.id : undefined;
+      if (w === 'human') lastOutcome = 'human_win_hand';
+      else if (w) lastOutcome = 'rival_win_hand';
+      else if (isHighTension) lastOutcome = 'one_card_tension';
     } else if (this.ginState) {
       const st = this.ginState;
       humanLeading = st.players[0].score >= st.players[1].score;
       isHighTension = st.stock.length <= 8;
       if (st.showdown) {
-        if (st.showdown.outcome === 'undercut' && st.showdown.knockerId === 'human') {
-          lastOutcome = 'human_undercut';
-        } else if (st.showdown.winnerId === 'human') {
-          lastOutcome = 'human_knock_or_gin';
-        } else if (st.showdown.winnerId) {
-          lastOutcome = 'rival_win_hand';
-        }
-      }
-    } else if (this.pokerState) {
-      const st = this.pokerState;
-      const human = st.seats[0];
-      const bb = Math.max(1, st.config.bigBlind);
-      const maxRivalStack = Math.max(0, ...st.seats.slice(1).map((s) => s.stack));
-      const humanToCall = human ? Math.max(0, st.currentBet - human.streetBet) : 0;
-      humanLeading = (human?.stack ?? 0) >= maxRivalStack;
-      isHighTension =
-        st.phase === 'all_in_runout' ||
-        st.street === 'river' ||
-        st.potChips >= bb * 8 ||
-        humanToCall >= bb * 4;
-      if (st.phase === 'hand_over' || st.phase === 'match_over') {
-        const winners = st.postHandXRay?.winnerSeatIds ?? [];
-        if (winners.includes('human')) lastOutcome = 'human_win_hand';
-        else if (winners.length > 0) {
-          // If Hero stayed in to showdown and lost (or lost a significant pot), recommend Groan instead of Congratulate!
-          lastOutcome = human && !human.folded ? 'human_lost_hand' : 'rival_win_hand';
-        }
-      } else if (humanToCall >= bb * 4 && (st.street === 'turn' || st.street === 'river' || st.lastBeat?.actionBeat === 'all_in_shove')) {
-        lastOutcome = 'poker_pressure';
-      } else if (st.lastBeat?.actionBeat === 'all_in_shove') {
-        lastOutcome = 'rival_big_play';
-      }
-    } else if (this.blackjackState) {
-      const st = this.blackjackState;
-      humanLeading = st.humanBankrollChips >= st.config.startingBankroll;
-      isHighTension =
-        st.phase === 'dealer_peek' ||
-        st.phase === 'insurance_offer' ||
-        st.humanHands.length > 1;
-      if (st.phase === 'hand_over') {
-        const net =
-          st.humanHands.reduce((acc, h) => acc + (h.netPayoutChips ?? 0), 0) +
-          st.humanInsuranceNetPayoutChips;
-        const anyTablemateWon = st.tablemates.some((tm) =>
-          tm.hands.some((h) => h.outcome === 'win' || h.outcome === 'blackjack'),
-        );
-        if (net > 0) lastOutcome = 'human_win_hand';
-        else if (net < 0) lastOutcome = 'human_lost_hand';
-        else if (anyTablemateWon) lastOutcome = 'rival_big_play';
+        if (st.showdown.outcome === 'undercut' && st.showdown.knockerId === 'human') lastOutcome = 'human_undercut';
+        else if (st.showdown.winnerId === 'human') lastOutcome = 'human_knock_or_gin';
+        else if (st.showdown.winnerId) lastOutcome = 'rival_win_hand';
       }
     }
-
-    return {
-      gameId,
-      lastOutcome,
-      humanLeading,
-      isMatchOver,
-      isRoundOver,
-      isHighTension,
-    };
+    return { gameId, lastOutcome, humanLeading, isMatchOver, isRoundOver, isHighTension };
   }
 
   private getCurrentPlayerChatFilterOptions() {
@@ -3050,11 +2803,6 @@ export class MultiGameController {
     return getRecommendedChatCategory(this.getPlayerChatContext());
   }
 
-  /**
-   * 2-Tier Situational Player Chat trigger: fires the player's chosen phrase bubble and immediately
-   * elicits a <= 52 char phrase-aware, stage-aware, species-true rival comeback + canonical
-   * `vocalMood` & physical posture with LIVE rolling anti-repeat memory!
-   */
   public triggerPlayerSituationalChat(
     category: PlayerChatCategoryId,
     phraseId?: string,
@@ -3065,113 +2813,59 @@ export class MultiGameController {
         phrase: PlayerChatPhraseOption;
         rivalReply: RivalChatReply;
         vocalMood: PlayerChatVocalMood;
-        rivalChimeIn?: BystanderChatChimeIn & {
-          speakerId: string;
-          speakerName: string;
-        };
+        rivalChimeIn?: BystanderChatChimeIn & { speakerId: string; speakerName: string };
       })
     | null {
     const rivals = this.getSeatedRivalSummaries();
     if (rivals.length === 0) return null;
-
     const filterOpts = this.getCurrentPlayerChatFilterOptions();
     const phrase = resolvePlayerChatPhrase(category, phraseId, this.config.gameId, filterOpts);
     this.banterScheduler.forceExpire();
     this.banterSeedCounter = (this.banterSeedCounter * 1664525 + 1013904223) >>> 0;
-
     const activeCpuId = this.getActiveCpuPlayerId();
     const speaker =
       (targetRivalId ? rivals.find((r) => r.playerId === targetRivalId) : undefined) ??
-      (this.goFishSelectedTargetId
-        ? rivals.find((r) => r.playerId === this.goFishSelectedTargetId)
-        : undefined) ??
+      (this.goFishSelectedTargetId ? rivals.find((r) => r.playerId === this.goFishSelectedTargetId) : undefined) ??
       (activeCpuId ? rivals.find((r) => r.playerId === activeCpuId) : undefined) ??
       rivals[this.banterSeedCounter % rivals.length];
-
     const chatCtx = this.getPlayerChatContext();
-    const rivalReply = getRivalReplyToPlayerChat(
-      category,
-      speaker.mascotId,
-      this.config.gameId,
-      this.banterSeedCounter,
-      {
-        phraseId: phrase.id,
-        turnNumber: filterOpts.turnNumber,
-        playerCount: filterOpts.playerCount,
-        humanLeading: chatCtx.humanLeading,
-        isRoundOrMatchOver: filterOpts.isRoundOrMatchOver,
-        isFaceDownWar: filterOpts.isFaceDownWar,
-        useRollingMemory: true,
-      },
-    );
-
+    const rivalReply = getRivalReplyToPlayerChat(category, speaker.mascotId, this.config.gameId, this.banterSeedCounter, {
+      phraseId: phrase.id,
+      turnNumber: filterOpts.turnNumber,
+      playerCount: filterOpts.playerCount,
+      humanLeading: chatCtx.humanLeading,
+      isRoundOrMatchOver: filterOpts.isRoundOrMatchOver,
+      isFaceDownWar: filterOpts.isFaceDownWar,
+      useRollingMemory: true,
+    });
     const now = Date.now();
-    this.banterScheduler.tryAccept(
-      {
-        speakerId: speaker.playerId,
-        priority: 'P0',
-        protectedDwellMs: 3200,
-        isRoutineTurn: false,
-      },
-      now,
-      this.banterFrequency,
-    );
-    this.banterEngine.markSpokenStep(true);
     this.activeBanterSlips.clear();
     this.lastBanterExpiresAtMs = now + 4800;
-    const slipTone: 'neutral' | 'positive' | 'warning' | 'celebration' =
-      rivalReply.tone === 'book'
-        ? 'celebration'
-        : rivalReply.tone === 'hook'
-          ? 'positive'
-          : rivalReply.tone === 'warning'
-            ? 'warning'
-            : 'neutral';
     this.activeBanterSlips.set(speaker.playerId, {
       headline: rivalReply.text,
       detail: getMascotDef(speaker.mascotId).badge,
-      tone: slipTone,
+      tone: rivalReply.tone === 'book' ? 'celebration' : rivalReply.tone === 'hook' ? 'positive' : rivalReply.tone === 'warning' ? 'warning' : 'neutral',
       isHighDrama: true,
     });
     this.triggerPartnerReaction(speaker.playerId, rivalReply.posture, 2400);
-    this.queueBanterChime(speaker.mascotId);
 
-    // Multi-Seat Table Camaraderie (3P–6P): spark a second seated rival's reaction & chime-in!
-    let rivalChimeIn:
-      | (BystanderChatChimeIn & { speakerId: string; speakerName: string })
-      | undefined;
+    let rivalChimeIn: (BystanderChatChimeIn & { speakerId: string; speakerName: string }) | undefined;
     const otherRivals = rivals.filter((r) => r.playerId !== speaker.playerId);
     if (otherRivals.length > 0) {
       const bystander = otherRivals[(this.banterSeedCounter >>> 4) % otherRivals.length];
-      const chime = getBystanderChimeInToPlayerChat(
-        category,
-        speaker.mascotId,
-        bystander.mascotId,
-        this.banterSeedCounter ^ 0x4b1d,
-      );
-      rivalChimeIn = {
-        ...chime,
-        speakerId: bystander.playerId,
-        speakerName: bystander.name,
-      };
+      const chime = getBystanderChimeInToPlayerChat(category, speaker.mascotId, bystander.mascotId, this.banterSeedCounter ^ 0x4b1d);
+      rivalChimeIn = { ...chime, speakerId: bystander.playerId, speakerName: bystander.name };
       this.triggerPartnerReaction(bystander.playerId, chime.posture, 1950);
-      const speakerSeatIdx = rivals.findIndex((r) => r.playerId === speaker.playerId);
-      const seatCountForCompass = Math.max(2, Math.min(6, rivals.length + 1)) as 2 | 3 | 4 | 5 | 6;
-      const speakerCompass = resolveSeatCompass(Math.max(1, speakerSeatIdx + 1), seatCountForCompass);
       this.pushDirectorBeat({
         kind: 'rival_play',
-        phase: 'post_reveal',
         actorId: speaker.playerId,
-        actorCompass: speakerCompass,
         mascotId: speaker.mascotId,
         intensity: 'normal',
-        label: chime.text,
         bystanderReactions: this.buildDramaticBystanderReactions([speaker.playerId], 'big_pot'),
       });
     }
-
     return {
-      audioEvents: this.drainBanterChimes(['ui_click']),
+      audioEvents: ['ui_click'],
       isPassiveDuringCpuTurn: this.isCpuTurn(),
       directorBeats: this.drainDirectorBeats(),
       playerBubbleText: phrase.bubbleText,
@@ -5265,32 +4959,10 @@ export class MultiGameController {
           const stopper = st.players.find((p) => p.id === hold.winnerId);
           if (formerShooter && !formerShooter.isHuman && formerShooter.mascotId) {
             this.triggerPartnerReaction(formerShooter.id, 'caught_groan', 2200);
-            this.emitTableBanter(
-              {
-                trigger: 'losing_grumble',
-                speakerId: formerShooter.id,
-                speakerMascot: formerShooter.mascotId,
-                targetPlayerId: stopper && !stopper.isHuman ? stopper.id : undefined,
-                targetMascot: stopper?.mascotId,
-                targetName: stopper?.name,
-                priorityOverride: 'P1',
-              },
-              true,
-              'caught_groan',
-            );
+            this.emitTableBanter({ trigger: 'losing_grumble', speakerId: formerShooter.id, speakerMascot: formerShooter.mascotId, priorityOverride: 'P1' }, true, 'caught_groan');
           } else if (stopper && !stopper.isHuman && stopper.mascotId) {
             this.triggerPartnerReaction(stopper.id, 'celebrate_nod', 2200);
-            this.emitTableBanter(
-              {
-                trigger: 'winning_gloating',
-                speakerId: stopper.id,
-                speakerMascot: stopper.mascotId,
-                targetName: this.playerName,
-                priorityOverride: 'P1',
-              },
-              true,
-              'celebrate_nod',
-            );
+            this.emitTableBanter({ trigger: 'winning_gloating', speakerId: stopper.id, speakerMascot: stopper.mascotId, priorityOverride: 'P1' }, true, 'celebrate_nod');
           }
         }
       }
@@ -5325,8 +4997,7 @@ export class MultiGameController {
             bystanderReactions: this.buildDramaticBystanderReactions([shooter.id], 'moon_threat'),
           });
           const seatedRivals = this.getSeatedRivalSummaries();
-          const speaker =
-            seatedRivals.find((r) => r.playerId !== shooter.id) ?? seatedRivals[0];
+          const speaker = seatedRivals.find((r) => r.playerId !== shooter.id) ?? seatedRivals[0];
           const coBystander = seatedRivals.find(
             (r) => r.playerId !== shooter.id && r.playerId !== speaker?.playerId,
           );
@@ -5336,10 +5007,9 @@ export class MultiGameController {
                 trigger: 'hearts_moon_watch',
                 speakerId: speaker.playerId,
                 speakerMascot: speaker.mascotId,
-                targetPlayerId: shooter.isHuman ? 'human' : coBystander?.playerId,
-                targetMascot: shooter.isHuman ? undefined : coBystander?.mascotId,
-                targetName: shooter.isHuman ? this.playerName : coBystander?.name ?? shooter.name,
-                pointsDelta: shooterRaw,
+                ...(coBystander
+                  ? { targetPlayerId: coBystander.playerId, targetMascot: coBystander.mascotId, targetName: coBystander.name }
+                  : {}),
               },
               true,
               'surprised_jolt',
@@ -5421,33 +5091,6 @@ export class MultiGameController {
     );
   }
 
-  private buildHeartsTrickAttributionCtx(hold?: CompletedTrickHold): {
-    trickLeadPlayerId?: string;
-    trickLeadName?: string;
-    trickLeadSuit?: Suit;
-    trickPenaltyPoints?: number;
-    pointsDelta?: number;
-  } {
-    if (!this.heartsState) return {};
-    const leadPlay = hold ? hold.plays[0] : this.heartsState.currentTrick[0];
-    const trickLeadPlayerId = leadPlay?.playerId;
-    const trickLeadPlayer = trickLeadPlayerId
-      ? this.heartsState.players.find((p) => p.id === trickLeadPlayerId)
-      : undefined;
-    const rawPts = hold
-      ? hold.rawPenaltyPoints
-      : this.heartsState.currentTrick.reduce(
-          (sum, tp) => sum + getRawHeartPenaltyPoints(tp.card),
-          0,
-        );
-    return {
-      trickLeadPlayerId,
-      trickLeadName: trickLeadPlayer?.name,
-      trickLeadSuit: leadPlay?.card.suit,
-      ...(rawPts > 0 ? { trickPenaltyPoints: rawPts, pointsDelta: rawPts } : {}),
-    };
-  }
-
   private emitHeartsHeavyDumpBanterIfWarranted(
     hold: CompletedTrickHold,
     completingTrickNum: number,
@@ -5464,69 +5107,14 @@ export class MultiGameController {
     }
     const winnerPlayer = this.heartsState.players[hold.winnerSeatIndex];
     if (!winnerPlayer) return;
-    const winnerHandRawPts = winnerPlayer.capturedCards.reduce(
-      (sum, c) => sum + getRawHeartPenaltyPoints(c),
-      0,
-    );
-    const isHeavyTrick =
-      hold.rawPenaltyPoints >= 2 || (hold.rawPenaltyPoints >= 1 && winnerHandRawPts >= 5);
-    if (!isHeavyTrick) return;
-
-    const attr = this.buildHeartsTrickAttributionCtx(hold);
-    const heartSloughPlay = hold.plays.find(
-      (p) => p.card.suit === 'hearts' && p.playerId !== winnerPlayer.id,
-    );
-    const slougherPlayer = heartSloughPlay
-      ? this.heartsState.players.find((p) => p.id === heartSloughPlay.playerId)
-      : undefined;
-
-    if (!winnerPlayer.isHuman && winnerPlayer.mascotId) {
-      if (slougherPlayer && !slougherPlayer.isHuman && slougherPlayer.mascotId) {
-        this.emitTableBanter(
-          {
-            trigger: 'hearts_heavy_dump',
-            speakerId: slougherPlayer.id,
-            speakerMascot: slougherPlayer.mascotId,
-            targetPlayerId: winnerPlayer.id,
-            targetMascot: winnerPlayer.mascotId,
-            targetName: winnerPlayer.name,
-            maxLengthMode: 'air_pocket',
-            priorityOverride: 'P1',
-            ...attr,
-          },
-          true,
-          'confident_lean',
-        );
-      } else {
-        this.emitTableBanter(
-          {
-            trigger: 'hearts_heavy_dump',
-            speakerId: winnerPlayer.id,
-            speakerMascot: winnerPlayer.mascotId,
-            targetName: slougherPlayer?.isHuman ? this.playerName : undefined,
-            priorityOverride: 'P1',
-            ...attr,
-          },
-          true,
-          'caught_groan',
-        );
-      }
-      return;
-    }
-
-    if (winnerPlayer.isHuman && slougherPlayer && !slougherPlayer.isHuman && slougherPlayer.mascotId) {
-      this.emitTableBanter(
-        {
-          trigger: 'hearts_heavy_dump',
-          speakerId: slougherPlayer.id,
-          speakerMascot: slougherPlayer.mascotId,
-          targetName: this.playerName,
-          priorityOverride: 'P1',
-          ...attr,
-        },
-        true,
-        'confident_lean',
-      );
+    const winnerHandRawPts = winnerPlayer.capturedCards.reduce((sum, c) => sum + getRawHeartPenaltyPoints(c), 0);
+    if (!(hold.rawPenaltyPoints >= 2 || (hold.rawPenaltyPoints >= 1 && winnerHandRawPts >= 5))) return;
+    const heartSloughPlay = hold.plays.find((p) => p.card.suit === 'hearts' && p.playerId !== winnerPlayer.id);
+    const slougher = heartSloughPlay ? this.heartsState.players.find((p) => p.id === heartSloughPlay.playerId) : undefined;
+    if (slougher && !slougher.isHuman && slougher.mascotId) {
+      this.emitTableBanter({ trigger: 'hearts_heavy_dump', speakerId: slougher.id, speakerMascot: slougher.mascotId, priorityOverride: 'P1' }, true, 'confident_lean');
+    } else if (!winnerPlayer.isHuman && winnerPlayer.mascotId) {
+      this.emitTableBanter({ trigger: 'hearts_heavy_dump', speakerId: winnerPlayer.id, speakerMascot: winnerPlayer.mascotId, priorityOverride: 'P1' }, true, 'caught_groan');
     }
   }
 
@@ -6258,9 +5846,7 @@ export class MultiGameController {
         kind = 'hearts_moon_drama';
       } else {
         const qBeat = this.handBroadcastHistory.find(
-          (b) =>
-            b.kind === 'hearts_queen_drop' ||
-            Boolean(b.cards?.some((c) => c.id === QUEEN_OF_SPADES_ID)),
+          (b) => b.kind === 'hearts_queen_drop' || Boolean(b.cards?.some((c) => c.id === QUEEN_OF_SPADES_ID)),
         );
         if (qBeat) {
           kind = 'hearts_queen_trap';
@@ -6271,96 +5857,47 @@ export class MultiGameController {
       const topSpoils = [...this.handWarSpoilsReveals].reverse().find(
         (r) => r.stolenFromLoserRoyals.length > 0 || r.capturedRoyals.length > 0,
       );
-      if (topSpoils) {
-        const featuredRoyal = topSpoils.stolenFromLoserRoyals[0] ?? topSpoils.capturedRoyals[0];
-        if (featuredRoyal) {
-          kind = 'war_royal_spoils';
-          cardCode = `${getRankShortLabel(featuredRoyal.rank)}${getSuitSymbol(featuredRoyal.suit)}`;
-          warDepth = Math.max(1, topSpoils.warDepth);
-        }
+      const featuredRoyal = topSpoils?.stolenFromLoserRoyals[0] ?? topSpoils?.capturedRoyals[0];
+      if (topSpoils && featuredRoyal) {
+        kind = 'war_royal_spoils';
+        cardCode = `${getRankShortLabel(featuredRoyal.rank)}${getSuitSymbol(featuredRoyal.suit)}`;
+        warDepth = Math.max(1, topSpoils.warDepth);
       }
     } else if (this.ginState?.showdown) {
       const sd = this.ginState.showdown;
-      if (sd.outcome === 'undercut') {
-        kind = 'gin_undercut';
-        deadwood = sd.knockerDeadwoodPts;
-      } else if (sd.outcome === 'gin' || sd.outcome === 'big_gin') {
-        kind = 'gin_clean_sweep';
-        deadwood = 0;
-      }
+      if (sd.outcome === 'undercut') { kind = 'gin_undercut'; deadwood = sd.knockerDeadwoodPts; }
+      else if (sd.outcome === 'gin' || sd.outcome === 'big_gin') { kind = 'gin_clean_sweep'; deadwood = 0; }
     } else if (this.oldMaidState) {
-      if (this.handBluffLog.length > 0) {
-        kind = 'old_maid_bluff_trap';
-      } else if (this.handOldMaidFinalStandOffWon || this.handOldMaidTellRead) {
-        kind = 'old_maid_razor_dodge';
-      }
+      if (this.handBluffLog.length > 0) kind = 'old_maid_bluff_trap';
+      else if (this.handOldMaidFinalStandOffWon || this.handOldMaidTellRead) kind = 'old_maid_razor_dodge';
     } else if (this.goFishSession) {
       const hist = this.goFishSession.getState().history;
-      const hookEv = [...hist]
-        .reverse()
-        .find((ev) => ev.kind === 'hook_win' || ev.kind === 'hook_loss');
-      if (hookEv && hookEv.rank !== undefined) {
-        kind = 'go_fish_hook_swing';
-        rankPlural = getRankPluralLabel(hookEv.rank);
-      } else {
-        const capEv = [...hist].reverse().find((ev) => ev.kind === 'cap_fourth');
-        if (capEv && capEv.rank !== undefined) {
-          kind = 'go_fish_cap_steal';
-          rankPlural = getRankPluralLabel(capEv.rank);
-        }
-      }
+      const hookEv = [...hist].reverse().find((ev) => ev.kind === 'hook_win' || ev.kind === 'hook_loss');
+      const capEv = !hookEv ? [...hist].reverse().find((ev) => ev.kind === 'cap_fourth') : undefined;
+      if (hookEv?.rank !== undefined) { kind = 'go_fish_hook_swing'; rankPlural = getRankPluralLabel(hookEv.rank); }
+      else if (capEv?.rank !== undefined) { kind = 'go_fish_cap_steal'; rankPlural = getRankPluralLabel(capEv.rank); }
     } else if (this.crazyState) {
       const hist = this.crazyState.history;
-      const hasStack =
-        this.handCrazyDrawDeflected ||
-        hist.some((ev) => ev.kind === 'draw_card' && (ev.count ?? 0) >= 4);
-      if (hasStack) {
+      if (this.handCrazyDrawDeflected || hist.some((ev) => ev.kind === 'draw_card' && (ev.count ?? 0) >= 4)) {
         kind = 'crazy_eights_draw2_stack';
-      } else {
-        const lateWild = hist
-          .slice(-6)
-          .some((ev) => (ev.kind === 'play_card' && ev.card?.rank === 8) || ev.kind === 'wild_suit');
-        if (lateWild) {
-          kind = 'crazy_eights_wild_trap';
-        }
+      } else if (hist.slice(-6).some((ev) => (ev.kind === 'play_card' && ev.card?.rank === 8) || ev.kind === 'wild_suit')) {
+        kind = 'crazy_eights_wild_trap';
       }
     } else if (this.pokerState) {
       const pk = this.pokerState;
-      const hadBluffOrCatch =
-        this.handPokerHeroCall ||
-        this.handPokerBluffWon ||
-        Boolean(pk.postHandXRay?.bluffConfessions?.length);
-      const hadAllIn =
-        Boolean(pk.allInRunout) ||
-        pk.seats.some((s) => s.allIn) ||
-        pk.history.some((ev) => ev.kind === 'all_in');
-      const hadShowdown = pk.communityCards.length === 5 && pk.seats.filter((s) => !s.folded).length >= 2;
-      if (hadBluffOrCatch) {
+      if (this.handPokerHeroCall || this.handPokerBluffWon || Boolean(pk.postHandXRay?.bluffConfessions?.length)) {
         kind = 'poker_bluff_catch';
-      } else if (hadAllIn) {
+      } else if (Boolean(pk.allInRunout) || pk.seats.some((s) => s.allIn) || pk.history.some((ev) => ev.kind === 'all_in')) {
         kind = 'poker_all_in_sweat';
-      } else if (hadShowdown) {
+      } else if (pk.communityCards.length === 5 && pk.seats.filter((s) => !s.folded).length >= 2) {
         kind = 'poker_cooler_clash';
       }
     } else if (this.blackjackState) {
       const bj = this.blackjackState;
-      const anyNatural =
-        this.handBlackjackNatural21 ||
-        bj.humanHands.some((h) => h.isNaturalBlackjack) ||
-        bj.tablemates.some((tm) => tm.hands.some((h) => h.isNaturalBlackjack));
+      const anyNatural = this.handBlackjackNatural21 || bj.humanHands.some((h) => h.isNaturalBlackjack) || bj.tablemates.some((tm) => tm.hands.some((h) => h.isNaturalBlackjack));
       const dealerBust = bj.dealerCards.length >= 2 && evaluateBlackjackHand(bj.dealerCards).isBust;
-      const anyDoubleOrSplit =
-        this.handBlackjackDoubleWin ||
-        this.handBlackjackSplitSweep ||
-        bj.humanHands.some((h) => h.doubleDownCardId !== undefined || h.isFromSplit) ||
-        bj.tablemates.some((tm) => tm.hands.some((h) => h.doubleDownCardId !== undefined || h.isFromSplit));
-      if (anyNatural) {
-        kind = 'blackjack_natural_21';
-      } else if (dealerBust) {
-        kind = 'blackjack_dealer_bust';
-      } else if (anyDoubleOrSplit) {
-        kind = 'blackjack_double_sweep';
-      }
+      const anyDoubleOrSplit = this.handBlackjackDoubleWin || this.handBlackjackSplitSweep || bj.humanHands.some((h) => h.doubleDownCardId !== undefined || h.isFromSplit) || bj.tablemates.some((tm) => tm.hands.some((h) => h.doubleDownCardId !== undefined || h.isFromSplit));
+      kind = anyNatural ? 'blackjack_natural_21' : dealerBust ? 'blackjack_dealer_bust' : anyDoubleOrSplit ? 'blackjack_double_sweep' : null;
     }
 
     if (!kind && this.sessionHandStreak.count >= 2) {
@@ -6369,33 +5906,13 @@ export class MultiGameController {
     }
     if (!kind) return null;
 
-    // Cooperative Blackjack rail polarity: when the human beats the House (speakerWon === false in adversarial arg),
-    // tablemates celebrate WITH the player (`effectiveSpeakerWon = true`) rather than sounding salty!
     const effectiveSpeakerWon = this.blackjackState ? !speakerWon : speakerWon;
-
     this.banterSeedCounter = (this.banterSeedCounter * 1664525 + 1013904223) >>> 0;
     const text = buildShowdownTurningPointCallback(
-      {
-        mascotId: speaker.mascotId,
-        kind,
-        speakerWon: effectiveSpeakerWon,
-        trickNumber,
-        cardCode,
-        rankPlural,
-        deadwood,
-        warDepth,
-        streakCount,
-        useRollingMemory: true,
-      },
+      { mascotId: speaker.mascotId, kind, speakerWon: effectiveSpeakerWon, trickNumber, cardCode, rankPlural, deadwood, warDepth, streakCount, useRollingMemory: true },
       this.banterSeedCounter,
     );
-    return {
-      speakerId: speaker.playerId,
-      speakerName: speaker.name,
-      speakerMascot: speaker.mascotId,
-      kind,
-      text,
-    };
+    return { speakerId: speaker.playerId, speakerName: speaker.name, speakerMascot: speaker.mascotId, kind, text };
   }
 
   public updateThemePreferences(
@@ -8181,10 +7698,10 @@ export class MultiGameController {
         (this.banterFrequency === 'quiet' && !banterSlip.isHighDrama)
           ? undefined
           : {
-              headline: this.sanitizeBanterHeadlineForMode(
-                banterSlip.headline,
-                this.banterMaxLengthMode,
-              ),
+              headline:
+                this.banterMaxLengthMode === 'mobile_active'
+                  ? clampMobileBanterText(banterSlip.headline)
+                  : banterSlip.headline,
               detail: banterSlip.detail,
               tone: banterSlip.tone,
               ...(banterSlip.staggerMs !== undefined ? { staggerMs: banterSlip.staggerMs } : {}),
@@ -8263,7 +7780,7 @@ export class MultiGameController {
           callHook: Boolean(rep.callHook),
           headline: rep.callHook
             ? `HOOK ×2! ${askerUpper}: "${rankShout}?"`
-            : `${askerUpper}: "DO YOU HAVE ANY ${rankShout}?"`,
+            : `${askerUpper}: "GOT ANY ${rankShout}?"`,
         };
       } else if (state.isHumanTurn && gfSt.phase === 'awaiting_ask') {
         const caps = this.goFishSession.getCapableRanksForHuman();
@@ -8616,17 +8133,7 @@ export class MultiGameController {
     const rivals = this.getSeatedRivalSummaries();
     if (rivals.length > 0 && !this.isRoundOrMatchOver()) {
       const speaker = rivals[0];
-      this.emitTableBanter(
-        {
-          trigger: 'oldmaid_human_paired',
-          speakerId: speaker.playerId,
-          speakerMascot: speaker.mascotId,
-          targetName: this.playerName,
-          rank: newPairs[0].rank,
-        },
-        false,
-        'surprised_jolt',
-      );
+      this.emitTableBanter({ trigger: 'oldmaid_human_paired', speakerId: speaker.playerId, speakerMascot: speaker.mascotId }, false, 'surprised_jolt');
     }
     if (this.oldMaidState.activePlayerIndex === 0 && this.oldMaidState.donorTell) {
       const tellDonorIdx = this.oldMaidState.players.findIndex(
@@ -8670,9 +8177,7 @@ export class MultiGameController {
       }),
     );
     return {
-      audioEvents: this.drainBanterChimes(
-        isTerminalHumanLossAfterLay ? ['hook_miss'] : ['book_thump', 'trio_chime'],
-      ),
+      audioEvents: isTerminalHumanLossAfterLay ? ['hook_miss'] : ['book_thump', 'trio_chime'],
       useSurfaceCardSlap: true,
       flights,
       directorBeats: this.drainDirectorBeats(),
@@ -8733,7 +8238,7 @@ export class MultiGameController {
     const isGoFishEndedAfterReply =
       postSt.phase === 'hand_over' || postSt.phase === 'match_over';
     if (hitEv) {
-      const stealCnt = this.banterEngine.recordSteal(pending.askerId, 'human');
+      this.banterEngine.recordSteal(pending.askerId, 'human');
       this.triggerPartnerReaction(pending.askerId, 'celebrate_nod', 2100);
       if (isGoFishEndedAfterReply) {
         this.activeGoFishHandoverBeat = null;
@@ -8794,18 +8299,7 @@ export class MultiGameController {
               ? 'gofish_book_slammed'
               : 'gofish_ask_hit_human';
         if (hitTrigger !== 'gofish_ask_hit_human' || !this.isRoundOrMatchOver()) {
-          this.emitTableBanter(
-            {
-              trigger: hitTrigger,
-              speakerId: asker.id,
-              speakerMascot: asker.mascotId,
-              targetName: this.playerName,
-              rank: hitTrigger === 'go_fish_hook_hit' ? pending.rank : newMelds[0]?.rank ?? pending.rank,
-              grudgeCount: stealCnt,
-            },
-            true,
-            'celebrate_nod',
-          );
+          this.emitTableBanter({ trigger: hitTrigger, speakerId: asker.id, speakerMascot: asker.mascotId }, true, 'celebrate_nod');
         }
       }
       this.pushDirectorBeat({
@@ -8880,18 +8374,7 @@ export class MultiGameController {
                 ? 'go_fish_hook_miss'
                 : 'gofish_miss_pond';
         if (missTrigger !== 'gofish_miss_pond' || !this.isRoundOrMatchOver()) {
-          this.emitTableBanter(
-            {
-              trigger: missTrigger,
-              speakerId: asker.id,
-              speakerMascot: asker.mascotId,
-              targetName: this.playerName,
-              rank: newMelds[0]?.rank ?? pending.rank,
-              maxLengthMode: wishEv && newMelds.length === 0 ? 'air_pocket' : undefined,
-            },
-            Boolean(newMelds.length > 0 || hookLossEv || pending.callHook || wishEv),
-            newMelds.length > 0 || wishEv ? 'celebrate_nod' : 'caught_groan',
-          );
+          this.emitTableBanter({ trigger: missTrigger, speakerId: asker.id, speakerMascot: asker.mascotId }, Boolean(newMelds.length > 0 || hookLossEv || pending.callHook || wishEv), newMelds.length > 0 || wishEv ? 'celebrate_nod' : 'caught_groan');
         }
       }
       if (wishEv) {
@@ -9037,7 +8520,7 @@ export class MultiGameController {
     );
 
     return {
-      audioEvents: this.drainBanterChimes(audioEvents),
+      audioEvents: audioEvents,
       useSurfaceCardSlap: Boolean(hitEv),
       useSurfaceCardSlide: !hitEv,
       flights: flights.length > 0 ? flights : undefined,
@@ -9112,17 +8595,7 @@ export class MultiGameController {
     );
     const rivals = this.getSeatedRivalSummaries();
     if (rivals.length > 0 && !this.isRoundOrMatchOver()) {
-      this.emitTableBanter(
-        {
-          trigger: 'gofish_human_meld',
-          speakerId: rivals[0].playerId,
-          speakerMascot: rivals[0].mascotId,
-          targetName: this.playerName,
-          rank: lastMeld.rank,
-        },
-        true,
-        'surprised_jolt',
-      );
+      this.emitTableBanter({ trigger: 'gofish_human_meld', speakerId: rivals[0].playerId, speakerMascot: rivals[0].mascotId }, true, 'surprised_jolt');
     }
     this.pushDirectorBeat({
       kind: 'big_score_or_book',
@@ -9171,7 +8644,7 @@ export class MultiGameController {
     );
 
     return {
-      audioEvents: this.drainBanterChimes(audioEvents),
+      audioEvents: audioEvents,
       useSurfaceCardSlap: true,
       flights,
       directorBeats: this.drainDirectorBeats(),
@@ -9271,7 +8744,7 @@ export class MultiGameController {
     );
 
     return {
-      audioEvents: this.drainBanterChimes(['book_thump', 'cap_fanfare']),
+      audioEvents: ['book_thump', 'cap_fanfare'],
       useSurfaceCardSlap: true,
       completedTrickHold: hold,
       directorBeats: this.drainDirectorBeats(),
@@ -10053,7 +9526,6 @@ export class MultiGameController {
     this.activeActionStatement = null;
     this.activeTableEventPop = null;
     this.activeTableEventPopExpiresAtMs = 0;
-    this.pendingBanterChimes = [];
     this.pendingDirectorBeats = [];
     this.explicitSelectedCardId = undefined;
     this.goFishSelectedCardId = undefined;
@@ -11064,7 +10536,6 @@ export class MultiGameController {
     this.activeReactionExpiresAtMs.clear();
     this.activeBanterSlips.clear();
     this.lastBanterExpiresAtMs = 0;
-    this.pendingBanterChimes = [];
     this.pendingDirectorBeats = [];
     this.pendingOldMaidCpuPick = null;
     this.pendingGoFishCpuAsk = null;
@@ -11293,33 +10764,15 @@ export class MultiGameController {
       intensity: 'normal',
     });
     const rivals = this.getSeatedRivalSummaries();
-    const isBlackjackPreDeal = Boolean(this.blackjackState && this.blackjackState.phase === 'betting');
     if (rivals.length > 0 && !(this.heartsState && this.heartsState.phase === 'passing')) {
       const activeRivals = rivals.filter((r) => !this.departedSeatIds.has(r.playerId));
       const openingPool = activeRivals.length > 0 ? activeRivals : rivals;
       this.banterSeedCounter = (this.banterSeedCounter * 1664525 + 1013904223) >>> 0;
       const lead = openingPool[(this.banterSeedCounter >>> 8) % openingPool.length];
-      this.emitTableBanter(
-        {
-          trigger: 'opening_deal',
-          speakerId: lead.playerId,
-          speakerMascot: lead.mascotId,
-          targetName: this.playerName,
-          ...(isBlackjackPreDeal
-            ? {
-                overrideHeadline: buildBlackjackPreDealGreeting(
-                  lead.mascotId,
-                  this.blackjackState?.handNumber ?? 0,
-                ),
-              }
-            : {}),
-        },
-        false,
-        'speaking',
-      );
+      this.emitTableBanter({ trigger: 'opening_deal', speakerId: lead.playerId, speakerMascot: lead.mascotId }, false, 'speaking');
     }
     return {
-      audioEvents: this.drainBanterChimes(['card_riffle']),
+      audioEvents: ['card_riffle'],
       flights: this.getOpeningDealFlights(),
       directorBeats: this.drainDirectorBeats(),
     };
@@ -11689,7 +11142,7 @@ export class MultiGameController {
         );
 
         return {
-          audioEvents: this.drainBanterChimes(burnAudio),
+          audioEvents: burnAudio,
           useSurfaceCardSlide: true,
           flights: burnFlights.length > 0 ? burnFlights : undefined,
           directorBeats: this.drainDirectorBeats(),
@@ -11970,18 +11423,7 @@ export class MultiGameController {
       if (last && warCpu.mascotId) {
         if (this.warState.phase === 'in_war_tie') {
           this.triggerPartnerReaction(warCpu.id, 'surprised_jolt', 2100);
-          this.emitTableBanter(
-            {
-              trigger: 'war_tie_clash',
-              speakerId: warCpu.id,
-              speakerMascot: warCpu.mascotId,
-              rank: last.cpuCard.rank,
-              suit: last.cpuCard.suit,
-              priorityOverride: this.warState.warDepth >= 2 ? 'P0' : 'P1',
-            },
-            true,
-            'surprised_jolt',
-          );
+          this.emitTableBanter({ trigger: 'war_tie_clash', speakerId: warCpu.id, speakerMascot: warCpu.mascotId, priorityOverride: this.warState.warDepth >= 2 ? 'P0' : 'P1' }, true, 'surprised_jolt');
           this.pushDirectorBeat({
             kind: 'war_tie_buildup',
             phase: 'pre_reveal',
@@ -12004,33 +11446,9 @@ export class MultiGameController {
         } else if (last.wasWar && last.winnerId === warCpu.id) {
           this.triggerPartnerReaction(warCpu.id, 'celebrate_nod', 2300);
           if (spoilsReveal && spoilsReveal.stolenFromLoserRoyals.length > 0) {
-            this.emitTableBanter(
-              {
-                trigger: 'war_stolen_royal_won',
-                speakerId: warCpu.id,
-                speakerMascot: warCpu.mascotId,
-                targetName: this.playerName,
-                rank: spoilsReveal.stolenFromLoserRoyals[0]?.rank ?? last.cpuCard.rank,
-                suit: spoilsReveal.stolenFromLoserRoyals[0]?.suit ?? last.cpuCard.suit,
-                pointsDelta: spoilsReveal.spoilsCount,
-                stolenRoyalsLabel: formatStolenRoyalsLabel(spoilsReveal.stolenFromLoserRoyals),
-                maxLengthMode: 'air_pocket',
-              },
-              true,
-              'celebrate_nod',
-            );
+            this.emitTableBanter({ trigger: 'war_stolen_royal_won', speakerId: warCpu.id, speakerMascot: warCpu.mascotId }, true, 'celebrate_nod');
           } else {
-            this.emitTableBanter(
-              {
-                trigger: 'war_pot_swept',
-                speakerId: warCpu.id,
-                speakerMascot: warCpu.mascotId,
-                rank: last.cpuCard.rank,
-                pointsDelta: spoilsReveal?.spoilsCount ?? prevPot.length + 2,
-              },
-              true,
-              'celebrate_nod',
-            );
+            this.emitTableBanter({ trigger: 'war_pot_swept', speakerId: warCpu.id, speakerMascot: warCpu.mascotId }, true, 'celebrate_nod');
           }
           if (spoilsReveal) {
             this.pushDirectorBeat({
@@ -12058,33 +11476,9 @@ export class MultiGameController {
         } else if (last.wasWar && last.winnerId === 'human') {
           this.triggerPartnerReaction(warCpu.id, 'caught_groan', 2300);
           if (spoilsReveal && spoilsReveal.stolenFromLoserRoyals.length > 0) {
-            this.emitTableBanter(
-              {
-                trigger: 'war_stolen_royal',
-                speakerId: warCpu.id,
-                speakerMascot: warCpu.mascotId,
-                targetName: this.playerName,
-                rank: spoilsReveal.stolenFromLoserRoyals[0]?.rank ?? last.humanCard.rank,
-                suit: spoilsReveal.stolenFromLoserRoyals[0]?.suit ?? last.humanCard.suit,
-                pointsDelta: spoilsReveal.spoilsCount,
-                stolenRoyalsLabel: formatStolenRoyalsLabel(spoilsReveal.stolenFromLoserRoyals),
-                maxLengthMode: 'air_pocket',
-              },
-              true,
-              'caught_groan',
-            );
+            this.emitTableBanter({ trigger: 'war_stolen_royal', speakerId: warCpu.id, speakerMascot: warCpu.mascotId }, true, 'caught_groan');
           } else {
-            this.emitTableBanter(
-              {
-                trigger: 'war_upset',
-                speakerId: warCpu.id,
-                speakerMascot: warCpu.mascotId,
-                rank: last.humanCard.rank,
-                pointsDelta: spoilsReveal?.spoilsCount ?? prevPot.length + 2,
-              },
-              true,
-              'caught_groan',
-            );
+            this.emitTableBanter({ trigger: 'war_upset', speakerId: warCpu.id, speakerMascot: warCpu.mascotId }, true, 'caught_groan');
           }
           if (spoilsReveal) {
             this.pushDirectorBeat({
@@ -12120,18 +11514,7 @@ export class MultiGameController {
             (this.warState.recycledWonPilePlayerIds?.length ?? 0) > 0;
           this.triggerPartnerReaction(warCpu.id, 'celebrate_nod', 1550);
           if (!this.isRoundOrMatchOver()) {
-            this.emitTableBanter(
-              {
-                trigger: 'war_clash',
-                speakerId: warCpu.id,
-                speakerMascot: warCpu.mascotId,
-                rank: last.cpuCard.rank,
-                suit: last.cpuCard.suit,
-                ...(isDramaticNonWarFlip ? { priorityOverride: 'P1' as const } : {}),
-              },
-              isDramaticNonWarFlip,
-              'celebrate_nod',
-            );
+            this.emitTableBanter({ trigger: 'war_clash', speakerId: warCpu.id, speakerMascot: warCpu.mascotId }, isDramaticNonWarFlip, 'celebrate_nod');
           }
           this.pushDirectorBeat({
             kind: 'rival_play',
@@ -12152,18 +11535,7 @@ export class MultiGameController {
             (this.warState.recycledWonPilePlayerIds?.length ?? 0) > 0;
           this.triggerPartnerReaction(warCpu.id, 'caught_groan', 1550);
           if (!this.isRoundOrMatchOver()) {
-            this.emitTableBanter(
-              {
-                trigger: last.cpuCard.rank >= 11 || isDramaticNonWarFlip ? 'war_upset' : 'losing_grumble',
-                speakerId: warCpu.id,
-                speakerMascot: warCpu.mascotId,
-                rank: last.humanCard.rank,
-                suit: last.humanCard.suit,
-                ...(isDramaticNonWarFlip ? { priorityOverride: 'P1' as const } : {}),
-              },
-              isDramaticNonWarFlip,
-              'caught_groan',
-            );
+            this.emitTableBanter({ trigger: last.cpuCard.rank >= 11 || isDramaticNonWarFlip ? 'war_upset' : 'losing_grumble', speakerId: warCpu.id, speakerMascot: warCpu.mascotId }, isDramaticNonWarFlip, 'caught_groan');
           }
           this.pushDirectorBeat({
             kind: 'rival_play',
@@ -12251,7 +11623,7 @@ export class MultiGameController {
         }),
       );
       return {
-        audioEvents: this.drainBanterChimes(warAudio),
+        audioEvents: warAudio,
         useSurfaceCardSlap: true,
         flight: last ? { card: last.humanCard, faceUp: true, from: 'human', to: 'discard' } : undefined,
         flights: warFlights.length > 0 ? warFlights : undefined,
@@ -12335,17 +11707,7 @@ export class MultiGameController {
       } else if (card.rank === 2 && this.crazyState.pendingDrawCount > 0 && nextC8Seat && !nextC8Seat.isHuman) {
         this.triggerPartnerReaction(nextC8Seat.id, 'caught_groan', 1900);
         if (nextC8Seat.mascotId) {
-          this.emitTableBanter(
-            {
-              trigger: 'crazy_human_draw_two',
-              speakerId: nextC8Seat.id,
-              speakerMascot: nextC8Seat.mascotId,
-              targetName: this.playerName,
-              pointsDelta: this.crazyState.pendingDrawCount,
-            },
-            true,
-            'caught_groan',
-          );
+          this.emitTableBanter({ trigger: 'crazy_human_draw_two', speakerId: nextC8Seat.id, speakerMascot: nextC8Seat.mascotId }, true, 'caught_groan');
         }
         this.pushDirectorBeat({
           kind: 'crazy_draw_chain',
@@ -12391,16 +11753,7 @@ export class MultiGameController {
           if (!p.isHuman) this.triggerPartnerReaction(p.id, 'protective_clutch', 1900);
         }
         if (reactRival?.mascotId) {
-          this.emitTableBanter(
-            {
-              trigger: 'crazy_human_one_card',
-              speakerId: reactRival.id,
-              speakerMascot: reactRival.mascotId,
-              targetName: this.playerName,
-            },
-            true,
-            'protective_clutch',
-          );
+          this.emitTableBanter({ trigger: 'crazy_human_one_card', speakerId: reactRival.id, speakerMascot: reactRival.mascotId }, true, 'protective_clutch');
         }
       }
       if (prevHandLen > 1 && this.crazyState.players[0].hand.length === 1 && !this.isRoundOrMatchOver()) {
@@ -12465,7 +11818,7 @@ export class MultiGameController {
         }),
       );
       return {
-        audioEvents: this.drainBanterChimes(c8Audio),
+        audioEvents: c8Audio,
         useSurfaceCardSlap: true,
         flight: { card, faceUp: true, from: 'human', to: 'discard' },
         flights: [
@@ -12602,7 +11955,7 @@ export class MultiGameController {
         }),
       );
       return {
-        audioEvents: this.drainBanterChimes([]),
+        audioEvents: [],
         useSurfaceCardSlap: true,
         flight: { card, faceUp: true, from: 'human', to: 'discard' },
         flights: [
@@ -12716,16 +12069,7 @@ export class MultiGameController {
             const panicSeat = this.heartsState.players.find((p) => p.id === humanHeartsVictimId);
             if (panicSeat && !panicSeat.isHuman && panicSeat.mascotId) {
               this.triggerPartnerReaction(panicSeat.id, 'surprised_jolt', 2100);
-              this.emitTableBanter(
-                {
-                  trigger: 'hearts_human_dumped_queen',
-                  speakerId: panicSeat.id,
-                  speakerMascot: panicSeat.mascotId,
-                  targetName: this.playerName,
-                },
-                true,
-                'surprised_jolt',
-              );
+              this.emitTableBanter({ trigger: 'hearts_human_dumped_queen', speakerId: panicSeat.id, speakerMascot: panicSeat.mascotId }, true, 'surprised_jolt');
             }
           }
         } else if (justBrokeHearts) {
@@ -12806,93 +12150,31 @@ export class MultiGameController {
             if (dumperPlayer?.isHuman) {
               if (trickWinner && !trickWinner.isHuman && trickWinner.mascotId) {
                 this.banterEngine.recordQueenDump('human', trickWinner.id);
-                const qCnt = this.recordSessionQueenDump('human', trickWinner.id, trickWinner.name);
-                this.emitTableBanter(
-                  {
-                    trigger: 'hearts_human_dumped_queen',
-                    speakerId: trickWinner.id,
-                    speakerMascot: trickWinner.mascotId,
-                    targetName: this.playerName,
-                    grudgeCount: qCnt,
-                    ...this.buildHeartsTrickAttributionCtx(hold),
-                  },
-                  true,
-                  'caught_groan',
-                );
+                this.recordSessionQueenDump('human', trickWinner.id, trickWinner.name);
+                this.emitTableBanter({ trigger: 'hearts_human_dumped_queen', speakerId: trickWinner.id, speakerMascot: trickWinner.mascotId }, true, 'caught_groan');
               } else if (trickWinner?.isHuman) {
-                const attr = this.buildHeartsTrickAttributionCtx(hold);
+                const leadPlayerId = hold.plays[0]?.playerId;
                 const trapLead =
-                  attr.trickLeadPlayerId && attr.trickLeadPlayerId !== 'human'
-                    ? this.heartsState.players.find((p) => !p.isHuman && p.id === attr.trickLeadPlayerId)
+                  leadPlayerId && leadPlayerId !== 'human'
+                    ? this.heartsState.players.find((p) => !p.isHuman && p.id === leadPlayerId)
                     : undefined;
                 const speaker = trapLead ?? this.heartsState.players.find((p) => !p.isHuman);
                 if (speaker?.mascotId) {
-                  this.emitTableBanter(
-                    {
-                      trigger: 'hearts_queen_dumped_on_human',
-                      speakerId: speaker.id,
-                      speakerMascot: speaker.mascotId,
-                      targetName: this.playerName,
-                      priorityOverride: 'P1',
-                      overrideHeadline: buildHeartsMidTrickQueenGasp(
-                        speaker.mascotId,
-                        true,
-                        this.banterSeedCounter + completingTrickNum,
-                      ),
-                      ...attr,
-                    },
-                    true,
-                    'confident_lean',
-                  );
+                  this.emitTableBanter({ trigger: 'hearts_queen_dumped_on_human', speakerId: speaker.id, speakerMascot: speaker.mascotId, priorityOverride: 'P1' }, true, 'confident_lean');
                 }
               }
             } else if (dumperPlayer && !dumperPlayer.isHuman && dumperPlayer.mascotId) {
               if (hold.winnerId !== dumperPlayer.id) {
                 const victimIsHuman = Boolean(trickWinner?.isHuman);
                 this.banterEngine.recordQueenDump(dumperPlayer.id, hold.winnerId);
-                const qCnt = this.recordSessionQueenDump(
+                this.recordSessionQueenDump(
                   dumperPlayer.id,
                   hold.winnerId,
                   trickWinner?.name ?? this.playerName,
                 );
-                this.emitTableBanter(
-                  {
-                    trigger: victimIsHuman ? 'hearts_queen_dumped_on_human' : 'hearts_queen_dumped',
-                    speakerId: dumperPlayer.id,
-                    speakerMascot: dumperPlayer.mascotId,
-                    targetPlayerId:
-                      trickWinner && !trickWinner.isHuman ? trickWinner.id : undefined,
-                    targetMascot: trickWinner?.mascotId,
-                    targetName: trickWinner?.name,
-                    grudgeCount: qCnt,
-                    maxLengthMode: !victimIsHuman ? 'air_pocket' : undefined,
-                    ...this.buildHeartsTrickAttributionCtx(hold),
-                  },
-                  true,
-                  'confident_lean',
-                );
+                this.emitTableBanter({ trigger: victimIsHuman ? 'hearts_queen_dumped_on_human' : 'hearts_queen_dumped', speakerId: dumperPlayer.id, speakerMascot: dumperPlayer.mascotId }, true, 'confident_lean');
               } else {
-                const attr = this.buildHeartsTrickAttributionCtx(hold);
-                const leadCpu =
-                  attr.trickLeadPlayerId && attr.trickLeadPlayerId !== dumperPlayer.id
-                    ? this.heartsState.players.find(
-                        (p) => !p.isHuman && p.id === attr.trickLeadPlayerId,
-                      )
-                    : undefined;
-                this.emitTableBanter(
-                  {
-                    trigger: 'hearts_ate_queen',
-                    speakerId: dumperPlayer.id,
-                    speakerMascot: dumperPlayer.mascotId,
-                    targetPlayerId: leadCpu?.id,
-                    targetMascot: leadCpu?.mascotId,
-                    targetName: leadCpu?.name,
-                    maxLengthMode: 'air_pocket',
-                    ...attr,
-                  },
-                  true,
-                  'caught_groan',
-                );
+                this.emitTableBanter({ trigger: 'hearts_ate_queen', speakerId: dumperPlayer.id, speakerMascot: dumperPlayer.mascotId }, true, 'caught_groan');
               }
             }
           } else if (
@@ -12901,28 +12183,11 @@ export class MultiGameController {
             !this.heartsState.moonShooterId
           ) {
             if (trickWinner && !trickWinner.isHuman && trickWinner.mascotId) {
-              this.emitTableBanter(
-                {
-                  trigger: 'hearts_jack_diamonds',
-                  speakerId: trickWinner.id,
-                  speakerMascot: trickWinner.mascotId,
-                },
-                true,
-                'celebrate_nod',
-              );
+              this.emitTableBanter({ trigger: 'hearts_jack_diamonds', speakerId: trickWinner.id, speakerMascot: trickWinner.mascotId }, true, 'celebrate_nod');
             } else if (!this.isRoundOrMatchOver()) {
               const jSpeaker = this.heartsState.players[1];
               if (jSpeaker?.mascotId) {
-                this.emitTableBanter(
-                  {
-                    trigger: 'losing_grumble',
-                    speakerId: jSpeaker.id,
-                    speakerMascot: jSpeaker.mascotId,
-                    targetName: trickWinner?.name,
-                  },
-                  true,
-                  'surprised_jolt',
-                );
+                this.emitTableBanter({ trigger: 'losing_grumble', speakerId: jSpeaker.id, speakerMascot: jSpeaker.mascotId }, true, 'surprised_jolt');
               }
             }
             this.pushDirectorBeat({
@@ -12956,18 +12221,7 @@ export class MultiGameController {
           ) {
             const speaker = this.heartsState.players[1];
             if (speaker?.mascotId) {
-              this.emitTableBanter(
-                {
-                  trigger: 'hearts_broken',
-                  speakerId: speaker.id,
-                  speakerMascot: speaker.mascotId,
-                  maxLengthMode: 'air_pocket',
-                  priorityOverride: 'P1',
-                  ...this.buildHeartsTrickAttributionCtx(hold),
-                },
-                true,
-                'surprised_jolt',
-              );
+              this.emitTableBanter({ trigger: 'hearts_broken', speakerId: speaker.id, speakerMascot: speaker.mascotId, priorityOverride: 'P1' }, true, 'surprised_jolt');
             }
           } else {
             this.emitHeartsHeavyDumpBanterIfWarranted(hold, completingTrickNum);
@@ -12993,40 +12247,14 @@ export class MultiGameController {
               ? qNextSeat
               : this.heartsState.players.find((p) => !p.isHuman);
           if (qSpeaker?.mascotId) {
-            this.emitTableBanter(
-              {
-                trigger: justBrokeHearts ? 'hearts_broken' : 'hearts_queen_dumped',
-                speakerId: qSpeaker.id,
-                speakerMascot: qSpeaker.mascotId,
-                priorityOverride: 'P1',
-                overrideHeadline: buildHeartsMidTrickQueenGasp(
-                  qSpeaker.mascotId,
-                  false,
-                  this.banterSeedCounter + completingTrickNum,
-                ),
-                ...this.buildHeartsTrickAttributionCtx(),
-              },
-              true,
-              'surprised_jolt',
-            );
+            this.emitTableBanter({ trigger: justBrokeHearts ? 'hearts_broken' : 'hearts_queen_dumped', speakerId: qSpeaker.id, speakerMascot: qSpeaker.mascotId, priorityOverride: 'P1' }, true, 'surprised_jolt');
           }
         } else if (justBrokeHearts) {
           const speaker =
             this.heartsState.players[this.heartsState.activePlayerIndex] ??
             this.heartsState.players[1];
           if (speaker && !speaker.isHuman && speaker.mascotId) {
-            this.emitTableBanter(
-              {
-                trigger: 'hearts_broken',
-                speakerId: speaker.id,
-                speakerMascot: speaker.mascotId,
-                maxLengthMode: 'air_pocket',
-                priorityOverride: 'P1',
-                ...this.buildHeartsTrickAttributionCtx(),
-              },
-              true,
-              'surprised_jolt',
-            );
+            this.emitTableBanter({ trigger: 'hearts_broken', speakerId: speaker.id, speakerMascot: speaker.mascotId, priorityOverride: 'P1' }, true, 'surprised_jolt');
           }
         }
         this.recordHeartsPlayTelemetry(
@@ -13095,7 +12323,7 @@ export class MultiGameController {
                 }),
         );
         return {
-          audioEvents: this.drainBanterChimes(hrtAudio),
+          audioEvents: hrtAudio,
           useSurfaceCardSlap: true,
           flight: { card, faceUp: true, from: 'human', to: 'discard' },
           flights: [
@@ -13515,7 +12743,6 @@ export class MultiGameController {
     ) {
       this.insertDrawnCardAtHandSlot(donorCard.id, insertSlot);
     }
-    const isClassicOldMaid = this.oldMaidState.config.mode === 'classic';
     if (isTerminalOldMaidLoss) {
       this.pushDirectorBeat({
         kind: 'caught_old_maid',
@@ -13532,16 +12759,7 @@ export class MultiGameController {
         donor.mascotId &&
         donor.id !== this.oldMaidState.oldMaidLoserId
       ) {
-        this.emitTableBanter(
-          {
-            trigger: 'oldmaid_safe_escape',
-            speakerId: donor.id,
-            speakerMascot: donor.mascotId,
-            isClassicMode: isClassicOldMaid,
-          },
-          true,
-          'celebrate_nod',
-        );
+        this.emitTableBanter({ trigger: 'oldmaid_safe_escape', speakerId: donor.id, speakerMascot: donor.mascotId }, true, 'celebrate_nod');
       }
     } else if (terminalHandLoser && !terminalHandLoser.isHuman && terminalHandLoser.mascotId) {
       // Human paired out safe leaving a CPU stuck holding the final Q♠ / odd Queen:
@@ -13559,30 +12777,10 @@ export class MultiGameController {
         cards: terminalLoserMaidCard ? [{ ...terminalLoserMaidCard }] : undefined,
         intensity: 'dramatic',
       });
-      this.emitTableBanter(
-        {
-          trigger: 'old_maid_caught',
-          speakerId: terminalHandLoser.id,
-          speakerMascot: terminalHandLoser.mascotId,
-          targetPlayerId: 'human',
-          targetName: this.playerName,
-          isClassicMode: isClassicOldMaid,
-        },
-        true,
-        'caught_groan',
-      );
+      this.emitTableBanter({ trigger: 'old_maid_caught', speakerId: terminalHandLoser.id, speakerMascot: terminalHandLoser.mascotId }, true, 'caught_groan');
     } else if (donor.mascotId && humanCaughtOldMaid && donor.id !== this.oldMaidState.oldMaidLoserId) {
       this.triggerPartnerReaction(donor.id, 'celebrate_nod', 2200);
-      this.emitTableBanter(
-        {
-          trigger: 'winning_gloating',
-          speakerId: donor.id,
-          speakerMascot: donor.mascotId,
-          isClassicMode: isClassicOldMaid,
-        },
-        true,
-        'celebrate_nod',
-      );
+      this.emitTableBanter({ trigger: 'winning_gloating', speakerId: donor.id, speakerMascot: donor.mascotId }, true, 'celebrate_nod');
       this.pushDirectorBeat({
         kind: 'caught_old_maid',
         actorId: 'human',
@@ -13592,45 +12790,14 @@ export class MultiGameController {
         intensity: 'dramatic',
       });
     } else if (donor.mascotId && donorEscapedSafe && donor.id !== this.oldMaidState.oldMaidLoserId) {
-      this.emitTableBanter(
-        {
-          trigger: 'oldmaid_safe_escape',
-          speakerId: donor.id,
-          speakerMascot: donor.mascotId,
-          isClassicMode: isClassicOldMaid,
-        },
-        true,
-        'celebrate_nod',
-      );
+      this.emitTableBanter({ trigger: 'oldmaid_safe_escape', speakerId: donor.id, speakerMascot: donor.mascotId }, true, 'celebrate_nod');
     } else if (madePair && !this.isRoundOrMatchOver()) {
       if (donor.mascotId) {
-        this.emitTableBanter(
-          {
-            trigger: 'oldmaid_human_paired',
-            speakerId: donor.id,
-            speakerMascot: donor.mascotId,
-            targetName: this.playerName,
-            rank: newPairs[0].rank,
-            isClassicMode: isClassicOldMaid,
-          },
-          false,
-          'surprised_jolt',
-        );
+        this.emitTableBanter({ trigger: 'oldmaid_human_paired', speakerId: donor.id, speakerMascot: donor.mascotId }, false, 'surprised_jolt');
       }
     } else if (didOldMaidTellRead && donor.mascotId && !this.isRoundOrMatchOver()) {
       this.triggerPartnerReaction(donor.id, 'surprised_jolt', 2100);
-      this.emitTableBanter(
-        {
-          trigger: 'losing_grumble',
-          speakerId: donor.id,
-          speakerMascot: donor.mascotId,
-          targetName: this.playerName,
-          isClassicMode: isClassicOldMaid,
-          priorityOverride: 'P1',
-        },
-        true,
-        'surprised_jolt',
-      );
+      this.emitTableBanter({ trigger: 'losing_grumble', speakerId: donor.id, speakerMascot: donor.mascotId, priorityOverride: 'P1' }, true, 'surprised_jolt');
     } else if (!this.isRoundOrMatchOver()) {
       this.triggerPartnerReaction(donor.id, 'protective_clutch', 1500);
     }
@@ -13694,7 +12861,7 @@ export class MultiGameController {
         )
       : (this.activeActionStatement = null);
     return {
-      audioEvents: this.drainBanterChimes(omAudio),
+      audioEvents: omAudio,
       useSurfaceCardSlide: true,
       flight: donorCard ? { card: donorCard, faceUp: true, from: { rivalId }, to: 'human' } : undefined,
       flights: omFlights.length > 0 ? omFlights : undefined,
@@ -13792,18 +12959,7 @@ export class MultiGameController {
             };
           }
           if (reactRival?.mascotId) {
-            this.emitTableBanter(
-              {
-                trigger: 'gofish_human_wish',
-                speakerId: reactRival.id,
-                speakerMascot: reactRival.mascotId,
-                targetName: this.playerName,
-                rank: wishRank,
-                maxLengthMode: 'air_pocket',
-              },
-              true,
-              'surprised_jolt',
-            );
+            this.emitTableBanter({ trigger: 'gofish_human_wish', speakerId: reactRival.id, speakerMascot: reactRival.mascotId }, true, 'surprised_jolt');
           }
           this.emitCamaraderieBeat('go_fish_wish', {
             winnerId: 'human',
@@ -13854,17 +13010,7 @@ export class MultiGameController {
           if (newMelds.length > 0) {
             this.emitGoFishBookMicroVictory(newMelds);
             if (reactRival?.mascotId && !this.isRoundOrMatchOver()) {
-              this.emitTableBanter(
-                {
-                  trigger: 'gofish_human_meld',
-                  speakerId: reactRival.id,
-                  speakerMascot: reactRival.mascotId,
-                  targetName: this.playerName,
-                  rank: newMelds[newMelds.length - 1].rank,
-                },
-                true,
-                'surprised_jolt',
-              );
+              this.emitTableBanter({ trigger: 'gofish_human_meld', speakerId: reactRival.id, speakerMascot: reactRival.mascotId }, true, 'surprised_jolt');
             }
             this.pushDirectorBeat({
               kind: 'big_score_or_book',
@@ -13943,7 +13089,7 @@ export class MultiGameController {
             : (this.activeActionStatement = null);
 
         return {
-          audioEvents: this.drainBanterChimes(pondEvents),
+          audioEvents: pondEvents,
           useSurfaceCardSlide: true,
           flight: drawnCard
             ? { card: drawnCard, faceUp: true, from: 'pond', to: 'human' }
@@ -14094,7 +13240,7 @@ export class MultiGameController {
               )
             : (this.activeActionStatement = null);
         return {
-          audioEvents: this.drainBanterChimes([]),
+          audioEvents: [],
           useSurfaceCardSlide: true,
           flight: drawnCards[0]
             ? { card: drawnCards[0], faceUp: true, from: 'pond', to: 'human' }
@@ -14199,7 +13345,7 @@ export class MultiGameController {
             )
           : (this.activeActionStatement = null);
         return {
-          audioEvents: this.drainBanterChimes([]),
+          audioEvents: [],
           useSurfaceCardSlide: true,
           flight: drawnCard
             ? { card: drawnCard, faceUp: true, from: 'pond', to: 'human' }
@@ -14290,7 +13436,7 @@ export class MultiGameController {
       }),
     );
     return {
-      audioEvents: this.drainBanterChimes(['ui_click']),
+      audioEvents: ['ui_click'],
       useSurfaceCardSlide: true,
       directorBeats: this.drainDirectorBeats(),
       actionStatement: passStmt,
@@ -14384,18 +13530,7 @@ export class MultiGameController {
             this.recordSessionGinSnatch('human', this.playerName, ginRival.id);
             this.triggerPartnerReaction(ginRival.id, 'caught_groan', 1850);
             if (ginRival.mascotId) {
-              this.emitTableBanter(
-                {
-                  trigger: 'gin_human_pickup',
-                  speakerId: ginRival.id,
-                  speakerMascot: ginRival.mascotId,
-                  targetName: this.playerName,
-                  rank: top.rank,
-                  suit: top.suit,
-                },
-                false,
-                'caught_groan',
-              );
+              this.emitTableBanter({ trigger: 'gin_human_pickup', speakerId: ginRival.id, speakerMascot: ginRival.mascotId }, false, 'caught_groan');
             }
           }
         }
@@ -14414,7 +13549,7 @@ export class MultiGameController {
           }),
         );
         return {
-          audioEvents: this.drainBanterChimes([]),
+          audioEvents: [],
           useSurfaceCardSlide: true,
           flight: top ? { card: top, faceUp: true, from: 'discard', to: 'human' } : undefined,
           flights: top
@@ -14585,20 +13720,7 @@ export class MultiGameController {
               ? postSt.players.find((p) => p.id === targetMeld.ownerId)
               : undefined) ?? postSt.players.find((p) => !p.isHuman);
           if (reactOwner?.mascotId && !this.isRoundOrMatchOver()) {
-            this.emitTableBanter(
-              {
-                trigger:
-                  targetMeld && targetMeld.ownerId !== 'human'
-                    ? 'gofish_robbed_by_human'
-                    : 'gofish_human_meld',
-                speakerId: reactOwner.id,
-                speakerMascot: reactOwner.mascotId,
-                targetName: this.playerName,
-                rank: rk,
-              },
-              true,
-              'surprised_jolt',
-            );
+            this.emitTableBanter({ trigger: targetMeld && targetMeld.ownerId !== 'human' ? 'gofish_robbed_by_human' : 'gofish_human_meld', speakerId: reactOwner.id, speakerMascot: reactOwner.mascotId }, true, 'surprised_jolt');
           }
           this.pushDirectorBeat({
             kind: 'big_score_or_book',
@@ -14678,7 +13800,7 @@ export class MultiGameController {
             }),
           );
           return {
-            audioEvents: this.drainBanterChimes(capAudio),
+            audioEvents: capAudio,
             useSurfaceCardSlap: true,
             actionStatement: capStmt,
             flight: capCard
@@ -14740,17 +13862,7 @@ export class MultiGameController {
       (nextSeat && !nextSeat.isHuman ? nextSeat : undefined) ??
       this.crazyState.players.find((p) => !p.isHuman);
     if (speaker?.mascotId && !this.isRoundOrMatchOver()) {
-      this.emitTableBanter(
-        {
-          trigger: 'crazy_human_wild_eight',
-          speakerId: speaker.id,
-          speakerMascot: speaker.mascotId,
-          targetName: this.playerName,
-          suit,
-        },
-        true,
-        'surprised_jolt',
-      );
+      this.emitTableBanter({ trigger: 'crazy_human_wild_eight', speakerId: speaker.id, speakerMascot: speaker.mascotId }, true, 'surprised_jolt');
     }
     this.pushDirectorBeat({
       kind: 'big_score_or_book',
@@ -14789,7 +13901,7 @@ export class MultiGameController {
       }),
     );
     return {
-      audioEvents: this.drainBanterChimes(['brass_coin']),
+      audioEvents: ['brass_coin'],
       directorBeats: this.drainDirectorBeats(),
       actionStatement: wildStmt,
     };
@@ -14872,16 +13984,7 @@ export class MultiGameController {
     }
     const passSpeaker = senderPlayer ?? this.heartsState.players[1];
     if (passSpeaker?.mascotId) {
-      this.emitTableBanter(
-        {
-          trigger: 'hearts_pass_exchange',
-          speakerId: passSpeaker.id,
-          speakerMascot: passSpeaker.mascotId,
-          targetName: this.playerName,
-        },
-        false,
-        'speaking',
-      );
+      this.emitTableBanter({ trigger: 'hearts_pass_exchange', speakerId: passSpeaker.id, speakerMascot: passSpeaker.mascotId }, false, 'speaking');
     }
     const passFlights: CardFlightSpec[] = [];
     if (recipientRivalId) {
@@ -14924,7 +14027,7 @@ export class MultiGameController {
       }),
     );
     return {
-      audioEvents: this.drainBanterChimes(['card_riffle']),
+      audioEvents: ['card_riffle'],
       flights: passFlights.length > 0 ? passFlights : undefined,
       directorBeats: this.drainDirectorBeats(),
       actionStatement: passExStmt,
@@ -15004,18 +14107,7 @@ export class MultiGameController {
       });
       if (sd.outcome === 'undercut') {
         if (ginRival?.mascotId) {
-          this.emitTableBanter(
-            {
-              trigger: 'gin_undercut',
-              speakerId: ginRival.id,
-              speakerMascot: ginRival.mascotId,
-              targetName: this.playerName,
-              pointsDelta: sd.pointsAwarded,
-              maxLengthMode: 'air_pocket',
-            },
-            true,
-            'celebrate_nod',
-          );
+          this.emitTableBanter({ trigger: 'gin_undercut', speakerId: ginRival.id, speakerMascot: ginRival.mascotId }, true, 'celebrate_nod');
         }
         this.pushDirectorBeat({
           kind: 'undercut',
@@ -15044,18 +14136,7 @@ export class MultiGameController {
         );
       } else {
         if (ginRival?.mascotId) {
-          this.emitTableBanter(
-            {
-              trigger: 'gin_human_knock_or_gin',
-              speakerId: ginRival.id,
-              speakerMascot: ginRival.mascotId,
-              targetName: this.playerName,
-              pointsDelta: sd.pointsAwarded,
-              isGin: Boolean(sd.outcome === 'gin' || sd.outcome === 'big_gin'),
-            },
-            true,
-            'caught_groan',
-          );
+          this.emitTableBanter({ trigger: 'gin_human_knock_or_gin', speakerId: ginRival.id, speakerMascot: ginRival.mascotId }, true, 'caught_groan');
         }
         this.pushDirectorBeat({
           kind: 'gin_knock',
@@ -15112,7 +14193,7 @@ export class MultiGameController {
       }),
     );
     return {
-      audioEvents: this.drainBanterChimes(['book_thump', isGinBonus ? 'cap_fanfare' : 'trio_chime']),
+      audioEvents: ['book_thump', isGinBonus ? 'cap_fanfare' : 'trio_chime'],
       useSurfaceCardSlap: true,
       flight: discardCard
         ? { card: discardCard, faceUp: true, from: 'human', to: 'discard' }
@@ -15993,7 +15074,7 @@ export class MultiGameController {
         }
         const wi = diffIdx >= 0 ? wRanks[diffIdx] : wRanks[1];
         const li = diffIdx >= 0 ? lRanks[diffIdx] : lRanks[1];
-        return `${r(wRanks[0])}-High Flush (${r(wi)} kicker) beats ${losePoss} (${r(li)} kicker)`;
+        return `${r(wRanks[0])}-High Flush (${r(wi)} kicker) beats ${losePoss} Flush (${r(li)} kicker)`;
       }
       case 'one_pair': {
         const wPair = w.groups[0][0];
@@ -16006,7 +15087,7 @@ export class MultiGameController {
         const diffIdx = wKickers.findIndex((rk, i) => rk !== lKickers[i]);
         const wi = diffIdx >= 0 ? wKickers[diffIdx] : wKickers[0];
         const li = diffIdx >= 0 ? lKickers[diffIdx] : lKickers[0];
-        return `Pair of ${rPlural(wPair)} (${r(wi)} kicker) beats ${losePoss} (${r(li)} kicker)`;
+        return `Pair of ${rPlural(wPair)} (${r(wi)} kicker) beats ${losePoss} Pair (${r(li)} kicker)`;
       }
       case 'two_pair': {
         const wTop = w.groups[0][0];
@@ -16018,7 +15099,7 @@ export class MultiGameController {
         }
         const wK = w.groups.find((g) => g[1] === 1)?.[0] ?? w.sorted[4].rank;
         const lK = l.groups.find((g) => g[1] === 1)?.[0] ?? l.sorted[4].rank;
-        return `Two Pair (${rPlural(wTop)} & ${rPlural(wBot)}, ${r(wK)} kicker) beats ${losePoss} (${r(lK)} kicker)`;
+        return `Two Pair (${rPlural(wTop)} & ${rPlural(wBot)}, ${r(wK)} kicker) beats ${losePoss} Two Pair (${r(lK)} kicker)`;
       }
       case 'three_of_a_kind': {
         const wTrips = w.groups[0][0];
@@ -16031,7 +15112,7 @@ export class MultiGameController {
         const diffIdx = wKickers.findIndex((rk, i) => rk !== lKickers[i]);
         const wi = diffIdx >= 0 ? wKickers[diffIdx] : wKickers[0];
         const li = diffIdx >= 0 ? lKickers[diffIdx] : lKickers[0];
-        return `Three ${rPlural(wTrips)} (${r(wi)} kicker) beats ${losePoss} (${r(li)} kicker)`;
+        return `Three ${rPlural(wTrips)} (${r(wi)} kicker) beats ${losePoss} Trips (${r(li)} kicker)`;
       }
       case 'four_of_a_kind': {
         const wQuads = w.groups[0][0];
@@ -16041,7 +15122,7 @@ export class MultiGameController {
         }
         const wK = w.groups.find((g) => g[1] === 1)?.[0] ?? w.sorted[4].rank;
         const lK = l.groups.find((g) => g[1] === 1)?.[0] ?? l.sorted[4].rank;
-        return `Four ${rPlural(wQuads)} (${r(wK)} kicker) beats ${losePoss} (${r(lK)} kicker)`;
+        return `Four ${rPlural(wQuads)} (${r(wK)} kicker) beats ${losePoss} Quads (${r(lK)} kicker)`;
       }
       case 'full_house':
       case 'straight':
@@ -16490,18 +15571,7 @@ export class MultiGameController {
       const speakerCompass = speakerSeat
         ? resolveSeatCompass(speakerSeat.seatIndex, nextState.seats.length as 2 | 3 | 4 | 5 | 6)
         : 'north';
-      this.emitTableBanter(
-        {
-          trigger: triggerByKind[confession.kind],
-          speakerId: confession.seatId,
-          speakerMascot: confession.mascotId,
-          targetPlayerId: 'human',
-          targetName: this.playerName,
-          overrideHeadline: confession.line,
-        },
-        true,
-        confession.fooledHuman ? 'confident_lean' : 'caught_groan',
-      );
+      this.emitTableBanter({ trigger: triggerByKind[confession.kind], speakerId: confession.seatId, speakerMascot: confession.mascotId }, true, confession.fooledHuman ? 'confident_lean' : 'caught_groan');
       if (confession.kind === 'river_bluff' || confession.kind === 'hero_call') {
         this.sessionPokerBluffCatches += 1;
         if (!confession.fooledHuman && confession.seatId !== 'human') {
@@ -16658,18 +15728,7 @@ export class MultiGameController {
         intensity: 'dramatic',
         label: `${busted.name.toUpperCase()} BUSTED OUT`,
       });
-      this.emitTableBanter(
-        {
-          trigger: 'match_bust',
-          speakerId: busted.id,
-          speakerMascot: mascot,
-          targetPlayerId: 'human',
-          targetName: this.playerName,
-          overrideHeadline: quip,
-        },
-        true,
-        'caught_groan',
-      );
+      this.emitTableBanter({ trigger: 'match_bust', speakerId: busted.id, speakerMascot: mascot }, true, 'caught_groan');
     }
 
     // Cross-rival Knockout celebration banter when a seat busts out of the table!
@@ -16679,22 +15738,7 @@ export class MultiGameController {
         (s) => !s.isHuman && s.id !== newlyBusted.id && s.stack > 0 && s.mascotId,
       );
       if (commentator?.mascotId) {
-        this.emitTableBanter(
-          {
-            trigger: 'poker_all_in_sweat',
-            speakerId: commentator.id,
-            speakerMascot: commentator.mascotId,
-            targetPlayerId: newlyBusted.id,
-            targetName: newlyBusted.name,
-            overrideHeadline: buildPokerTiltCallbackQuip(
-              commentator.mascotId,
-              newlyBusted.name,
-              'knockout_celebrate',
-            ),
-          },
-          true,
-          'celebrate_nod',
-        );
+        this.emitTableBanter({ trigger: 'poker_all_in_sweat', speakerId: commentator.id, speakerMascot: commentator.mascotId }, true, 'celebrate_nod');
       }
     }
 
@@ -16834,17 +15878,7 @@ export class MultiGameController {
       });
       const liveRival = next.seats.find((s) => !s.isHuman && !s.folded && !s.eliminated && s.mascotId);
       if (liveRival?.mascotId) {
-        this.emitTableBanter(
-          {
-            trigger: 'poker_all_in_sweat',
-            speakerId: liveRival.id,
-            speakerMascot: liveRival.mascotId,
-            targetPlayerId: 'human',
-            targetName: this.playerName,
-          },
-          true,
-          'nervous_watch',
-        );
+        this.emitTableBanter({ trigger: 'poker_all_in_sweat', speakerId: liveRival.id, speakerMascot: liveRival.mascotId }, true, 'nervous_watch');
       }
     } else if (next.street === 'river' && prev.street !== 'river') {
       this.pushDirectorBeat({
@@ -16883,7 +15917,7 @@ export class MultiGameController {
     );
 
     return {
-      audioEvents: this.drainBanterChimes(audioEvents),
+      audioEvents: audioEvents,
       directorBeats: this.drainDirectorBeats(),
       actionStatement: pokerHumanStmt,
       ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
@@ -17206,7 +16240,7 @@ export class MultiGameController {
           )
         : this.activeActionStatement;
     return {
-      audioEvents: this.drainBanterChimes(audioEvents),
+      audioEvents: audioEvents,
       directorBeats: this.drainDirectorBeats(),
       actionStatement: riverSweatStmt,
       ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
@@ -17319,22 +16353,11 @@ export class MultiGameController {
       cards: peeked.map((c) => ({ ...c })),
     });
     if (speaker?.mascotId && rivalQuip) {
-      this.emitTableBanter(
-        {
-          trigger: 'poker_bluff_reveal',
-          speakerId: speaker.id,
-          speakerMascot: speaker.mascotId,
-          targetPlayerId: 'human',
-          targetName: this.playerName,
-          overrideHeadline: rivalQuip,
-        },
-        true,
-        wouldHaveHit ? 'surprised_jolt' : 'confident_lean',
-      );
+      this.emitTableBanter({ trigger: 'poker_bluff_reveal', speakerId: speaker.id, speakerMascot: speaker.mascotId }, true, wouldHaveHit ? 'surprised_jolt' : 'confident_lean');
     }
 
     return {
-      audioEvents: this.drainBanterChimes(['card_slide']),
+      audioEvents: ['card_slide'],
       directorBeats: this.drainDirectorBeats(),
       recommendedDwellMs: 1450,
     };
@@ -17432,22 +16455,11 @@ export class MultiGameController {
       cards,
     });
     if (reactor?.mascotId && rivalQuip) {
-      this.emitTableBanter(
-        {
-          trigger: 'poker_bluff_reveal',
-          speakerId: reactor.id,
-          speakerMascot: reactor.mascotId,
-          targetPlayerId: 'human',
-          targetName: this.playerName,
-          overrideHeadline: rivalQuip,
-        },
-        true,
-        wasTrueBluff ? 'surprised_jolt' : 'caught_groan',
-      );
+      this.emitTableBanter({ trigger: 'poker_bluff_reveal', speakerId: reactor.id, speakerMascot: reactor.mascotId }, true, wasTrueBluff ? 'surprised_jolt' : 'caught_groan');
     }
 
     return {
-      audioEvents: this.drainBanterChimes(['card_snap']),
+      audioEvents: ['card_snap'],
       directorBeats: this.drainDirectorBeats(),
       recommendedDwellMs: 1450,
     };
@@ -17502,7 +16514,7 @@ export class MultiGameController {
     this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
 
     return {
-      audioEvents: this.drainBanterChimes(audioEvents),
+      audioEvents: audioEvents,
       directorBeats: this.drainDirectorBeats(),
       ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
       ...(streetDeal ? { streetDealEvent: streetDeal } : {}),
@@ -17596,17 +16608,7 @@ export class MultiGameController {
       });
       const buddy = nextState.tablemates[0];
       if (buddy) {
-        this.emitTableBanter(
-          {
-            trigger: 'blackjack_natural_21',
-            speakerId: buddy.seatId,
-            speakerMascot: buddy.mascotId,
-            targetPlayerId: 'human',
-            targetName: this.playerName,
-          },
-          true,
-          'celebrate_nod',
-        );
+        this.emitTableBanter({ trigger: 'blackjack_natural_21', speakerId: buddy.seatId, speakerMascot: buddy.mascotId }, true, 'celebrate_nod');
       }
     }
 
@@ -17650,39 +16652,9 @@ export class MultiGameController {
         if (buddy) {
           this.banterSeedCounter = (this.banterSeedCounter + 17) >>> 0;
           if (heroBustedAll || humanNet < 0) {
-            this.emitTableBanter(
-              {
-                trigger: 'blackjack_table_bust',
-                speakerId: buddy.seatId,
-                speakerMascot: buddy.mascotId,
-                targetPlayerId: 'human',
-                targetName: this.playerName,
-                overrideHeadline: buildBlackjackRailCamaraderieQuip(
-                  buddy.mascotId,
-                  'hero_bust_commiserate',
-                  this.banterSeedCounter,
-                ),
-              },
-              true,
-              'caught_groan',
-            );
+            this.emitTableBanter({ trigger: 'blackjack_table_bust', speakerId: buddy.seatId, speakerMascot: buddy.mascotId }, true, 'caught_groan');
           } else {
-            this.emitTableBanter(
-              {
-                trigger: 'blackjack_dealer_bust',
-                speakerId: buddy.seatId,
-                speakerMascot: buddy.mascotId,
-                targetPlayerId: 'human',
-                targetName: this.playerName,
-                overrideHeadline: buildBlackjackRailCamaraderieQuip(
-                  buddy.mascotId,
-                  'dealer_bust_roast',
-                  this.banterSeedCounter,
-                ),
-              },
-              true,
-              'celebrate_nod',
-            );
+            this.emitTableBanter({ trigger: 'blackjack_dealer_bust', speakerId: buddy.seatId, speakerMascot: buddy.mascotId }, true, 'celebrate_nod');
           }
         }
       } else {
@@ -17694,37 +16666,12 @@ export class MultiGameController {
           const buddy = nextState.tablemates[0];
           if (buddy) {
             this.banterSeedCounter = (this.banterSeedCounter + 23) >>> 0;
-            this.emitTableBanter(
-              {
-                trigger: 'blackjack_table_bust',
-                speakerId: buddy.seatId,
-                speakerMascot: buddy.mascotId,
-                targetPlayerId: 'human',
-                targetName: this.playerName,
-                overrideHeadline: buildBlackjackRailCamaraderieQuip(
-                  buddy.mascotId,
-                  'dealer_21_groan',
-                  this.banterSeedCounter,
-                ),
-              },
-              true,
-              'caught_groan',
-            );
+            this.emitTableBanter({ trigger: 'blackjack_table_bust', speakerId: buddy.seatId, speakerMascot: buddy.mascotId }, true, 'caught_groan');
           }
         } else if (humanNet < 0 && nextState.humanHands.every((h) => h.outcome === 'bust')) {
           const buddy = nextState.tablemates[0];
           if (buddy) {
-            this.emitTableBanter(
-              {
-                trigger: 'blackjack_table_bust',
-                speakerId: buddy.seatId,
-                speakerMascot: buddy.mascotId,
-                targetPlayerId: 'human',
-                targetName: this.playerName,
-              },
-              false,
-              'caught_groan',
-            );
+            this.emitTableBanter({ trigger: 'blackjack_table_bust', speakerId: buddy.seatId, speakerMascot: buddy.mascotId }, false, 'caught_groan');
           }
         }
       }
@@ -18031,41 +16978,13 @@ export class MultiGameController {
         audioEvents.push('card_riffle');
         const buddy = next.tablemates[0];
         if (buddy) {
-          emittedPostDealBanter = this.emitTableBanter(
-            {
-              trigger: 'opening_deal',
-              speakerId: buddy.seatId,
-              speakerMascot: buddy.mascotId,
-              targetPlayerId: 'human',
-              targetName: this.playerName,
-              priorityOverride: 'P1',
-              overrideHeadline: 'Fresh shoe—count starts at zero.',
-            },
-            false,
-            'speaking',
-          );
+          emittedPostDealBanter = this.emitTableBanter({ trigger: 'opening_deal', speakerId: buddy.seatId, speakerMascot: buddy.mascotId, priorityOverride: 'P1' }, false, 'speaking');
         }
       }
       if (sideBetWinMultiplier > 0 && next.tablemates.length > 0) {
         const buddy = next.tablemates[(next.handNumber + 1) % next.tablemates.length];
         this.banterSeedCounter = (this.banterSeedCounter + 31) >>> 0;
-        emittedPostDealBanter = this.emitTableBanter(
-          {
-            trigger: 'blackjack_natural_21',
-            speakerId: buddy.seatId,
-            speakerMascot: buddy.mascotId,
-            targetPlayerId: 'human',
-            targetName: this.playerName,
-            priorityOverride: 'P1',
-            overrideHeadline: buildBlackjackRailCamaraderieQuip(
-              buddy.mascotId,
-              'side_bet_hit',
-              this.banterSeedCounter,
-            ),
-          },
-          true,
-          'celebrate_nod',
-        );
+        emittedPostDealBanter = this.emitTableBanter({ trigger: 'blackjack_natural_21', speakerId: buddy.seatId, speakerMascot: buddy.mascotId, priorityOverride: 'P1' }, true, 'celebrate_nod');
       } else if (next.phase === 'dealer_peek' || next.phase === 'insurance_offer') {
         this.pushDirectorBeat({
           kind: 'blackjack_dealer_peek_suspense',
@@ -18086,40 +17005,12 @@ export class MultiGameController {
         // Cooperative casino rail cheer when Dealer shows a prime 4/5/6 bust card!
         const buddy = next.tablemates[next.handNumber % next.tablemates.length];
         this.banterSeedCounter = (this.banterSeedCounter + 19) >>> 0;
-        emittedPostDealBanter = this.emitTableBanter(
-          {
-            trigger: 'opening_deal',
-            speakerId: buddy.seatId,
-            speakerMascot: buddy.mascotId,
-            targetPlayerId: 'human',
-            targetName: this.playerName,
-            priorityOverride: 'P1',
-            overrideHeadline: buildBlackjackRailCamaraderieQuip(
-              buddy.mascotId,
-              'weak_dealer_upcard',
-              this.banterSeedCounter,
-            ),
-          },
-          true,
-          'speaking',
-        );
+        emittedPostDealBanter = this.emitTableBanter({ trigger: 'opening_deal', speakerId: buddy.seatId, speakerMascot: buddy.mascotId, priorityOverride: 'P1' }, true, 'speaking');
       }
       if (!emittedPostDealBanter && next.phase !== 'hand_over' && next.tablemates.length > 0) {
         const buddy = next.tablemates[next.handNumber % next.tablemates.length];
         this.banterSeedCounter = (this.banterSeedCounter + 23) >>> 0;
-        this.emitTableBanter(
-          {
-            trigger: 'opening_deal',
-            speakerId: buddy.seatId,
-            speakerMascot: buddy.mascotId,
-            targetPlayerId: 'human',
-            targetName: this.playerName,
-            priorityOverride: 'P1',
-            overrideHeadline: buildBlackjackCardsLiveQuip(buddy.mascotId, this.banterSeedCounter),
-          },
-          false,
-          'speaking',
-        );
+        this.emitTableBanter({ trigger: 'opening_deal', speakerId: buddy.seatId, speakerMascot: buddy.mascotId, priorityOverride: 'P1' }, false, 'speaking');
       }
       this.syncBlackjackPostActionEffects(pre, next, audioEvents);
       // Stage 7.5 [BUG-S75-BJ-01]: Stage Dealer's hole-card flip cleanly when Natural 21 settles
@@ -18129,7 +17020,7 @@ export class MultiGameController {
         this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
       }
       return {
-        audioEvents: this.drainBanterChimes(audioEvents),
+        audioEvents: audioEvents,
         directorBeats: this.drainDirectorBeats(),
         ...(mergedTransfers.length > 0 ? { chipTransferEvents: mergedTransfers } : {}),
         ...(shoeDealCount > 0 ? { blackjackShoeDealCount: shoeDealCount } : {}),
@@ -18252,17 +17143,7 @@ export class MultiGameController {
         });
         const buddy = next.tablemates[0];
         if (buddy) {
-          this.emitTableBanter(
-            {
-              trigger: 'blackjack_bold_double',
-              speakerId: buddy.seatId,
-              speakerMascot: buddy.mascotId,
-              targetPlayerId: 'human',
-              targetName: this.playerName,
-            },
-            true,
-            'surprised_jolt',
-          );
+          this.emitTableBanter({ trigger: 'blackjack_bold_double', speakerId: buddy.seatId, speakerMascot: buddy.mascotId }, true, 'surprised_jolt');
         }
       } else if (kind === 'SPLIT') {
         audioEvents.push('chip_stack_push', 'blackjack_shoe_slide');
@@ -18291,17 +17172,7 @@ export class MultiGameController {
         }
         const buddy = next.tablemates[0];
         if (buddy) {
-          this.emitTableBanter(
-            {
-              trigger: 'blackjack_split_action',
-              speakerId: buddy.seatId,
-              speakerMascot: buddy.mascotId,
-              targetPlayerId: 'human',
-              targetName: this.playerName,
-            },
-            false,
-            'confident_lean',
-          );
+          this.emitTableBanter({ trigger: 'blackjack_split_action', speakerId: buddy.seatId, speakerMascot: buddy.mascotId }, false, 'confident_lean');
         }
       } else if (kind === 'SURRENDER') {
         audioEvents.push('poker_muck_fold');
@@ -18354,7 +17225,7 @@ export class MultiGameController {
       );
 
       return {
-        audioEvents: this.drainBanterChimes(audioEvents),
+        audioEvents: audioEvents,
         directorBeats: this.drainDirectorBeats(),
         actionStatement: bjHumanStmt,
         ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
@@ -18441,17 +17312,7 @@ export class MultiGameController {
     });
     const buddy = next.tablemates[0];
     if (buddy) {
-      this.emitTableBanter(
-        {
-          trigger: 'blackjack_bold_double',
-          speakerId: buddy.seatId,
-          speakerMascot: buddy.mascotId,
-          targetPlayerId: 'human',
-          targetName: this.playerName,
-        },
-        true,
-        'surprised_jolt',
-      );
+      this.emitTableBanter({ trigger: 'blackjack_bold_double', speakerId: buddy.seatId, speakerMascot: buddy.mascotId }, true, 'surprised_jolt');
     }
     const stagedDealerReveal = this.maybeStartBlackjackDealerReveal(prev, next, audioEvents);
     if (!stagedDealerReveal) {
@@ -18475,7 +17336,7 @@ export class MultiGameController {
       }),
     );
     return {
-      audioEvents: this.drainBanterChimes(audioEvents),
+      audioEvents: audioEvents,
       directorBeats: this.drainDirectorBeats(),
       actionStatement: bjDoubleFlipStmt,
       ...(pending.deferredChipTransfers.length > 0
@@ -18572,7 +17433,7 @@ export class MultiGameController {
       );
 
       return {
-        audioEvents: this.drainBanterChimes(audioEvents),
+        audioEvents: audioEvents,
         directorBeats: this.drainDirectorBeats(),
         actionStatement: bjInsStmt,
         ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
@@ -18764,40 +17625,13 @@ export class MultiGameController {
           faceDownCount: 0,
         });
       }
-      const stealCnt = this.banterEngine.recordSteal('human', targetId);
+      this.banterEngine.recordSteal('human', targetId);
       this.recordSessionGoFishSteal('human', targetId, targetRival?.name ?? 'Rival');
       this.triggerPartnerReaction(targetId, 'caught_groan', 2150);
       if (targetRival?.mascotId && (!this.isRoundOrMatchOver() || Boolean(hookWinEv))) {
         const useMemoryTrapRoast =
           targetPubliclyAskedThisRank && !hookWinEv && newMelds.length === 0;
-        const memoryTrapHeadline = useMemoryTrapRoast
-          ? buildGoFishPublicMemoryTrapQuip(
-              targetRival.mascotId,
-              rank,
-              this.banterSeedCounter + stealCnt,
-            )
-          : undefined;
-        this.emitTableBanter(
-          {
-            trigger: hookWinEv
-              ? 'go_fish_hook_hit'
-              : newMelds.length > 0
-                ? 'gofish_human_meld'
-                : 'gofish_robbed_by_human',
-            speakerId: targetRival.id,
-            speakerMascot: targetRival.mascotId,
-            targetPlayerId: 'human',
-            targetName: this.playerName,
-            rank: hookWinEv ? rank : newMelds[newMelds.length - 1]?.rank ?? rank,
-            grudgeCount: stealCnt,
-            hookCallerIsHuman: Boolean(hookWinEv) || undefined,
-            ...(memoryTrapHeadline
-              ? { overrideHeadline: memoryTrapHeadline, priorityOverride: 'P1' as const }
-              : {}),
-          },
-          true,
-          'caught_groan',
-        );
+        this.emitTableBanter({ trigger: hookWinEv ? 'go_fish_hook_hit' : newMelds.length > 0 ? 'gofish_human_meld' : 'gofish_robbed_by_human', speakerId: targetRival.id, speakerMascot: targetRival.mascotId, ...(hookWinEv ? { hookCallerIsHuman: true } : {}) }, true, 'caught_groan');
         // Stage 4 Zero-Word-Salad Law: keep bystander silent visual reaction without flavor text slip.
         if (useMemoryTrapRoast && !this.isRoundOrMatchOver()) {
           const bystander = postAskState.players.find(
@@ -18850,18 +17684,7 @@ export class MultiGameController {
           };
         }
         if (targetRival?.mascotId) {
-          this.emitTableBanter(
-            {
-              trigger: 'gofish_human_wish',
-              speakerId: targetRival.id,
-              speakerMascot: targetRival.mascotId,
-              targetName: this.playerName,
-              rank,
-              maxLengthMode: 'air_pocket',
-            },
-            true,
-            'surprised_jolt',
-          );
+          this.emitTableBanter({ trigger: 'gofish_human_wish', speakerId: targetRival.id, speakerMascot: targetRival.mascotId }, true, 'surprised_jolt');
         }
         this.pushDirectorBeat({
           kind: 'gofish_caught_on_line',
@@ -18897,17 +17720,7 @@ export class MultiGameController {
         if (targetRival?.mascotId) {
           if (newMelds.length > 0) {
             if (!this.isRoundOrMatchOver()) {
-              this.emitTableBanter(
-                {
-                  trigger: 'gofish_human_meld',
-                  speakerId: targetRival.id,
-                  speakerMascot: targetRival.mascotId,
-                  targetName: this.playerName,
-                  rank: newMelds[newMelds.length - 1].rank,
-                },
-                true,
-                'surprised_jolt',
-              );
+              this.emitTableBanter({ trigger: 'gofish_human_meld', speakerId: targetRival.id, speakerMascot: targetRival.mascotId }, true, 'surprised_jolt');
             }
             this.pushDirectorBeat({
               kind: 'big_score_or_book',
@@ -18918,32 +17731,9 @@ export class MultiGameController {
             });
             this.emitGoFishBookMicroVictory(newMelds);
           } else if (hookLossEv) {
-            this.emitTableBanter(
-              {
-                trigger: 'go_fish_hook_miss',
-                speakerId: targetRival.id,
-                speakerMascot: targetRival.mascotId,
-                targetPlayerId: 'human',
-                targetName: this.playerName,
-                rank,
-                hookCallerIsHuman: true,
-              },
-              true,
-              'celebrate_nod',
-            );
+            this.emitTableBanter({ trigger: 'go_fish_hook_miss', speakerId: targetRival.id, speakerMascot: targetRival.mascotId, hookCallerIsHuman: true }, true, 'celebrate_nod');
           } else if (!this.isRoundOrMatchOver()) {
-            this.emitTableBanter(
-              {
-                trigger: 'gofish_human_miss_go_fish',
-                speakerId: targetRival.id,
-                speakerMascot: targetRival.mascotId,
-                targetPlayerId: 'human',
-                targetName: this.playerName,
-                rank,
-              },
-              false,
-              'head_shake_deny',
-            );
+            this.emitTableBanter({ trigger: 'gofish_human_miss_go_fish', speakerId: targetRival.id, speakerMascot: targetRival.mascotId }, false, 'head_shake_deny');
           }
         }
       }
@@ -19033,7 +17823,7 @@ export class MultiGameController {
     }
 
     return {
-      audioEvents: this.drainBanterChimes(events),
+      audioEvents: events,
       useSurfaceCardSlap: Boolean(hitEv),
       useSurfaceCardSlide: !hitEv,
       flight: hitEv?.cardsMoved?.[0]
@@ -19275,17 +18065,7 @@ export class MultiGameController {
         if (postSt.phase === 'awaiting_human_reply' && postSt.pendingHumanReply) {
           if (postSt.pendingHumanReply.callHook) {
             this.triggerPartnerReaction(actorId, 'confident_lean', 2200);
-            this.emitTableBanter(
-              {
-                trigger: 'gofish_hook_called',
-                speakerId: actorId,
-                speakerMascot: actorMascot,
-                targetName: this.playerName,
-                rank: postSt.pendingHumanReply.rank,
-              },
-              true,
-              'confident_lean',
-            );
+            this.emitTableBanter({ trigger: 'gofish_hook_called', speakerId: actorId, speakerMascot: actorMascot }, true, 'confident_lean');
           } else {
             this.activeBanterSlips.clear();
             this.lastBanterExpiresAtMs = 0;
@@ -19293,79 +18073,25 @@ export class MultiGameController {
           }
         } else if (hookWinEv) {
           this.triggerPartnerReaction(actorId, 'celebrate_nod', 2150);
-          this.emitTableBanter(
-            {
-              trigger: 'go_fish_hook_hit',
-              speakerId: actorId,
-              speakerMascot: actorMascot,
-              targetPlayerId: targetPlayer && !targetPlayer.isHuman ? targetPlayer.id : undefined,
-              targetMascot: targetPlayer?.mascotId,
-              targetName: targetPlayer?.name,
-              rank: hookWinEv.rank ?? hitEv?.rank,
-              maxLengthMode: targetPlayer && !targetPlayer.isHuman ? 'air_pocket' : undefined,
-            },
-            true,
-            'celebrate_nod',
-          );
+          this.emitTableBanter({ trigger: 'go_fish_hook_hit', speakerId: actorId, speakerMascot: actorMascot }, true, 'celebrate_nod');
         } else if (capEv) {
           this.triggerPartnerReaction(actorId, 'celebrate_nod', 2150);
-          this.emitTableBanter(
-            {
-              trigger: 'gofish_cap_fourth',
-              speakerId: actorId,
-              speakerMascot: actorMascot,
-              rank: capEv.rank,
-            },
-            true,
-            'celebrate_nod',
-          );
+          this.emitTableBanter({ trigger: 'gofish_cap_fourth', speakerId: actorId, speakerMascot: actorMascot }, true, 'celebrate_nod');
         } else if (newMelds.length > 0) {
           this.triggerPartnerReaction(actorId, 'celebrate_nod', 2150);
-          this.emitTableBanter(
-            {
-              trigger: 'gofish_book_slammed',
-              speakerId: actorId,
-              speakerMascot: actorMascot,
-              targetPlayerId: targetPlayer && !targetPlayer.isHuman ? targetPlayer.id : undefined,
-              targetMascot: targetPlayer?.mascotId,
-              targetName: targetPlayer?.name,
-              rank: newMelds[0]?.rank,
-              maxLengthMode: targetPlayer && !targetPlayer.isHuman ? 'air_pocket' : undefined,
-            },
-            true,
-            'celebrate_nod',
-          );
+          this.emitTableBanter({ trigger: 'gofish_book_slammed', speakerId: actorId, speakerMascot: actorMascot }, true, 'celebrate_nod');
         } else if (wishEv) {
           this.triggerPartnerReaction(actorId, 'celebrate_nod', 2150);
-          this.emitTableBanter(
-            {
-              trigger: 'gofish_caught_on_line',
-              speakerId: actorId,
-              speakerMascot: actorMascot,
-              rank: wishEv.rank ?? fishEv?.cardsMoved?.[0]?.rank,
-              maxLengthMode: 'air_pocket',
-            },
-            true,
-            'celebrate_nod',
-          );
+          this.emitTableBanter({ trigger: 'gofish_caught_on_line', speakerId: actorId, speakerMascot: actorMascot }, true, 'celebrate_nod');
         } else if (hookLossEv) {
           this.triggerPartnerReaction(actorId, 'caught_groan', 2150);
-          this.emitTableBanter(
-            {
-              trigger: 'go_fish_hook_miss',
-              speakerId: actorId,
-              speakerMascot: actorMascot,
-              rank: hookLossEv.rank,
-            },
-            true,
-            'caught_groan',
-          );
+          this.emitTableBanter({ trigger: 'go_fish_hook_miss', speakerId: actorId, speakerMascot: actorMascot }, true, 'caught_groan');
         } else if (hitEv) {
           this.triggerPartnerReaction(actorId, 'celebrate_nod', 2000);
           if (targetPlayer && !targetPlayer.isHuman) {
             this.triggerPartnerReaction(targetPlayer.id, 'caught_groan', 2000);
           }
-          const cnt = this.banterEngine.recordSteal(actorId, hitEv.targetId ?? 'human');
+          this.banterEngine.recordSteal(actorId, hitEv.targetId ?? 'human');
           this.recordSessionGoFishSteal(
             actorId,
             hitEv.targetId ?? 'human',
@@ -19380,20 +18106,7 @@ export class MultiGameController {
               ? 'winning_gloating'
               : 'gofish_ask_hit_human';
           if (!this.isRoundOrMatchOver()) {
-            this.emitTableBanter(
-              {
-                trigger: hitTrigger,
-                speakerId: actorId,
-                speakerMascot: actorMascot,
-                targetPlayerId: targetPlayer && !targetPlayer.isHuman ? targetPlayer.id : undefined,
-                targetMascot: targetPlayer?.mascotId,
-                targetName: targetPlayer?.name,
-                rank: hitEv.rank,
-                grudgeCount: cnt,
-              },
-              true,
-              'celebrate_nod',
-            );
+            this.emitTableBanter({ trigger: hitTrigger, speakerId: actorId, speakerMascot: actorMascot }, true, 'celebrate_nod');
           }
         } else if (missEv) {
           if (targetPlayer && !targetPlayer.isHuman) {
@@ -19401,15 +18114,7 @@ export class MultiGameController {
           }
           this.triggerPartnerReaction(actorId, 'caught_groan', 1650);
           if (!this.isRoundOrMatchOver()) {
-            this.emitTableBanter(
-              {
-                trigger: 'gofish_miss_pond',
-                speakerId: actorId,
-                speakerMascot: actorMascot,
-                rank: missEv.rank,
-              },
-              false,
-            );
+            this.emitTableBanter({ trigger: 'gofish_miss_pond', speakerId: actorId, speakerMascot: actorMascot }, false);
           }
         }
       }
@@ -19743,7 +18448,7 @@ export class MultiGameController {
       }
 
       return {
-        audioEvents: this.drainBanterChimes(events),
+        audioEvents: events,
         useSurfaceCardSlap: Boolean(hitEv || capEv),
         useSurfaceCardSlide: !hitEv && !capEv,
         actionStatement: gfCpuStmt,
@@ -19894,20 +18599,7 @@ export class MultiGameController {
           if (nextSeatIsOtherRival && nextSeat) {
             this.triggerPartnerReaction(nextSeat.id, 'surprised_jolt', 1800);
           }
-          this.emitTableBanter(
-            {
-              trigger: 'c8_wild_suit_shift',
-              speakerId: actor.id,
-              speakerMascot: actor.mascotId,
-              targetPlayerId: nextSeatIsOther && nextSeat ? nextSeat.id : undefined,
-              targetMascot: nextSeatIsOtherRival && nextSeat ? nextSeat.mascotId : undefined,
-              targetName: nextSeatIsOther && nextSeat ? nextSeat.name : undefined,
-              suit: this.crazyState.activeSuit,
-              maxLengthMode: nextSeatIsOtherRival ? 'air_pocket' : undefined,
-            },
-            true,
-            'celebrate_nod',
-          );
+          this.emitTableBanter({ trigger: 'c8_wild_suit_shift', speakerId: actor.id, speakerMascot: actor.mascotId }, true, 'celebrate_nod');
           this.pushDirectorBeat({
             kind: 'rival_play',
             actorId: actor.id,
@@ -19934,20 +18626,7 @@ export class MultiGameController {
           if (nextSeatIsOtherRival && nextSeat) {
             this.triggerPartnerReaction(nextSeat.id, 'caught_groan', 1900);
           }
-          this.emitTableBanter(
-            {
-              trigger: 'c8_draw_two_attack',
-              speakerId: actor.id,
-              speakerMascot: actor.mascotId,
-              targetPlayerId: nextSeatIsOther && nextSeat ? nextSeat.id : undefined,
-              targetMascot: nextSeatIsOtherRival && nextSeat ? nextSeat.mascotId : undefined,
-              targetName: nextSeatIsOther && nextSeat ? nextSeat.name : undefined,
-              pointsDelta: this.crazyState.pendingDrawCount,
-              maxLengthMode: nextSeatIsOtherRival ? 'air_pocket' : undefined,
-            },
-            true,
-            'celebrate_nod',
-          );
+          this.emitTableBanter({ trigger: 'c8_draw_two_attack', speakerId: actor.id, speakerMascot: actor.mascotId }, true, 'celebrate_nod');
           this.pushDirectorBeat({
             kind: 'crazy_draw_chain',
             actorId: actor.id,
@@ -19999,19 +18678,7 @@ export class MultiGameController {
           });
         } else if (afterActor.hand.length === 1) {
           this.triggerPartnerReaction(actor.id, 'confident_lean', 2100);
-          this.emitTableBanter(
-            {
-              trigger: 'c8_one_card_warning',
-              speakerId: actor.id,
-              speakerMascot: actor.mascotId,
-              targetPlayerId: nextSeatIsOther && nextSeat ? nextSeat.id : undefined,
-              targetMascot: nextSeatIsOtherRival && nextSeat ? nextSeat.mascotId : undefined,
-              targetName: nextSeatIsOther && nextSeat ? nextSeat.name : undefined,
-              maxLengthMode: nextSeatIsOtherRival ? 'air_pocket' : undefined,
-            },
-            true,
-            'confident_lean',
-          );
+          this.emitTableBanter({ trigger: 'c8_one_card_warning', speakerId: actor.id, speakerMascot: actor.mascotId }, true, 'confident_lean');
           this.pushDirectorBeat({
             kind: 'rival_play',
             actorId: actor.id,
@@ -20122,7 +18789,7 @@ export class MultiGameController {
             }),
           );
       return {
-        audioEvents: this.drainBanterChimes(c8CpuAudio),
+        audioEvents: c8CpuAudio,
         useSurfaceCardSlap: act.type === 'PLAY_CARD',
         useSurfaceCardSlide: act.type === 'DRAW',
         actionStatement: c8CpuStmt,
@@ -20405,25 +19072,7 @@ export class MultiGameController {
         // Hard invariant: whenever a CPU ends up stuck holding the final Q♠ / odd Queen,
         // THAT CPU speaks 'old_maid_caught' (caught_groan) — NEVER winner/escape banter!
         this.triggerPartnerReaction(terminalCpuLoser.id, 'caught_groan', 2300);
-        const otherSeat =
-          terminalCpuLoser.id === actor.id
-            ? donor
-            : actor;
-        const allowLoserAirPocket = Boolean(otherSeat && !otherSeat.isHuman);
-        this.emitTableBanter(
-          {
-            trigger: 'old_maid_caught',
-            speakerId: terminalCpuLoser.id,
-            speakerMascot: terminalCpuLoser.mascotId!,
-            targetPlayerId: otherSeat ? (otherSeat.isHuman ? 'human' : otherSeat.id) : undefined,
-            targetMascot: otherSeat?.mascotId,
-            targetName: otherSeat?.name,
-            isClassicMode: isClassicOldMaid,
-            maxLengthMode: allowLoserAirPocket ? 'air_pocket' : undefined,
-          },
-          true,
-          'caught_groan',
-        );
+        this.emitTableBanter({ trigger: 'old_maid_caught', speakerId: terminalCpuLoser.id, speakerMascot: terminalCpuLoser.mascotId! }, true, 'caught_groan');
       } else if (
         !visibleCaughtOldMaid &&
         !actorEscapedSafe &&
@@ -20433,20 +19082,7 @@ export class MultiGameController {
         donorEscapedSafe &&
         donor.id !== this.oldMaidState.oldMaidLoserId
       ) {
-        this.emitTableBanter(
-          {
-            trigger: 'oldmaid_safe_escape',
-            speakerId: donor.id,
-            speakerMascot: donor.mascotId,
-            targetPlayerId: !actor.isHuman ? actor.id : undefined,
-            targetMascot: actor.mascotId,
-            targetName: actor.name,
-            isClassicMode: isClassicOldMaid,
-            maxLengthMode: !actor.isHuman ? 'air_pocket' : undefined,
-          },
-          true,
-          'celebrate_nod',
-        );
+        this.emitTableBanter({ trigger: 'oldmaid_safe_escape', speakerId: donor.id, speakerMascot: donor.mascotId }, true, 'celebrate_nod');
       } else if (actor.mascotId) {
         const trigger: BanterTrigger =
           isTerminalOldMaidLoss || this.oldMaidState.oldMaidLoserId === actor.id
@@ -20586,7 +19222,7 @@ export class MultiGameController {
           )
         : (this.activeActionStatement = null);
       return {
-        audioEvents: this.drainBanterChimes(omCpuAudio),
+        audioEvents: omCpuAudio,
         useSurfaceCardSlide: true,
         actionStatement: omCpuStmt,
         flight: sampleCard && donor
@@ -20648,7 +19284,7 @@ export class MultiGameController {
           }),
         );
         return {
-          audioEvents: this.drainBanterChimes(['ui_click']),
+          audioEvents: ['ui_click'],
           useSurfaceCardSlide: true,
           directorBeats: this.drainDirectorBeats(),
           actionStatement: ginPassStmt,
@@ -20779,18 +19415,7 @@ export class MultiGameController {
           const isGin =
             this.ginState.showdown?.outcome === 'gin' ||
             this.ginState.showdown?.outcome === 'big_gin';
-          this.emitTableBanter(
-            {
-              trigger: undercut ? 'gin_undercut_shock' : 'gin_knock_or_gin',
-              speakerId: actor.id,
-              speakerMascot: actor.mascotId,
-              pointsDelta: this.ginState.showdown?.pointsAwarded,
-              isGin,
-              maxLengthMode: undercut ? 'air_pocket' : undefined,
-            },
-            true,
-            undercut ? 'caught_groan' : 'confident_lean',
-          );
+          this.emitTableBanter({ trigger: undercut ? 'gin_undercut_shock' : 'gin_knock_or_gin', speakerId: actor.id, speakerMascot: actor.mascotId, isGin, pointsDelta: this.ginState.showdown?.pointsAwarded ?? 0 }, true, undercut ? 'caught_groan' : 'confident_lean');
           this.pushDirectorBeat({
             kind: undercut ? 'undercut' : 'gin_knock',
             actorId: actor.id,
@@ -20835,17 +19460,7 @@ export class MultiGameController {
           }
         } else if (act.type === 'DRAW_DISCARD' && topDiscardBefore) {
           this.recordSessionGinSnatch(actor.id, actor.name, 'human');
-          this.emitTableBanter(
-            {
-              trigger: 'gin_snatch_upcard',
-              speakerId: actor.id,
-              speakerMascot: actor.mascotId,
-              rank: topDiscardBefore.rank,
-              suit: topDiscardBefore.suit,
-            },
-            true,
-            'confident_lean',
-          );
+          this.emitTableBanter({ trigger: 'gin_snatch_upcard', speakerId: actor.id, speakerMascot: actor.mascotId }, true, 'confident_lean');
           this.pushDirectorBeat({
             kind: 'rival_draw',
             actorId: actor.id,
@@ -20865,17 +19480,7 @@ export class MultiGameController {
         } else if (act.type === 'DISCARD') {
           const c = prevHand.find((x) => x.id === act.cardId);
           if (!this.isRoundOrMatchOver()) {
-            this.emitTableBanter(
-              {
-                trigger: 'gin_discard_taunt',
-                speakerId: actor.id,
-                speakerMascot: actor.mascotId,
-                rank: c?.rank,
-                suit: c?.suit,
-                stockCount: this.ginState.stock.length,
-              },
-              false,
-            );
+            this.emitTableBanter({ trigger: 'gin_discard_taunt', speakerId: actor.id, speakerMascot: actor.mascotId }, false);
           }
           this.pushDirectorBeat({
             kind: 'rival_play',
@@ -20993,7 +19598,7 @@ export class MultiGameController {
               }),
             );
       return {
-        audioEvents: this.drainBanterChimes(ginAudio),
+        audioEvents: ginAudio,
         useSurfaceCardSlap: act.type === 'DISCARD' || act.type === 'KNOCK_OR_GIN',
         useSurfaceCardSlide: act.type === 'DRAW_STOCK' || act.type === 'DRAW_DISCARD',
         actionStatement: ginCpuStmt,
@@ -21093,67 +19698,22 @@ export class MultiGameController {
           if (dumperPlayer?.isHuman) {
             if (winnerPlayer && !winnerPlayer.isHuman && winnerPlayer.mascotId) {
               this.banterEngine.recordQueenDump('human', winnerPlayer.id);
-              const qCnt = this.recordSessionQueenDump('human', winnerPlayer.id, winnerPlayer.name);
-              this.emitTableBanter(
-                {
-                  trigger: 'hearts_human_dumped_queen',
-                  speakerId: winnerPlayer.id,
-                  speakerMascot: winnerPlayer.mascotId,
-                  targetName: this.playerName,
-                  grudgeCount: qCnt,
-                  ...this.buildHeartsTrickAttributionCtx(hold),
-                },
-                true,
-                'caught_groan',
-              );
+              this.recordSessionQueenDump('human', winnerPlayer.id, winnerPlayer.name);
+              this.emitTableBanter({ trigger: 'hearts_human_dumped_queen', speakerId: winnerPlayer.id, speakerMascot: winnerPlayer.mascotId }, true, 'caught_groan');
             }
           } else if (dumperPlayer && !dumperPlayer.isHuman && dumperPlayer.mascotId) {
             if (hold.winnerId !== dumperPlayer.id) {
               const victimIsHuman = Boolean(winnerPlayer?.isHuman);
               this.triggerPartnerReaction(dumperPlayer.id, 'celebrate_nod', 2200);
               this.banterEngine.recordQueenDump(dumperPlayer.id, hold.winnerId);
-              const qCnt = this.recordSessionQueenDump(
+              this.recordSessionQueenDump(
                 dumperPlayer.id,
                 hold.winnerId,
                 winnerPlayer?.name ?? this.playerName,
               );
-              this.emitTableBanter(
-                {
-                  trigger: victimIsHuman ? 'hearts_queen_dumped_on_human' : 'hearts_queen_dumped',
-                  speakerId: dumperPlayer.id,
-                  speakerMascot: dumperPlayer.mascotId,
-                  targetPlayerId: winnerPlayer && !winnerPlayer.isHuman ? winnerPlayer.id : undefined,
-                  targetMascot: winnerPlayer?.mascotId,
-                  targetName: winnerPlayer?.name,
-                  grudgeCount: qCnt,
-                  maxLengthMode: !victimIsHuman ? 'air_pocket' : undefined,
-                  ...this.buildHeartsTrickAttributionCtx(hold),
-                },
-                true,
-                'confident_lean',
-              );
+              this.emitTableBanter({ trigger: victimIsHuman ? 'hearts_queen_dumped_on_human' : 'hearts_queen_dumped', speakerId: dumperPlayer.id, speakerMascot: dumperPlayer.mascotId }, true, 'confident_lean');
             } else {
-              const attr = this.buildHeartsTrickAttributionCtx(hold);
-              const leadCpu =
-                attr.trickLeadPlayerId && attr.trickLeadPlayerId !== dumperPlayer.id
-                  ? this.heartsState.players.find(
-                      (p) => !p.isHuman && p.id === attr.trickLeadPlayerId,
-                    )
-                  : undefined;
-              this.emitTableBanter(
-                {
-                  trigger: 'hearts_ate_queen',
-                  speakerId: dumperPlayer.id,
-                  speakerMascot: dumperPlayer.mascotId,
-                  targetPlayerId: leadCpu?.id,
-                  targetMascot: leadCpu?.mascotId,
-                  targetName: leadCpu?.name,
-                  maxLengthMode: 'air_pocket',
-                  ...attr,
-                },
-                true,
-                'caught_groan',
-              );
+              this.emitTableBanter({ trigger: 'hearts_ate_queen', speakerId: dumperPlayer.id, speakerMascot: dumperPlayer.mascotId }, true, 'caught_groan');
             }
           }
         } else if (
@@ -21162,26 +19722,9 @@ export class MultiGameController {
           !this.heartsState.moonShooterId
         ) {
           if (winnerPlayer && !winnerPlayer.isHuman && winnerPlayer.mascotId) {
-            this.emitTableBanter(
-              {
-                trigger: 'hearts_jack_diamonds',
-                speakerId: winnerPlayer.id,
-                speakerMascot: winnerPlayer.mascotId,
-              },
-              true,
-              'celebrate_nod',
-            );
+            this.emitTableBanter({ trigger: 'hearts_jack_diamonds', speakerId: winnerPlayer.id, speakerMascot: winnerPlayer.mascotId }, true, 'celebrate_nod');
           } else if (actor.mascotId && !this.isRoundOrMatchOver()) {
-            this.emitTableBanter(
-              {
-                trigger: 'losing_grumble',
-                speakerId: actor.id,
-                speakerMascot: actor.mascotId,
-                targetName: winnerPlayer?.name,
-              },
-              true,
-              'surprised_jolt',
-            );
+            this.emitTableBanter({ trigger: 'losing_grumble', speakerId: actor.id, speakerMascot: actor.mascotId }, true, 'surprised_jolt');
           }
           this.pushDirectorBeat({
             kind: 'big_score_or_book',
@@ -21212,18 +19755,7 @@ export class MultiGameController {
             !this.isRoundOrMatchOver() &&
             !this.willTrickTriggerHeartsMoonWatch(completingTrickNum, hold)
           ) {
-            this.emitTableBanter(
-              {
-                trigger: 'hearts_broken',
-                speakerId: actor.id,
-                speakerMascot: actor.mascotId,
-                maxLengthMode: 'air_pocket',
-                priorityOverride: 'P1',
-                ...this.buildHeartsTrickAttributionCtx(hold),
-              },
-              true,
-              'surprised_jolt',
-            );
+            this.emitTableBanter({ trigger: 'hearts_broken', speakerId: actor.id, speakerMascot: actor.mascotId, priorityOverride: 'P1' }, true, 'surprised_jolt');
           }
           this.pushDirectorBeat({
             kind: 'rival_play',
@@ -21250,35 +19782,11 @@ export class MultiGameController {
         const midHighSeat = midHighSeatId
           ? this.heartsState.players.find((p) => p.id === midHighSeatId)
           : undefined;
-        const midAttr = this.buildHeartsTrickAttributionCtx();
         if (midHighSeat && !midHighSeat.isHuman && midHighSeat.id !== actor.id && midHighSeat.mascotId) {
           this.triggerPartnerReaction(midHighSeat.id, 'surprised_jolt', 2100);
-          this.emitTableBanter(
-            {
-              trigger: 'hearts_ate_queen',
-              speakerId: midHighSeat.id,
-              speakerMascot: midHighSeat.mascotId,
-              targetPlayerId: actor.id,
-              targetMascot: actor.mascotId,
-              targetName: actor.name,
-              maxLengthMode: 'air_pocket',
-              ...midAttr,
-            },
-            true,
-            'surprised_jolt',
-          );
+          this.emitTableBanter({ trigger: 'hearts_ate_queen', speakerId: midHighSeat.id, speakerMascot: midHighSeat.mascotId }, true, 'surprised_jolt');
         } else if (midHighSeat?.isHuman) {
-          this.emitTableBanter(
-            {
-              trigger: 'hearts_queen_dumped_on_human',
-              speakerId: actor.id,
-              speakerMascot: actor.mascotId,
-              targetName: this.playerName,
-              ...midAttr,
-            },
-            true,
-            'confident_lean',
-          );
+          this.emitTableBanter({ trigger: 'hearts_queen_dumped_on_human', speakerId: actor.id, speakerMascot: actor.mascotId }, true, 'confident_lean');
         }
         this.pushDirectorBeat({
           kind: 'hearts_queen_drop',
@@ -21286,23 +19794,12 @@ export class MultiGameController {
           actorCompass,
           mascotId: actor.mascotId,
           cards: [card],
-          pointsDelta: midAttr.trickPenaltyPoints ?? 13,
+          pointsDelta: 13,
           intensity: 'dramatic',
           bystanderReactions: this.buildDramaticBystanderReactions([actor.id], 'queen_drop'),
         });
       } else if (justBrokeHearts && actor.mascotId) {
-        this.emitTableBanter(
-          {
-            trigger: 'hearts_broken',
-            speakerId: actor.id,
-            speakerMascot: actor.mascotId,
-            maxLengthMode: 'air_pocket',
-            priorityOverride: 'P1',
-            ...this.buildHeartsTrickAttributionCtx(),
-          },
-          true,
-          'surprised_jolt',
-        );
+        this.emitTableBanter({ trigger: 'hearts_broken', speakerId: actor.id, speakerMascot: actor.mascotId, priorityOverride: 'P1' }, true, 'surprised_jolt');
         this.pushDirectorBeat({
           kind: 'rival_play',
           actorId: actor.id,
@@ -21444,7 +19941,7 @@ export class MultiGameController {
               }),
       );
       return {
-        audioEvents: this.drainBanterChimes(hrtCpuAudio),
+        audioEvents: hrtCpuAudio,
         useSurfaceCardSlap: true,
         actionStatement: hrtCpuStmt,
         flight: { card, faceUp: true, from: { rivalId: actor.id }, to: 'discard' },
@@ -21517,7 +20014,7 @@ export class MultiGameController {
               )
             : this.activeActionStatement;
         return {
-          audioEvents: this.drainBanterChimes(audioEvents),
+          audioEvents: audioEvents,
           directorBeats: this.drainDirectorBeats(),
           actionStatement: runoutStmt,
           ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
@@ -21663,17 +20160,7 @@ export class MultiGameController {
             label: 'ALL-IN RUNOUT!',
           });
           if (actor.mascotId) {
-            this.emitTableBanter(
-              {
-                trigger: 'poker_all_in_sweat',
-                speakerId: actor.id,
-                speakerMascot: actor.mascotId,
-                targetPlayerId: 'human',
-                targetName: this.playerName,
-              },
-              true,
-              'confident_lean',
-            );
+            this.emitTableBanter({ trigger: 'poker_all_in_sweat', speakerId: actor.id, speakerMascot: actor.mascotId }, true, 'confident_lean');
           }
         } else if (
           next.phase === 'betting' &&
@@ -21764,56 +20251,7 @@ export class MultiGameController {
               (humanFolded ||
                 (aggSeat !== undefined && !aggSeat.isHuman) ||
                 next.streetRaiseCount >= 2);
-            let overrideLine: string;
-            let targetPlayerId = 'human';
-            let targetName = this.playerName;
-            if (useBotVsBot && opposingBot?.mascotId) {
-              const botActionKind: PokerBotVsBotActionKind =
-                quipKind === 'all_in_shove'
-                  ? 'all_in_at_bot'
-                  : quipKind === 'bold_call'
-                    ? 'call_bot'
-                    : quipKind === 'tough_fold'
-                      ? 'fold_to_bot'
-                      : 'raise_at_bot';
-              overrideLine = buildPokerBotVsBotQuip(
-                actor.mascotId,
-                opposingBot.mascotId,
-                botActionKind,
-                this.banterSeedCounter,
-              );
-              targetPlayerId = opposingBot.id;
-              targetName = opposingBot.name;
-            } else if (
-              actorIsTilted &&
-              (decision.action.type === 'CALL' ||
-                decision.action.type === 'RAISE' ||
-                decision.action.type === 'BET')
-            ) {
-              overrideLine = buildPokerTiltCallbackQuip(
-                actor.mascotId,
-                this.playerName,
-                decision.action.type === 'CALL' ? 'tilted_call' : 'tilted_raise',
-              );
-            } else {
-              overrideLine = buildPokerTableActionQuip(
-                actor.mascotId,
-                quipKind,
-                this.banterSeedCounter,
-              );
-            }
-            this.emitTableBanter(
-              {
-                trigger: quipKind === 'all_in_shove' ? 'poker_all_in_sweat' : 'opening_deal',
-                speakerId: actor.id,
-                speakerMascot: actor.mascotId,
-                targetPlayerId,
-                targetName,
-                overrideHeadline: overrideLine,
-              },
-              quipKind === 'all_in_shove' || quipKind === 'river_bet' || actorIsTilted || useBotVsBot,
-              reactionPosture,
-            );
+            this.emitTableBanter({ trigger: quipKind === 'all_in_shove' ? 'poker_all_in_sweat' : 'opening_deal', speakerId: actor.id, speakerMascot: actor.mascotId }, quipKind === 'all_in_shove' || quipKind === 'river_bet' || actorIsTilted || useBotVsBot, reactionPosture);
           }
         }
 
@@ -21885,7 +20323,7 @@ export class MultiGameController {
           }),
         );
         return {
-          audioEvents: this.drainBanterChimes(audioEvents),
+          audioEvents: audioEvents,
           directorBeats: this.drainDirectorBeats(),
           rivalAction,
           actionStatement: pokerCpuStmt,
@@ -21939,7 +20377,7 @@ export class MultiGameController {
             }),
           );
           return {
-            audioEvents: this.drainBanterChimes(['blackjack_shoe_slide']),
+            audioEvents: ['blackjack_shoe_slide'],
             directorBeats: this.drainDirectorBeats(),
             actionStatement: bjDealerCardStmt,
             blackjackShoeDealCount: 1,
@@ -21983,7 +20421,7 @@ export class MultiGameController {
           }),
         );
         return {
-          audioEvents: this.drainBanterChimes(settleAudio),
+          audioEvents: settleAudio,
           directorBeats: this.drainDirectorBeats(),
           actionStatement: bjDealerFinalStmt,
           recommendedDwellMs: Math.max(
@@ -22021,7 +20459,7 @@ export class MultiGameController {
           this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
         }
         return {
-          audioEvents: this.drainBanterChimes(audioEvents),
+          audioEvents: audioEvents,
           directorBeats: this.drainDirectorBeats(),
           actionStatement: this.activeActionStatement,
           ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
@@ -22080,7 +20518,7 @@ export class MultiGameController {
           }),
         );
         return {
-          audioEvents: this.drainBanterChimes(audioEvents),
+          audioEvents: audioEvents,
           directorBeats: this.drainDirectorBeats(),
           actionStatement: bjPeekStmt,
           ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
@@ -22128,20 +20566,7 @@ export class MultiGameController {
 
         if (actingTm) {
           // [Q55] Tablemate self-actions address the Dealer/table — never tag `TO YOU` on a rival's own Hit/Stand!
-          this.emitTableBanter(
-            {
-              trigger: decision.banterTrigger ?? 'opening_deal',
-              speakerId: actingTm.seatId,
-              speakerMascot: actingTm.mascotId,
-              overrideHeadline: decision.quip,
-            },
-            Boolean(decision.banterTrigger),
-            decision.reactionMood === 'groan'
-              ? 'caught_groan'
-              : decision.reactionMood === 'cheer'
-                ? 'celebrate_nod'
-                : 'speaking',
-          );
+          this.emitTableBanter({ trigger: decision.banterTrigger ?? 'opening_deal', speakerId: actingTm.seatId, speakerMascot: actingTm.mascotId }, Boolean(decision.banterTrigger), decision.reactionMood === 'groan' ? 'caught_groan' : decision.reactionMood === 'cheer' ? 'celebrate_nod' : 'speaking');
         }
 
         const stagedDealerReveal = this.maybeStartBlackjackDealerReveal(prev, next, audioEvents);
@@ -22210,7 +20635,7 @@ export class MultiGameController {
             )
           : this.activeActionStatement;
         return {
-          audioEvents: this.drainBanterChimes(audioEvents),
+          audioEvents: audioEvents,
           directorBeats: this.drainDirectorBeats(),
           rivalAction,
           actionStatement: bjTmStmt,
@@ -22291,7 +20716,6 @@ export class MultiGameController {
         return normalRes;
       }
     } catch {
-      this.pendingBanterChimes = [];
       this.pendingDirectorBeats = [];
       // Proceed to deterministic engine-level fallback below
     }
@@ -23818,7 +22242,10 @@ export class MultiGameController {
         isBigBlind: s.seatIndex === st.bigBlindSeatIndex,
         isFolded: s.folded,
         isAllIn: s.allIn,
-        isEliminated: s.eliminated,
+        // Stage 8 [S8-BASE-03]: Keep a rival who just busted to $0 on THIS Showdown hand visibly seated
+        // (`isEliminated: false`, `seatDeparted: false`, `stackChips: 0`) until the next hand begins so
+        // BroadcastDirector, ParlorTableChrome & main.ts never vanish them mid-verdict!
+        isEliminated: s.eliminated && this.pokerEliminatedBeforeCurrentHand.has(s.id),
         betChips: s.streetBet,
         stackChips: s.stack,
         lastActionShort: seatSnap?.lastActionLabel,
@@ -26535,19 +24962,28 @@ export class MultiGameController {
       const bottomGfScore = isClub
         ? sorted[sorted.length - 1].score
         : sorted[sorted.length - 1].meldsCount;
+      const topGfTiedPlayers = sorted.filter((p) => {
+        const pScore = isClub ? p.score : p.meldsCount;
+        const pTieBreak = isClub ? p.meldsCount + p.capsCount : p.score;
+        return pScore === topGfScore && pTieBreak === topGfTieBreak;
+      });
+      const isGfTopTie = isHandComplete && topGfTiedPlayers.length > 1;
+      const gfTiedNames = topGfTiedPlayers.map((p) => p.name).join(' & ');
       return {
         gameId: 'go_fish',
         gameTitle: gDef.title,
         handNumber: st.handNumber,
         isHandComplete,
         isMatchOver: st.phase === 'match_over',
-        winnerId: winner.id,
-        winnerName: winner.name,
+        winnerId: isGfTopTie ? '' : winner.id,
+        winnerName: isGfTopTie ? 'Tie' : winner.name,
         headline: !isHandComplete
           ? 'LIVE HAND LEDGER & TURN LOG'
           : st.phase === 'match_over'
             ? `${conjugateSubject(winner.name, 'Win', 'Wins')} the Match!`
-            : `Hand ${st.handNumber} Complete`,
+            : isGfTopTie
+              ? `Hand ${st.handNumber} Tied (${gfTiedNames}) — Tiebreaker!`
+              : `Hand ${st.handNumber} Complete`,
         subheadline: st.bannerDetail,
         accuracyPct: an.decisionAccuracyPct,
         undosUsed: st.undosUsed,
@@ -27326,7 +25762,7 @@ export class MultiGameController {
       const isMainSideMultiWin = humanWon && winners.length > 1 && !isTrueScoreSplit;
       const potWon = xray?.totalPotChips ?? st.settledPotChips ?? st.potChips;
 
-      winnerId = isSplitWin ? 'draw' : humanWon ? 'human' : primaryWinner?.id ?? null;
+      winnerId = isSplitWin ? null : humanWon ? 'human' : primaryWinner?.id ?? null;
       winnerName = isSplitWin
         ? winners.map((id) => st.seats.find((s) => s.id === id)?.name ?? id).join(' & ')
         : humanWon
@@ -27437,23 +25873,35 @@ export class MultiGameController {
       const human = st.players[0];
       const humanScore = isClub ? human.score : human.meldsCount;
       const topScore = summary.standings[0]?.score ?? 0;
-      const tiedTop = summary.standings.filter((s) => s.score === topScore).length > 1;
+      const tiedTopRows = summary.standings.filter((s) => s.score === topScore);
+      const tiedTop = tiedTopRows.length > 1;
+      const humanInTopTie = tiedTop && tiedTopRows.some((s) => s.playerId === 'human');
+      const tiedNamesUpper = tiedTopRows.map((s) => s.name.toUpperCase()).join(' & ');
+      const tiedNamesTitle = tiedTopRows.map((s) => s.name).join(' & ');
       heroDeltaValue = humanScore;
       const isHumanGoFishWin = !tiedTop && summary.winnerId === 'human';
       heroDeltaLabel =
-        isHumanGoFishWin || (tiedTop && summary.standings.some((s) => s.playerId === 'human' && s.score === topScore))
+        isHumanGoFishWin || humanInTopTie
           ? isClub
             ? `${humanScore} pts`
             : pluralUnit(human.meldsCount, 'Book')
           : isClub
             ? `${topScore}–${humanScore} pts`
             : `${topScore}–${human.meldsCount} Books`;
-      if (tiedTop && summary.standings.some((s) => s.playerId === 'human' && s.score === topScore)) {
+      if (humanInTopTie) {
         heroOutcome = 'push';
         winnerId = null;
         winnerName = 'Tie';
         headline = `TIED AT ${isClub ? `${topScore} PTS` : pluralUnit(topScore, 'BOOK').toUpperCase()}`;
-        reasonLine = `Dead heat at the top of the table`;
+        reasonLine = `${tiedNamesTitle} tied at ${isClub ? `${topScore} pts` : pluralUnit(topScore, 'Book')} — Tiebreaker next!`;
+      } else if (tiedTop) {
+        heroOutcome = 'loss';
+        winnerId = null;
+        winnerName = 'Tie';
+        headline = `TIED AT ${isClub ? `${topScore} PTS` : pluralUnit(topScore, 'BOOK').toUpperCase()} (${tiedNamesUpper})`;
+        reasonLine = isClub
+          ? `${tiedNamesTitle} tied at ${topScore} pts vs your ${human.score} pts — Tiebreaker next!`
+          : `${tiedNamesTitle} tied at ${pluralUnit(topScore, 'Book')} vs your ${pluralUnit(human.meldsCount, 'Book')} — Tiebreaker next!`;
       } else if (summary.winnerId === 'human') {
         heroOutcome = 'win';
         headline = isMatchOver ? 'YOU WIN GO FISH!' : `YOU WIN HAND ${st.handNumber}!`;
@@ -27907,7 +26355,9 @@ export class MultiGameController {
           ? `+$${payoutChips.toLocaleString()} Chips`
           : payoutChips < 0
             ? `-$${Math.abs(payoutChips).toLocaleString()} Chips`
-            : 'Push · $0';
+            : heroOutcome === 'spectator'
+              ? 'Folded · $0'
+              : 'Push · $0';
     } else if (heroOutcome === 'win' || heroOutcome === 'loss') {
       let gfSigChips: number | undefined;
       let gfSigLabel: string | undefined;
@@ -29075,8 +27525,11 @@ export class MultiGameController {
           retiredRanks.add(m.rank);
         }
       }
+      const isHeroAwaitingPondTap = Boolean(
+        state.isHumanTurn && gf.phase === 'awaiting_pond_tap' && !gf.pendingHumanReply,
+      );
       const isHeroReadyToPickGoFish = Boolean(
-        state.isHumanTurn && gf.phase === 'awaiting_ask' && !gf.pendingHumanReply,
+        state.isHumanTurn && gf.phase === 'awaiting_ask' && !gf.pendingHumanReply && !isHeroAwaitingPondTap,
       );
       const hasMultiTargetGoFishRivals =
         gf.players.slice(1).filter((p) => p.hand.length > 0).length >= 2;
@@ -29091,6 +27544,7 @@ export class MultiGameController {
       );
       goFishMonitor = buildGoFishBroadcastMonitorTelemetry({
         isHeroTurn: isHeroReadyToPickGoFish,
+        awaitingPondTap: isHeroAwaitingPondTap,
         oceanCount: gf.pond.length,
         humanHand: gf.players[0]?.hand ?? [],
         selectedHeroRank: this.goFishSelectedRank ?? null,

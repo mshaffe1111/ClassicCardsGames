@@ -5596,7 +5596,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(partnerSrc).not.toContain('north_poker_grip_cap.webp');
     expect(poolSrc).toContain('isShowdownSpread');
     expect(poolSrc).toContain('PORTRAIT_RIVAL_SHOWDOWN_FELT_SLOTS');
-    expect(poolSrc).toContain('const liftY = (isWinnerCard ? 0.012 * showdownLiftEase : isLiveBest ? 0.0035 : 0) + smComm.liftY;');
+    expect(poolSrc).toContain('const liftY = (isWinnerCard ? 0.020 * showdownLiftEase : isLiveBest ? 0.0035 : 0) + smComm.liftY;');
     expect(stageSrc).toContain('cam.lookAt(0.0, 0.0, 0.025);');
     expect(stageSrc).toContain('private resolveLiveSplitVertical(vw: number, vh: number): boolean');
     // BUG-Q21-01, BUG-Q21-02 & BUG-Q24-03 guards: Desktop 1280x800 + Landscape 915x412 Gin & Crazy Eights Stock/Discard clearance + Turn 2 side_duel/eyes_over_cards + staggered rival blink
@@ -6037,7 +6037,11 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(parkSrcW45).toContain('float monRawV =');
     expect(indoorSrcW45).toContain('THREE.RepeatWrapping');
     expect(stageSrcC2).toContain('const activeBokeh01 = 0.0;');
-    expect(stageSrcC2).toContain('tvDirMeta?.televisedStyle');
+    // Stage 8 (/grill-me): Single unified heirloom broadcast look ('championship_wsop') — 3 extra TV style branches retired!
+    expect(stageSrcC2).toContain("Stage 8 Unified Heirloom Studio Look ('championship_wsop'");
+    expect(stageSrcC2).not.toContain("'grand_slam_invitational'");
+    expect(stageSrcC2).not.toContain("'studio_showtime'");
+    expect(stageSrcC2).not.toContain("'late_night_cinema'");
   });
 
   it('46. Stage 5 AAA Playtest & Broadcast: 5 new camera presets, living 10-cast eye/blink/head-turn non-lockout, War 4th-card split, Winning-Card spotlight & Go Fish 13-book shadow batching', () => {
@@ -6509,5 +6513,139 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
       }),
     ).not.toThrow();
     bjRig.dispose();
+  });
+
+  it('51. Stage 8 Flagship Poker + Go Fish Living Motion, Kinesthetics & 2-Camera / Single-Style Bloat Surgery', () => {
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    const poolSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardInstancedPool.ts'), 'utf8');
+    const propsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/props/PokerBlackjackPropsRig.ts'), 'utf8');
+
+    // 51a. 2-Camera lock (legacy 'head_turn_pov' / 'topdown' cleanly normalized to 'seated'; TV Broadcast never wipes live Dual Monitors!) & single canonical TV style
+    expect(stageSrc).toContain("mode === 'head_turn_pov' || mode === 'topdown' ? 'seated' : mode");
+    expect(stageSrc).toContain("if (normalizedMode !== 'eye_level') {");
+    expect(stageSrc).not.toContain("'grand_slam_invitational'");
+    expect(stageSrc).not.toContain("'studio_showtime'");
+    expect(stageSrc).not.toContain("'late_night_cinema'");
+
+    // 51b. Living Character Motion: trackTableFocalPoint drives smooth gazeX + headTurnYaw toward raiser/cards & all 6 Poker/Go Fish micro-reactions!
+    const scene = new THREE.Scene();
+    const rig = new LivingPartnerRigManager(scene);
+    rig.setVisible(true);
+    rig.syncRivals(
+      [
+        {
+          playerId: 'cpu-west',
+          mascotId: 'mochi',
+          name: 'Gus',
+          handCount: 2,
+          score: 1000,
+          isActiveTurn: false,
+          isTargetable: false,
+          isSelectedTarget: false,
+          compass: 'west',
+        },
+        {
+          playerId: 'cpu-north',
+          mascotId: 'vesper',
+          name: 'Cleo',
+          handCount: 2,
+          score: 1000,
+          isActiveTurn: false,
+          isTargetable: false,
+          isSelectedTarget: false,
+          compass: 'north',
+        },
+        {
+          playerId: 'cpu-east',
+          mascotId: 'barnaby',
+          name: 'Hector',
+          handCount: 2,
+          score: 1000,
+          isActiveTurn: false,
+          isTargetable: false,
+          isSelectedTarget: false,
+          compass: 'east',
+        },
+      ],
+      TABLE_WORLD_SPECS.aquarium_slate.seats[3],
+      'aquarium_slate',
+      false,
+    );
+    const camPos = new THREE.Vector3(0, 0.8, 1.3);
+    rig.update(1.0, 0.016, camPos);
+    const trackedCount = rig.trackTableFocalPoint(-0.78, -0.35, 1.4, {
+      excludeSeatOrId: 'cpu-west',
+      kind: 'raiser',
+      staggerSec: 0,
+    });
+    expect(trackedCount).toBe(2);
+    for (let step = 0; step < 30; step += 1) {
+      rig.update(1.0 + (step + 1) * 0.03, 0.03, camPos);
+    }
+    const northLookWest = rig.getLivingPostureDebugState('cpu-north');
+    expect(northLookWest?.focalWatchActive).toBe(true);
+    expect(northLookWest!.gazeX).toBeLessThan(-0.35);
+    expect(northLookWest!.headTurnYaw).toBeLessThan(-0.04);
+
+    // Flip focal watch to East raiser -> North rival's eyes & head smoothly swing right!
+    rig.trackTableFocalPoint(0.78, -0.35, 1.4, {
+      excludeSeatOrId: 'cpu-east',
+      kind: 'all_in',
+      staggerSec: 0,
+    });
+    for (let step = 0; step < 35; step += 1) {
+      rig.update(1.9 + (step + 1) * 0.03, 0.03, camPos);
+    }
+    const northLookEast = rig.getLivingPostureDebugState('cpu-north');
+    expect(northLookEast?.focalWatchActive).toBe(true);
+    expect(northLookEast!.gazeX).toBeGreaterThan(0.35);
+    expect(northLookEast!.headTurnYaw).toBeGreaterThan(0.04);
+
+    // All 6 Poker & Go Fish micro-reactions execute cleanly
+    expect(rig.triggerSeatMicroReaction('cpu-west', 'gofish_hit_donor')).toBe(true);
+    expect(rig.triggerSeatMicroReaction('cpu-north', 'gofish_hit_taker')).toBe(true);
+    expect(rig.triggerSeatMicroReaction('cpu-east', 'gofish_deny')).toBe(true);
+    expect(rig.triggerSeatMicroReaction('cpu-west', 'poker_all_in')).toBe(true);
+    expect(rig.triggerSeatMicroReaction('cpu-north', 'poker_flop_hit')).toBe(true);
+    expect(rig.triggerSeatMicroReaction('cpu-east', 'poker_fold')).toBe(true);
+    rig.dispose();
+
+    // 51c. Poker Hole-Card Corner Peek (silky early-ramping lifted zoom), [S8-BASE-06] Landscape 6-Max D-puck clearance, & 5-card Showdown pedestal
+    expect(poolSrc).toContain('const peelEase = isPeelingDown ? THREE.MathUtils.smoothstep(sqAbs, 0.04, 0.42) : 0;');
+    expect(poolSrc).toContain('isPortraitPokerView ? 0.36 : 0.56');
+    expect(poolSrc).toContain('isPortraitPokerView ? 0.076 : 0.112');
+    expect(poolSrc).toContain('const liftY = (isWinnerCard ? 0.020 * showdownLiftEase');
+    expect(propsSrc).toContain('const heroHalfW = (isPortraitPuck ? 0.136 : isRoundTable ? 0.252 : 0.274) + puckRadiusM;');
+    expect(propsSrc).toContain('offsetX < -0.02 ? -0.314 : 0.314');
+    // Verify live Landscape 6-Max South Dealer puck sits cleanly outboard of 10♦ (|x| >= 0.295) with zero overlap
+    const landscapeRig = new PokerBlackjackPropsRig(new THREE.Scene(), new GLTFLoader(), 1);
+    landscapeRig.setWorldId('park_bench');
+    landscapeRig.setPortraitScale(false);
+    landscapeRig.syncVisualState({
+      mode: 'poker',
+      dealerSeat: 'south',
+      smallBlindSeat: 'west_near',
+      bigBlindSeat: 'west_far',
+      pokerPotChips: 120,
+    });
+    const southDPuck = landscapeRig.root.getObjectByName('DealerPuck_D')!.position;
+    expect(Math.abs(southDPuck.x)).toBeGreaterThanOrEqual(0.295);
+    landscapeRig.dispose();
+
+    // 51d. Go Fish Portrait (-0.068) & Landscape (-0.048) Ocean Pond clearance, Staggered Multi-Card Heist Flights, & 4-Card Golden Book Slam
+    expect(poolSrc).toContain('? -0.068');
+    expect(poolSrc).toContain('? -0.048');
+    expect(poolSrc).toContain('isShortLandCenterShift ? -0.088 : -0.066');
+    expect(poolSrc).toContain('const lateralStaggerM = isGoFishTransfer');
+    expect(poolSrc).toContain('const slamDropY = !isPair ? (1 - cEase) * 0.056 : 0;');
+    expect(stageSrc).toContain('this.worldController?.triggerTabletopSlamImpulse(0.75)');
+    expect(stageSrc).toContain('this.cardPool.getPrimaryAirborneFlightWorldPos()');
+    // 51e. [S8-BASE-09] & [LEAD-S8A-05]: Portrait diagonal_split lower felt & 6-Max River Gus iso_actor_0deg NEVER drops active 2 hole cards when North folded!
+    expect(stageSrc).toContain('cam.lookAt(0.0, 0.0, -0.155);');
+    expect(stageSrc).toContain('focusedAnchor?.playerId ?? this.directorShot.focusSeatOrId');
+    expect(poolSrc).toContain('const trueSeatRaw =');
+    const partnerSrcS8 = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/partners/LivingPartnerRig.ts'), 'utf8');
+    expect(partnerSrcS8).toContain("(burstKey === 'toss_play' || burstKey === 'reach_draw');");
+    expect(partnerSrcS8).not.toContain("burstKey === 'poker_check' ||\n          burstKey === null");
   });
 });

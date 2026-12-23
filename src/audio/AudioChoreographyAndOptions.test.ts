@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  ANIMAL_VOICE_FOLEY_VARIANTS,
   AUDIO_MANIFEST,
   CASINO_SUSPENSE_SFX_URLS,
   GRAND_SLAM_CASINO_SFX_URLS,
@@ -18,7 +17,6 @@ import {
   SHOWDOWN_SFX_URLS,
   SURFACE_FOLEY_URLS,
   VENUE_SIGNATURE_PLAYLISTS,
-  VOICE_BUS_CALIBRATION,
   createAudioEngine,
   getAllAudioAssetUrls,
   getAllRuntimeAudioAssetUrls,
@@ -622,9 +620,10 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     expect(stoppedCount).toBe(firstBatchSources.length);
 
     // Skip the 11 static engine bus GainNodes (master, music, musicDuck, ambience, sfx,
-    // musicBroadcastGain, ambienceBroadcastGain, sfxBroadcastGain, ambienceDuck, tensionBus, foleyRoomSendBus)
+    // musicBroadcastGain, ambienceBroadcastGain, sfxBroadcastGain, ambienceDuck, tensionBus, foleyRoomSendBus).
+    // Stage 8 purged dead voiceBusGain, so slice(11) now holds the exact 3 cascade voice gains!
     const voiceGains = firstBatchGains.slice(11);
-    expect(voiceGains.length).toBeGreaterThanOrEqual(4);
+    expect(voiceGains.length).toBeGreaterThanOrEqual(3);
     for (const vg of voiceGains) {
       const cancelIdx = vg.gain.calls.findIndex((c) => c.method === 'cancelScheduledValues');
       if (cancelIdx >= 0) {
@@ -1417,8 +1416,8 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     expect(chipRates[0]).not.toBeCloseTo(chipRates[1], 4);
     expect((chipRates[0] - 1) * (chipRates[1] - 1)).toBeLessThan(0);
 
-    // Stage 4 Permanent Zero-Voice Contract: ANIMAL_VOICE_FOLEY_VARIANTS is empty & playAnimalVocal fetches ZERO URLs!
-    expect(Object.keys(ANIMAL_VOICE_FOLEY_VARIANTS)).toHaveLength(0);
+    // Stage 8 Permanent Zero-Voice Contract: AUDIO_MANIFEST.animalVoices is empty & playAnimalVocal fetches ZERO URLs!
+    expect(Object.keys(AUDIO_MANIFEST.animalVoices)).toHaveLength(0);
     const fetchedUrls: string[] = [];
     const origFetch = globalThis.fetch;
     vi.stubGlobal(
@@ -1927,7 +1926,6 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       expect(ambGain.gain.calls.at(-1)?.value).toBeCloseTo(perceptualFaderGain(0.2) * 0.78, 3);
       expect(sfxGain.gain.calls.at(-1)?.value).toBeCloseTo(perceptualFaderGain(0.2) * SFX_BUS_CALIBRATION, 3);
       expect(SFX_BUS_CALIBRATION).toBeLessThanOrEqual(0.22);
-      expect(VOICE_BUS_CALIBRATION).toBeGreaterThanOrEqual(0.42);
 
       // 14E. Edge-case permutation: Own Music -> Chimes Off -> Mute -> Chimes On -> Unmute -> Own Music Off
       //      never leaks music during Own Music Mode AND restores BOTH music & ambience cleanly afterward!
@@ -1999,17 +1997,12 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       expect(sfxWarmth.frequency.value).toBeGreaterThanOrEqual(9000);
       expect(sfxWarmth.gain.value).toBeGreaterThanOrEqual(-1.5);
 
-      // 15B. Stage 4 Permanent Zero-Voice Contract: playAnimalVocal is silent no-op & VO RMS stays 0!
+      // 15B. Stage 8 Permanent Zero-Voice DSP Purge: playAnimalVocal is a silent no-op & allocates 0 voice DSP nodes!
       expect(engine.getActiveVocalEnvelope()).toBe(0);
-      const bands = new Float32Array(7);
-      expect(engine.getVoiceWaveformBands(bands)).toBe(false);
-
       await engine.playAnimalVocal('vesper', 'smug', 'north');
       harness.advanceTime(0.18);
-      expect(engine.getActiveSpeakingMascot()).toBeNull();
       expect(engine.getActiveVocalEnvelope('vesper')).toBe(0);
       expect(engine.getActiveVocalEnvelope('north')).toBe(0);
-      expect(engine.getVoiceWaveformBands(bands, 'vesper')).toBe(false);
       expect(fetchedUrls.some((u) => u.includes('voice_'))).toBe(false);
 
       // 15C. Discrete acoustic BPM-synced heartbeat scheduler (zero chipmunk pitch-warping, 0.0000 Own Music leak!)
@@ -2152,20 +2145,13 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       const engine = createAudioEngine({ sfxVolume: 0.85, musicVolume: 0.5, ownMusicMode: false });
       await engine.unlock();
 
-      // 17A. Stage 4 Permanent Zero-Voice Contract: playSpokenCall & playAnimalVocal & playAnimalVoice are strict silent no-ops!
+      // 17A. Stage 8 Permanent Zero-Voice Contract: playSpokenCall & playAnimalVocal are strict silent no-ops!
       fetched.length = 0;
       await engine.playSpokenCall('barnaby', 'raise', 'west');
       await engine.playSpokenCall('vesper', 'gofish_fish', 'north');
       await engine.playAnimalVocal('bramwell', 'cheer', 'east');
-      await engine.playAnimalVoice('clover', 'smug', 'north');
       expect(fetched.some((u) => u.includes('voice_'))).toBe(false);
       expect(fetched.length).toBe(0);
-
-      // 17B. VoiceChatterLevel is permanently locked 'off' regardless of setVoiceChatterLevel()
-      engine.setVoiceChatterLevel('full');
-      expect(engine.getVoiceChatterLevel()).toBe('off');
-      engine.setVoiceChatterLevel('sparse');
-      expect(engine.getVoiceChatterLevel()).toBe('off');
 
       // 0-deg Iso-Cam & Overhead Felt still adjust camera perspective mix cleanly without loading any voice!
       fetched.length = 0;
@@ -2195,7 +2181,7 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     }
   });
 
-  it('18. Stage 3 Bus Decoupling: voiceBusGain decoupled from -7.45 dB sfxGain, pre-fader lip-sync invariance, gentle music ducking & tensionBus suspense Own-Music zero-leak', async () => {
+  it('18. Stage 8 Bus Hygiene: dead Stage-4 voice DSP nodes purged, calibrated SFX bus, gentle music ducking & tensionBus suspense Own-Music zero-leak', async () => {
     vi.useFakeTimers();
     try {
       const harness = installWebAudioHarness({ sampleRate: 48000 });
@@ -2220,21 +2206,12 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       });
       await engine.unlock();
 
-      // 18A. Decoupled voiceBusGain sits cleanly AFTER gains[0..10] and stays >= +7 dB above sfxGain!
+      // 18A. Stage 8 Zero-Voice DSP Purge: sfxGain calibrated cleanly at gains[4] with ZERO dead voiceBus/analyser nodes!
       const sfxGain = harness.gains[4];
       const duckBus = harness.gains[2];
-      // gains[0..10] preserved; voiceBusGain is created immediately after roomSendGain (if convolver) or at index 11
-      const voiceGainCandidates = harness.gains
-        .slice(11)
-        .filter((g) => {
-          const v = g.gain.calls.at(-1)?.value;
-          return typeof v === 'number' && Math.abs(v - perceptualFaderGain(0.52) * VOICE_BUS_CALIBRATION) < 0.002;
-        });
-      expect(voiceGainCandidates.length).toBeGreaterThanOrEqual(1);
       const sfxDefaultVal = sfxGain.gain.calls.at(-1)?.value ?? 0;
-      const voiceDefaultVal = voiceGainCandidates[0].gain.calls.at(-1)?.value ?? 0;
       expect(sfxDefaultVal).toBeCloseTo(perceptualFaderGain(0.52) * SFX_BUS_CALIBRATION, 4);
-      expect(voiceDefaultVal / sfxDefaultVal).toBeGreaterThan(2.2); // >= +6.8 dB separation!
+      expect(harness.gains.length).toBeLessThanOrEqual(13);
 
       // 18B. Stage 4 Zero-Voice: playAnimalVocal is no-op (zero ducking, zero fetches) & mascot chime plays cleanly!
       fetched.length = 0;
@@ -2362,9 +2339,9 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
         expect(engine.getTrackGenreFamily(nextIdx)).not.toBe(engine.getTrackGenreFamily(i));
       }
 
-      // 19E. 4-Network style-aware lower-thirds & silent replay stings stay clean with 0.0000 Own Music leak!
+      // 19E. Stage 8 Single Canonical Broadcast Style ('championship_wsop') normalizes legacy style arguments cleanly!
       engine.setBroadcastStyle('late_night_cinema');
-      expect(engine.getBroadcastStyle()).toBe('late_night_cinema');
+      expect(engine.getBroadcastStyle()).toBe('championship_wsop');
       vi.advanceTimersByTime(200);
       await engine.playBroadcastWipe('late_night_cinema');
       vi.advanceTimersByTime(200);
@@ -2540,15 +2517,15 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       expect(fetched.some((u) => u.includes('poker_staredown_heartbeat'))).toBe(false);
       expect(harness.sources.length).toBe(srcBeforeGoFishTension);
 
-      // 20D (#11 + Stage 7 Zero-Action-Music): Pure crisp physical card/chip foley across Go Fish books,
-      // Old Maid pairs, Crazy Eights, Gin melds, Poker verbs, Gin count ticks, War split & Career coin tally!
+      // 20D (Stage 8 Flagship Elevation): Go Fish 4-Card Book Slam pairs gather slides + cedar_book_thump + subtle warm guitar Book chime!
       fetched.length = 0;
       await engine.playMicroWinCelebration('go_fish_book', { seatCompass: 'north' });
       vi.advanceTimersByTime(300);
       await engine.playMicroWinCelebration('go_fish_book', { seatCompass: 'north' });
       expect(fetched.some((u) => u.includes('card_slide'))).toBe(true);
       expect(fetched.some((u) => u.includes('cedar_book_thump'))).toBe(true);
-      expect(fetched.some((u) => u.includes('go_fish_book_flourish'))).toBe(false);
+      expect(fetched.some((u) => u.includes('go_fish_book_flourish.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('go_fish_book_flourish_02.mp3'))).toBe(true);
 
       fetched.length = 0;
       await engine.playMicroWinCelebration('old_maid_pair', { seatCompass: 'west' });
@@ -2613,7 +2590,7 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       const bookStartIdx = harness.sources.length;
       await bookEngine.playMicroWinCelebration('go_fish_book', { seatCompass: 'north' });
       const bookSources = harness.sources.slice(bookStartIdx);
-      expect(bookSources.length).toBe(3);
+      expect(bookSources.length).toBe(4);
       expect(bookSources.filter((s) => s.stopArgs.length > 0).length).toBe(0);
 
       const dealStartIdx = harness.sources.length;
@@ -2827,21 +2804,20 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       await engine.playRivalThinkFidget('west', 'barnaby', { isCasino: true });
       expect(fetched.some((u) => u.includes('chip_drag_tick'))).toBe(true);
 
-      // 2. playGoFishBeat('ask' | 'hit' | 'go_fish'): PURE physical tabletop foley ONLY — ZERO musical effect-riffs!
+      // 2. playGoFishBeat('ask' | 'hit' | 'go_fish'): Stage 8 dry wooden Ask knock, spatial 1-3 card Hit glides, crisp Pond draw + plop!
       engine.setActiveGame('go_fish');
       fetched.length = 0;
       await engine.playBroadcastSplitScreenStinger('gofish_ask');
       expect(fetched.some((u) => u.includes('tv_ask_sting.mp3'))).toBe(false);
       await engine.playGoFishBeat('ask', 'west');
-      expect(fetched.some((u) => u.includes('felt_tap_'))).toBe(true);
-      expect(fetched.some((u) => u.includes('gofish_ask_knock.mp3'))).toBe(false);
+      expect(fetched.some((u) => u.includes('gofish_ask_knock.mp3'))).toBe(true);
 
       const beforeHit2 = harness.sources.length;
-      await engine.playGoFishBeat('hit', 'north', 2);
+      await engine.playGoFishBeat('hit', 'north', 3);
       const hit2Sources = harness.sources.slice(beforeHit2);
       expect(fetched.some((u) => u.includes('gofish_catch_chime.mp3'))).toBe(false);
-      // 2 directional physical card glides + 1 crisp snap (ZERO mandolin/harp jingle!)
-      expect(hit2Sources.length).toBeGreaterThanOrEqual(3);
+      // 3 directional staggered physical card glides + 1 crisp gather snap (ZERO mandolin/harp jingle!)
+      expect(hit2Sources.length).toBeGreaterThanOrEqual(4);
 
       await engine.playGoFishBeat('go_fish', 'east');
       expect(fetched.some((u) => u.includes('card_slide'))).toBe(true);
@@ -3026,8 +3002,6 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
         'hearts_broken_sting.mp3',
         'crazy_eight_wild_swagger.mp3',
         'crazy_eight_wild_swagger_02.mp3',
-        'go_fish_book_flourish.mp3',
-        'go_fish_book_flourish_02.mp3',
         'old_maid_pair_lift.mp3',
         'old_maid_pair_lift_02.mp3',
         'war_tie_clash.mp3',
@@ -3177,6 +3151,75 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       for (let i = 0; i < 8; i += 1) await Promise.resolve();
       const bpmSources = harness.sources.slice(beforeBpm).filter((s) => !s.loop);
       expect(bpmSources.length).toBeLessThanOrEqual(1);
+
+      engine.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('27. Stage 8 Flagship Hold\'em + Go Fish Audio Elevations & Zero-Voice DSP Purge', async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = installWebAudioHarness({ sampleRate: 48000 });
+      const fetched: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          fetched.push(String(url));
+          return { ok: true, arrayBuffer: async () => harness.makeDurationBytes(0.9) };
+        }),
+      );
+
+      const engine = createAudioEngine({ musicVolume: 0.58, ambienceVolume: 0.36, sfxVolume: 0.85, ownMusicMode: false });
+      await engine.unlock();
+
+      // 27A. Hold'em Showdown win plays ceramic chip_pot_sweep (NOT scorepad_pencil!), while non-Hold'em uses scorepad_pencil!
+      engine.setActiveGame('poker_holdem');
+      fetched.length = 0;
+      await engine.playShowdownStinger('hand_win');
+      expect(fetched.some((u) => u.includes('chip_pot_sweep.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('scorepad_pencil.mp3'))).toBe(false);
+      expect(fetched.some((u) => u.includes('win_ceremony'))).toBe(true);
+
+      vi.advanceTimersByTime(300);
+      engine.setActiveGame('go_fish');
+      fetched.length = 0;
+      await engine.playShowdownStinger('hand_win');
+      expect(fetched.some((u) => u.includes('scorepad_pencil.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('chip_pot_sweep.mp3'))).toBe(false);
+
+      // 27B. Hold'em playChipBetWithTell routes through tactile ceramic detent + All-In shove + scatter settle + bluff wobble!
+      engine.setActiveGame('poker_holdem');
+      fetched.length = 0;
+      await engine.playChipBetWithTell('all_in', 0.85, 'west');
+      expect(fetched.some((u) => u.includes('chip_all_in_detent.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('chip_all_in_shove.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('chip_splash.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('chip_drag_tick_'))).toBe(true);
+
+      // 27C. Hold'em hole-card corner peel plays silky linen poker_hole_squeeze.mp3 once on drag initiation + snap at 0.86!
+      fetched.length = 0;
+      await engine.updateCardSqueezeProgress(0.14, 0.5, 'poker_hole');
+      expect(fetched.some((u) => u.includes('poker_hole_squeeze.mp3'))).toBe(true);
+      vi.advanceTimersByTime(60);
+      await engine.updateCardSqueezeProgress(0.45, 0.6, 'poker_hole');
+      expect(fetched.some((u) => u.includes('peel_tick'))).toBe(true);
+      await engine.updateCardSqueezeProgress(0.90, 0.8, 'poker_hole');
+      expect(fetched.some((u) => u.includes('card_snap'))).toBe(true);
+      engine.endCardSqueeze();
+
+      // 27D. Calm All-In River street reveal pairs vacuum breath + linen slide lead-in + River slap/snap (ZERO action music!)
+      fetched.length = 0;
+      await engine.playPokerStreetReveal('river', true);
+      expect(fetched.some((u) => u.includes('card_slide'))).toBe(true);
+      expect(fetched.some((u) => u.includes('card_snap'))).toBe(true);
+      expect(fetched.some((u) => u.includes('poker_river_sweat'))).toBe(false);
+
+      // 27E. Single canonical TV style literal ('championship_wsop') + zero dead Stage-4 voice DSP nodes
+      expect(engine.getBroadcastStyle()).toBe('championship_wsop');
+      engine.setBroadcastStyle('studio_showtime');
+      expect(engine.getBroadcastStyle()).toBe('championship_wsop');
 
       engine.dispose();
     } finally {

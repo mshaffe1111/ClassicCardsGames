@@ -32,304 +32,6 @@ import { withAssetVersion } from '../assetVersion';
 import { LazyHdAssetStream, resolveCharacterNormalDepthUrls } from '../assets/LazyHdAssetStream';
 import { FLOOR_Y, SIDE_CHAIR_SEAT_PAN_Y, type SeatPoseSpec } from '../tables/TableRegistry';
 
-/**
- * High-subdivision volumetric 3D bas-relief bust shell (64x64 quads) used for compact book-perched Clover.
- */
-function buildSculptedBustGeometry(width = 0.56, height = 0.56, wrapAngle = 0.58): THREE.BufferGeometry {
-  const geom = new THREE.PlaneGeometry(width, height, 64, 64);
-  const pos = geom.getAttribute('position') as THREE.BufferAttribute;
-  const radius = width / Math.max(0.05, wrapAngle);
-  const halfW = width * 0.5;
-  for (let i = 0; i < pos.count; i += 1) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const theta = x / radius;
-    const cx = Math.sin(theta) * radius;
-    const cz = (Math.cos(theta) - 1.0) * radius;
-    const vNorm = (y + height * 0.5) / height;
-
-    const torsoMask = 1.0 - THREE.MathUtils.smoothstep(vNorm, 0.35, 0.54);
-    const headMask =
-      THREE.MathUtils.smoothstep(vNorm, 0.36, 0.56) *
-      (1.0 - THREE.MathUtils.smoothstep(vNorm, 0.89, 1.0));
-    const torsoT = Math.min(1.0, Math.max(0.0, vNorm / 0.52));
-    const headT = Math.min(1.0, Math.max(0.0, (vNorm - 0.34) / 0.60));
-    const torsoDome = Math.sin(torsoT * Math.PI) * 0.030 * Math.cos(theta * 1.25) * torsoMask;
-    const headDome = Math.sin(headT * Math.PI) * 0.036 * Math.cos(theta * 1.48) * headMask;
-
-    const edgeFrac = Math.min(1.0, Math.abs(x) / Math.max(0.01, halfW * 0.92));
-    const silhouetteTuck = -Math.pow(edgeFrac, 2.5) * 0.028;
-
-    pos.setXYZ(i, cx, y, cz + torsoDome + headDome + silhouetteTuck);
-  }
-  geom.computeVertexNormals();
-  return geom;
-}
-
-/**
- * Full-Seated 2:3 Chair-Conforming Sculpted 3D Relief Shell (16x24 quads, 0.78m x 1.24m).
- * Anchored in chair space (bustPivot at seatPos + forward*0.11, y = -0.135m):
- *  - Upper head & torso (vNorm in [0.50..1.00]) sit upright in front of the 3D chair backrest (sCurveZ = -0.070m).
- *  - Seated hips & lap (vNorm in [0.30..0.50]) curve smoothly forward over the Y = -0.27m chair cushion to sCurveZ = +0.096m
- *    with gentle seated thigh foreshortening so hips rest flush ON TOP of the cushion and knees clear the front edge!
- *  - Lower shins & boots (vNorm in [0.00..0.30]) descend cleanly in front of the chair legs down to Y = -0.72m on the floor!
- */
-function buildSculptedSeatedBodyGeometry(
-  width = 0.78,
-  height = 1.24,
-  wrapAngle = 0.62,
-): THREE.BufferGeometry {
-  const geom = new THREE.PlaneGeometry(width, height, 16, 24);
-  const pos = geom.getAttribute('position') as THREE.BufferAttribute;
-  const radius = width / Math.max(0.05, wrapAngle);
-  const halfW = width * 0.5;
-
-  for (let i = 0; i < pos.count; i += 1) {
-    const x = pos.getX(i);
-    const yRaw = pos.getY(i);
-    const vNorm = (yRaw + height * 0.5) / height;
-
-    const theta = x / radius;
-    const upperWrapMask = THREE.MathUtils.smoothstep(vNorm, 0.36, 0.56);
-    const cx = x + (Math.sin(theta) * radius - x) * upperWrapMask;
-    const czWrap = (Math.cos(theta) - 1.0) * radius * 0.72 * upperWrapMask;
-
-    const forwardLap = 1.0 - THREE.MathUtils.smoothstep(vNorm, 0.29, 0.52);
-    const ankleTuck = 1.0 - THREE.MathUtils.smoothstep(vNorm, 0.04, 0.20);
-    // Upper torso/back sits deep against the chair backrest (-0.135m -> lz_chair = -0.025m), curving forward +0.250m over the cushion front edge (+0.115m -> lz_chair = +0.225m) so coats & tails drape cleanly!
-    const sCurveZ = -0.135 + forwardLap * 0.250 - ankleTuck * 0.008;
-
-    const seatedShelfLift = THREE.MathUtils.smoothstep(vNorm, 0.28, 0.46) * 0.045;
-    const cy = yRaw + seatedShelfLift;
-
-    const headMask =
-      THREE.MathUtils.smoothstep(vNorm, 0.68, 0.76) *
-      (1.0 - THREE.MathUtils.smoothstep(vNorm, 0.93, 1.0));
-    const torsoMask =
-      THREE.MathUtils.smoothstep(vNorm, 0.36, 0.46) *
-      (1.0 - THREE.MathUtils.smoothstep(vNorm, 0.68, 0.75));
-    const legMask =
-      THREE.MathUtils.smoothstep(vNorm, 0.04, 0.12) *
-      (1.0 - THREE.MathUtils.smoothstep(vNorm, 0.40, 0.48));
-
-    const headT = THREE.MathUtils.clamp((vNorm - 0.68) / 0.28, 0.0, 1.0);
-    const torsoT = THREE.MathUtils.clamp((vNorm - 0.36) / 0.38, 0.0, 1.0);
-    const headDome = Math.sin(headT * Math.PI) * 0.036 * Math.cos(theta * 1.55) * headMask;
-    const torsoDome = Math.sin(torsoT * Math.PI) * 0.032 * Math.cos(theta * 1.30) * torsoMask;
-
-    const lLegDist = (x + 0.095) / 0.105;
-    const rLegDist = (x - 0.095) / 0.105;
-    const twinLegCyl =
-      (Math.exp(-lLegDist * lLegDist) + Math.exp(-rLegDist * rLegDist)) * 0.026 * legMask;
-
-    const edgeFrac = Math.min(1.0, Math.abs(x) / Math.max(0.01, halfW * 0.90));
-    const silhouetteTuck = -Math.pow(edgeFrac, 2.4) * 0.024 * upperWrapMask;
-
-    pos.setXYZ(i, cx, cy, sCurveZ + czWrap + headDome + torsoDome + twinLegCyl + silhouetteTuck);
-  }
-  geom.computeVertexNormals();
-  return geom;
-}
-
-interface MascotEyeRigSpec {
-  leftEye: [number, number];
-  rightEye: [number, number];
-  leftRadius: [number, number];
-  rightRadius: [number, number];
-  furOffV: number;
-  lidShadeMult: number;
-  bottomOpaqueV: number;
-  groundYOffset: number;
-  reliefDepth: number;
-}
-
-function buildMergedBookStackGeometries(): {
-  coversGeom: THREE.BufferGeometry;
-  pagesGeom: THREE.BufferGeometry;
-} {
-  const stackSpecs: Array<[number, number, number]> = [
-    [0.000, -0.05, 1.04],
-    [0.036, 0.08, 0.98],
-    [0.072, -0.09, 1.02],
-    [0.108, 0.06, 0.96],
-    [0.144, -0.04, 1.00],
-    [0.180, 0.10, 0.95],
-    [0.216, -0.03, 0.98],
-  ];
-
-  const mergeBoxes = (
-    baseW: number,
-    baseH: number,
-    baseD: number,
-    zLocalOff: number,
-  ): THREE.BufferGeometry => {
-    const posArr: number[] = [];
-    const normArr: number[] = [];
-    const uvArr: number[] = [];
-    const idxArr: number[] = [];
-    let vBase = 0;
-
-    stackSpecs.forEach(([yOff, yawOff, sc], bIdx) => {
-      const box = new THREE.BoxGeometry(baseW * sc, baseH, baseD * sc);
-      const m4 = new THREE.Matrix4();
-      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yawOff);
-      const xShift = ((bIdx % 3) - 1) * 0.007;
-      m4.compose(
-        new THREE.Vector3(
-          xShift + Math.sin(yawOff) * zLocalOff,
-          yOff,
-          -0.045 + Math.cos(yawOff) * zLocalOff,
-        ),
-        q,
-        new THREE.Vector3(1, 1, 1),
-      );
-      box.applyMatrix4(m4);
-      const p = box.getAttribute('position') as THREE.BufferAttribute;
-      const n = box.getAttribute('normal') as THREE.BufferAttribute;
-      const u = box.getAttribute('uv') as THREE.BufferAttribute;
-      const idx = box.getIndex()!;
-      for (let i = 0; i < p.count; i += 1) {
-        posArr.push(p.getX(i), p.getY(i), p.getZ(i));
-        normArr.push(n.getX(i), n.getY(i), n.getZ(i));
-        uvArr.push(u.getX(i), u.getY(i));
-      }
-      for (let i = 0; i < idx.count; i += 1) {
-        idxArr.push(vBase + idx.getX(i));
-      }
-      vBase += p.count;
-      box.dispose();
-    });
-
-    const out = new THREE.BufferGeometry();
-    out.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
-    out.setAttribute('normal', new THREE.Float32BufferAttribute(normArr, 3));
-    out.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2));
-    out.setIndex(idxArr);
-    return out;
-  };
-
-  return {
-    coversGeom: mergeBoxes(0.38, 0.036, 0.25, 0.0),
-    pagesGeom: mergeBoxes(0.364, 0.029, 0.236, 0.006),
-  };
-}
-/**
- * NCC-calibrated per-character UV eye centers, per-eye iris radii (respecting monocles & spectacles!),
- * and 2D brow-fur patch vertical translation offsets across all 7 full-seated 2:3 renders + book-perched Clover.
- */
-const MASCOT_EYE_RIGS: Readonly<Record<MascotId, MascotEyeRigSpec>> = {
-  mochi: {
-    leftEye: [0.4401, 0.8281],
-    rightEye: [0.5586, 0.8281],
-    leftRadius: [0.0258, 0.0167],
-    rightRadius: [0.0258, 0.0167],
-    furOffV: 0.0213,
-    lidShadeMult: 0.95,
-    bottomOpaqueV: 0.0,
-    groundYOffset: 0.0,
-    reliefDepth: 0.058,
-  },
-  barnaby: {
-    leftEye: [0.4349, 0.8299],
-    rightEye: [0.5638, 0.8299],
-    leftRadius: [0.0227, 0.0147],
-    rightRadius: [0.0227, 0.0147],
-    furOffV: 0.0121,
-    lidShadeMult: 1.18,
-    bottomOpaqueV: 0.0,
-    groundYOffset: 0.0,
-    reliefDepth: 0.062,
-  },
-  vesper: {
-    leftEye: [0.4375, 0.7865],
-    rightEye: [0.5599, 0.7856],
-    leftRadius: [0.0275, 0.0168],
-    rightRadius: [0.0191, 0.0138],
-    furOffV: 0.0449,
-    lidShadeMult: 0.46,
-    bottomOpaqueV: 0.0,
-    groundYOffset: 0.0,
-    reliefDepth: 0.062,
-  },
-  pip: {
-    leftEye: [0.4206, 0.8411],
-    rightEye: [0.5781, 0.8411],
-    leftRadius: [0.0314, 0.0178],
-    rightRadius: [0.0314, 0.0178],
-    furOffV: 0.0398,
-    lidShadeMult: 0.94,
-    bottomOpaqueV: 0.0,
-    groundYOffset: -0.008,
-    reliefDepth: 0.060,
-  },
-  aldous: {
-    leftEye: [0.3984, 0.8498],
-    rightEye: [0.6081, 0.8481],
-    leftRadius: [0.0257, 0.0172],
-    rightRadius: [0.0303, 0.0202],
-    furOffV: 0.0227,
-    lidShadeMult: 0.90,
-    bottomOpaqueV: 0.0,
-    groundYOffset: -0.014,
-    reliefDepth: 0.062,
-  },
-  bramwell: {
-    leftEye: [0.4388, 0.8542],
-    rightEye: [0.5625, 0.8542],
-    leftRadius: [0.0196, 0.0116],
-    rightRadius: [0.0196, 0.0116],
-    furOffV: 0.0176,
-    lidShadeMult: 0.92,
-    bottomOpaqueV: 0.0,
-    groundYOffset: -0.004,
-    reliefDepth: 0.062,
-  },
-  rocco: {
-    leftEye: [0.4401, 0.8134],
-    rightEye: [0.5599, 0.8142],
-    leftRadius: [0.0238, 0.0148],
-    rightRadius: [0.0238, 0.0148],
-    furOffV: 0.0118,
-    lidShadeMult: 0.84,
-    bottomOpaqueV: 0.0,
-    groundYOffset: 0.0,
-    reliefDepth: 0.060,
-  },
-  clover: {
-    leftEye: [0.395, 0.658],
-    rightEye: [0.604, 0.658],
-    leftRadius: [0.040, 0.042],
-    rightRadius: [0.040, 0.042],
-    furOffV: 0.056,
-    lidShadeMult: 0.92,
-    bottomOpaqueV: 0.0,
-    groundYOffset: -0.004,
-    reliefDepth: 0.060,
-  },
-  peacock: {
-    leftEye: [0.456, 0.722],
-    rightEye: [0.580, 0.722],
-    leftRadius: [0.024, 0.016],
-    rightRadius: [0.018, 0.014],
-    furOffV: 0.022,
-    lidShadeMult: 0.92,
-    bottomOpaqueV: 0.0,
-    groundYOffset: 0.0,
-    reliefDepth: 0.060,
-  },
-  chameleon: {
-    leftEye: [0.402, 0.700],
-    rightEye: [0.650, 0.668],
-    leftRadius: [0.032, 0.026],
-    rightRadius: [0.028, 0.022],
-    furOffV: 0.024,
-    lidShadeMult: 0.90,
-    bottomOpaqueV: 0.0,
-    groundYOffset: 0.0,
-    reliefDepth: 0.060,
-  },
-};
-
 interface V3GripRigSpec {
   northGripUv: [number, number];
   westGripUv: [number, number];
@@ -582,131 +284,6 @@ export const V3_GRIP_RIGS: Partial<Record<MascotId, V3GripRigSpec>> = {
     westHipBottomV: 0.698,
     westFanWidthScale: 0.84,
     northFanWidthScale: 0.96,
-  },
-};
-
-interface V3WestSingleEye {
-  cx: number;
-  cy: number;
-  rx: number;
-  ry: number;
-  tilt: number;
-  sxSpan: number; // fraction of rx sampled from real upper-eyelid fur/skin strip
-  sv0: number; // source upper-eyelid V top (0..1)
-  sv1: number; // source upper-eyelid V bottom (0..1)
-}
-
-interface V3WestEyeSpec {
-  eyes: readonly [V3WestSingleEye, V3WestSingleEye];
-  creaseColor: string;
-}
-
-interface V3WestBlinkPatchSpec {
-  /** Normalized [x, y, w, h] of the stop-motion closed-eyelid patch inside west_3q.webp */
-  rect: readonly [number, number, number, number];
-}
-
-const V3_WEST_BLINK_PATCHES: Partial<Record<MascotId, V3WestBlinkPatchSpec>> = {
-  vesper: { rect: [0.375, 0.18403, 0.32812, 0.10764] },
-  bramwell: { rect: [0.42969, 0.17882, 0.28125, 0.08333] },
-  clover: { rect: [0.4375, 0.15451, 0.26042, 0.08854] },
-  barnaby: { rect: [0.41146, 0.16667, 0.24479, 0.07812] },
-  mochi: { rect: [0.41016, 0.1849, 0.25391, 0.07292] },
-  aldous: { rect: [0.54688, 0.09028, 0.25391, 0.07726] },
-  pip: { rect: [0.40885, 0.15104, 0.22396, 0.07726] },
-  rocco: { rect: [0.4362, 0.15885, 0.22005, 0.07726] },
-  peacock: { rect: [0.4349, 0.15538, 0.19792, 0.06424] },
-  chameleon: { rect: [0.40755, 0.15017, 0.29297, 0.08767] },
-};
-
-/**
- * All 10/10 Cast Mascots with magenta-certified Laika-composited 2x2 West/East side-seat expression sheets (`west_expr_2x2.webp`):
- *   TL (0,0) = Eye Contact (Player), TR (1,0) = Gaze Down at Cards,
- *   BL (0,1) = Sly-Smirk Tell,       BR (1,1) = Sweat-Shock Tell.
- */
-const V3_WEST_EXPR_MASCOTS = new Set<MascotId>([
-  'mochi',
-  'bramwell',
-  'clover',
-  'peacock',
-  'vesper',
-  'barnaby',
-  'chameleon',
-  'rocco',
-  'pip',
-  'aldous',
-]);
-
-const V3_WEST_EYE_RIGS: Partial<Record<MascotId, V3WestEyeSpec>> = {
-  barnaby: {
-    eyes: [
-      { cx: 0.469, cy: 0.199, rx: 0.037, ry: 0.017, tilt: 0.06, sxSpan: 1.05, sv0: 0.170, sv1: 0.183 },
-      { cx: 0.605, cy: 0.214, rx: 0.024, ry: 0.016, tilt: -0.06, sxSpan: 1.05, sv0: 0.186, sv1: 0.199 },
-    ],
-    creaseColor: '#38160E',
-  },
-  vesper: {
-    eyes: [
-      { cx: 0.466, cy: 0.235, rx: 0.048, ry: 0.028, tilt: 0.22, sxSpan: 0.42, sv0: 0.196, sv1: 0.207 },
-      { cx: 0.625, cy: 0.256, rx: 0.046, ry: 0.025, tilt: -0.10, sxSpan: 0.40, sv0: 0.232, sv1: 0.240 },
-    ],
-    creaseColor: '#141216',
-  },
-  bramwell: {
-    eyes: [
-      { cx: 0.499, cy: 0.215, rx: 0.034, ry: 0.015, tilt: -0.04, sxSpan: 1.05, sv0: 0.189, sv1: 0.200 },
-      { cx: 0.651, cy: 0.227, rx: 0.024, ry: 0.015, tilt: 0.04, sxSpan: 1.05, sv0: 0.201, sv1: 0.212 },
-    ],
-    creaseColor: '#241C18',
-  },
-  clover: {
-    eyes: [
-      { cx: 0.506, cy: 0.196, rx: 0.034, ry: 0.021, tilt: -0.04, sxSpan: 1.00, sv0: 0.158, sv1: 0.173 },
-      { cx: 0.636, cy: 0.203, rx: 0.026, ry: 0.020, tilt: 0.05, sxSpan: 1.00, sv0: 0.166, sv1: 0.181 },
-    ],
-    creaseColor: '#2E1A0C',
-  },
-  mochi: {
-    eyes: [
-      { cx: 0.475, cy: 0.219, rx: 0.044, ry: 0.019, tilt: 0.06, sxSpan: 0.95, sv0: 0.188, sv1: 0.200 },
-      { cx: 0.609, cy: 0.226, rx: 0.034, ry: 0.018, tilt: -0.06, sxSpan: 0.95, sv0: 0.196, sv1: 0.208 },
-    ],
-    creaseColor: '#2B160C',
-  },
-  aldous: {
-    eyes: [
-      { cx: 0.609, cy: 0.129, rx: 0.041, ry: 0.023, tilt: 0.04, sxSpan: 0.95, sv0: 0.095, sv1: 0.106 },
-      { cx: 0.750, cy: 0.132, rx: 0.030, ry: 0.021, tilt: -0.04, sxSpan: 0.95, sv0: 0.098, sv1: 0.109 },
-    ],
-    creaseColor: '#2A2F1C',
-  },
-  pip: {
-    eyes: [
-      { cx: 0.468, cy: 0.188, rx: 0.038, ry: 0.021, tilt: 0.05, sxSpan: 0.90, sv0: 0.156, sv1: 0.168 },
-      { cx: 0.583, cy: 0.194, rx: 0.029, ry: 0.019, tilt: -0.05, sxSpan: 0.90, sv0: 0.164, sv1: 0.175 },
-    ],
-    creaseColor: '#121822',
-  },
-  rocco: {
-    eyes: [
-      { cx: 0.497, cy: 0.194, rx: 0.040, ry: 0.022, tilt: 0.05, sxSpan: 0.95, sv0: 0.162, sv1: 0.173 },
-      { cx: 0.599, cy: 0.201, rx: 0.036, ry: 0.021, tilt: -0.05, sxSpan: 0.95, sv0: 0.169, sv1: 0.180 },
-    ],
-    creaseColor: '#3B2214',
-  },
-  peacock: {
-    eyes: [
-      { cx: 0.490, cy: 0.188, rx: 0.035, ry: 0.018, tilt: 0.06, sxSpan: 0.85, sv0: 0.158, sv1: 0.168 },
-      { cx: 0.589, cy: 0.189, rx: 0.024, ry: 0.016, tilt: -0.06, sxSpan: 0.85, sv0: 0.160, sv1: 0.170 },
-    ],
-    creaseColor: '#142030',
-  },
-  chameleon: {
-    eyes: [
-      { cx: 0.474, cy: 0.194, rx: 0.044, ry: 0.028, tilt: 0.05, sxSpan: 0.90, sv0: 0.156, sv1: 0.168 },
-      { cx: 0.650, cy: 0.199, rx: 0.029, ry: 0.021, tilt: -0.05, sxSpan: 0.90, sv0: 0.166, sv1: 0.178 },
-    ],
-    creaseColor: '#1E3A2F',
   },
 };
 
@@ -966,6 +543,12 @@ interface MountedPartnerSlot {
   preActionThinkingStartedSec: number;
   preActionReleaseUntilSec: number;
   preActionReleaseTarget: 'felt' | 'player' | 'left' | 'right';
+  // Stage 8 #1 Priority: Live Poker & Go Fish focal-point eye/head tracking (raiser, Flop/Turn/River, pot sweep, flying cards)
+  focalWatchX: number;
+  focalWatchZ: number;
+  focalWatchStartSec: number;
+  focalWatchUntilSec: number;
+  focalWatchPulseKind: 'none' | 'board_reveal' | 'raiser' | 'all_in' | 'pot_sweep' | 'flying_card' | 'fold_drop';
   temperament: RivalTemperamentState;
   explicitTemperament: RivalTemperamentState | null;
   activeVisualTell: RivalActiveVisualTell | null;
@@ -978,18 +561,12 @@ interface MountedPartnerSlot {
   curActionHemDropY: number;
   seatDeparted: boolean;
   departedHideAfterSec: number;
-  curVocalEnv01: number;
   handCount: number;
   worldId: CanonicalWorldId;
   group: THREE.Group;
   bustPivot: THREE.Group;
-  bustMesh: THREE.Mesh;
-  bustMat: THREE.MeshStandardMaterial;
-  gripCapMesh: THREE.Mesh | null;
-  gripCapMat: THREE.MeshStandardMaterial | null;
   turnCoasterMesh: THREE.Mesh;
   turnCoasterMat: THREE.MeshStandardMaterial;
-  cookbookStackGroup: THREE.Group | null;
   activeTellKind?: TellKind;
   decisionPosture: PartnerDecisionPosture;
   lastReactionSeq: number;
@@ -1003,24 +580,7 @@ interface MountedPartnerSlot {
   isActiveTurn: boolean;
   isSelectedTarget: boolean;
   hasActiveSpeech: boolean;
-  rimColorUniform: { value: THREE.Color };
-  bounceColorUniform: { value: THREE.Color };
-  depthMapUniform: { value: THREE.Texture };
-  reliefDepthUniform: { value: number };
-  neckPivotYUniform: { value: number };
-  uvAspectUniform: { value: number };
-  waistYawUniform: { value: number };
-  headAnglesUniform: { value: THREE.Vector3 };
-  bodyMotionUniform: { value: THREE.Vector3 };
-  faceExprUniform: { value: THREE.Vector4 };
   blinkUniform: { value: number };
-  squintUniform: { value: number };
-  glintUniform: { value: number };
-  gazeNormUniform: { value: THREE.Vector2 };
-  leftEyeUniform: { value: THREE.Vector4 };
-  rightEyeUniform: { value: THREE.Vector4 };
-  lidSampleUniform: { value: THREE.Vector4 };
-  bottomFeatherUniform: { value: number };
   // Smoothed physical pose state (split torso vs independent neck-hinged head + facial muscles!)
   curTorsoPitchX: number;
   curTorsoYawDelta: number;
@@ -1054,11 +614,6 @@ export class LivingPartnerRigManager {
   private readonly root = new THREE.Group();
   private readonly proxyGroup = new THREE.Group();
 
-  // Shared high-relief sculpted geometries & static materials across all partner switches -> 0 geometry leaks!
-  private readonly bustGeom = buildSculptedBustGeometry(0.56, 0.56, 0.58);
-  private readonly seatedBodyGeom = buildSculptedSeatedBodyGeometry(0.78, 1.24, 0.62);
-  private readonly v3NorthGeom = new THREE.PlaneGeometry(0.74, 0.74, 1, 1);
-  private readonly v3SideGeom = new THREE.PlaneGeometry(0.58, 0.78, 1, 1);
   private hoveredRivalTarget: { rivalId: string; slotNormX?: number } | null = null;
   private latestElapsedSec = 0;
   private activeStareDown: {
@@ -1070,21 +625,11 @@ export class LivingPartnerRigManager {
   } | null = null;
   private readonly turnCoasterGeom = buildGroundedTurnCoasterGeometry();
   private readonly turnCoasterTex = makeEngravedTurnCoasterTexture();
-  private readonly mergedBookStack = buildMergedBookStackGeometries();
-  private readonly bookCoverGeomA = new THREE.BoxGeometry(0.45, 0.038, 0.25);
-  private readonly bookPagesGeom = new THREE.BoxGeometry(0.43, 0.030, 0.234);
-  private readonly bookCoverGeomB = new THREE.BoxGeometry(0.41, 0.034, 0.225);
-  private readonly bookCoverMatA: THREE.MeshStandardMaterial;
-  private readonly bookPagesMat: THREE.MeshStandardMaterial;
-  private readonly bookCoverMatB: THREE.MeshStandardMaterial;
-  private readonly bookCoverTex: THREE.CanvasTexture;
-  private readonly neutralDepthTex: THREE.DataTexture;
   private readonly proxyGeom = new THREE.BoxGeometry(1, 1, 1);
   private readonly proxyMat = new THREE.MeshBasicMaterial({
     visible: false,
   });
 
-  private readonly textureCache = new Map<string, THREE.Texture>();
   private readonly v3ImageCache = new Map<string, HTMLImageElement>();
   private readonly v3PendingCallbacks = new Map<string, Array<(img: HTMLImageElement) => void>>();
   private readonly v3FailedUrls = new Set<string>();
@@ -1130,8 +675,6 @@ export class LivingPartnerRigManager {
   private studioFrontSavedBatchVis: { bust: boolean; grip: boolean; ground: boolean } | null = null;
   private readonly lazyHdStream = new LazyHdAssetStream();
   private readonly departedSeatKeys = new Set<string>();
-  private vocalEnvelopeProvider: ((mascotId?: MascotId) => number) | null = null;
-  private readonly manualVocalEnvelopes = new Map<string, number>();
   private readonly v3GroundingBatchTex: THREE.CanvasTexture;
   private readonly v3GroundingBatchGeom: THREE.BufferGeometry;
   private readonly v3GroundingBatchMat: THREE.MeshBasicMaterial;
@@ -2735,29 +2278,6 @@ export class LivingPartnerRigManager {
     this.v3GroundingBatchMesh.renderOrder = 3;
     this.v3GroundingBatchMesh.visible = false;
     this.root.add(this.v3GroundingBatchMesh);
-
-    const zeroDepth = new Uint8Array([0, 0, 0, 255]);
-    this.neutralDepthTex = new THREE.DataTexture(zeroDepth, 1, 1, THREE.RGBAFormat);
-    this.neutralDepthTex.needsUpdate = true;
-
-    this.bookCoverTex = this.makeVintageCookbookTexture();
-    this.bookCoverMatA = new THREE.MeshStandardMaterial({
-      map: this.bookCoverTex,
-      color: '#8E332B',
-      roughness: 0.66,
-      metalness: 0.08,
-    });
-    this.bookPagesMat = new THREE.MeshStandardMaterial({
-      color: '#EFE1C2',
-      roughness: 0.86,
-      metalness: 0.01,
-    });
-    this.bookCoverMatB = new THREE.MeshStandardMaterial({
-      map: this.bookCoverTex,
-      color: '#2B5B44',
-      roughness: 0.66,
-      metalness: 0.08,
-    });
   }
 
   private static createDynamicFlatQuadBatchGeometry(maxQuads: number): THREE.BufferGeometry {
@@ -2833,261 +2353,6 @@ export class LivingPartnerRigManager {
     tex.magFilter = THREE.LinearFilter;
     tex.needsUpdate = true;
     return tex;
-  }
-
-  private makeVintageCookbookTexture(): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 256;
-    const ctx = c.getContext('2d', { willReadFrequently: true })!;
-    ctx.fillStyle = '#D8C7A8';
-    ctx.fillRect(0, 0, 256, 256);
-    ctx.strokeStyle = '#F5D47E';
-    ctx.lineWidth = 5;
-    ctx.strokeRect(16, 16, 224, 224);
-    ctx.lineWidth = 2;
-    ctx.strokeRect(26, 26, 204, 204);
-    for (const sy of [54, 104, 154, 204]) {
-      ctx.fillStyle = 'rgba(245, 212, 126, 0.45)';
-      ctx.fillRect(14, sy, 228, 4);
-    }
-    ctx.fillStyle = '#FFF2C6';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = 'bold 24px Georgia, serif';
-    ctx.fillText('PARLOR', 128, 114);
-    ctx.fillText('COOKERY', 128, 144);
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.generateMipmaps = true;
-    tex.minFilter = THREE.LinearMipmapLinearFilter;
-    return tex;
-  }
-
-  /**
-   * Strips exterior faint border alpha halo pixels at runtime without shifting UVs,
-   * preserving exact 1:1 pixel alignment between diffuse, normal, depth, and calibrated eye UVs.
-   */
-  private stripOuterBorderAlphaHalo(ctx: CanvasRenderingContext2D, w: number, h: number): void {
-    const imgData = ctx.getImageData(0, 0, w, h);
-    const d = imgData.data;
-    const visited = new Uint8Array(w * h);
-    const stack: number[] = [];
-
-    const isExteriorHalo = (idx: number): boolean => {
-      const o = idx * 4;
-      const a = d[o + 3];
-      if (a <= 58) return true;
-      const minRgb = Math.min(d[o], d[o + 1], d[o + 2]);
-      const maxRgb = Math.max(d[o], d[o + 1], d[o + 2]);
-      return a < 215 && minRgb > 228 && maxRgb - minRgb < 22;
-    };
-
-    const pushIfHalo = (x: number, y: number) => {
-      const idx = y * w + x;
-      if (!visited[idx] && isExteriorHalo(idx)) {
-        visited[idx] = 1;
-        stack.push(idx);
-      }
-    };
-
-    for (let x = 0; x < w; x += 1) {
-      pushIfHalo(x, 0);
-      pushIfHalo(x, h - 1);
-    }
-    for (let y = 0; y < h; y += 1) {
-      pushIfHalo(0, y);
-      pushIfHalo(w - 1, y);
-    }
-
-    while (stack.length > 0) {
-      const cur = stack.pop()!;
-      d[cur * 4 + 3] = 0;
-      const cx = cur % w;
-      const cy = (cur - cx) / w;
-      if (cy > 0) pushIfHalo(cx, cy - 1);
-      if (cy + 1 < h) pushIfHalo(cx, cy + 1);
-      if (cx > 0) pushIfHalo(cx - 1, cy);
-      if (cx + 1 < w) pushIfHalo(cx + 1, cy);
-    }
-
-    // Strictly zero all 4 outer 4px borders (Zero-Halo compliance!)
-    for (let y = 0; y < 4; y += 1) {
-      for (let x = 0; x < w; x += 1) {
-        d[(y * w + x) * 4 + 3] = 0;
-        d[((h - 1 - y) * w + x) * 4 + 3] = 0;
-      }
-    }
-    for (let y = 0; y < h; y += 1) {
-      for (let x = 0; x < 4; x += 1) {
-        d[(y * w + x) * 4 + 3] = 0;
-        d[(y * w + (w - 1 - x)) * 4 + 3] = 0;
-      }
-    }
-
-    // 3-pass opaque fur color bleed + outer dark cutout-ring decontamination:
-    // Strips baked dark-matte outline pixels on the outermost 2px silhouette ring against bright sunlit doors!
-    const srcCopy = new Uint8ClampedArray(d);
-    for (let pass = 0; pass < 3; pass += 1) {
-      for (let y = 2; y < h - 2; y += 1) {
-        for (let x = 2; x < w - 2; x += 1) {
-          const o = (y * w + x) * 4;
-          const a = srcCopy[o + 3];
-          if (a === 0) continue;
-          let touchesTransparent = false;
-          for (let dy = -2; dy <= 2 && !touchesTransparent; dy += 1) {
-            for (let dx = -2; dx <= 2; dx += 1) {
-              if (srcCopy[((y + dy) * w + (x + dx)) * 4 + 3] < 90) {
-                touchesTransparent = true;
-                break;
-              }
-            }
-          }
-          if (!touchesTransparent && a >= 232) continue;
-
-          // Sample clean interior fur pixels (alpha >= 245 and not touching outer transparency)
-          let sumR = 0;
-          let sumG = 0;
-          let sumB = 0;
-          let maxLum = 0;
-          let cnt = 0;
-          for (let dy = -2; dy <= 2; dy += 1) {
-            for (let dx = -2; dx <= 2; dx += 1) {
-              if (dx === 0 && dy === 0) continue;
-              const no = ((y + dy) * w + (x + dx)) * 4;
-              if (srcCopy[no + 3] >= 242) {
-                const lum = srcCopy[no] + srcCopy[no + 1] + srcCopy[no + 2];
-                if (lum > 75) {
-                  sumR += srcCopy[no];
-                  sumG += srcCopy[no + 1];
-                  sumB += srcCopy[no + 2];
-                  if (lum > maxLum) maxLum = lum;
-                  cnt += 1;
-                }
-              }
-            }
-          }
-          const selfLum = srcCopy[o] + srcCopy[o + 1] + srcCopy[o + 2];
-          if (cnt > 0 && (a < 232 || selfLum < maxLum * 0.55)) {
-            d[o] = Math.round(sumR / cnt);
-            d[o + 1] = Math.round(sumG / cnt);
-            d[o + 2] = Math.round(sumB / cnt);
-            if (a < 135) {
-              d[o + 3] = Math.round(a * 0.35);
-            }
-          }
-        }
-      }
-      srcCopy.set(d);
-    }
-
-    ctx.putImageData(imgData, 0, 0);
-  }
-
-  private loadCachedTexture(
-    url: string,
-    kind: 'diffuse' | 'normal' | 'depth',
-    onSwap?: (newTex: THREE.Texture) => void,
-  ): THREE.Texture {
-    const cacheKey = `${url}#${kind}`;
-    const existing = this.textureCache.get(cacheKey);
-    if (existing && (existing.image as { width?: number } | undefined)?.width !== 2) {
-      return existing;
-    }
-
-    let placeholderTex = existing;
-    if (!placeholderTex) {
-      const placeholder = document.createElement('canvas');
-      placeholder.width = 2;
-      placeholder.height = 2;
-      const pCtx = placeholder.getContext('2d')!;
-      if (kind === 'depth') {
-        pCtx.fillStyle = '#000000';
-        pCtx.fillRect(0, 0, 2, 2);
-      } else if (kind === 'normal') {
-        pCtx.fillStyle = '#8080FF';
-        pCtx.fillRect(0, 0, 2, 2);
-      }
-      placeholderTex = new THREE.CanvasTexture(placeholder);
-      placeholderTex.colorSpace = kind === 'diffuse' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      placeholderTex.generateMipmaps = false;
-      placeholderTex.minFilter = THREE.LinearFilter;
-      this.textureCache.set(cacheKey, placeholderTex);
-    }
-
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      const cur = this.textureCache.get(cacheKey);
-      if (!cur) return;
-      const shortEdge =
-        typeof window !== 'undefined'
-          ? Math.min(window.innerWidth || 1280, window.innerHeight || 800)
-          : 800;
-      const physShort =
-        shortEdge * (typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 3) : 1);
-      const isCompactPhys = physShort < 900;
-      const isPrecleanedSeated =
-        url.includes('full_seated/') || url.includes('art/characters/');
-      const isV3Char = url.includes('art/characters/');
-      const isGripCap = url.includes('_grip_cap');
-      const isExprSheet = url.includes('expr_core_2x2') || url.includes('expr_react_2x2');
-      const maxDim =
-        kind === 'diffuse'
-          ? isGripCap
-            ? isCompactPhys
-              ? 512
-              : 1024
-            : isExprSheet
-              ? isCompactPhys
-                ? 1024
-                : 1280
-              : isV3Char
-                ? isCompactPhys
-                  ? 768
-                  : 1152
-                : isPrecleanedSeated
-                  ? isCompactPhys
-                    ? 640
-                    : 1024
-                  : isCompactPhys
-                    ? 640
-                    : 768
-          : kind === 'normal'
-            ? isCompactPhys
-              ? 384
-              : 768
-            : 512;
-      const longest = Math.max(img.width, img.height);
-      const scale = longest > maxDim ? maxDim / longest : 1.0;
-      const c = document.createElement('canvas');
-      c.width = Math.max(8, Math.round(img.width * scale));
-      c.height = Math.max(8, Math.round(img.height * scale));
-      const ctx = c.getContext('2d', { willReadFrequently: true })!;
-      if (kind === 'depth') {
-        // Gentle 2px blur on depth map ensures silky-smooth sculptural 3D relief with zero pixel stair-stepping
-        ctx.filter = 'blur(1.5px)';
-      }
-      ctx.drawImage(img, 0, 0, c.width, c.height);
-      ctx.filter = 'none';
-
-      if (kind === 'diffuse' && c.height >= 32 && !isPrecleanedSeated) {
-        this.stripOuterBorderAlphaHalo(ctx, c.width, c.height);
-      }
-
-      const freshTex = new THREE.CanvasTexture(c);
-      freshTex.colorSpace = kind === 'diffuse' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      freshTex.generateMipmaps = kind === 'diffuse';
-      freshTex.minFilter =
-        kind === 'diffuse' ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
-      this.textureCache.set(cacheKey, freshTex);
-      onSwap?.(freshTex);
-      if (cur !== freshTex && (cur.image as { width?: number } | undefined)?.width === 2) {
-        cur.dispose();
-      }
-    };
-    img.src = withAssetVersion(url);
-    return placeholderTex;
   }
 
   public setVisible(visible: boolean): void {
@@ -3421,10 +2686,6 @@ export class LivingPartnerRigManager {
     for (const slot of this.slots) {
       if (clamped >= 0.65) {
         slot.turnCoasterMesh.visible = false;
-      }
-      if (!slot.isV3StopMotion) {
-        slot.bustMat.opacity = hideBustsForOverhead ? 0.0 : 1.0 - clamped;
-        slot.bustMesh.visible = !hideBustsForOverhead;
       }
     }
     if (prevHidden && !hideBustsForOverhead && hasV3) {
@@ -4005,22 +3266,9 @@ export class LivingPartnerRigManager {
     return true;
   }
 
-  /** Zero-GC Audio VO RMS envelope provider (`AudioEngine.getActiveVocalEnvelope(mascotId) -> 0..1`). */
-  public setVocalEnvelopeProvider(provider: ((mascotId?: MascotId) => number) | null): void {
-    this.vocalEnvelopeProvider = provider;
-  }
-
-  /** Direct per-rival VO RMS envelope (`0..1`) override for speaking stop-motion talk-bounce. */
-  public setRivalVocalEnvelope(seatOrId: string, amplitude01: number): void {
-    const key = seatOrId.trim().toLowerCase();
-    if (!key) return;
-    const clamped = THREE.MathUtils.clamp(Number.isFinite(amplitude01) ? amplitude01 : 0, 0, 1);
-    if (clamped <= 0.001) {
-      this.manualVocalEnvelopes.delete(key);
-    } else {
-      this.manualVocalEnvelopes.set(key, clamped);
-    }
-  }
+  /** Zero-Voice Stage 8 inert compatibility stubs. */
+  public setVocalEnvelopeProvider(_provider: ((mascotId?: MascotId) => number) | null): void {}
+  public setRivalVocalEnvelope(_seatOrId: string, _amplitude01: number): void {}
 
   public getDirectorHiddenRivalIds(): Set<string> {
     const out = new Set<string>();
@@ -4207,6 +3455,9 @@ export class LivingPartnerRigManager {
     headTurnYaw: number;
     upperLeanZ: number;
     actionBurstRemainingSec: number;
+    gazeX: number;
+    gazeY: number;
+    focalWatchActive: boolean;
   } | null {
     const slot = this.findSlotBySeatOrId(seatOrId);
     if (!slot) return null;
@@ -4219,7 +3470,114 @@ export class LivingPartnerRigManager {
       headTurnYaw: slot.curV3HeadTurnYaw,
       upperLeanZ: slot.curV3UpperLeanZ,
       actionBurstRemainingSec: Math.max(0, slot.v3ActionBurstUntilSec - this.latestElapsedSec),
+      gazeX: slot.curGazeX,
+      gazeY: slot.curGazeY,
+      focalWatchActive:
+        this.latestElapsedSec >= slot.focalWatchStartSec && this.latestElapsedSec < slot.focalWatchUntilSec,
     };
+  }
+
+  /**
+   * Stage 8 #1 Priority: Drives organic staggered eye-gaze & subtle 2.5D head-turn tracking across all watching seats
+   * (works identically in Main 3D table AND 0-deg Studio Monitor/PiP passes!).
+   */
+  public trackTableFocalPoint(
+    worldX: number,
+    worldZ: number,
+    durationSec = 1.35,
+    opts?: {
+      excludeSeatOrId?: string;
+      kind?: MountedPartnerSlot['focalWatchPulseKind'];
+      staggerSec?: number;
+    },
+  ): number {
+    const nowSec = this.latestElapsedSec;
+    const dur = THREE.MathUtils.clamp(Number.isFinite(durationSec) ? durationSec : 1.35, 0.2, 4.0);
+    const kind = opts?.kind ?? 'board_reveal';
+    const excluded = opts?.excludeSeatOrId ? this.findSlotBySeatOrId(opts.excludeSeatOrId) : null;
+    let updated = 0;
+    this.slots.forEach((slot, idx) => {
+      if (this.isSlotDepartedHidden(slot)) return;
+      if (excluded && slot.playerId === excluded.playerId) return;
+      const isUrgentPokerBeat = kind === 'all_in' || kind === 'board_reveal';
+      if (slot.isFolded && isUrgentPokerBeat) return;
+      const stagger =
+        opts?.staggerSec !== undefined
+          ? Math.max(0, opts.staggerSec)
+          : kind === 'flying_card'
+            ? 0
+            : 0.045 * idx + ((slot.speechCadenceSeed % 3) * 0.028);
+      const sharpShift =
+        kind !== 'flying_card' &&
+        (nowSec >= slot.focalWatchUntilSec - 0.1 || Math.abs(worldX - slot.focalWatchX) > 0.22);
+      slot.focalWatchX = THREE.MathUtils.clamp(Number.isFinite(worldX) ? worldX : 0, -1.6, 1.6);
+      slot.focalWatchZ = THREE.MathUtils.clamp(Number.isFinite(worldZ) ? worldZ : 0, -1.2, 1.2);
+      slot.focalWatchStartSec = nowSec + stagger;
+      slot.focalWatchUntilSec = nowSec + stagger + dur;
+      slot.focalWatchPulseKind = kind;
+      if (sharpShift && nowSec > 0.4) {
+        slot.v3SaccadeBlinkUntilSec = Math.max(slot.v3SaccadeBlinkUntilSec, nowSec + stagger + 0.13);
+      }
+      if (kind === 'all_in') {
+        slot.impulseKind = 'thinking_hard';
+        slot.impulseTriggeredAtSec = nowSec + stagger;
+      }
+      updated += 1;
+    });
+    return updated;
+  }
+
+  /**
+   * Stage 8 #1 Priority: Distinct Poker & Go Fish micro-reactions (Hit vs. Denial, All-In, Flop Hit, Fold).
+   */
+  public triggerSeatMicroReaction(
+    seatOrId: string,
+    kind: 'gofish_hit_donor' | 'gofish_hit_taker' | 'gofish_deny' | 'poker_all_in' | 'poker_flop_hit' | 'poker_fold',
+  ): boolean {
+    const slot = this.findSlotBySeatOrId(seatOrId);
+    if (!slot || this.isSlotDepartedHidden(slot)) return false;
+    const nowSec = this.latestElapsedSec;
+    if (kind === 'gofish_hit_donor') {
+      slot.impulseKind = 'caught_groan';
+      slot.impulseTriggeredAtSec = nowSec;
+      slot.focalWatchX = 0;
+      slot.focalWatchZ = 0.08;
+      slot.focalWatchStartSec = nowSec;
+      slot.focalWatchUntilSec = nowSec + 0.95;
+      slot.focalWatchPulseKind = 'fold_drop';
+      this.triggerDirectorExpression(slot.playerId, 'busted_groan', 950);
+    } else if (kind === 'gofish_hit_taker') {
+      slot.impulseKind = 'celebrate_nod';
+      slot.impulseTriggeredAtSec = nowSec;
+      slot.v3SaccadeBlinkUntilSec = Math.max(slot.v3SaccadeBlinkUntilSec, nowSec + 0.12);
+      this.triggerDirectorExpression(slot.playerId, 'smug_win', 920);
+    } else if (kind === 'gofish_deny') {
+      slot.impulseKind = 'head_shake_deny';
+      slot.impulseTriggeredAtSec = nowSec;
+      slot.focalWatchX = 0;
+      slot.focalWatchZ = -0.04;
+      slot.focalWatchStartSec = nowSec + 0.18;
+      slot.focalWatchUntilSec = nowSec + 1.05;
+      slot.focalWatchPulseKind = 'board_reveal';
+      this.triggerDirectorExpression(slot.playerId, 'tell_signature', 880);
+    } else if (kind === 'poker_all_in') {
+      slot.impulseKind = 'confident_lean';
+      slot.impulseTriggeredAtSec = nowSec;
+      this.triggerDirectorExpression(slot.playerId, 'smug_win', 1350);
+    } else if (kind === 'poker_flop_hit') {
+      slot.v3SaccadeBlinkUntilSec = Math.max(slot.v3SaccadeBlinkUntilSec, nowSec + 0.13);
+      slot.impulseKind = 'celebrate_nod';
+      slot.impulseTriggeredAtSec = nowSec + 0.14;
+    } else if (kind === 'poker_fold') {
+      slot.impulseKind = 'head_shake_deny';
+      slot.impulseTriggeredAtSec = nowSec;
+      slot.focalWatchX = slot.basePose.bustPos[0] * 0.5;
+      slot.focalWatchZ = -0.06;
+      slot.focalWatchStartSec = nowSec;
+      slot.focalWatchUntilSec = nowSec + 0.85;
+      slot.focalWatchPulseKind = 'fold_drop';
+    }
+    return true;
   }
 
   /**
@@ -4596,13 +3954,12 @@ export class LivingPartnerRigManager {
         });
         continue;
       }
+      // Stage 8 [LEAD-S8A-05]: Hold'em `poker_check` & idle `null` bursts keep cupped hands on `north_base.webp`
+      // — ONLY fire `spreadMult: 0.54` tuck burst on explicit `toss_play` / `reach_draw` (NEVER `poker_check` or `null`, which hid Gus's 2 cards!).
       const inNorthTuckBurst =
         isRearBust &&
         inActiveBurst &&
-        (burstKey === 'toss_play' ||
-          burstKey === 'reach_draw' ||
-          burstKey === 'poker_check' ||
-          burstKey === null);
+        (burstKey === 'toss_play' || burstKey === 'reach_draw');
       const isActionQuadActive =
         isRearBust &&
         slot.v3ActiveQuadKey.startsWith('A:') &&
@@ -5147,10 +4504,6 @@ export class LivingPartnerRigManager {
       this.v3AmbientTintUniform.value.setRGB(1.0, 1.0, 1.0);
     }
 
-    for (const slot of this.slots) {
-      slot.rimColorUniform.value.copy(rimCol);
-      slot.bounceColorUniform.value.copy(bounceCol);
-    }
     return { rimCol, bounceCol };
   }
 
@@ -5165,14 +4518,8 @@ export class LivingPartnerRigManager {
     };
   }
 
-  private refreshV3SlotFrameNow(slot: MountedPartnerSlot, elapsedSec: number): void {
+  private refreshV3SlotFrameNow(slot: MountedPartnerSlot, _elapsedSec: number): void {
     if (!slot.isV3StopMotion || slot.v3BatchIdx < 0) return;
-    const posture = slot.decisionPosture;
-    const forcedBlinkClosed =
-      !this.suppressIdleBlinksForBroadcast &&
-      slot.forcedBlinkOverride !== null &&
-      slot.forcedBlinkOverride > 0.45;
-
     // Stage 3 Native 1024px/864x1152 Hero Cast (Hector, Gus, Cleo):
     // ALWAYS paint crisp single-frame native plates (`north_base`/`west_3q` vs `north_table_rest`/`west_table_rest`) —
     // NEVER downshift to legacy Dec-15 448px 2x2 expr sheets and NEVER stamp detached oval blink patches!
@@ -5226,384 +4573,6 @@ export class LivingPartnerRigManager {
       return;
     }
 
-    if (slot.v3UsesExprAtlas) {
-      let targetUrl = slot.v3BaseUrl;
-      let col = 0;
-      let row = 0;
-
-      const hasDirectorAction =
-        elapsedSec < slot.v3ActionBurstUntilSec &&
-        Boolean(slot.v3ActionsUrl) &&
-        !isNavigatorOffline();
-      const hasDirectorExpr =
-        elapsedSec < slot.directorExprUntilSec && slot.directorExprKey !== null;
-
-      const isReactPosture =
-        posture === 'celebrate_nod' ||
-        posture === 'confident_lean' ||
-        posture === 'protective_clutch' ||
-        posture === 'caught_groan' ||
-        posture === 'head_shake_deny' ||
-        posture === 'surprised_jolt';
-
-      let resolvedFromAction = false;
-      if (!forcedBlinkClosed && hasDirectorAction) {
-        const ak = slot.v3ActionBurstKey;
-        const isDramaAction =
-          ak === 'poker_bet' ||
-          ak === 'poker_fold' ||
-          ak === 'tense_clutch' ||
-          ak === 'win_cheer';
-        if (isDramaAction) {
-          // actions_drama_2x2.webp quadrants: poker_bet (0,0), poker_fold (1,0), tense_clutch (0,1), win_cheer (1,1)
-          const dCol = ak === 'poker_fold' || ak === 'win_cheer' ? 1 : 0;
-          const dRow = ak === 'tense_clutch' || ak === 'win_cheer' ? 1 : 0;
-          const cachedDrama = slot.v3DramaActionsUrl
-            ? this.v3ImageCache.get(slot.v3DramaActionsUrl)
-            : undefined;
-          if (cachedDrama) {
-            targetUrl = slot.v3DramaActionsUrl;
-            col = dCol;
-            row = dRow;
-            resolvedFromAction = true;
-          } else {
-            if (slot.v3DramaActionsUrl && !this.v3FailedUrls.has(slot.v3DramaActionsUrl)) {
-              this.loadV3Image(slot.v3DramaActionsUrl, () => {
-                if (this.latestElapsedSec <= slot.v3ActionBurstUntilSec + 0.05) {
-                  this.refreshV3SlotFrameNow(slot, this.latestElapsedSec);
-                }
-              });
-            }
-            // Graceful fallback to expr_react_2x2 while actions_drama_2x2 loads or on species without drama sheet
-            const cachedReact = slot.v3ReactUrl ? this.v3ImageCache.get(slot.v3ReactUrl) : undefined;
-            if (cachedReact) {
-              targetUrl = slot.v3ReactUrl;
-              col = ak === 'poker_bet' || ak === 'win_cheer' ? 1 : 0;
-              row = ak === 'poker_fold' ? 1 : 0;
-              resolvedFromAction = true;
-            } else if (slot.v3ReactUrl) {
-              this.loadV3Image(slot.v3ReactUrl, () => {
-                if (this.latestElapsedSec <= slot.v3ActionBurstUntilSec + 0.05) {
-                  this.refreshV3SlotFrameNow(slot, this.latestElapsedSec);
-                }
-              });
-            }
-          }
-        } else {
-          let aCol = 0;
-          let aRow = 0;
-          if (ak === 'reach_draw') {
-            aCol = 0;
-            aRow = 0;
-          } else if (ak === 'toss_play') {
-            aCol = 1;
-            aRow = 0;
-          } else if (ak === 'poker_peek') {
-            aCol = 0;
-            aRow = 1;
-          } else if (ak === 'poker_check') {
-            aCol = 1;
-            aRow = 1;
-          } else {
-            // Readable 3-beat stop-motion dwell (1.08s total: 0..0.46s reach/anticipation -> 0.46..1.08s toss/release & settle!)
-            const burstAge = Math.max(0, 1.08 - (slot.v3ActionBurstUntilSec - elapsedSec));
-            aCol = burstAge >= 0.46 ? 1 : 0;
-            aRow = 0;
-          }
-          const cachedAct = this.v3ImageCache.get(slot.v3ActionsUrl);
-          if (cachedAct) {
-            targetUrl = slot.v3ActionsUrl;
-            col = aCol;
-            row = aRow;
-            resolvedFromAction = true;
-          } else {
-            this.loadV3Image(slot.v3ActionsUrl, () => {
-              if (this.latestElapsedSec <= slot.v3ActionBurstUntilSec + 0.05) {
-                this.refreshV3SlotFrameNow(slot, this.latestElapsedSec);
-              }
-            });
-          }
-        }
-      } else if (
-        !forcedBlinkClosed &&
-        !hasDirectorAction &&
-        slot.compass === 'north' &&
-        (this.blackjackDealerActive || slot.handCount <= 0) &&
-        Boolean(slot.v3ActionsUrl) &&
-        !isNavigatorOffline()
-      ) {
-        // BUG-018: Blackjack Dealer & 0-card (Classic War / empty-hand) calm resting stance:
-        // hands rest naturally down at the table edge (actions_core A:1,1 poker_check quadrant) with north_grip_cap hidden
-        // — ZERO frozen Card-Cradle paws cupping empty air!
-        const cachedAct = this.v3ImageCache.get(slot.v3ActionsUrl);
-        if (cachedAct) {
-          targetUrl = slot.v3ActionsUrl;
-          col = 1;
-          row = 1;
-          resolvedFromAction = true;
-        } else {
-          this.loadV3Image(slot.v3ActionsUrl, () => {
-            if (this.blackjackDealerActive || slot.handCount <= 0) {
-              this.refreshV3SlotFrameNow(slot, this.latestElapsedSec);
-            }
-          });
-        }
-      }
-      // BUG-Q22-01 + sw_05 10/10-cast fix: ALL 10 cast members (including Beau 'peacock') stay on their sharp
-      // north_base/expr_core + north_grip_cap.webp during North Poker idle (zero detached wing-blobs on Beau's
-      // card backs, zero double hands across all 10 animals, and 100% live facial expressions throughout the hand).
-
-      // BUG-033: Keep Showdown losers (e.g. Gus caught with Q♠ in Old Maid) persistently pinned on busted_groan!
-      const isPersistentDefeatPosture =
-        slot.decisionPosture === 'caught_groan' || slot.decisionPosture === 'surprised_jolt';
-      if (
-        !forcedBlinkClosed &&
-        !resolvedFromAction &&
-        !hasDirectorExpr &&
-        isPersistentDefeatPosture &&
-        slot.v3ReactUrl &&
-        !isNavigatorOffline()
-      ) {
-        const cachedReact = this.v3ImageCache.get(slot.v3ReactUrl);
-        if (cachedReact) {
-          targetUrl = slot.v3ReactUrl;
-          col = slot.decisionPosture === 'surprised_jolt' ? 1 : 0;
-          row = 1;
-          resolvedFromAction = true;
-        } else {
-          this.loadV3Image(slot.v3ReactUrl, () => {
-            if (
-              slot.decisionPosture === 'caught_groan' ||
-              slot.decisionPosture === 'surprised_jolt'
-            ) {
-              this.refreshV3SlotFrameNow(slot, this.latestElapsedSec);
-            }
-          });
-        }
-      }
-
-      if (!forcedBlinkClosed && !resolvedFromAction && hasDirectorExpr && slot.directorExprKey) {
-        const dk = slot.directorExprKey;
-        if (
-          dk === 'tell_signature' ||
-          dk === 'smug_win' ||
-          dk === 'busted_groan' ||
-          dk === 'shock_jolt'
-        ) {
-          if (slot.v3ReactUrl && !isNavigatorOffline()) {
-            const cachedReact = this.v3ImageCache.get(slot.v3ReactUrl);
-            if (cachedReact) {
-              targetUrl = slot.v3ReactUrl;
-              col = dk === 'smug_win' || dk === 'shock_jolt' ? 1 : 0;
-              row = dk === 'busted_groan' || dk === 'shock_jolt' ? 1 : 0;
-            } else {
-              this.loadV3Image(slot.v3ReactUrl, () => {
-                if (this.latestElapsedSec <= slot.directorExprUntilSec + 0.05) {
-                  this.refreshV3SlotFrameNow(slot, this.latestElapsedSec);
-                }
-              });
-            }
-          }
-        } else {
-          col = dk === 'blink' || dk === 'gaze_table' ? 1 : 0;
-          row = dk === 'gaze_hand' || dk === 'gaze_table' ? 1 : 0;
-        }
-      } else if (!forcedBlinkClosed && !resolvedFromAction && isReactPosture && slot.v3ReactUrl && !isNavigatorOffline()) {
-        const rCol = posture === 'celebrate_nod' || posture === 'surprised_jolt' ? 1 : 0;
-        const rRow = posture === 'caught_groan' || posture === 'head_shake_deny' || posture === 'surprised_jolt' ? 1 : 0;
-        const cachedReact = this.v3ImageCache.get(slot.v3ReactUrl);
-        if (cachedReact) {
-          targetUrl = slot.v3ReactUrl;
-          col = rCol;
-          row = rRow;
-        } else {
-          this.loadV3Image(slot.v3ReactUrl, () => {
-            this.refreshV3SlotFrameNow(slot, this.latestElapsedSec);
-          });
-        }
-      }
-
-      if (forcedBlinkClosed || elapsedSec < slot.v3SaccadeBlinkUntilSec) {
-        targetUrl = slot.v3BaseUrl;
-        col = 1;
-        row = 0;
-      } else if (targetUrl === slot.v3BaseUrl && !hasDirectorExpr) {
-        if (slot.blinkUniform.value > 0.45) {
-          col = 1;
-          row = 0;
-        } else if (slot.isSelectedTarget || slot.hasActiveSpeech) {
-          // Intentional motivated eye contact when speaking to YOU or locked as Go Fish ask target!
-          col = 0;
-          row = 0;
-        } else if (slot.directorGazeTarget === 'hand') {
-          col = 0;
-          row = 1;
-        } else if (slot.directorGazeTarget === 'table' || slot.directorGazeTarget === 'pot') {
-          col = 1;
-          row = 1;
-        } else if (slot.directorGazeTarget === 'player') {
-          col = 0;
-          row = 0;
-        } else if (slot.v3IdleGazeQuad === 'gaze_hand') {
-          col = 0;
-          row = 1;
-        } else if (slot.v3IdleGazeQuad === 'gaze_table') {
-          col = 1;
-          row = 1;
-        } else if (slot.isActiveTurn || posture === 'scanning_cards' || posture === 'thinking_hard' || posture === 'hesitating') {
-          col = slot.handCount > 0 ? 0 : 1;
-          row = 1;
-        } else if (slot.isDeliberatingHeavy || slot.socialLookTargetX !== null) {
-          col = 1;
-          row = 1;
-        }
-      }
-
-      const sheetTag =
-        targetUrl === slot.v3DramaActionsUrl
-          ? 'D'
-          : targetUrl === slot.v3ReactUrl
-            ? 'R'
-            : targetUrl === slot.v3ActionsUrl
-              ? 'A'
-              : 'C';
-      const key = `${sheetTag}:${col},${row}`;
-      if (key !== slot.v3ActiveQuadKey) {
-        const cachedImg = this.v3ImageCache.get(targetUrl);
-        if (cachedImg) {
-          const prevWasAction =
-            slot.v3ActiveQuadKey.startsWith('A:') || slot.v3ActiveQuadKey.startsWith('D:');
-          slot.v3ActiveQuadKey = key;
-          this.paintV3BustSlot(slot.v3BatchIdx, cachedImg, true, col, row);
-          if (prevWasAction !== (key.startsWith('A:') || key.startsWith('D:'))) {
-            const rest = LivingPartnerRigManager.getV3SlotRestTransform(slot, this.portraitPokerSemicircle);
-            slot.bustPivot.position.set(rest.x, rest.y, rest.z);
-            this.updateV3BatchMeshes();
-          }
-        }
-      }
-      return;
-    }
-
-    if (
-      !slot.v3UsesExprAtlas &&
-      slot.v3FullSeatedSide &&
-      (slot.v3WestExprUrl || V3_WEST_BLINK_PATCHES[slot.mascotId] || V3_WEST_EYE_RIGS[slot.mascotId])
-    ) {
-      const isFoldedSideSeat = Boolean(slot.seat6Max) && slot.handCount <= 0;
-
-      // BUG-R7-01 FIX: Keep ALL 6-Max side/wing seats (west_near, west_far, east_far, east_near) on their full-body
-      // seated west_expr_2x2 / west_3q plates even when folded (NEVER swap full-body chairs onto waist-cropped North
-      // actions_core busts, which left a floating severed torso above the chair cushion!).
-      // Live 2x2 side-seat acting when magenta-certified west_expr_2x2.webp is available:
-      // TL (0,0) = Player Eye Contact | TR (1,0) = Look Down at Cards | BL (0,1) = Sly-Smirk Tell | BR (1,1) = Sweat-Shock Tell
-      const westExprImg = slot.v3WestExprUrl ? this.v3ImageCache.get(slot.v3WestExprUrl) : undefined;
-      if (westExprImg) {
-        const isBluffer = Boolean(getMascotDef(slot.mascotId).canBluffAtMaster);
-        const hasDirectorExpr = elapsedSec < slot.directorExprUntilSec && slot.directorExprKey !== null;
-        const dk = hasDirectorExpr ? slot.directorExprKey : null;
-        const hoverTellActive = elapsedSec < slot.oldMaidHoverTellUntilSec;
-        const isFoldedNearSide = isFoldedSideSeat;
-
-        let wCol = 0;
-        let wRow = 0;
-        const isShockState =
-          !isFoldedNearSide &&
-          ((hoverTellActive && slot.oldMaidHoverIsQueen && !isBluffer && slot.oldMaidHoverIntensity > 0.22) ||
-            dk === 'shock_jolt' ||
-            dk === 'busted_groan' ||
-            (dk === 'tell_signature' && !isBluffer) ||
-            posture === 'surprised_jolt' ||
-            posture === 'caught_groan' ||
-            posture === 'head_shake_deny' ||
-            posture === 'protective_clutch' ||
-            posture === 'nervous_watch' ||
-            slot.activeTellKind === 'nervous_jitter');
-        const isSmirkState =
-          (hoverTellActive && slot.oldMaidHoverIsQueen && isBluffer) ||
-          dk === 'smug_win' ||
-          (dk === 'tell_signature' && isBluffer) ||
-          posture === 'celebrate_nod' ||
-          posture === 'confident_lean' ||
-          slot.activeTellKind === 'pair_bounce' ||
-          slot.activeTellKind === 'glint_pulse' ||
-          slot.activeTellKind === 'decoy_shift';
-        const isCardGazeState =
-          !slot.isSelectedTarget &&
-          slot.directorGazeTarget !== 'player' &&
-          (dk === 'gaze_hand' ||
-            dk === 'gaze_table' ||
-            slot.directorGazeTarget === 'hand' ||
-            slot.directorGazeTarget === 'table' ||
-            slot.directorGazeTarget === 'pot' ||
-            slot.isActiveTurn ||
-            slot.isDeliberatingHeavy ||
-            slot.v3ThinkingPhase === 'scanning_hand' ||
-            slot.v3ThinkingPhase === 'considering_card' ||
-            slot.fidgetIntensity > 0.05 ||
-            posture === 'scanning_cards' ||
-            posture === 'thinking_hard' ||
-            posture === 'hesitating' ||
-            slot.v3IdleGazeQuad === 'gaze_hand' ||
-            slot.v3IdleGazeQuad === 'gaze_table' ||
-            slot.socialLookTargetX !== null);
-
-        // PRODUCER P0 FIX ("pip blinks are not correct" + BLINK_BURST_PIP_400PCT 15-20px head-snap):
-        // 1) NEVER stamp misaligned legacy `west_3q_blink_eyes.webp` / `V3_WEST_EYE_RIGS` patches onto `west_expr_2x2.webp`!
-        // 2) While PiP / Split-Screen broadcast overlay is active (`suppressIdleBlinksForBroadcast`), lock idle gaze stably on
-        //    TL (0,0) (allowing only motivated Shock/Smirk beats) so side-seat heads NEVER snap 15-20px inside the PiP!
-        if (isShockState) {
-          wCol = 1;
-          wRow = 1;
-        } else if (isSmirkState) {
-          wCol = 0;
-          wRow = 1;
-        } else if (isCardGazeState && !this.suppressIdleBlinksForBroadcast) {
-          wCol = 1;
-          wRow = 0;
-        }
-
-        const key = `W:${wCol},${wRow}${isFoldedNearSide ? ':F' : ''}`;
-        if (key !== slot.v3ActiveQuadKey) {
-          slot.v3ActiveQuadKey = key;
-          this.paintV3BustSlot(
-            slot.v3BatchIdx,
-            westExprImg,
-            true,
-            wCol,
-            wRow,
-            undefined,
-            undefined,
-            isFoldedNearSide ? { foldedDim: true } : undefined,
-          );
-        }
-        return;
-      }
-
-      if (slot.v3WestExprUrl && !isNavigatorOffline() && !this.v3FailedUrls.has(slot.v3WestExprUrl)) {
-        this.loadV3Image(slot.v3WestExprUrl, () => {
-          this.refreshV3SlotFrameNow(slot, this.latestElapsedSec);
-        });
-      }
-
-      const key = `0,0${isFoldedSideSeat ? ':F' : ''}`;
-      if (key !== slot.v3ActiveQuadKey) {
-        const cachedImg = this.v3ImageCache.get(slot.v3BaseUrl);
-        if (cachedImg) {
-          slot.v3ActiveQuadKey = key;
-          this.paintV3BustSlot(
-            slot.v3BatchIdx,
-            cachedImg,
-            false,
-            0,
-            0,
-            undefined,
-            undefined,
-            isFoldedSideSeat ? { foldedDim: true } : undefined,
-          );
-        }
-      }
-    }
   }
 
   public syncRivals(
@@ -5685,43 +4654,6 @@ export class LivingPartnerRigManager {
 
     if (rosterChanged) {
       this.clearSlots();
-      const neededUrls = new Set<string>();
-      rivals.forEach((r, rIdx) => {
-        const m = getMascotDef(r.mascotId);
-        if (m.v3CharDir) {
-          const rc = this.resolveCompassDirection(r, rIdx, rivals.length);
-          const pose = resolveSeatPoseAt(r, rIdx, rc);
-          const s6 = resolveSeat6Max(rIdx, pose);
-          // BUG-069 + Stage 3 Hero Cast: Native 1024px `north_base.webp` & 864x1152 `west_3q.webp` for Stage 3 Hero Cast!
-          const isCenterNorth = s6 === 'north' || (!s6 && rc === 'north');
-          const useWest = !isCenterNorth && Boolean(m.v3HasWestSeat);
-          const isStage3Hero = STAGE3_NATIVE_HERO_CAST.has(r.mascotId);
-          const useExpr = !useWest && !isStage3Hero && Boolean(m.v3HasExprSheets);
-          const diffUrl = useWest
-            ? `${m.v3CharDir}/west_3q.webp`
-            : useExpr
-              ? `${m.v3CharDir}/expr_core_2x2.webp`
-              : `${m.v3CharDir}/north_base.webp`;
-          const gripUrl = useWest
-            ? `${m.v3CharDir}/west_grip_cap.webp`
-            : `${m.v3CharDir}/north_grip_cap.webp`;
-          neededUrls.add(`${diffUrl}#diffuse`);
-          neededUrls.add(`${gripUrl}#diffuse`);
-        } else {
-          const diffUrl = m.seatedBodyPath ?? m.bustPath;
-          const normUrl = m.seatedNormalPath ?? m.normalPath;
-          const depUrl = m.seatedDepthPath ?? m.depthPath;
-          neededUrls.add(`${diffUrl}#diffuse`);
-          if (normUrl) neededUrls.add(`${normUrl}#normal`);
-          if (depUrl) neededUrls.add(`${depUrl}#depth`);
-        }
-      });
-      for (const [url, tex] of this.textureCache.entries()) {
-        if (!neededUrls.has(url)) {
-          tex.dispose();
-          this.textureCache.delete(url);
-        }
-      }
 
       rivals.forEach((r, idx) => {
         const rawCompass = this.resolveCompassDirection(r, idx, rivals.length);
@@ -5765,14 +4697,6 @@ export class LivingPartnerRigManager {
           if (!curSlot || curSlot.v3GripUrl !== gripUrl) return;
           this.paintV3GripSlot(bIdx, img);
         });
-        if (slot.v3WestBlinkUrl) {
-          const blinkUrl = slot.v3WestBlinkUrl;
-          // Preload tiny 3 KB stop-motion side blink patch (precached for Hero pig/cat; skip non-precached if offline)
-          const isPrecachedBlink = blinkUrl.includes('sloppy_pig/') || blinkUrl.includes('sly_cat/');
-          if (!isNavigatorOffline() || isPrecachedBlink) {
-            this.loadV3Image(blinkUrl, () => {});
-          }
-        }
         if (slot.v3WestExprUrl && !isNavigatorOffline()) {
           const westExprUrl = slot.v3WestExprUrl;
           this.loadV3Image(westExprUrl, () => {
@@ -5847,7 +4771,6 @@ export class LivingPartnerRigManager {
               : rawCompass;
       slot.compass = compass;
 
-      const eyeSpec = MASCOT_EYE_RIGS[rival.mascotId] ?? MASCOT_EYE_RIGS.barnaby;
       slot.playerId = rival.playerId;
       slot.handCount = rival.handCount;
       slot.isFolded = Boolean(rival.isFolded);
@@ -5924,19 +4847,6 @@ export class LivingPartnerRigManager {
       slot.socialLookTargetX =
         focalSeatX !== null && Math.abs(focalSeatX - pose.bustPos[0]) > 0.14 ? focalSeatX : null;
 
-      slot.rimColorUniform.value.copy(rimCol);
-      slot.bounceColorUniform.value.copy(bounceCol);
-
-      const isClover = rival.mascotId === 'clover' && !slot.isV3StopMotion;
-      const chairAnchorX = pose.seatPos[0] + Math.sin(pose.rotY) * 0.11;
-      const chairAnchorZ = pose.seatPos[2] + Math.cos(pose.rotY) * 0.11;
-      if (slot.cookbookStackGroup) {
-        slot.cookbookStackGroup.visible = isClover;
-        slot.cookbookStackGroup.scale.setScalar(0.84);
-        slot.cookbookStackGroup.position.set(chairAnchorX, -0.252, chairAnchorZ);
-        slot.cookbookStackGroup.rotation.y = pose.rotY;
-      }
-
       const isShortLandscape =
         !isPortrait &&
         typeof window !== 'undefined' &&
@@ -5945,12 +4855,10 @@ export class LivingPartnerRigManager {
       // Apply Portrait side-seat tuck for BOTH 3P (2 rivals: West+East) AND 4P (3 rivals) so 3P Go Fish never pushes Gus/Hank outward to Desktop +-0.725m!
       slot.v3PortraitTuck = isPortrait && this.slots.length >= 2;
       slot.isPortraitViewport = isPortrait;
-      const portraitBustScale = slot.isV3StopMotion
-        ? compass === 'north'
+      const portraitBustScale =
+        compass === 'north'
           ? isPortrait
-            ? slot.v3PortraitTuck
-              ? 0.94
-              : 0.94
+            ? 0.94
             : isShortLandscape
               ? 0.90
               : 0.96
@@ -5976,42 +4884,15 @@ export class LivingPartnerRigManager {
               ? 0.88
               : isShortLandscape
                 ? 0.90
-                : 0.98
-        : slot.isFullSeated
-          ? 1.0
-          : isPortrait && this.slots.length >= 3
-            ? 0.90
-            : 0.98;
-      const landscapeYOffset = slot.isFullSeated ? 0 : isShortLandscape ? -0.020 : 0;
+                : 0.98;
       slot.portraitBustScale = portraitBustScale;
-      slot.landscapeYOffset = landscapeYOffset;
-      slot.bottomFeatherUniform.value = 0.0;
+      slot.landscapeYOffset = isShortLandscape ? -0.020 : 0;
       slot.bustPivot.scale.setScalar(portraitBustScale);
 
-      if (slot.isV3StopMotion) {
-        const rest = LivingPartnerRigManager.getV3SlotRestTransform(slot, this.portraitPokerSemicircle);
-        slot.bustPivot.position.set(rest.x, rest.y, rest.z);
-        slot.bustPivot.rotation.set(0, rest.yaw, 0);
-        slot.curTorsoYawDelta = compass === 'north' ? 0 : rest.yaw - pose.rotY;
-      } else if (slot.isFullSeated) {
-        slot.bustPivot.position.set(
-          chairAnchorX,
-          -0.135 + eyeSpec.groundYOffset,
-          chairAnchorZ,
-        );
-        slot.curTorsoYawDelta = 0;
-        slot.bustPivot.rotation.y = pose.rotY;
-      } else {
-        slot.bustPivot.position.set(
-          chairAnchorX,
-          0.215 + eyeSpec.groundYOffset + landscapeYOffset,
-          chairAnchorZ,
-        );
-        const initialBustYaw =
-          compass === 'west' ? 0.44 : compass === 'east' ? -0.44 : pose.rotY;
-        slot.curTorsoYawDelta = initialBustYaw - pose.rotY;
-        slot.bustPivot.rotation.y = initialBustYaw;
-      }
+      const rest = LivingPartnerRigManager.getV3SlotRestTransform(slot, this.portraitPokerSemicircle);
+      slot.bustPivot.position.set(rest.x, rest.y, rest.z);
+      slot.bustPivot.rotation.set(0, rest.yaw, 0);
+      slot.curTorsoYawDelta = compass === 'north' ? 0 : rest.yaw - pose.rotY;
 
       slot.v3ThinkingGestureKind = rival.thinkingGestureKind ?? null;
       slot.temperament = rival.temperament ?? slot.explicitTemperament ?? 'calm';
@@ -6181,474 +5062,38 @@ export class LivingPartnerRigManager {
     pose: SeatPoseSpec,
     compass: 'north' | 'west' | 'east',
     index: number,
-    rimCol: THREE.Color,
-    bounceCol: THREE.Color,
+    _rimCol: THREE.Color,
+    _bounceCol: THREE.Color,
     seat6Max?: SeatCompass6Max,
   ): MountedPartnerSlot {
     const mascot = getMascotDef(rival.mascotId);
     const isV3StopMotion = Boolean(mascot.v3CharDir);
     const isStage3NativeHero = isV3StopMotion && STAGE3_NATIVE_HERO_CAST.has(mascot.id);
-    const isFullSeated = !isV3StopMotion && Boolean(mascot.seatedBodyPath);
     const isCenterNorth = seat6Max === 'north' || (!seat6Max && compass === 'north');
     const useWestPlate = isV3StopMotion && !isCenterNorth && Boolean(mascot.v3HasWestSeat);
-    const v3UsesExprAtlas = isV3StopMotion && !useWestPlate && !isStage3NativeHero && Boolean(mascot.v3HasExprSheets);
+    const v3UsesExprAtlas = false;
     const v3MirrorX = isV3StopMotion && compass === 'east' && useWestPlate;
-    const eyeSpec = MASCOT_EYE_RIGS[mascot.id] ?? MASCOT_EYE_RIGS.barnaby;
     const group = new THREE.Group();
     group.name = `LivingPartner_${mascot.id}`;
-
-    const rimColorUniform = { value: rimCol.clone() };
-    const bounceColorUniform = { value: bounceCol.clone() };
-    const depthMapUniform = { value: this.neutralDepthTex as THREE.Texture };
-    const reliefDepthUniform = { value: eyeSpec.reliefDepth * 1.28 };
-    const eyeMidY0 = 0.5 * (eyeSpec.leftEye[1] + eyeSpec.rightEye[1]);
-    const neckPivotYUniform = {
-      value: isFullSeated
-        ? Math.max(0.62, eyeMidY0 - 0.118)
-        : Math.max(0.32, eyeMidY0 - 0.235),
-    };
-    const uvAspectUniform = { value: isFullSeated ? 768.0 / 1152.0 : 1.0 };
-    const waistYawUniform = { value: 0.0 };
-    const headAnglesUniform = { value: new THREE.Vector3(0, 0, 0) };
-    const bodyMotionUniform = { value: new THREE.Vector3(0, 0, 0) };
-    const faceExprUniform = { value: new THREE.Vector4(0, 0, 0, 0) };
     const blinkUniform = { value: 0.0 };
-    const squintUniform = { value: 0.0 };
-    const glintUniform = { value: 0.0 };
-    const gazeNormUniform = { value: new THREE.Vector2(0, 0) };
-    const leftEyeUniform = {
-      value: new THREE.Vector4(
-        eyeSpec.leftEye[0],
-        eyeSpec.leftEye[1],
-        eyeSpec.leftRadius[0],
-        eyeSpec.leftRadius[1],
-      ),
-    };
-    const rightEyeUniform = {
-      value: new THREE.Vector4(
-        eyeSpec.rightEye[0],
-        eyeSpec.rightEye[1],
-        eyeSpec.rightRadius[0],
-        eyeSpec.rightRadius[1],
-      ),
-    };
-    const lidSampleUniform = {
-      value: new THREE.Vector4(eyeSpec.furOffV, eyeSpec.lidShadeMult, 0, 0),
-    };
-    const bottomFeatherUniform = { value: eyeSpec.bottomOpaqueV };
-
-    const bustMat = new THREE.MeshStandardMaterial({
-      transparent: true,
-      alphaTest: isV3StopMotion ? 0.06 : 0.16,
-      roughness: isV3StopMotion ? 0.72 : 0.65,
-      metalness: 0.02,
-      side: THREE.DoubleSide,
-      normalScale: new THREE.Vector2(0.68, 0.68),
-    });
-
-    let gripCapMesh: THREE.Mesh | null = null;
-    let gripCapMat: THREE.MeshStandardMaterial | null = null;
     const v3CharDir = mascot.v3CharDir ?? '';
-    let v3BaseUrl = '';
-    let v3TableRestUrl = '';
-    let v3GripUrl = '';
-    let v3WestBlinkUrl = '';
-    let v3WestExprUrl = '';
-    let v3ReactUrl = '';
-    let v3ActionsUrl = '';
-    let v3DramaActionsUrl = '';
+    const v3BaseUrl = v3CharDir ? (useWestPlate ? `${v3CharDir}/west_3q.webp` : `${v3CharDir}/north_base.webp`) : '';
+    const v3TableRestUrl = v3CharDir && isStage3NativeHero ? (useWestPlate ? `${v3CharDir}/west_table_rest.webp` : `${v3CharDir}/north_table_rest.webp`) : '';
+    const v3GripUrl = v3CharDir ? (useWestPlate ? `${v3CharDir}/west_grip_cap.webp` : `${v3CharDir}/north_grip_cap.webp`) : '';
     const v3BatchIdx = isV3StopMotion ? Math.min(this.v3BatchSlots - 1, index) : -1;
     const gripRig = V3_GRIP_RIGS[mascot.id];
     const v3FullSeatedSide = Boolean(useWestPlate && gripRig?.westFullSeated);
-    const v3QuadW = v3FullSeatedSide
-      ? (gripRig?.westWidth ?? 0.66)
-      : useWestPlate
-        ? 0.58
-        : (gripRig?.northSize ?? 0.66);
-    const v3QuadH = v3FullSeatedSide
-      ? v3QuadW * 1.5
-      : useWestPlate
-        ? 0.78
-        : (gripRig?.northSize ?? 0.66);
-    const v3GripUv: [number, number] = useWestPlate
-      ? (gripRig?.westGripUv ?? [0.62, 0.52])
-      : (gripRig?.northGripUv ?? [0.50, 0.85]);
-
-    if (isV3StopMotion && mascot.v3CharDir) {
-      v3BaseUrl = useWestPlate
-        ? `${mascot.v3CharDir}/west_3q.webp`
-        : v3UsesExprAtlas
-          ? `${mascot.v3CharDir}/expr_core_2x2.webp`
-          : `${mascot.v3CharDir}/north_base.webp`;
-      if (isStage3NativeHero) {
-        v3TableRestUrl = useWestPlate
-          ? `${mascot.v3CharDir}/west_table_rest.webp`
-          : `${mascot.v3CharDir}/north_table_rest.webp`;
-      }
-      v3GripUrl = useWestPlate
-        ? `${mascot.v3CharDir}/west_grip_cap.webp`
-        : `${mascot.v3CharDir}/north_grip_cap.webp`;
-      // PRODUCER P0 FIX: NEVER bind legacy static `west_3q_blink_eyes.webp` onto Stage 3 native plates OR 2x2 `west_expr_2x2`!
-      if (v3FullSeatedSide && !isStage3NativeHero && V3_WEST_EXPR_MASCOTS.has(mascot.id)) {
-        v3WestExprUrl = `${mascot.v3CharDir}/west_expr_2x2.webp`;
-      }
-      if (v3UsesExprAtlas) {
-        v3ReactUrl = `${mascot.v3CharDir}/expr_react_2x2.webp`;
-        v3ActionsUrl = `${mascot.v3CharDir}/actions_core_2x2.webp`;
-        v3DramaActionsUrl = `${mascot.v3CharDir}/actions_drama_2x2.webp`;
-      } else if (v3FullSeatedSide && !isStage3NativeHero) {
-        v3ActionsUrl = `${mascot.v3CharDir}/actions_core_2x2.webp`;
-      }
-      // Stage 3 Max-Push: Pre-warm 0° front north_base + north_table_rest + north_grip_cap + north_nd for side seats
-      // so the very first PiP, Dual Monitor, Split-Screen, or iso_actor_0deg frame renders 1024px dead-on 0° instantaneously!
-      if (useWestPlate && !isNavigatorOffline()) {
-        this.loadV3Image(`${mascot.v3CharDir}/north_base.webp`, () => {});
-        this.loadV3Image(`${mascot.v3CharDir}/north_grip_cap.webp`, () => {});
-        this.loadV3Image(`${mascot.v3CharDir}/north_nd.webp`, () => {});
-        if (isStage3NativeHero) {
-          this.loadV3Image(`${mascot.v3CharDir}/north_table_rest.webp`, () => {});
-        }
-      }
-    } else {
-      const diffusePath = mascot.seatedBodyPath ?? mascot.bustPath;
-      const normalPath = mascot.seatedNormalPath ?? mascot.normalPath;
-      const depthPath = mascot.seatedDepthPath ?? mascot.depthPath;
-
-      bustMat.map = this.loadCachedTexture(diffusePath, 'diffuse', (fresh) => {
-        bustMat.map = fresh;
-        bustMat.needsUpdate = true;
-      });
-      if (normalPath) {
-        bustMat.normalMap = this.loadCachedTexture(normalPath, 'normal', (fresh) => {
-          bustMat.normalMap = fresh;
-          bustMat.needsUpdate = true;
-        });
-      }
-      if (depthPath) {
-        depthMapUniform.value = this.loadCachedTexture(depthPath, 'depth', (fresh) => {
-          depthMapUniform.value = fresh;
-        });
-      }
+    const v3QuadW = v3FullSeatedSide ? (gripRig?.westWidth ?? 0.66) : useWestPlate ? 0.58 : (gripRig?.northSize ?? 0.66);
+    const v3QuadH = v3FullSeatedSide ? v3QuadW * 1.5 : useWestPlate ? 0.78 : (gripRig?.northSize ?? 0.66);
+    const v3GripUv: [number, number] = useWestPlate ? (gripRig?.westGripUv ?? [0.62, 0.52]) : (gripRig?.northGripUv ?? [0.50, 0.85]);
+    if (useWestPlate && v3CharDir && !isNavigatorOffline()) {
+      this.loadV3Image(`${v3CharDir}/north_base.webp`, () => {});
+      this.loadV3Image(`${v3CharDir}/north_grip_cap.webp`, () => {});
+      this.loadV3Image(`${v3CharDir}/north_nd.webp`, () => {});
+      if (isStage3NativeHero) this.loadV3Image(`${v3CharDir}/north_table_rest.webp`, () => {});
     }
-
-    // Legacy Volumetric 2.5D/3D Rig (skipped for crisp un-stitched V3 stop-motion studio characters — zero UV eyeball smearing!)
-    if (!isV3StopMotion) {
-      bustMat.onBeforeCompile = (shader) => {
-      shader.uniforms.uWorldRimColor = rimColorUniform;
-      shader.uniforms.uTableBounceColor = bounceColorUniform;
-      shader.uniforms.uDepthMap = depthMapUniform;
-      shader.uniforms.uReliefDepth = reliefDepthUniform;
-      shader.uniforms.uNeckPivotY = neckPivotYUniform;
-      shader.uniforms.uUvAspect = uvAspectUniform;
-      shader.uniforms.uWaistYaw = waistYawUniform;
-      shader.uniforms.uHeadAngles = headAnglesUniform;
-      shader.uniforms.uBodyMotion = bodyMotionUniform;
-      shader.uniforms.uFaceExpr = faceExprUniform;
-      shader.uniforms.uBlink = blinkUniform;
-      shader.uniforms.uSquint = squintUniform;
-      shader.uniforms.uGlint = glintUniform;
-      shader.uniforms.uGazeNorm = gazeNormUniform;
-      shader.uniforms.uLeftEye = leftEyeUniform;
-      shader.uniforms.uRightEye = rightEyeUniform;
-      shader.uniforms.uLidSample = lidSampleUniform;
-      shader.uniforms.uBottomFeatherV = bottomFeatherUniform;
-
-      shader.vertexShader = shader.vertexShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-           uniform sampler2D uDepthMap;
-           uniform float uReliefDepth;
-           uniform float uNeckPivotY;
-           uniform float uUvAspect;
-           uniform float uWaistYaw;
-           uniform vec3 uHeadAngles;
-           uniform vec3 uBodyMotion;
-           varying vec2 vPartnerUv;`,
-        )
-        .replace(
-          '#include <uv_vertex>',
-          `#include <uv_vertex>
-           vPartnerUv = uv;`,
-        )
-        .replace(
-          '#include <beginnormal_vertex>',
-          `#include <beginnormal_vertex>
-           float headBandN = uUvAspect < 0.85 ? 0.032 : 0.045;
-           float headSpanN = uUvAspect < 0.85 ? 0.078 : 0.115;
-           float headWeightN = smoothstep(uNeckPivotY - headBandN, uNeckPivotY + headSpanN, uv.y);
-           vec3 haN = uHeadAngles * headWeightN;
-           float cR = cos(haN.z); float sR = sin(haN.z);
-           objectNormal.xy = mat2(cR, -sR, sR, cR) * objectNormal.xy;
-           float cP = cos(haN.x); float sP = sin(haN.x);
-           objectNormal.yz = mat2(cP, -sP, sP, cP) * objectNormal.yz;
-           float waistWeightN = uUvAspect < 0.85 ? smoothstep(0.36, 0.56, uv.y) : 0.0;
-           float totalYawN = haN.y + uWaistYaw * waistWeightN;
-           // Note: GLSL mat2 is column-major! Right-handed Three.js +Y rotation (x' = c*x + s*z, z' = -s*x + c*z) is mat2(c, -s, s, c)!
-           float cY = cos(totalYawN); float sY = sin(totalYawN);
-           objectNormal.xz = mat2(cY, -sY, sY, cY) * objectNormal.xz;`,
-        )
-        .replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-           float reliefSample = texture2D(uDepthMap, uv).r;
-           float edgeTaper = smoothstep(0.015, 0.10, uv.x)
-                           * (1.0 - smoothstep(0.90, 0.985, uv.x))
-                           * smoothstep(0.015, 0.07, uv.y)
-                           * (1.0 - smoothstep(0.92, 0.985, uv.y));
-           transformed.z += reliefSample * edgeTaper * uReliefDepth;
-
-           // 1. Seated Ribcage Breathing, Hip-Anchored Excitement Lift & Expressive Shoulder Shrug (boots stay planted on floor!)
-           float isSeatedFull = uUvAspect < 0.85 ? 1.0 : 0.0;
-           float chestLo = mix(0.03, 0.42, isSeatedFull);
-           float shLo = mix(0.14, 0.55, isSeatedFull);
-           float shHi = mix(0.34, 0.69, isSeatedFull);
-           float headBand = mix(0.045, 0.032, isSeatedFull);
-           float headSpan = mix(0.115, 0.078, isSeatedFull);
-           float chestZone = smoothstep(chestLo, chestLo + 0.16, uv.y) * (1.0 - smoothstep(uNeckPivotY - 0.02, uNeckPivotY + headSpan, uv.y));
-           float shoulderZone = smoothstep(shLo, shHi, uv.y)
-                              * (1.0 - smoothstep(uNeckPivotY + 0.01, uNeckPivotY + headSpan + 0.02, uv.y))
-                              * smoothstep(0.05, 0.24, abs(uv.x - 0.5)) * edgeTaper;
-           float hipPerkWeight = mix(1.0, smoothstep(0.32, 0.54, uv.y), isSeatedFull);
-           transformed.z += uBodyMotion.x * 0.014 * chestZone;
-           transformed.y += uBodyMotion.x * 0.007 * chestZone + uBodyMotion.y * shoulderZone + uBodyMotion.z * hipPerkWeight;
-
-           // 2. Independent Neck-Hinged Head Articulation around anatomical cervical spine
-           float headWeight = smoothstep(uNeckPivotY - headBand, uNeckPivotY + headSpan, uv.y);
-           float meshH = mix(0.56, 1.24, isSeatedFull);
-           float neckLocalY = (uNeckPivotY - 0.5) * meshH + mix(0.0, 0.045, isSeatedFull);
-           vec3 neckPivot = vec3(0.0, neckLocalY, mix(-0.165, -0.255, isSeatedFull));
-           vec3 relP = transformed - neckPivot;
-           vec3 ha = uHeadAngles * headWeight;
-
-           float cr = cos(ha.z); float sr = sin(ha.z);
-           relP.xy = mat2(cr, sr, -sr, cr) * relP.xy;
-           float cp = cos(ha.x); float sp = sin(ha.x);
-           relP.yz = mat2(cp, sp, -sp, cp) * relP.yz;
-           float cy = cos(ha.y); float sy = sin(ha.y);
-           relP.xz = mat2(cy, -sy, sy, cy) * relP.xz;
-
-           transformed = neckPivot + relP;
-           transformed.x += sin(uHeadAngles.y) * reliefSample * 0.042 * headWeight * edgeTaper;
-           transformed.y -= sin(uHeadAngles.x) * reliefSample * 0.026 * headWeight * edgeTaper;
-
-           // 3. Natural Seated Lumbar/Waist Turn: upper body turns toward camera/table while hips, lap, and boots stay locked in the chair!
-           //    (GLSL column-major mat2(cwy, -swy, swy, cwy) matches Three.js right-handed Object3D.rotation.y!)
-           float waistWeight = isSeatedFull * smoothstep(0.36, 0.56, uv.y);
-           float wy = uWaistYaw * waistWeight;
-           if (abs(wy) > 0.0001) {
-             vec3 waistPivot = vec3(0.0, -0.06, -0.135);
-             vec3 wRel = transformed - waistPivot;
-             float cwy = cos(wy); float swy = sin(wy);
-             wRel.xz = mat2(cwy, -swy, swy, cwy) * wRel.xz;
-             transformed = waistPivot + wRel;
-           }`,
-        );
-
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-           uniform vec3 uWorldRimColor;
-           uniform vec3 uTableBounceColor;
-           uniform float uNeckPivotY;
-           uniform float uUvAspect;
-           uniform vec4 uFaceExpr;
-           uniform float uBlink;
-           uniform float uSquint;
-           uniform float uGlint;
-           uniform vec2 uGazeNorm;
-           uniform vec4 uLeftEye;
-           uniform vec4 uRightEye;
-           uniform vec4 uLidSample;
-           uniform float uBottomFeatherV;
-           varying vec2 vPartnerUv;
-           float gActiveLidMask = 0.0;
-           vec2 gActiveFurPatchUv = vec2(0.5);
-
-           void evalPartnerEye(
-             vec2 uv,
-             vec4 eyeSpec,
-             float furOffV,
-             float lidShadeMult,
-             float blinkAmt,
-             float squintAmt,
-             vec2 gazeNorm,
-             sampler2D tex,
-             inout vec4 baseCol
-           ) {
-             vec2 d = (uv - eyeSpec.xy) / max(eyeSpec.zw, vec2(0.004));
-             float ryScale = d.y > 0.0 ? 1.18 : 1.06;
-             float r = length(vec2(d.x / 1.12, d.y / ryScale));
-             if (r < 1.12) {
-               // 1. Live Iris / Pupil Gaze Shift inside open eyeball
-               float rawR = length(d);
-               if (rawR < 0.88) {
-                 float pupilWeight = 1.0 - smoothstep(0.28, 0.86, rawR);
-                 vec2 gazeUv = uv - gazeNorm * eyeSpec.zw * pupilWeight * 1.14;
-                 vec4 shifted = texture2D(tex, gazeUv);
-                 baseCol.rgb = mix(baseCol.rgb, shifted.rgb, pupilWeight * 0.94);
-               }
-
-               // 2. True 2D Fur-Patch Eyelid Translation + Curved Eyelash Crease
-               float arch = (1.0 - clamp(d.x * d.x, 0.0, 1.0)) * 0.25;
-               float upperClose = clamp(blinkAmt * 1.04 + squintAmt * 0.52, 0.0, 1.04);
-               float lidLineY = mix(1.14 + arch, -0.62 - arch * 0.22, upperClose);
-
-               float lowerClose = clamp(blinkAmt * 0.34 + squintAmt * 0.46, 0.0, 0.70);
-               float lowerLineY = -1.08 + lowerClose * 0.76;
-
-               float upperCov = smoothstep(lidLineY - 0.14, lidLineY + 0.06, d.y);
-               float lowerCov = 1.0 - smoothstep(lowerLineY - 0.06, lowerLineY + 0.14, d.y);
-               float socketMask = 1.0 - smoothstep(0.74, 1.08, r);
-               float lidMask = clamp(max(upperCov, lowerCov), 0.0, 1.0) * socketMask;
-
-               // Living wet corneal specular catchlight inside open eye aperture
-               if (rawR < 0.82 && lidMask < 0.75) {
-                 vec2 catchCenter = vec2(-0.24, 0.28) + gazeNorm * 0.34;
-                 float catchDist = length(d - catchCenter);
-                 float catchDot = (1.0 - smoothstep(0.055, 0.175, catchDist)) * (1.0 - lidMask);
-                 baseCol.rgb += vec3(1.0, 0.98, 0.91) * catchDot * 0.32;
-               }
-
-               if (lidMask > 0.005) {
-                 vec2 furPatchUv = vec2(
-                   uv.x,
-                   clamp(eyeSpec.y + furOffV + (d.y - lidLineY) * eyeSpec.w * 0.42, 0.0, 1.0)
-                 );
-                 vec3 furRgb = texture2D(tex, furPatchUv).rgb * lidShadeMult;
-                 float lidContour = 0.88 + 0.18 * smoothstep(-0.6, 0.8, d.y);
-                 vec3 shadedLid = furRgb * lidContour;
-
-                 float lashDist = abs(d.y - lidLineY);
-                 float lashWidth = 1.0 - smoothstep(0.72, 1.04, abs(d.x));
-                 float lashAlpha = (1.0 - smoothstep(0.0, 0.19, lashDist))
-                                 * 0.88 * lashWidth * smoothstep(0.05, 0.25, upperClose);
-                 shadedLid = mix(shadedLid, vec3(0.012, 0.005, 0.003), lashAlpha);
-                 baseCol.rgb = mix(baseCol.rgb, shadedLid, lidMask);
-                 if (lidMask > gActiveLidMask) {
-                   gActiveLidMask = lidMask;
-                   gActiveFurPatchUv = furPatchUv;
-                 }
-               }
-             }
-           }`,
-        )
-        .replace(
-          '#include <map_fragment>',
-          `#ifdef USE_MAP
-             // 2.5D Facial Muscle UV Deformer (aspect-compensated for 2:3 full-seated textures, strictly bounded above collar!)
-             vec2 faceUv = vPartnerUv;
-             vec2 eyeMid = 0.5 * (uLeftEye.xy + uRightEye.xy);
-             float eyeSpanU = max(0.09, abs(uRightEye.x - uLeftEye.x));
-             float eyeSpanV = eyeSpanU * uUvAspect;
-             float interiorGuard = smoothstep(0.08, 0.20, vPartnerUv.x)
-                                 * (1.0 - smoothstep(0.80, 0.92, vPartnerUv.x))
-                                 * smoothstep(0.08, 0.18, vPartnerUv.y)
-                                 * (1.0 - smoothstep(0.88, 0.96, vPartnerUv.y));
-             float collarPad = 0.026 * uUvAspect;
-             float collarSpan = 0.085 * uUvAspect;
-             float aboveCollar = smoothstep(uNeckPivotY + collarPad, uNeckPivotY + collarSpan, vPartnerUv.y)
-                               * (1.0 - smoothstep(eyeMid.y - eyeSpanV * 0.22, eyeMid.y - eyeSpanV * 0.06, vPartnerUv.y))
-                               * interiorGuard;
-
-             // Brow arch / furrow
-             vec2 lBrowD = (vPartnerUv - (uLeftEye.xy + vec2(0.0, uLeftEye.w * 1.75))) / max(vec2(0.008), vec2(uLeftEye.z * 1.85, uLeftEye.w * 1.25));
-             vec2 rBrowD = (vPartnerUv - (uRightEye.xy + vec2(0.0, uRightEye.w * 1.75))) / max(vec2(0.008), vec2(uRightEye.z * 1.85, uRightEye.w * 1.25));
-             float lBrowM = exp(-dot(lBrowD, lBrowD)) * interiorGuard;
-             float rBrowM = exp(-dot(rBrowD, rBrowD)) * interiorGuard;
-             float lBrowLift = uFaceExpr.x - uFaceExpr.w * 0.42;
-             float rBrowLift = uFaceExpr.x + uFaceExpr.w * 0.42;
-             faceUv.y -= (lBrowM * lBrowLift + rBrowM * rBrowLift) * 0.0135 * uUvAspect;
-             float furrowIn = max(0.0, -uFaceExpr.x);
-             faceUv.x += sign(vPartnerUv.x - eyeMid.x) * furrowIn * (lBrowM + rBrowM) * 0.0045;
-
-             // Syllabic Jaw / Lower-Muzzle Speech Articulation
-             vec2 jawC = vec2(eyeMid.x, eyeMid.y - eyeSpanV * 0.78);
-             vec2 jawD = (vPartnerUv - jawC) / vec2(eyeSpanU * 0.62, eyeSpanV * 0.44);
-             float jawM = exp(-dot(jawD, jawD)) * aboveCollar;
-             faceUv.y -= uFaceExpr.y * jawM * 0.0165 * uUvAspect;
-             faceUv.x += (vPartnerUv.x - eyeMid.x) * uFaceExpr.y * jawM * 0.048;
-
-             // Cheek / Whisker-Pad Smirk or Frown
-             vec2 lCheekD = (vPartnerUv - vec2(uLeftEye.x - uLeftEye.z * 0.52, eyeMid.y - eyeSpanV * 0.48)) / vec2(eyeSpanU * 0.42, eyeSpanV * 0.34);
-             vec2 rCheekD = (vPartnerUv - vec2(uRightEye.x + uRightEye.z * 0.52, eyeMid.y - eyeSpanV * 0.48)) / vec2(eyeSpanU * 0.42, eyeSpanV * 0.34);
-             float cheekM = (exp(-dot(lCheekD, lCheekD)) + exp(-dot(rCheekD, rCheekD))) * aboveCollar;
-             faceUv.y -= uFaceExpr.z * cheekM * 0.011 * uUvAspect;
-
-             vec4 sampledDiffuseColor = texture2D(map, faceUv);
-
-             // Subtle furrow crease & muzzle syllable shadow for lifelike depth
-             vec2 bridgeD = (vPartnerUv - vec2(eyeMid.x, eyeMid.y + eyeSpanV * 0.18)) / vec2(eyeSpanU * 0.24, eyeSpanV * 0.20);
-             float bridgeShade = exp(-dot(bridgeD, bridgeD)) * furrowIn * 0.11;
-             vec2 lipD = (vPartnerUv - vec2(eyeMid.x, eyeMid.y - eyeSpanV * 0.62)) / vec2(eyeSpanU * 0.36, eyeSpanV * 0.12);
-             float lipShade = exp(-dot(lipD, lipD)) * uFaceExpr.y * aboveCollar * 0.14;
-             sampledDiffuseColor.rgb *= (1.0 - bridgeShade - lipShade);
-
-             float lSq = clamp(uSquint + max(0.0, uFaceExpr.w * 0.48), 0.0, 0.90);
-             float rSq = clamp(uSquint + max(0.0, -uFaceExpr.w * 0.48), 0.0, 0.90);
-             evalPartnerEye(faceUv, uLeftEye, uLidSample.x, uLidSample.y, uBlink, lSq, uGazeNorm, map, sampledDiffuseColor);
-             evalPartnerEye(faceUv, uRightEye, uLidSample.x, uLidSample.y, uBlink, rSq, uGazeNorm, map, sampledDiffuseColor);
-
-             if (uBottomFeatherV > 0.002) {
-               float waistFade = smoothstep(uBottomFeatherV - 0.004, uBottomFeatherV + 0.022, vPartnerUv.y);
-               sampledDiffuseColor.a *= waistFade;
-             }
-             diffuseColor *= sampledDiffuseColor;
-           #endif`,
-        )
-        .replace(
-          '#include <normal_fragment_maps>',
-          `#include <normal_fragment_maps>
-           #ifdef USE_NORMALMAP_TANGENTSPACE
-             if (gActiveLidMask > 0.01) {
-               vec3 lidMapN = texture2D(normalMap, gActiveFurPatchUv).xyz * 2.0 - 1.0;
-               lidMapN.xy *= normalScale * 0.35;
-               vec3 flatFurNormal = normalize(tbn * lidMapN);
-               normal = normalize(mix(normal, flatFurNormal, gActiveLidMask));
-             }
-           #endif`,
-        )
-        .replace(
-          '#include <dithering_fragment>',
-          `float fresnel = pow(1.0 - max(dot(normalize(vNormal), normalize(vViewPosition)), 0.0), 2.3);
-           vec3 rimGlow = uWorldRimColor * fresnel * 0.46;
-           vec3 bounceLift = uTableBounceColor * (1.0 - smoothstep(0.0, 0.56, vPartnerUv.y)) * 0.16;
-           float eyeBandY = 0.5 * (uLeftEye.y + uRightEye.y);
-           float bandOuter = 0.055 * uUvAspect;
-           float bandInner = 0.015 * uUvAspect;
-           float eyeBand = smoothstep(eyeBandY - bandOuter, eyeBandY - bandInner, vPartnerUv.y)
-                         * (1.0 - smoothstep(eyeBandY + bandInner, eyeBandY + bandOuter, vPartnerUv.y))
-                         * smoothstep(0.28, 0.36, vPartnerUv.x)
-                         * (1.0 - smoothstep(0.64, 0.72, vPartnerUv.x));
-           float diag = abs((vPartnerUv.x - 0.33) + (vPartnerUv.y - eyeBandY) * 0.65 - uGlint * 0.44);
-           float glintSweep = step(0.01, uGlint) * (1.0 - smoothstep(0.0, 0.042, diag)) * eyeBand;
-           gl_FragColor.rgb += rimGlow + bounceLift + vec3(1.0, 0.94, 0.74) * glintSweep * 0.52;
-           #include <dithering_fragment>`,
-        );
-      };
-    }
-
     const bustPivot = new THREE.Group();
-    const plateGeom = isV3StopMotion
-      ? useWestPlate
-        ? this.v3SideGeom
-        : this.v3NorthGeom
-      : isFullSeated
-        ? this.seatedBodyGeom
-        : this.bustGeom;
-    const bustMesh = new THREE.Mesh(plateGeom, bustMat);
-    bustMesh.castShadow = !isV3StopMotion;
-    bustMesh.frustumCulled = false;
-    bustMesh.receiveShadow = true;
-    // V3 stop-motion characters render via the 2-draw-call batched V3StopMotionBustBatch + V3StopMotionGripBatch!
-    bustMesh.visible = !isV3StopMotion;
-    if (v3MirrorX) {
-      bustMesh.scale.x = -1;
-    }
-    bustPivot.add(bustMesh);
     group.add(bustPivot);
-
     const turnCoasterMat = new THREE.MeshStandardMaterial({
       color: '#B88D44',
       map: this.turnCoasterTex,
@@ -6658,23 +5103,12 @@ export class LivingPartnerRigManager {
     });
     const turnCoasterMesh = new THREE.Mesh(this.turnCoasterGeom, turnCoasterMat);
     group.add(turnCoasterMesh);
-
-    let cookbookStackGroup: THREE.Group | null = null;
-    if (mascot.id === 'clover' && !isV3StopMotion) {
-      cookbookStackGroup = new THREE.Group();
-      cookbookStackGroup.name = 'CookbookStack';
-      const coversMesh = new THREE.Mesh(this.mergedBookStack.coversGeom, this.bookCoverMatA);
-      const pagesMesh = new THREE.Mesh(this.mergedBookStack.pagesGeom, this.bookPagesMat);
-      cookbookStackGroup.add(coversMesh, pagesMesh);
-      group.add(cookbookStackGroup);
-    }
-
     return {
       mascotId: rival.mascotId,
       playerId: rival.playerId,
       compass,
       seat6Max,
-      isFullSeated,
+      isFullSeated: false,
       isV3StopMotion,
       isStage3NativeHero,
       v3UsesExprAtlas,
@@ -6688,16 +5122,13 @@ export class LivingPartnerRigManager {
       v3BaseUrl,
       v3TableRestUrl,
       v3GripUrl,
-      v3WestBlinkUrl,
-      v3WestExprUrl,
-      v3ReactUrl,
-      v3ActionsUrl,
-      v3DramaActionsUrl,
+      v3WestBlinkUrl: '',
+      v3WestExprUrl: '',
+      v3ReactUrl: '',
+      v3ActionsUrl: '',
+      v3DramaActionsUrl: '',
       handPose:
-        rival.handPose === 'table_rest' ||
-        (compass === 'north' && this.blackjackDealerActive) ||
-        rival.handCount <= 0 ||
-        Boolean(rival.isFolded)
+        rival.handPose === 'table_rest' || (compass === 'north' && this.blackjackDealerActive) || rival.handCount <= 0 || Boolean(rival.isFolded)
           ? 'table_rest'
           : 'card_cradle',
       isFolded: Boolean(rival.isFolded),
@@ -6737,6 +5168,11 @@ export class LivingPartnerRigManager {
       preActionThinkingStartedSec: -10,
       preActionReleaseUntilSec: -10,
       preActionReleaseTarget: 'felt',
+      focalWatchX: 0,
+      focalWatchZ: 0,
+      focalWatchStartSec: -10,
+      focalWatchUntilSec: -10,
+      focalWatchPulseKind: 'none',
       temperament: rival.temperament ?? 'calm',
       explicitTemperament: null,
       activeVisualTell: rival.activeVisualTell ?? null,
@@ -6749,18 +5185,12 @@ export class LivingPartnerRigManager {
       curActionHemDropY: 0,
       seatDeparted: Boolean(rival.seatDeparted),
       departedHideAfterSec: 0,
-      curVocalEnv01: 0,
       handCount: rival.handCount,
       worldId: 'park_bench',
       group,
       bustPivot,
-      bustMesh,
-      bustMat,
-      gripCapMesh,
-      gripCapMat,
       turnCoasterMesh,
       turnCoasterMat,
-      cookbookStackGroup,
       activeTellKind: rival.activeTellKind,
       decisionPosture: rival.decisionPosture ?? 'idle',
       lastReactionSeq: rival.reactionSeq ?? 0,
@@ -6774,24 +5204,7 @@ export class LivingPartnerRigManager {
       isActiveTurn: rival.isActiveTurn,
       isSelectedTarget: Boolean(rival.isSelectedTarget),
       hasActiveSpeech: Boolean(rival.speechSlip?.headline),
-      rimColorUniform,
-      bounceColorUniform,
-      depthMapUniform,
-      reliefDepthUniform,
-      neckPivotYUniform,
-      uvAspectUniform,
-      waistYawUniform,
-      headAnglesUniform,
-      bodyMotionUniform,
-      faceExprUniform,
       blinkUniform,
-      squintUniform,
-      glintUniform,
-      gazeNormUniform,
-      leftEyeUniform,
-      rightEyeUniform,
-      lidSampleUniform,
-      bottomFeatherUniform,
       curTorsoPitchX: 0,
       curTorsoYawDelta: 0,
       curTorsoRollZ: 0,
@@ -6809,7 +5222,6 @@ export class LivingPartnerRigManager {
       curGazeX: 0,
       curGazeY: 0,
       breathPhaseOffset: index * 2.15 + 0.7,
-      // d01/d02 fix: stagger initial blink phase 1.15s per seat so all 3 rivals never blink in robotic unison after deal!
       nextBlinkSec: this.latestElapsedSec + 1.45 + index * 1.15,
       blinkStartSec: -10,
       blinkDurationSec: 0.22,
@@ -6838,7 +5250,6 @@ export class LivingPartnerRigManager {
     let chameleonSlotMaxU = -1.0;
 
     for (const slot of this.slots) {
-      const eyeSpec = MASCOT_EYE_RIGS[slot.mascotId] ?? MASCOT_EYE_RIGS.barnaby;
       const isHoveredByHuman = this.hoveredRivalTarget?.rivalId === slot.playerId;
       const hoveredSlotNormX =
         isHoveredByHuman && this.hoveredRivalTarget?.slotNormX !== undefined
@@ -6863,33 +5274,12 @@ export class LivingPartnerRigManager {
         0.22 * Math.sin(bPhase * 2.0 - 0.58) +
         0.14 * Math.sin(bPhase * 0.27 + 1.1);
       const breath = organicBreathWave * breathAmp;
-      // Zero-Voice Stage 4: keep vocal envelope API clean/inert when Audio returns 0, letting expressive silent acting shine!
-      const manualVo =
-        this.manualVocalEnvelopes.get(slot.playerId.toLowerCase()) ??
-        this.manualVocalEnvelopes.get(slot.mascotId.toLowerCase()) ??
-        this.manualVocalEnvelopes.get(slot.compass) ??
-        0;
-      const liveVo = this.vocalEnvelopeProvider ? this.vocalEnvelopeProvider(slot.mascotId) : 0;
-      const targetVo = THREE.MathUtils.clamp(Math.max(manualVo, Number.isFinite(liveVo) ? liveVo : 0), 0, 1);
-      slot.curVocalEnv01 += (targetVo - slot.curVocalEnv01) * headLerp;
-      const voPulse = slot.curVocalEnv01 > 0.02
-        ? slot.curVocalEnv01 * (0.65 + 0.35 * Math.sin(elapsedSec * 19.5 + slot.speechCadenceSeed))
-        : 0;
       if (this.isSlotDepartedHidden(slot)) {
         slot.turnCoasterMesh.visible = false;
       }
-      if (slot.isV3StopMotion) {
-        // Stage 5 (#14): Keep torso breathing ultra-subtle & natural (no distracting chest heaving — head, eyes & blinks carry life!)
-        slot.v3BreathScaleX = 1.0 + breath * 0.0020 + voPulse * 0.004;
-        slot.v3BreathScaleY = 1.0 + breath * 0.0028 + voPulse * 0.008;
-        if (voPulse > 0.01) {
-          slot.curV3HeadNodPitch += voPulse * 0.045;
-        }
-      } else if (slot.isFullSeated) {
-        slot.bustMesh.scale.set(1.0 + breath * 0.003, 1.0, 1.0);
-      } else {
-        slot.bustMesh.scale.set(1.0 + breath * 0.004, 1.0 + breath * 0.005, 1.0);
-      }
+      // Stage 5 (#14): Keep torso breathing ultra-subtle & natural (no distracting chest heaving — head, eyes & blinks carry life!)
+      slot.v3BreathScaleX = 1.0 + breath * 0.0020;
+      slot.v3BreathScaleY = 1.0 + breath * 0.0028;
 
       // Base organic seated torso vs independent head motion (varied multi-harmonic silent curiosity & subtle micro-glances!)
       const personalityLiveliness =
@@ -6923,7 +5313,6 @@ export class LivingPartnerRigManager {
       let targetSquint = 0;
       let targetGazeX = 0;
       let targetGazeY = 0;
-      let glint = 0;
 
       // Camera-Aware 3/4 Parlor Presence: keep 2.5D bas-relief busts strictly within ±15° (±0.26 rad) of the live camera sight ray
       // so West & East side seats angle naturally toward the table without EVER flattening into 75° edge-on paper cutouts!
@@ -7291,15 +5680,30 @@ export class LivingPartnerRigManager {
         const slowWander = Math.sin(elapsedSec * 0.34 + slot.speechCadenceSeed * 0.19);
         const isPreThinkingNow = elapsedSec < slot.preActionThinkingUntilSec;
         const isPreReleaseNow = !isPreThinkingNow && elapsedSec < slot.preActionReleaseUntilSec;
+        const isFocalWatchingNow =
+          !isPreThinkingNow &&
+          elapsedSec >= slot.focalWatchStartSec &&
+          elapsedSec < slot.focalWatchUntilSec;
+        const focalRelDx = isFocalWatchingNow
+          ? THREE.MathUtils.clamp((slot.focalWatchX - slot.basePose.bustPos[0]) * 1.15, -1.0, 1.0)
+          : 0;
+        const focalIsFelt = isFocalWatchingNow && slot.focalWatchZ > -0.26;
+        const focalAgeSec = isFocalWatchingNow ? Math.max(0, elapsedSec - slot.focalWatchStartSec) : 0;
+        const socialRelDx =
+          slot.socialLookTargetX !== null
+            ? THREE.MathUtils.clamp((slot.socialLookTargetX - slot.basePose.bustPos[0]) * 1.05, -1.0, 1.0)
+            : null;
         const isStudying =
           isPreThinkingNow ||
-          slot.v3ThinkingPhase === 'scanning_hand' ||
-          slot.v3ThinkingPhase === 'considering_card' ||
-          slot.v3HabitMode === 'studying_hand' ||
-          posture === 'scanning_cards' ||
-          posture === 'thinking_hard' ||
-          posture === 'hesitating';
+          (!isFocalWatchingNow &&
+            (slot.v3ThinkingPhase === 'scanning_hand' ||
+              slot.v3ThinkingPhase === 'considering_card' ||
+              slot.v3HabitMode === 'studying_hand' ||
+              posture === 'scanning_cards' ||
+              posture === 'thinking_hard' ||
+              posture === 'hesitating'));
         const isWatchingTable =
+          isFocalWatchingNow ||
           (!isPreThinkingNow && isPreReleaseNow && slot.preActionReleaseTarget !== 'player') ||
           slot.v3HabitMode === 'watching_felt_or_neighbor' ||
           slot.directorGazeTarget === 'table' ||
@@ -7346,6 +5750,19 @@ export class LivingPartnerRigManager {
           const relAge = Math.max(0, 0.82 - relRem);
           const nodImpulse = Math.sin(Math.min(1, relAge / 0.34) * Math.PI) * 0.048;
           targetNodPitch = (slot.preActionReleaseTarget === 'player' ? -0.056 : 0.048) + nodImpulse;
+        } else if (isFocalWatchingNow) {
+          // Stage 8 #1 Priority: Living Poker & Go Fish focal tracking (board reveal nod, All-In lock, fold drop, flying-card sweep)
+          if (slot.focalWatchPulseKind === 'fold_drop') {
+            targetNodPitch = 0.135;
+          } else if (slot.focalWatchPulseKind === 'board_reveal') {
+            const revNod = Math.sin(Math.min(1, focalAgeSec / 0.42) * Math.PI) * 0.042;
+            targetNodPitch = 0.105 + revNod;
+          } else if (slot.focalWatchPulseKind === 'all_in') {
+            targetNodPitch = focalIsFelt ? 0.068 : -0.022;
+            targetSquint = Math.max(targetSquint, 0.24);
+          } else {
+            targetNodPitch = focalIsFelt ? 0.092 : 0.018;
+          }
         } else if (isStudying) {
           targetNodPitch = 0.118 + organicWaveB * 0.022;
         } else if (isZeroCardTableWatch && isWatchingTable) {
@@ -7371,9 +5788,15 @@ export class LivingPartnerRigManager {
         const saccadeWave = (freq: number): number =>
           Math.tanh(Math.sin(elapsedSec * freq + slot.breathPhaseOffset * 1.37) * 2.2);
         let targetTurnYaw = organicWaveA * 0.056;
-        if (slot.v3FullSeatedSide) {
+        if (isFocalWatchingNow) {
+          // Smooth relative 2.5D head-turn toward the active raiser, Flop/Turn/River, pot winner, or flying Go Fish card!
+          const yawGain = slot.focalWatchPulseKind === 'flying_card' ? 0.136 : 0.128;
+          targetTurnYaw = THREE.MathUtils.clamp(focalRelDx * yawGain + organicWaveA * 0.016, -0.142, 0.142);
+        } else if (slot.v3FullSeatedSide) {
           if (isStudying) {
             targetTurnYaw = sideInwardSign * 0.068 + saccadeWave(0.95) * 0.068;
+          } else if (socialRelDx !== null) {
+            targetTurnYaw = THREE.MathUtils.clamp(socialRelDx * 0.125, -0.135, 0.135);
           } else if (isWatchingTable) {
             targetTurnYaw = sideInwardSign * 0.095 + saccadeWave(0.64) * 0.052;
           } else if (isWatchingPlayer) {
@@ -7385,8 +5808,8 @@ export class LivingPartnerRigManager {
         } else {
           if (isStudying) {
             targetTurnYaw = saccadeWave(0.92) * 0.108;
-          } else if (slot.socialLookTargetX !== null) {
-            targetTurnYaw = THREE.MathUtils.clamp(slot.socialLookTargetX * 0.16, -0.135, 0.135);
+          } else if (socialRelDx !== null) {
+            targetTurnYaw = THREE.MathUtils.clamp(socialRelDx * 0.135, -0.135, 0.135);
           } else if (isZeroCardTableWatch) {
             // Classic War / BJ: naturally glances left-right between draw piles, center clash, & player!
             targetTurnYaw = saccadeWave(0.62) * 0.096 + slowWander * 0.038;
@@ -7396,7 +5819,7 @@ export class LivingPartnerRigManager {
             targetTurnYaw = saccadeWave(0.54) * 0.072 + slowWander * 0.044;
           }
         }
-        if (posture === 'head_shake_deny') {
+        if (posture === 'head_shake_deny' || (slot.impulseKind === 'head_shake_deny' && impulseAge < 0.95)) {
           targetTurnYaw += Math.sin(impulseAge * 9.5) * 0.115 * Math.exp(-impulseAge * 1.3);
         }
         if (isPreReleaseNow && (slot.preActionReleaseTarget === 'left' || slot.preActionReleaseTarget === 'right')) {
@@ -7404,16 +5827,25 @@ export class LivingPartnerRigManager {
         }
         targetTurnYaw = THREE.MathUtils.clamp(targetTurnYaw + targetHeadYaw * 0.22, -0.145, 0.145);
 
-        // 4. Micro upper-torso engagement settle (zero distracting chest heaving; subtle +7.5mm lean-in during pre-action thinking!)
+        // 4. Micro upper-torso engagement settle (zero distracting chest heaving; subtle +7.5mm lean-in during thinking/All-In!)
+        const allInLeanBonus = isFocalWatchingNow && slot.focalWatchPulseKind === 'all_in' ? 0.008 : 0;
         const targetUpperLean = THREE.MathUtils.clamp(
-          (isPreThinkingNow ? 0.0075 : isStudying ? 0.0065 : isWatchingTable ? 0.0035 : 0.001),
+          (isPreThinkingNow ? 0.0075 : isStudying ? 0.0065 : isWatchingTable ? 0.0035 : 0.001) + allInLeanBonus,
           -0.004,
-          0.008,
+          0.011,
         );
 
         // 5. Couple crisp live pupil/iris eye-gaze 1:1 with V3 attention schedule (scanning cards, watching War pile/pot, eye contact!)
         if (!slot.forcedGazeOverride && elapsedSec >= slot.oldMaidHoverTellUntilSec && !slot.directorGazeTarget) {
-          if (isStudying) {
+          if (isFocalWatchingNow) {
+            targetGazeX = THREE.MathUtils.clamp(focalRelDx * 0.68, -0.68, 0.68);
+            targetGazeY =
+              slot.focalWatchPulseKind === 'fold_drop'
+                ? -0.54
+                : focalIsFelt
+                  ? THREE.MathUtils.clamp(-0.34 - Math.max(0, slot.focalWatchZ) * 0.42, -0.56, -0.22)
+                  : -0.08;
+          } else if (isStudying) {
             targetGazeX = THREE.MathUtils.clamp(saccadeWave(1.18) * 0.58, -0.62, 0.62);
             targetGazeY = -0.58;
           } else if (isZeroCardTableWatch && isWatchingTable) {
@@ -7421,7 +5853,7 @@ export class LivingPartnerRigManager {
             targetGazeY = -0.46;
           } else if (isWatchingTable) {
             targetGazeX = THREE.MathUtils.clamp(
-              (slot.socialLookTargetX !== null ? slot.socialLookTargetX * 0.72 : sideInwardSign * 0.34 + saccadeWave(0.78) * 0.44),
+              (socialRelDx !== null ? socialRelDx * 0.66 : sideInwardSign * 0.34 + saccadeWave(0.78) * 0.44),
               -0.62,
               0.62,
             );
@@ -7513,7 +5945,6 @@ export class LivingPartnerRigManager {
         targetSquint = Math.max(targetSquint, 0.28);
         targetBrowLift = Math.min(targetBrowLift, -0.35);
       } else if (slot.activeTellKind === 'glint_pulse') {
-        glint = (elapsedSec * 0.85) % 1.0;
         targetHeadPitchX -= 0.038;
         targetAsymSquint += 0.35;
         targetSmirk = Math.max(targetSmirk, 0.48);
@@ -7680,92 +6111,38 @@ export class LivingPartnerRigManager {
       slot.curGazeX += (targetGazeX - slot.curGazeX) * (1 - Math.exp(-clampedDt * 14.0));
       slot.curGazeY += (targetGazeY - slot.curGazeY) * (1 - Math.exp(-clampedDt * 14.0));
 
-      const liveTorsoYaw = slot.isFullSeated
-        ? slot.basePose.rotY
-        : slot.basePose.rotY + slot.curTorsoYawDelta;
-      const effectiveUpperYaw = slot.basePose.rotY + slot.curTorsoYawDelta;
-      const offAxisRad = Math.abs(effectiveUpperYaw + slot.curHeadYaw * 0.5 - camSightAzimuth);
-      slot.reliefDepthUniform.value =
-        eyeSpec.reliefDepth * 1.28 * Math.max(0.74, Math.cos(Math.min(0.62, offAxisRad * 1.45)));
-
-      slot.waistYawUniform.value = slot.isFullSeated
-        ? THREE.MathUtils.clamp(slot.curTorsoYawDelta, -0.68, 0.68)
-        : 0.0;
-      slot.headAnglesUniform.value.set(slot.curHeadPitchX, slot.curHeadYaw, slot.curHeadRollZ);
-      slot.bodyMotionUniform.value.set(
-        breath,
-        slot.curShoulderShrug,
-        slot.isFullSeated ? slot.curLiftY : 0,
+      // Smoothly damp North action/react hem grounding drop (eliminates abrupt vertical snaps on A:/D:/R: switches!)
+      const targetHemDrop =
+        !slot.v3FullSeatedSide &&
+        (slot.v3ActiveQuadKey.startsWith('A:') ||
+          slot.v3ActiveQuadKey.startsWith('D:') ||
+          slot.v3ActiveQuadKey.startsWith('R:'))
+          ? -0.024
+          : 0.0;
+      slot.curActionHemDropY += (targetHemDrop - slot.curActionHemDropY) * (1 - Math.exp(-10.0 * deltaSec));
+      const rest = LivingPartnerRigManager.getV3SlotRestTransform(slot, this.portraitPokerSemicircle);
+      // BUG-065 Anti-Paper-Card Rocking: Keep elbows/waist anchored firmly to table rim & chair across North, NW & NE!
+      // Gently stabilize yaw toward camera azimuth (clamped <= +-8 deg North, <= +-4.6 deg NW/NE) so oblique TV cameras
+      // NEVER stare edge-on at a flat wafer, while killing wobbly torso pitch/roll card rocking!
+      const liftGain = slot.v3FullSeatedSide ? 0.0 : 0.42;
+      const leanGain = slot.v3FullSeatedSide ? 0.0 : 0.22;
+      const leanFwdX = slot.v3FullSeatedSide ? 0 : Math.sin(rest.yaw) * slot.curSpeciesLeanZ;
+      const leanFwdZ = slot.v3FullSeatedSide ? 0 : Math.cos(rest.yaw) * slot.curSpeciesLeanZ;
+      const rearCamYawComp = !slot.v3FullSeatedSide
+        ? slot.compass === 'north'
+          ? THREE.MathUtils.clamp(camSightAzimuth * 0.36, -0.14, 0.14)
+          : THREE.MathUtils.clamp((camSightAzimuth - rest.yaw) * 0.26, -0.08, 0.08)
+        : 0;
+      slot.bustPivot.position.set(
+        rest.x + leanFwdX,
+        rest.y + slot.curLiftY * liftGain + (slot.v3FullSeatedSide ? 0 : slot.curSpeciesSinkY),
+        rest.z + slot.curLeanZ * leanGain + leanFwdZ,
       );
-      slot.faceExprUniform.value.set(
-        slot.curBrowLift,
-        slot.curJawOpen,
-        slot.curSmirk,
-        slot.curAsymSquint,
+      slot.bustPivot.rotation.set(
+        slot.v3FullSeatedSide ? 0 : THREE.MathUtils.clamp(slot.curTorsoPitchX * 0.12, -0.012, 0.012),
+        slot.v3FullSeatedSide ? rest.yaw : rest.yaw + rearCamYawComp,
+        slot.v3FullSeatedSide ? 0 : THREE.MathUtils.clamp(slot.curTorsoRollZ * 0.14, -0.012, 0.012),
       );
-
-      const chairBaseX = slot.basePose.seatPos[0];
-      const chairBaseZ = slot.basePose.seatPos[2];
-      const forwardLean = 0.11 + slot.curLeanZ * (slot.isFullSeated ? 0.55 : 1.0);
-      if (slot.isV3StopMotion) {
-        // Smoothly damp North action/react hem grounding drop (eliminates abrupt vertical snaps on A:/D:/R: switches!)
-        const targetHemDrop =
-          !slot.v3FullSeatedSide &&
-          (slot.v3ActiveQuadKey.startsWith('A:') ||
-            slot.v3ActiveQuadKey.startsWith('D:') ||
-            slot.v3ActiveQuadKey.startsWith('R:'))
-            ? -0.024
-            : 0.0;
-        slot.curActionHemDropY += (targetHemDrop - slot.curActionHemDropY) * (1 - Math.exp(-10.0 * deltaSec));
-        const rest = LivingPartnerRigManager.getV3SlotRestTransform(slot, this.portraitPokerSemicircle);
-        // BUG-065 Anti-Paper-Card Rocking: Keep elbows/waist anchored firmly to table rim & chair across North, NW & NE!
-        // Gently stabilize yaw toward camera azimuth (clamped <= +-8 deg North, <= +-4.6 deg NW/NE) so oblique TV cameras
-        // NEVER stare edge-on at a flat wafer, while killing wobbly torso pitch/roll card rocking!
-        const liftGain = slot.v3FullSeatedSide ? 0.0 : 0.42;
-        const leanGain = slot.v3FullSeatedSide ? 0.0 : 0.22;
-        const leanFwdX = slot.v3FullSeatedSide ? 0 : Math.sin(rest.yaw) * slot.curSpeciesLeanZ;
-        const leanFwdZ = slot.v3FullSeatedSide ? 0 : Math.cos(rest.yaw) * slot.curSpeciesLeanZ;
-        const rearCamYawComp = !slot.v3FullSeatedSide
-          ? slot.compass === 'north'
-            ? THREE.MathUtils.clamp(camSightAzimuth * 0.36, -0.14, 0.14)
-            : THREE.MathUtils.clamp((camSightAzimuth - rest.yaw) * 0.26, -0.08, 0.08)
-          : 0;
-        slot.bustPivot.position.set(
-          rest.x + leanFwdX,
-          rest.y + slot.curLiftY * liftGain + (slot.v3FullSeatedSide ? 0 : slot.curSpeciesSinkY),
-          rest.z + slot.curLeanZ * leanGain + leanFwdZ,
-        );
-        slot.bustPivot.rotation.set(
-          slot.v3FullSeatedSide ? 0 : THREE.MathUtils.clamp(slot.curTorsoPitchX * 0.12, -0.012, 0.012),
-          slot.v3FullSeatedSide ? rest.yaw : rest.yaw + rearCamYawComp,
-          slot.v3FullSeatedSide ? 0 : THREE.MathUtils.clamp(slot.curTorsoRollZ * 0.14, -0.012, 0.012),
-        );
-      } else if (slot.isFullSeated) {
-        slot.bustPivot.position.set(
-          chairBaseX + Math.sin(slot.basePose.rotY) * forwardLean,
-          -0.135 + eyeSpec.groundYOffset,
-          chairBaseZ + Math.cos(slot.basePose.rotY) * forwardLean,
-        );
-        slot.bustPivot.rotation.set(
-          slot.curTorsoPitchX * 0.65,
-          liveTorsoYaw,
-          slot.curTorsoRollZ * 0.65,
-        );
-      } else {
-        slot.bustPivot.position.set(
-          chairBaseX + Math.sin(slot.basePose.rotY) * forwardLean,
-          0.215 + eyeSpec.groundYOffset + slot.landscapeYOffset + slot.curLiftY,
-          chairBaseZ + Math.cos(slot.basePose.rotY) * forwardLean,
-        );
-        slot.bustPivot.rotation.set(
-          slot.curTorsoPitchX,
-          liveTorsoYaw,
-          slot.curTorsoRollZ,
-        );
-      }
-      slot.glintUniform.value = glint;
-      slot.squintUniform.value = slot.curSquint;
-      slot.gazeNormUniform.value.set(slot.curGazeX, slot.curGazeY);
 
       // 3. Asymmetric Natural Blink, Gaze-Shift Saccade Blink & Double-Blink Scheduler (95ms snap close -> 145ms smooth open;
       //    ALWAYS LIVE across ALL seats, Studio Monitors, PiP, War, BJ & Split-Screen — 0.0px head-snap GPU shader eyelid!)
@@ -7993,8 +6370,8 @@ export class LivingPartnerRigManager {
     isExprAtlas: boolean,
     col: number,
     row: number,
-    sideBlinkMascotId?: MascotId,
-    sideBlinkPatchImg?: HTMLImageElement,
+    _sideBlinkMascotId?: MascotId,
+    _sideBlinkPatchImg?: HTMLImageElement,
     opts?: { upperBustFit?: boolean; foldedDim?: boolean },
   ): void {
     if (slotIdx < 0 || slotIdx >= this.v3BatchSlots) return;
@@ -8029,59 +6406,6 @@ export class LivingPartnerRigManager {
       ctx.fillStyle = 'rgba(6, 10, 15, 0.26)';
       ctx.fillRect(slotIdx * slotW, 0, slotW, slotH);
       ctx.restore();
-    }
-    if (sideBlinkMascotId) {
-      const patchSpec = V3_WEST_BLINK_PATCHES[sideBlinkMascotId];
-      if (patchSpec && sideBlinkPatchImg && sideBlinkPatchImg.naturalWidth > 0) {
-        // Authentic stop-motion closed-eyelid patch (pixel-locked to both west_3q.webp AND west_expr_2x2.webp!)
-        const [rx, ry, rw, rh] = patchSpec.rect;
-        ctx.drawImage(
-          sideBlinkPatchImg,
-          0,
-          0,
-          sideBlinkPatchImg.naturalWidth,
-          sideBlinkPatchImg.naturalHeight,
-          destX + rx * destW,
-          destY + ry * destH,
-          rw * destW,
-          rh * destH,
-        );
-      } else {
-        const eyeRig = V3_WEST_EYE_RIGS[sideBlinkMascotId];
-        if (eyeRig) {
-          // Offline fallback only when blink patch is not cached
-          const srcOffX = isExprAtlas ? col * img.naturalWidth * 0.5 : 0;
-          const srcOffY = isExprAtlas ? row * img.naturalHeight * 0.5 : 0;
-          const nw = isExprAtlas ? img.naturalWidth * 0.5 : img.naturalWidth;
-          const nh = isExprAtlas ? img.naturalHeight * 0.5 : img.naturalHeight;
-          for (const eye of eyeRig.eyes) {
-            const cx = destX + eye.cx * destW;
-            const cy = destY + eye.cy * destH;
-            const rx = eye.rx * destW;
-            const ry = eye.ry * destH;
-            const srcX = srcOffX + Math.max(0, (eye.cx - eye.rx * eye.sxSpan) * nw);
-            const srcW = Math.max(2, Math.min(nw - (srcX - srcOffX), eye.rx * eye.sxSpan * 2 * nw));
-            const srcY = srcOffY + Math.max(0, eye.sv0 * nh);
-            const srcH = Math.max(2, Math.min(nh - (srcY - srcOffY), (eye.sv1 - eye.sv0) * nh));
-            ctx.save();
-            ctx.translate(cx, cy);
-            ctx.rotate(eye.tilt);
-            ctx.beginPath();
-            ctx.ellipse(0, 0, rx * 1.05, ry * 1.07, 0, 0, Math.PI * 2);
-            ctx.clip();
-            ctx.drawImage(img, srcX, srcY, srcW, srcH, -rx * 1.12, -ry * 1.12, rx * 2.24, ry * 2.24);
-            ctx.strokeStyle = eyeRig.creaseColor;
-            ctx.globalAlpha = 0.84;
-            ctx.lineWidth = Math.max(1.6, ry * 0.22);
-            ctx.lineCap = 'round';
-            ctx.beginPath();
-            ctx.moveTo(-rx * 0.82, ry * 0.16);
-            ctx.quadraticCurveTo(0, ry * 0.56, rx * 0.82, ry * 0.14);
-            ctx.stroke();
-            ctx.restore();
-          }
-        }
-      }
     }
     this.v3BustBatchTex.needsUpdate = true;
     const paintedSlot = this.slots[slotIdx];
@@ -8459,47 +6783,6 @@ export class LivingPartnerRigManager {
         p2.set(panHalfW, hipPanY, panZ0).applyMatrix4(mw);
         p3.set(-panHalfW, hipPanY, panZ0).applyMatrix4(mw);
         writeWorldQuad(p0, p1, p2, p3, 0.52, 0.02, 0.98, 0.48);
-
-        // 3. Exact Per-Boot Floor Contact Shadows planted directly beneath BOTH measured boots on FLOOR_Y (kills floating sticker boots in 6-Max & 4P!)
-        // [BUG-S3-C3-WIDE-02 FIX]: Stage 3 knee/thigh-framed 3:4 seated heroes end cleanly at the chair seat — skip floor boot ovals
-        // so zero orphaned black shoe-shadow ovals float beneath empty chair legs on Desktop 1280x800!
-        const rig = V3_GRIP_RIGS[slot.mascotId];
-        if (STAGE3_NATIVE_HERO_CAST.has(slot.mascotId)) {
-          // Intentionally no floor boot shadow ovals below chair legs for knee-framed Stage 3 heroes.
-        } else if (rig) {
-          const [u1, v1, u2, v2] = rig.westFeetUv;
-          const bootSpecs: Array<[number, number]> = [
-            [u1, v1],
-            [u2, v2],
-          ];
-          for (const [bu, bv] of bootSpecs) {
-            const bnx = (slot.v3MirrorX ? -(bu - 0.5) : bu - 0.5) * 2.0;
-            const bp = LivingPartnerRigManager.sampleV3SurfacePoint(slot, bnx, bv, 0.0);
-            p0.set(bp.lx, bp.ly, bp.lz).applyMatrix4(mw);
-            writeHorizQuad(
-              p0.x,
-              FLOOR_Y + 0.006,
-              p0.z,
-              0.135,
-              0.115,
-              rest.yaw,
-              0.52,
-              0.02,
-              0.98,
-              0.48,
-            );
-          }
-        } else {
-          const floorShadowY = (FLOOR_Y + 0.006 - sideY) / scale;
-          const footHalfW = 0.245 / scale;
-          const footZ0 = -0.10 / scale;
-          const footZ1 = 0.26 / scale;
-          p0.set(-footHalfW, floorShadowY, footZ1).applyMatrix4(mw);
-          p1.set(footHalfW, floorShadowY, footZ1).applyMatrix4(mw);
-          p2.set(footHalfW, floorShadowY, footZ0).applyMatrix4(mw);
-          p3.set(-footHalfW, floorShadowY, footZ0).applyMatrix4(mw);
-          writeWorldQuad(p0, p1, p2, p3, 0.52, 0.02, 0.98, 0.48);
-        }
       }
     }
 
@@ -8572,8 +6855,6 @@ export class LivingPartnerRigManager {
     this.bystanderTimers.clear();
     for (const s of this.slots) {
       this.root.remove(s.group);
-      s.bustMat.dispose();
-      s.gripCapMat?.dispose();
       s.turnCoasterMat.dispose();
     }
     this.slots = [];
@@ -8589,10 +6870,6 @@ export class LivingPartnerRigManager {
   public dispose(): void {
     this.disposed = true;
     this.clearSlots();
-    this.bustGeom.dispose();
-    this.seatedBodyGeom.dispose();
-    this.v3NorthGeom.dispose();
-    this.v3SideGeom.dispose();
     this.v3BustBatchGeom.dispose();
     this.v3BustBatchMat.dispose();
     this.v3BustBatchTex.dispose();
@@ -8612,21 +6889,9 @@ export class LivingPartnerRigManager {
     this.v3GroundingBatchMat.dispose();
     this.v3GroundingBatchTex.dispose();
     this.v3ImageCache.clear();
-    this.mergedBookStack.coversGeom.dispose();
-    this.mergedBookStack.pagesGeom.dispose();
     this.turnCoasterGeom.dispose();
     this.turnCoasterTex.dispose();
-    this.bookCoverGeomA.dispose();
-    this.bookPagesGeom.dispose();
-    this.bookCoverGeomB.dispose();
-    this.bookCoverMatA.dispose();
-    this.bookPagesMat.dispose();
-    this.bookCoverMatB.dispose();
-    this.bookCoverTex.dispose();
-    this.neutralDepthTex.dispose();
     this.proxyGeom.dispose();
     this.proxyMat.dispose();
-    for (const t of this.textureCache.values()) t.dispose();
-    this.textureCache.clear();
   }
 }

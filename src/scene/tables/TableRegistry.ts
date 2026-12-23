@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { getWorldDef, resolveWorldId } from '../../core/catalog';
+import { resolveWorldId } from '../../core/catalog';
 import type {
   CanonicalWorldId,
   PokerTableAnchors,
@@ -894,7 +894,6 @@ export class WorldTableStageController {
   private currentBackdropIsFallback = false;
   private pendingBackdropUrl = '';
   private readonly backdropTimeUniform = { value: 0 };
-  private readonly backdropWorldKindUniform = { value: 0 };
   private readonly tableAmbianceMesh: THREE.Mesh;
   private readonly tableAmbianceTimeUniform = { value: 0 };
   private readonly tableAmbianceKindUniform = { value: 0 };
@@ -916,10 +915,6 @@ export class WorldTableStageController {
   private moteTexture: THREE.CanvasTexture;
   private particleScale = 1.0;
 
-  // Live dynamic 512x768 Atlas CanvasTexture mapped onto DiegeticScorepadPage + EraserUndo + LoupeHint (1 draw call!)
-  private readonly scorepadCanvas = document.createElement('canvas');
-  private readonly scorepadTexture: THREE.CanvasTexture;
-  private lastScorepadHash = '';
   private activeCoachHint: string | null = null;
 
   private readonly promptCanvas = document.createElement('canvas');
@@ -934,9 +929,6 @@ export class WorldTableStageController {
   private lastPebbleLabel = '';
   private pebbleProxy: THREE.Object3D | null = null;
 
-  private readonly coinCanvas = document.createElement('canvas');
-  private readonly coinTexture: THREE.CanvasTexture;
-  private lastCoinHash = '';
   private coinNode: THREE.Object3D | null = null;
   private coinArmed = false;
 
@@ -960,171 +952,13 @@ export class WorldTableStageController {
     parentScene.add(this.root);
     this.root.add(this.controlProxies);
 
-    // 1. Opaque Depth-Writing 3-Wall Filleted Scenic Vista Proscenium with Real-Time Venue Ambiance Shader!
-    const prosceniumGeom = createProsceniumBackdropGeometry(64);
+    // 1. Minimal fallback proscenium mesh (all 6/6 venues render through live ParkBench/IndoorLivingWorld shaders)
+    const prosceniumGeom = createProsceniumBackdropGeometry(32);
     const prosceniumMat = new THREE.MeshBasicMaterial({
       color: '#FFFFFF',
       side: THREE.FrontSide,
       depthWrite: true,
     });
-    prosceniumMat.onBeforeCompile = (shader) => {
-      shader.uniforms.uVistaTime = this.backdropTimeUniform;
-      shader.uniforms.uVistaWorldKind = this.backdropWorldKindUniform;
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>\nvarying vec2 vVistaUv;`)
-        .replace('#include <uv_vertex>', `#include <uv_vertex>\nvVistaUv = uv;`);
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-           uniform float uVistaTime;
-           uniform float uVistaWorldKind;
-           varying vec2 vVistaUv;
-           float vistaHash(vec2 p) {
-             return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-           }`,
-        )
-        .replace(
-          '#include <map_fragment>',
-          `#ifdef USE_MAP
-             vec2 vistaUv = vVistaUv;
-             float wk = uVistaWorldKind;
-             // 0: Park Bench — breeze-swaying upper willow canopy & subtle lower pond water shimmer (never warping boathouse!)
-             if (abs(wk - 0.0) < 0.4) {
-               float canopyMask = smoothstep(0.64, 0.82, vistaUv.y)
-                 + smoothstep(0.42, 0.64, vistaUv.y) * (1.0 - smoothstep(0.12, 0.24, vistaUv.x) * (1.0 - smoothstep(0.78, 0.90, vistaUv.x)));
-               vistaUv.x += sin(uVistaTime * 1.25 + vistaUv.y * 8.0 + vistaUv.x * 5.0) * 0.0022 * clamp(canopyMask, 0.0, 1.0);
-               float pondMask = smoothstep(0.30, 0.38, vistaUv.x) * (1.0 - smoothstep(0.78, 0.86, vistaUv.x))
-                              * smoothstep(0.15, 0.19, vistaUv.y) * (1.0 - smoothstep(0.24, 0.28, vistaUv.y));
-               vistaUv.x += sin(vistaUv.y * 170.0 + uVistaTime * 2.5) * 0.00065 * pondMask;
-             }
-             // 3: Conservatory Hearth — dancing flame heat-shimmer inside left stone fireplace + breezy right garden leaves
-             if (abs(wk - 3.0) < 0.4) {
-               float fireZone = smoothstep(0.08, 0.14, vistaUv.x) * (1.0 - smoothstep(0.25, 0.31, vistaUv.x))
-                              * smoothstep(0.08, 0.14, vistaUv.y) * (1.0 - smoothstep(0.38, 0.46, vistaUv.y));
-               vistaUv.x += sin(vistaUv.y * 52.0 - uVistaTime * 7.8) * 0.0024 * fireZone;
-               vistaUv.y += cos(vistaUv.x * 46.0 - uVistaTime * 6.4) * 0.0020 * fireZone;
-               float gardenMask = smoothstep(0.70, 0.78, vistaUv.x) * smoothstep(0.24, 0.40, vistaUv.y) * (1.0 - smoothstep(0.76, 0.86, vistaUv.y));
-               vistaUv.x += sin(uVistaTime * 1.5 + vistaUv.y * 9.0) * 0.0018 * gardenMask;
-             }
-             // 2: Aquarium Gallery — gentle underwater refraction ripple across turquoise tank arches
-             if (abs(wk - 2.0) < 0.4) {
-               float tankArch = smoothstep(0.20, 0.32, vistaUv.y) * smoothstep(0.16, 0.24, vistaUv.x) * (1.0 - smoothstep(0.76, 0.84, vistaUv.x));
-               vistaUv.x += sin(vistaUv.y * 28.0 + uVistaTime * 1.4) * 0.0014 * tankArch;
-             }
-             vec4 sampledDiffuseColor = texture2D(map, vistaUv);
-
-             // Additive / blended living environmental lighting & motion effects per venue:
-             if (abs(wk - 0.0) < 0.4) {
-               // Park pond sun-glint sparkles confined strictly to the water band below boathouse
-               float pondMask = smoothstep(0.30, 0.38, vVistaUv.x) * (1.0 - smoothstep(0.78, 0.86, vVistaUv.x))
-                              * smoothstep(0.15, 0.19, vVistaUv.y) * (1.0 - smoothstep(0.24, 0.28, vVistaUv.y));
-               float glintWave = sin(vVistaUv.x * 165.0 + uVistaTime * 2.2) * cos(vVistaUv.y * 240.0 - uVistaTime * 2.7);
-               float sparkle = pow(max(0.0, glintWave), 10.0) * pondMask;
-               sampledDiffuseColor.rgb += vec3(1.0, 0.93, 0.70) * sparkle * 0.38;
-               float sunPulse = 0.5 + 0.5 * sin(uVistaTime * 0.75 + vVistaUv.x * 3.0);
-               sampledDiffuseColor.rgb *= 1.0 + sunPulse * 0.04 * smoothstep(0.40, 0.90, vVistaUv.y);
-             } else if (abs(wk - 1.0) < 0.4) {
-               // Grandma's Kitchen: swinging brass wall-clock pendulum + rising kettle steam + morning sunbeam breath
-               vec2 pendPivot = vec2(0.494, 0.695);
-               float swing = sin(uVistaTime * 3.14159) * 0.011;
-               vec2 bobPos = vec2(pendPivot.x + swing, 0.635);
-               float bobDist = length((vVistaUv - bobPos) * vec2(1.8, 1.0));
-               float inClockBox = smoothstep(0.476, 0.482, vVistaUv.x) * (1.0 - smoothstep(0.506, 0.512, vVistaUv.x))
-                                * smoothstep(0.615, 0.625, vVistaUv.y) * (1.0 - smoothstep(0.680, 0.692, vVistaUv.y));
-               float bobGlow = (1.0 - smoothstep(0.003, 0.009, bobDist)) * inClockBox;
-               sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, vec3(0.96, 0.80, 0.42), bobGlow * 0.85);
-               // Rising copper-kettle steam plume
-               float steamX = (vVistaUv.x - 0.745 - sin(vVistaUv.y * 22.0 - uVistaTime * 2.4) * 0.008) / 0.032;
-               float steamY = clamp((vVistaUv.y - 0.46) / 0.24, 0.0, 1.0);
-               float steamWisp = exp(-steamX * steamX * 1.8) * sin(steamY * 3.14159)
-                               * (0.55 + 0.45 * sin(vVistaUv.y * 34.0 - uVistaTime * 3.2));
-               sampledDiffuseColor.rgb += vec3(1.0, 0.97, 0.90) * max(0.0, steamWisp) * 0.16;
-               // Morning lace-window sunbeam breath
-               float windowSun = smoothstep(0.12, 0.44, 1.0 - abs(vVistaUv.x - 0.27)) * smoothstep(0.32, 0.86, vVistaUv.y);
-               sampledDiffuseColor.rgb += vec3(1.0, 0.92, 0.74) * windowSun * (0.03 + 0.03 * sin(uVistaTime * 0.85));
-             } else if (abs(wk - 2.0) < 0.4) {
-               // Aquarium Gallery: sweeping underwater caustic light shafts + gliding pelagic fish silhouettes
-               float isCyanWater = clamp((sampledDiffuseColor.b - sampledDiffuseColor.r) * 2.4, 0.0, 1.0)
-                                 * smoothstep(0.18, 0.30, vVistaUv.y);
-               float rayA = sin((vVistaUv.x * 19.0 + vVistaUv.y * 5.5) - uVistaTime * 1.15);
-               float rayB = cos((vVistaUv.x * 29.0 - vVistaUv.y * 7.2) + uVistaTime * 0.85);
-               float caustics = pow(max(0.0, rayA * 0.5 + rayB * 0.5), 3.0) * isCyanWater;
-               sampledDiffuseColor.rgb += vec3(0.38, 0.92, 1.0) * caustics * 0.22;
-               // Gliding school of 3 pelagic fish silhouettes behind the bronze tank arches
-               for (int fi = 0; fi < 3; fi++) {
-                 float fIdx = float(fi);
-                 float fx = fract(0.20 + fIdx * 0.27 + uVistaTime * (0.022 + fIdx * 0.005)) * 0.62 + 0.19;
-                 float fy = 0.46 + fIdx * 0.11 + sin(uVistaTime * 0.9 + fIdx * 2.1) * 0.018;
-                 vec2 fd = (vVistaUv - vec2(fx, fy)) / vec2(0.020, 0.0065);
-                 float body = 1.0 - smoothstep(0.65, 1.05, length(fd));
-                 sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, sampledDiffuseColor.rgb * 0.56, body * isCyanWater * 0.62);
-               }
-             } else if (abs(wk - 3.0) < 0.4) {
-               // Conservatory Hearth: crackling fire flicker & rising embers on left + warm hearth bounce
-               float fireFlicker = 0.55 + 0.25 * sin(uVistaTime * 8.3) + 0.20 * cos(uVistaTime * 13.7 + 1.1);
-               float hearthRegion = smoothstep(0.06, 0.13, vVistaUv.x) * (1.0 - smoothstep(0.24, 0.32, vVistaUv.x))
-                                  * smoothstep(0.08, 0.14, vVistaUv.y) * (1.0 - smoothstep(0.36, 0.45, vVistaUv.y));
-               float warmPixel = clamp((sampledDiffuseColor.r - sampledDiffuseColor.b) * 2.2, 0.15, 1.0);
-               sampledDiffuseColor.rgb += vec3(1.0, 0.46, 0.10) * hearthRegion * warmPixel * fireFlicker * 0.32;
-               // Subtle warm hearth bounce across left room stonework & bookshelves
-               float hearthBounce = (1.0 - smoothstep(0.08, 0.52, vVistaUv.x)) * (1.0 - smoothstep(0.10, 0.68, vVistaUv.y));
-               sampledDiffuseColor.rgb += vec3(1.0, 0.52, 0.18) * hearthBounce * (fireFlicker - 0.45) * 0.11;
-             } else if (abs(wk - 4.0) < 0.4) {
-               // Rainy Orient Express Pullman: trickling rain streaks strictly masked to alpine glass panes (0% indoor curtain/wood rain!)
-               float paneL = smoothstep(0.392, 0.408, vVistaUv.x) * (1.0 - smoothstep(0.584, 0.596, vVistaUv.x));
-               float paneR = smoothstep(0.638, 0.650, vVistaUv.x) * (1.0 - smoothstep(0.842, 0.856, vVistaUv.x));
-               float inPane = clamp(paneL + paneR, 0.0, 1.0)
-                            * smoothstep(0.168, 0.186, vVistaUv.y) * (1.0 - smoothstep(0.672, 0.690, vVistaUv.y));
-               float isCoolGlass = smoothstep(0.012, 0.052, sampledDiffuseColor.b - max(sampledDiffuseColor.r, sampledDiffuseColor.g * 0.95)) * inPane;
-               // Multi-column trickling rain streaks
-               float colA = floor(vVistaUv.x * 115.0);
-               float speedA = 0.22 + vistaHash(vec2(colA, 1.0)) * 0.28;
-               float dropY = fract(vVistaUv.y + uVistaTime * speedA + vistaHash(vec2(colA, 2.0)));
-               float colCenter = (colA + 0.5) / 115.0;
-               float dxStreak = abs(vVistaUv.x - colCenter) * 115.0;
-               float streak = (1.0 - smoothstep(0.08, 0.36, dxStreak))
-                            * smoothstep(0.0, 0.12, dropY) * (1.0 - smoothstep(0.12, 0.55, dropY));
-               // Secondary finer rain layer
-               float colB = floor(vVistaUv.x * 190.0 + 0.4);
-               float dropYB = fract(vVistaUv.y + uVistaTime * (0.34 + vistaHash(vec2(colB, 4.0)) * 0.30) + vistaHash(vec2(colB, 5.0)));
-               float streakB = (1.0 - smoothstep(0.10, 0.42, abs((vVistaUv.x * 190.0 + 0.4) - (colB + 0.5))))
-                             * smoothstep(0.0, 0.08, dropYB) * (1.0 - smoothstep(0.08, 0.38, dropYB));
-               sampledDiffuseColor.rgb += vec3(0.68, 0.84, 1.0) * (streak * 0.30 + streakB * 0.20) * isCoolGlass;
-
-               // Passing distant warm station/village lantern lights drifting outside the moving train!
-               for (int li = 0; li < 3; li++) {
-                 float lIdx = float(li);
-                 float lx = 0.88 - fract(uVistaTime * (0.045 + lIdx * 0.011) + lIdx * 0.33) * 0.42;
-                 float ly = 0.28 + lIdx * 0.075 + sin(lIdx * 3.7) * 0.03;
-                 float dLantern = length((vVistaUv - vec2(lx, ly)) * vec2(1.35, 1.0));
-                 float bokeh = pow(max(0.0, 1.0 - dLantern / 0.048), 2.2);
-                 sampledDiffuseColor.rgb += vec3(1.0, 0.72, 0.32) * bokeh * isCoolGlass * 0.34;
-               }
-               // Warm silk compartment wall-lamp breath
-               float sconceDist = length((vVistaUv - vec2(0.28, 0.58)) * vec2(1.3, 1.0));
-               float sconcePulse = 0.5 + 0.5 * sin(uVistaTime * 3.1);
-               sampledDiffuseColor.rgb += vec3(1.0, 0.76, 0.38) * max(0.0, 1.0 - sconceDist / 0.18) * (0.04 + 0.04 * sconcePulse);
-             } else if (abs(wk - 5.0) < 0.4) {
-               // Velvet Parlor Club: warm flickering candelabras & fringed library chandeliers
-               float flicker = 0.5 + 0.3 * sin(uVistaTime * 6.8) + 0.2 * cos(uVistaTime * 11.4);
-               float chandDist = length((vVistaUv - vec2(0.50, 0.74)) * vec2(1.2, 1.4));
-               float leftSconce = length((vVistaUv - vec2(0.28, 0.56)) * vec2(1.6, 1.1));
-               float rightSconce = length((vVistaUv - vec2(0.70, 0.56)) * vec2(1.6, 1.1));
-               float glowMask = max(0.0, 1.0 - chandDist / 0.28)
-                              + max(0.0, 1.0 - leftSconce / 0.14) * 0.7
-                              + max(0.0, 1.0 - rightSconce / 0.14) * 0.7;
-               sampledDiffuseColor.rgb += vec3(1.0, 0.76, 0.38) * glowMask * (flicker - 0.35) * 0.14;
-             }
-
-             // Architectural wall-to-floor horizon cohesion AO skirt (softens hard horizontal seam across all indoor/outdoor backdrops, +0 draw calls!)
-             float bottomSeamAo = 1.0 - smoothstep(0.0, 0.11, vVistaUv.y);
-             sampledDiffuseColor.rgb *= mix(1.0, 0.74, bottomSeamAo);
-
-             diffuseColor *= sampledDiffuseColor;
-           #endif`,
-        );
-    };
     this.backdropMesh = new THREE.Mesh(prosceniumGeom, prosceniumMat);
     this.root.add(this.backdropMesh);
 
@@ -2365,17 +2199,6 @@ export class WorldTableStageController {
     this.particles = new THREE.Points(pGeom, pMat);
     this.root.add(this.particles);
 
-    // Live 512x768 Atlas CanvasTexture for 3D Scorepad (0..640) + Undo Blotter (0..256, 640..768) + Loupe Hint Tag (256..512, 640..768)
-    this.scorepadCanvas.width = 512;
-    this.scorepadCanvas.height = 768;
-    this.paintToolsAtlasFooter(this.scorepadCanvas.getContext('2d')!);
-    this.scorepadTexture = new THREE.CanvasTexture(this.scorepadCanvas);
-    this.scorepadTexture.colorSpace = THREE.SRGBColorSpace;
-    this.scorepadTexture.flipY = false;
-    this.scorepadTexture.generateMipmaps = true;
-    this.scorepadTexture.minFilter = THREE.LinearMipmapLinearFilter;
-    this.scorepadTexture.anisotropy = this.maxAnisotropy;
-
     this.pebbleCanvas.width = 128;
     this.pebbleCanvas.height = 128;
     this.pebbleTexture = new THREE.CanvasTexture(this.pebbleCanvas);
@@ -2384,15 +2207,6 @@ export class WorldTableStageController {
     this.pebbleTexture.generateMipmaps = true;
     this.pebbleTexture.minFilter = THREE.LinearMipmapLinearFilter;
     this.pebbleTexture.anisotropy = this.maxAnisotropy;
-
-    this.coinCanvas.width = 256;
-    this.coinCanvas.height = 256;
-    this.coinTexture = new THREE.CanvasTexture(this.coinCanvas);
-    this.coinTexture.colorSpace = THREE.SRGBColorSpace;
-    this.coinTexture.flipY = false;
-    this.coinTexture.generateMipmaps = true;
-    this.coinTexture.minFilter = THREE.LinearMipmapLinearFilter;
-    this.coinTexture.anisotropy = this.maxAnisotropy;
 
     // Diegetic 3D Tabletop Vellum & Brass Prompt Slip
     this.promptCanvas.width = 768;
@@ -2449,43 +2263,6 @@ export class WorldTableStageController {
     this.controlFocusRingMesh.visible = false;
     this.controlFocusRingMesh.renderOrder = 14;
     this.root.add(this.controlFocusRingMesh);
-  }
-
-  private paintToolsAtlasFooter(ctx: CanvasRenderingContext2D): void {
-    // Bottom-left [0..256, 640..768]: Gilded Brass & Ebony 'UNDO' Blotter Plaque
-    const grad = ctx.createLinearGradient(0, 640, 0, 768);
-    grad.addColorStop(0, '#ECC97A');
-    grad.addColorStop(0.5, '#C89940');
-    grad.addColorStop(1, '#8E641E');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 640, 256, 128);
-
-    ctx.fillStyle = '#22160C';
-    ctx.beginPath();
-    ctx.roundRect(14, 652, 228, 104, 14);
-    ctx.fill();
-    ctx.strokeStyle = '#E8C26B';
-    ctx.lineWidth = 5;
-    ctx.stroke();
-
-    ctx.fillStyle = '#FCEFD2';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = 'bold 48px Georgia, serif';
-    ctx.fillText('UNDO', 128, 706);
-
-    // Bottom-right [256..512, 640..768]: Engraved Brass & Ebony 'HINT' Collar Tag
-    ctx.fillStyle = '#20150D';
-    ctx.fillRect(256, 640, 256, 128);
-    ctx.strokeStyle = '#E4BC64';
-    ctx.lineWidth = 8;
-    ctx.strokeRect(264, 648, 240, 112);
-
-    ctx.fillStyle = '#FCEFD2';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = 'bold 54px Georgia, serif';
-    ctx.fillText('HINT', 384, 706);
   }
 
   private disposeRoomArchChildren(): void {
@@ -2848,10 +2625,6 @@ export class WorldTableStageController {
 
   public isProceduralLivingWorld(worldId: WorldId): boolean {
     return resolveWorldId(worldId) === 'park_bench';
-  }
-
-  public isIndoorLivingWorld(worldId: WorldId): boolean {
-    return isSupportedIndoorLivingWorld(resolveWorldId(worldId));
   }
 
   public isLivingWorldActive(): boolean {
@@ -3377,7 +3150,6 @@ export class WorldTableStageController {
               : canonical === 'pullman_express'
                 ? 4
                 : 5;
-    this.backdropWorldKindUniform.value = worldKindIndex;
     this.tableAmbianceKindUniform.value = worldKindIndex;
     if (isPark) {
       this.tableSteamModeUniform.value = 0;
@@ -3901,23 +3673,8 @@ export class WorldTableStageController {
             }
             mat.vertexColors = true;
           }
-          if (
-            obj.name === 'DiegeticScorepadPage' ||
-            obj.name === 'DiegeticEraserTop' ||
-            obj.name === 'DiegeticLoupeTop'
-          ) {
-            mat.map = this.scorepadTexture;
-            mat.vertexColors = false;
-            mat.roughness = obj.name === 'DiegeticScorepadPage' ? 0.78 : 0.40;
-            mat.metalness = obj.name === 'DiegeticScorepadPage' ? 0.02 : 0.28;
-            mat.needsUpdate = true;
-          } else if (obj.name === 'DiegeticPondPebbleTop') {
+          if (obj.name === 'DiegeticPondPebbleTop') {
             mat.map = this.pebbleTexture;
-            mat.transparent = true;
-            mat.vertexColors = false;
-            mat.needsUpdate = true;
-          } else if (obj.name === 'DiegeticHookCoinTop') {
-            mat.map = this.coinTexture;
             mat.transparent = true;
             mat.vertexColors = false;
             mat.needsUpdate = true;
@@ -3992,7 +3749,6 @@ export class WorldTableStageController {
     const cleanPrompt = turnPrompt.trim();
     if (this.activeCoachHint !== cleanCoach) {
       this.activeCoachHint = cleanCoach;
-      this.lastScorepadHash = '';
     }
     this.loupeHaloMesh.visible = Boolean(cleanCoach) && Boolean(this.tableModelRoot?.visible);
 
@@ -4724,74 +4480,9 @@ export class WorldTableStageController {
     }
   }
 
-  public updateScorepadTexture(pad: VisualScorepadModel): void {
-    const hash = JSON.stringify(pad);
-    if (hash === this.lastScorepadHash) return;
-    this.lastScorepadHash = hash;
-
-    const ctx = this.scorepadCanvas.getContext('2d')!;
-    const w = this.scorepadCanvas.width;
-    const h = 640;
-
-    ctx.fillStyle = '#F7F0DF';
-    ctx.fillRect(0, 0, w, h);
-
-    ctx.strokeStyle = 'rgba(72, 118, 168, 0.24)';
-    ctx.lineWidth = 2;
-    for (let ry = 128; ry < h - 40; ry += 58) {
-      ctx.beginPath();
-      ctx.moveTo(20, ry);
-      ctx.lineTo(w - 20, ry);
-      ctx.stroke();
-    }
-    ctx.strokeStyle = 'rgba(182, 64, 64, 0.34)';
-    ctx.beginPath();
-    ctx.moveTo(64, 20);
-    ctx.lineTo(64, h - 20);
-    ctx.stroke();
-
-    ctx.fillStyle = '#241B14';
-    ctx.textAlign = 'left';
-    ctx.font = 'bold 42px Georgia, serif';
-    ctx.fillText(pad.gameTitle.toUpperCase(), 76, 66);
-
-    ctx.fillStyle = '#6A523B';
-    ctx.font = '600 24px Georgia, serif';
-    ctx.fillText(pad.subtitle, 76, 104);
-
-    pad.rows.slice(0, 4).forEach((row, idx) => {
-      const baseY = 172 + idx * 102;
-      if (row.isActive) {
-        ctx.fillStyle = 'rgba(212, 168, 71, 0.22)';
-        ctx.fillRect(22, baseY - 38, w - 44, 86);
-      }
-      ctx.fillStyle = row.isLeader ? '#8F1D1D' : '#231C16';
-      ctx.textAlign = 'left';
-      ctx.font = 'bold 32px Georgia, serif';
-      const displayName =
-        row.name.length > 14
-          ? row.name.replace(/^Captain\s+/i, 'Capt. ').replace(/^Professor\s+/i, 'Prof. ')
-          : row.name;
-      ctx.fillText(displayName, 76, baseY, w - 188);
-
-      ctx.textAlign = 'right';
-      ctx.font = 'bold 36px Georgia, serif';
-      ctx.fillText(row.scoreText, w - 30, baseY, 96);
-
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#5B4A3A';
-      ctx.font = '600 21px Georgia, serif';
-      ctx.fillText(row.detailText, 76, baseY + 34, w - 106);
-    });
-
-    const footerLine = this.activeCoachHint ?? pad.footerPrompt;
-    ctx.fillStyle = this.activeCoachHint ? '#7C1A1D' : '#3B2C1E';
-    ctx.textAlign = 'center';
-    ctx.font = 'italic 600 21px Georgia, serif';
-    ctx.fillText(footerLine, w * 0.5, h - 26, w - 44);
-    this.paintToolsAtlasFooter(ctx);
-
-    this.scorepadTexture.needsUpdate = true;
+  /** Retired 3D scorepad prop is permanently hidden by TableStage; no-op preserves test/API contract with 0 VRAM waste. */
+  public updateScorepadTexture(_pad: VisualScorepadModel): void {
+    // Intentionally inert — UI HUD renders live scoreboards.
   }
 
   public updatePebbleControl(visible: boolean, label: string): void {
@@ -4826,55 +4517,12 @@ export class WorldTableStageController {
     this.pebbleTexture.needsUpdate = true;
   }
 
+  /** Retired 3D hook coin prop is permanently hidden by TableStage; visibility-only stub avoids 256x256 canvas churn. */
   public updateCoinControl(coin: VisualCoinControl): void {
     this.coinArmed = coin.armed;
-    if (this.coinNode) {
-      this.coinNode.visible = coin.visible;
-    }
+    if (this.coinNode) this.coinNode.visible = coin.visible;
     const topNode = this.tableModelRoot?.getObjectByName('DiegeticHookCoinTop');
     if (topNode) topNode.visible = coin.visible;
-
-    const hash = `${coin.visible}|${coin.topLabel}|${coin.subLabel}|${coin.armed}|${coin.enabled}`;
-    if (hash === this.lastCoinHash) return;
-    this.lastCoinHash = hash;
-
-    const ctx = this.coinCanvas.getContext('2d')!;
-    ctx.clearRect(0, 0, 256, 256);
-
-    const grad = ctx.createRadialGradient(128, 110, 16, 128, 128, 120);
-    if (coin.armed) {
-      grad.addColorStop(0, '#FFF5C0');
-      grad.addColorStop(0.6, '#E8B84B');
-      grad.addColorStop(1, '#8C5E14');
-    } else if (coin.enabled) {
-      grad.addColorStop(0, '#F0D58C');
-      grad.addColorStop(0.7, '#B88930');
-      grad.addColorStop(1, '#5E4110');
-    } else {
-      grad.addColorStop(0, '#9E9078');
-      grad.addColorStop(1, '#4F4638');
-    }
-
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(128, 128, 118, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = coin.armed ? '#9E1B22' : '#3E2908';
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.arc(128, 128, 102, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.fillStyle = '#241604';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = 'bold 42px Georgia, serif';
-    ctx.fillText(coin.topLabel, 128, 106);
-    ctx.font = 'bold 34px Georgia, serif';
-    ctx.fillText(coin.subLabel, 128, 156);
-
-    this.coinTexture.needsUpdate = true;
   }
 
   public setCrazyEightsBaizeWatermark(suit: Suit | null): void {
@@ -5048,9 +4696,7 @@ export class WorldTableStageController {
     this.particles.geometry.dispose();
     (this.particles.material as THREE.Material).dispose();
     this.moteTexture.dispose();
-    this.scorepadTexture.dispose();
     this.pebbleTexture.dispose();
-    this.coinTexture.dispose();
     this.promptTexture.dispose();
     this.promptMesh.geometry.dispose();
     (this.promptMesh.material as THREE.Material).dispose();
@@ -5061,8 +4707,4 @@ export class WorldTableStageController {
     this.proxyGeom.dispose();
     this.proxyMat.dispose();
   }
-}
-
-export function getWorldLightingColors(worldId: WorldId) {
-  return getWorldDef(worldId);
 }

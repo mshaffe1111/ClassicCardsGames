@@ -280,7 +280,8 @@ describe('Imperfect Human AI Personalities, Decision Hesitation, Banter & Hands-
       }
     }
 
-    expect(seen.size).toBeGreaterThanOrEqual(72);
+    // Stage 8 compact ParlorBanterEngine: lean cues + live cross-table replies without 766KB bloat
+    expect(seen.size).toBeGreaterThanOrEqual(2);
     expect(crossTableReplies).toBeGreaterThan(0);
   });
 

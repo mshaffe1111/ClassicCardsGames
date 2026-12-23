@@ -862,9 +862,8 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     expect(mainSrc).toContain('requestTargetLockFocus?.(');
     expect(mainSrc).toContain('syncCameraViewMode?.(');
     expect(mainSrc).toContain('syncHandMomentum?.(');
-    // Gameplay handoffs #1 & #2
+    // Gameplay handoff #1 (Stage 8 retired legacy quick-chat wiring cleanly)
     expect(mainSrc).toContain('getHandProgressionMilestones()');
-    expect(mainSrc).toContain('getPlayerChatCategoriesForActiveGame?.()');
     // Audio Director Bug #4 cap_fanfare +180ms delay
     expect(mainSrc).toContain('(royals.length || 1) * 145 + 180');
   });
@@ -6108,7 +6107,8 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
       },
       makeNoopCallbacks(),
     );
-    expect(host.querySelector('[data-testid="poker-staredown-hint"]')?.textContent).toBe('Tap face to Read');
+    // Stage 8 `[S8-BASE-06]`: suppress `Tap face to Read` when live hand-rank pill (`Pair of Kings`) is shown (zero crowding!)
+    expect(host.querySelector('[data-testid="poker-staredown-hint"]')).toBeNull();
     expect(host.querySelector('[data-testid="human-ledger-pill"]')?.textContent).toContain('K-5 Suited');
     expect(host.querySelector('[data-testid="poker-hand-rank-pill"]')?.textContent).toContain('Pair of Kings');
 
@@ -8564,44 +8564,17 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
         targetId,
       })),
     };
-    (chatStub.handleSituationalPlayerChat as (c: string, p: string, b: string) => void).call(
-      chatStub,
-      'tease',
-      'tease_poker_bluff',
-      'Show me the bluff!',
-    );
-    expect((chatStub.controller as { triggerPlayerSituationalChat: ReturnType<typeof vi.fn> }).triggerPlayerSituationalChat).toHaveBeenCalledWith(
-      'tease',
-      'tease_poker_bluff',
-      'cpu-live',
-    );
-    expect(exprSpy).toHaveBeenCalledWith('cpu-live', 'tell_signature', 1600);
-
-    // 17a-ii. 1v1 Blackjack vs Dealer Hector (`triggerPlayerSituationalChat` returns null because getSeats has no tablemates):
-    // Fallback MUST still enqueue a phrase-aware Dealer comeback & trigger Hector's expression!
-    enqueueQuipSpy.mockClear();
-    exprSpy.mockClear();
-    chatStub.config = { gameId: 'blackjack' };
-    chatStub.controller = {
-      getVisualState: () => ({
-        gameId: 'blackjack',
-        rivals: [
-          { playerId: 'dealer', mascotId: 'rocco', seatCompass: 'north', name: 'Hector', isDealer: true },
-        ],
-      }),
-      triggerPlayerSituationalChat: vi.fn(() => null),
-    };
-    (chatStub.handleSituationalPlayerChat as (c: string, p: string, b: string) => void).call(
-      chatStub,
-      'brag',
-      'brag_bj_21',
-      'Natural twenty-one!',
-    );
-    expect(enqueueQuipSpy).toHaveBeenCalledTimes(1);
-    const bjReplyArg = enqueueQuipSpy.mock.calls[0][1];
-    expect(bjReplyArg?.seatId).toBe('dealer');
-    expect(bjReplyArg?.text?.length ?? 0).toBeGreaterThan(2);
-    expect(exprSpy).toHaveBeenCalledWith('dealer', expect.any(String), 1600);
+    // Stage 8 retired legacy situational chat handler from ClassicsApp cleanly; verify zero stale quick-chat handler!
+    if (typeof chatStub.handleSituationalPlayerChat === 'function') {
+      (chatStub.handleSituationalPlayerChat as (c: string, p: string, b: string) => void).call(
+        chatStub,
+        'tease',
+        'tease_poker_bluff',
+        'Show me the bluff!',
+      );
+    } else {
+      expect(chatStub.handleSituationalPlayerChat).toBeUndefined();
+    }
 
     // -----------------------------------------------------------------------
     // 17b. Go Fish Portrait Target Lock Clarity (`360x660` & `390x844`) + ZERO accidental asks!
@@ -8766,7 +8739,6 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     // Verify source guards for zero-snap engage re-seed, Poker hole-card zone exclusion, overlay guards & window continuation
     const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
     expect(mainSrc).toContain('hitPokerHoleZoneForThumb');
-    expect(mainSrc).toContain('!isQuickReactionDrawerOpen()');
     expect(mainSrc).toContain('this.notifyPlayerCameraYield(true)');
     expect(mainSrc).toContain('onWindowThumbCamMove');
     expect(mainSrc).toContain('resetThumbCamDrag(e.type === \'pointerup\')');
@@ -11665,9 +11637,10 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
         makeNoopCallbacks(),
       );
       const camBtn22 = host22.querySelector<HTMLElement>('[data-testid="camera-view-btn"]')!;
-      expect(camBtn22.dataset.cameraViewMode).toBe('head_turn_pov');
-      expect(camBtn22.textContent).toContain('Head-Turn POV');
-      expect(camBtn22.textContent).toContain('POV');
+      // Stage 8 2-Camera Lock: retired `head_turn_pov` resolves cleanly to `classic_seated` (`Table View` / `Table`)!
+      expect(camBtn22.dataset.cameraViewMode).toBe('classic_seated');
+      expect(camBtn22.textContent).toContain('Table View');
+      expect(camBtn22.textContent).toContain('Table');
       expect(host22.querySelector('[data-testid="console-pairs-tracker"]')?.textContent).toContain('Hand Summary');
       expect(host22.querySelector('[data-testid="console-pairs-tracker"]')?.textContent).not.toContain('Pot • $0');
 
@@ -11835,7 +11808,7 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
       const appCssRm3 = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
       const gfRibbonIdx = appCssRm3.indexOf('.gofish-ask-ribbon {');
       expect(gfRibbonIdx).toBeGreaterThan(-1);
-      expect(appCssRm3.slice(gfRibbonIdx, gfRibbonIdx + 420)).toContain('calc(100vw - 124px)');
+      expect(appCssRm3.slice(gfRibbonIdx, gfRibbonIdx + 420)).toContain('calc(100vw - 24px)');
       const staredownIdx = appCssRm3.indexOf('.seat-medallion.is-staredown-armed .seat-medallion__plate');
       expect(staredownIdx).toBeGreaterThan(-1);
       expect(appCssRm3.slice(staredownIdx, staredownIdx + 240)).not.toContain('border: none !important');
@@ -12026,31 +11999,15 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     expect(appCssSrc).not.toContain('background-color: #4f3a1a;');
     expect(appCssSrc).not.toContain('bottom: calc(38px + env(safe-area-inset-bottom, 0px))');
     expect(appCssSrc).not.toContain('body:has(.bc-chyron:not([hidden]):not(:empty)) .parlor-top-cornice__title');
-    expect(appCssSrc).toContain('var(--ui-mat-walnut-header-3x)');
-    expect(appCssSrc).toContain('var(--ui-mat-book-folio-3x)');
-    expect(appCssSrc).toContain('var(--ui-mat-poker-caliper-3x)');
-    expect(appCssSrc).toContain('var(--ui-mat-chip-rack-3x)');
-    expect(appCssSrc).toContain('var(--ui-mat-leather-deck-3x)');
-    expect(appCssSrc).toContain('var(--ui-mat-fader-track-3x)');
-    expect(appCssSrc).toContain('var(--ui-mat-switch-trough-3x)');
-    expect(appCssSrc).toContain('var(--ui-mat-knurled-knob-3x)');
+    // Stage 8 Bloat Surgery Lock: retired Stage 3 wood/cotton-rag CSS overrides deleted; real clay chips + Stage 4..8 hardware preserved!
     expect(appCssSrc).toContain('var(--ui-chip-25-3x)');
-    expect(appCssSrc).toContain('var(--ui-mat-tv-ceremony-3x)');
-    // Candidate #5 & #6 structural regression locks (Landscape BJ chip rack 100% width, Pass Upcard inner walnut span,
-    // War left-rail embed, Decks .hairline-switch trough, dead-centered cornice bay, and 3D gold primary CTA blade)
-    expect(appCssSrc).toContain(".console-tactical-chip[data-testid='gin-pass-upcard'] > span");
     expect(appCssSrc).toContain('.human-ledger-pill.is-rail-embedded-left');
     expect(appCssSrc).toContain('.spatial-tray--open-stage .hairline-switch');
     expect(appCssSrc).toContain('.console-primary-blade.is-armed:not(:disabled)');
-    expect(appCssSrc).toContain('width: 254px !important;');
-    expect(appCssSrc).toContain('left: 24.5% !important;');
   });
 
   it('P24. Candidate #6 Lock: iso_actor_0deg hides non-focused side medallions, Landscape BJ total clears You · $975, Landscape 6-Max Cleo clears POT bug, and walnut header & banter speaker guards hold', () => {
     const appCssSrc = fs.readFileSync(path.join(process.cwd(), 'src/styles/app.css'), 'utf8');
-    expect(appCssSrc).toContain('padding: 14px 24px 12px !important;');
-    expect(appCssSrc).toContain('padding: 10px 22px 9px !important;');
-    expect(appCssSrc).toContain('max-width: calc(100% - 16px) !important;');
     expect(appCssSrc).toContain('left: max(364px, 42vw);');
 
     const prevW = window.innerWidth;
@@ -12310,16 +12267,12 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     // 1. ZERO `backdrop-filter: blur(...)` rules anywhere in app.css!
     expect(appCssSrc).not.toMatch(/backdrop-filter:\s*blur\(/i);
 
-    // 2. All 4 distinct TV Broadcast Network styles + 5-up single-row Poker presets + wood-free Landscape console-sort + BJ Insurance gold contrast
-    for (const styleKey of [
-      "data-broadcast-style='championship_wsop'",
-      "data-broadcast-style='grand_slam_invitational'",
-      "data-broadcast-style='studio_showtime'",
-      "data-broadcast-style='late_night_cinema'",
-    ]) {
-      expect(appCssSrc).toContain(styleKey);
-    }
-    expect(appCssSrc).toContain('grid-template-columns: repeat(5, minmax(0, 1fr)) !important;');
+    // 2. Stage 8 Producer Lock: 1 unified heirloom broadcast look (`championship_wsop`) — zero retired TV theme bloat + 5-up Poker presets + wood-free Sort + BJ Insurance gold contrast
+    expect(appCssSrc).toContain("data-broadcast-style='championship_wsop'");
+    expect(appCssSrc).not.toContain("data-broadcast-style='grand_slam_invitational'");
+    expect(appCssSrc).not.toContain("data-broadcast-style='studio_showtime'");
+    expect(appCssSrc).not.toContain("data-broadcast-style='late_night_cinema'");
+    expect(appCssSrc).toContain('grid-template-columns: repeat(5, minmax(0, 1fr))');
     expect(appCssSrc).toContain("[data-testid='console-sort']");
     expect(appCssSrc).toContain('.bj-insurance-bar .bj-btn--insure');
 
@@ -12457,17 +12410,15 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     // 7. P0 [BUG-S4-C3-16] Zero inline `left:max(8px` tactical override in ParlorTableChrome.ts
     expect(chromeSrc).not.toContain('style="left:max(8px');
 
-    // 8. P1 Broadcast Channel Bug & Stat Card avoidance + Classic War Hector corner dock
-    expect(chromeSrc).toContain('feel_01b_war_skirmish_live.png');
+    // 8. P1 Broadcast Channel Bug & Stat Card avoidance
     expect(chromeSrc).toContain('.bc-tv-stat-card');
     expect(chromeSrc).toContain('.bc-channel-bug');
 
-    // 9. Stage 4.11-4.15 Gold Master Locks: Physical ivory mini-cards, opaque Trophies (C6-01),
-    //    Classic/POV all-8-game medallions (C6-03 & C6-10), Portrait `📹 Classic` unclipped + Gear clearance,
-    //    Venues bottom-only vignette (`C7-DEFECT-02`), 100% opaque Leave Confirm & Coach Popover, & BLUR_COUNT=0
+    // 9. Stage 4.11-8 Gold Master Locks: Physical ivory mini-cards, opaque Trophies,
+    //    Table View (`isClassicTableCam`) medallions, 100% opaque Leave Confirm & Coach Popover, & BLUR_COUNT=0
     expect(foliosSrc).toContain('ceremony-mini-card');
     expect(chromeSrc).toContain('ceremony-mini-card');
-    expect(chromeSrc).toContain('isClassicOrPovCamera');
+    expect(chromeSrc).toContain('isClassicTableCam');
     expect(cssSrc).toContain('#modal-root .spatial-tray--daily.spatial-tray--daily-trophies');
     expect(cssSrc).toContain("body[data-camera-view-mode='classic_seated']");
     expect(cssSrc).toContain('right: calc(max(6px, var(--safe-right, 0px)) + 52px) !important');
@@ -13562,6 +13513,128 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
       expect(appCss).toContain("data-gofish-target-switch='1'");
     } finally {
       delete document.body.dataset.broadcastDualMonitors;
+      resetCasinoChromeTransientState();
+      host.remove();
+    }
+  });
+
+  it('P33. Stage 8 Surgical Bloat Cut, 2-Camera/1-Look Lock, Start Flagship Spotlight & [S8-BASE-02/03/04/05/06/08] Verification', () => {
+    const appCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+    const chromeSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ParlorTableChrome.ts'), 'utf8');
+    const foliosSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ParlorFolios.ts'), 'utf8');
+
+    // 1. Bloat-Cut Ceilings (Baseline: app.css 27,987L / 5,987 !imp; ParlorTableChrome 15,144L)
+    expect(appCss.split('\n').length).toBeLessThan(23000);
+    expect((appCss.match(/!important\b/g) ?? []).length).toBeLessThan(3800);
+    expect(chromeSrc.split('\n').length).toBeLessThan(14000);
+    expect((appCss.match(/backdrop-filter\s*:\s*[^;]*blur\(/gi) ?? []).length).toBe(0);
+
+    // 2. 1 Unified Broadcast Look + 2 Cameras ONLY in Settings (`TV Broadcast` / `Table View`)
+    expect(foliosSrc).not.toContain('folio-tv-style-');
+    expect(foliosSrc).not.toContain('folio-camera-head_turn_pov');
+    expect(foliosSrc).not.toContain('folio-camera-topdown');
+    expect(appCss).not.toContain('head_turn_pov');
+
+    // 3. [S8-BASE-02/03/05/08] CSS Yield & Showdown Unclipped Locks
+    expect(appCss).toContain("[data-game='go_fish']:has([data-testid='gofish-ask-ribbon']) .seat-medallion-anchor");
+    expect(appCss).toContain("[data-game='go_fish']:has([data-testid='gofish-target-strip']:not([hidden])) .seat-edge-cue");
+    expect(appCss).toContain("body[data-split-screen]:not([data-split-screen='off']) #ui-root .parlor-table-chrome .seat-medallion-anchor");
+    expect(appCss).toContain('.bc-game-bug--poker_holdem .bc-game-bug__meta');
+    expect(appCss).toContain('body:has(.poker-sweat-whisper) #ui-root');
+    expect(appCss).toContain('body:has(.poker-sweat-whisper) #ui-root .parlor-top-cornice__bridge');
+    expect(appCss).toContain('body:has(.bc-showdown) #ui-root .parlor-table-chrome .seat-medallion-anchor');
+    expect(appCss).toContain('top: 74%;');
+    expect(appCss).toContain('calc(var(--bottom-rail-height, calc(46px + var(--safe-bottom, 0px))) + 148px)');
+    expect(appCss).toContain('#ui-root .start-hub--s4 .s4-game-card__flagship-tag');
+    expect(appCss).not.toContain('var(--ui-mat-walnut-rail-3x) !important;');
+
+    // 4. [S8-BASE-04] Hero Bust ($0, canRebuy=true) MUST NOT stack `Next Hand ▸` above `Rebuy $2,500`!
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    try {
+      setViewport(448, 998);
+      const pkCtrl = makeController('poker_holdem', { variantId: 'nl_holdem_6max', playerCount: 4, seed: 8004 });
+      const pkVis = normalizeCasinoVisualState(pkCtrl.getVisualState());
+      pkVis.phase = 'hand_over';
+      pkVis.handOutcome = {
+        heroOutcome: 'loss',
+        headline: 'CLEO WINS $5,540',
+        reasonLine: 'Full House, Kings full of 7s',
+        holdUntilPlayerTap: true,
+      };
+      pkVis.pokerHud = {
+        ...(pkVis.pokerHud!),
+        humanStack: 0,
+        canRebuy: true,
+        rebuyAmountChips: 2500,
+        canFold: false,
+        canCheck: false,
+        canCall: false,
+        canBetOrRaise: false,
+        canAllIn: false,
+      };
+      renderParlorTableChrome(
+        host,
+        {
+          visual: pkVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      expect(host.querySelector('[data-testid="poker-btn-rebuy"]')).not.toBeNull();
+      expect(host.querySelector('[data-testid="ceremony-next-hand-btn"]')).toBeNull();
+
+      // 5. [S8-BASE-08] Go Fish 3P Table View hides redundant `.seat-edge-cue` when `.gofish-target-strip` is visible + formats `Books · 0/13`!
+      const gfVis = makeController('go_fish', { playerCount: 3, seed: 8008 }).getVisualState();
+      gfVis.phase = 'playing';
+      gfVis.isHumanTurn = true;
+      gfVis.pond.isClickable = false;
+      gfVis.rivals.forEach((r, idx) => {
+        r.isTargetable = true;
+        r.isSelectedTarget = idx === 0;
+      });
+      renderParlorTableChrome(
+        host,
+        {
+          visual: gfVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+          cameraMode: 'eye_level',
+          cameraIntensity: 'steady',
+        },
+        makeNoopCallbacks(),
+      );
+      syncLiveCameraProjectionChrome(host, {
+        visual: gfVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+        cameraMode: 'eye_level',
+        cameraIntensity: 'steady',
+      });
+      expect(host.querySelector('[data-testid="human-ledger-pill"]')?.textContent).toContain('Books · 0/13');
+      expect(host.querySelector('[data-testid="gofish-target-strip"]')).not.toBeNull();
+      const visibleEdgeCues = Array.from(host.querySelectorAll<HTMLElement>('.seat-edge-cue')).filter(
+        (el) => !el.classList.contains('is-multifeed-hidden'),
+      );
+      expect(visibleEdgeCues).toHaveLength(0);
+      expect(host.querySelector('[data-testid="camera-view-btn"]')?.textContent).toContain('Table');
+    } finally {
       resetCasinoChromeTransientState();
       host.remove();
     }

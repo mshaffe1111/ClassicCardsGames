@@ -11,7 +11,6 @@ import {
   type ActionStatementOutcomeKind,
   type ActionStatementPhase,
   type ActionStatementSpec,
-  normalizeBroadcastStyleId,
   type ActionStatementTone,
   type BroadcastOddsMode,
   type BroadcastPacePreset,
@@ -70,9 +69,17 @@ export function resolveBroadcastCameraViewMode(
   cameraIntensity: CameraIntensityMode,
   tableCamActive = false,
 ): BroadcastCameraViewMode {
-  if (tableCamActive || cameraMode === 'topdown' || cameraMode === 'overhead') return 'overhead';
-  if (cameraMode === 'head_turn_pov' || cameraMode === 'pov') return 'head_turn_pov';
-  if (cameraIntensity === 'steady' || cameraMode === 'classic' || cameraMode === 'classic_seated') {
+  // Stage 8 2-Camera Lock (`TV Broadcast` default vs `Table View` `classic_seated`):
+  if (
+    tableCamActive ||
+    cameraIntensity === 'steady' ||
+    cameraMode === 'classic' ||
+    cameraMode === 'classic_seated' ||
+    cameraMode === 'head_turn_pov' ||
+    cameraMode === 'pov' ||
+    cameraMode === 'topdown' ||
+    cameraMode === 'overhead'
+  ) {
     return 'classic_seated';
   }
   return 'tv_broadcast';
@@ -93,22 +100,14 @@ export interface HeadTurnPovState {
   readonly active: boolean;
   readonly targetKind: HeadTurnPovTargetKind;
   readonly focusSeatOrId: string | null;
-  /** Seated neck yaw in radians (negative = glancing left toward West, positive = right toward East; orientation + rival-count clamped!). */
   readonly headYawRad: number;
-  /** Seated neck pitch in radians (negative = nodding down toward felt/cards, positive = slight chin lift to rival's eyes). */
   readonly headPitchRad: number;
-  /** Subtle vestibulo-ocular head-bank roll in radians (clamped ±0.021 rad / ±1.2° for organic human neck arc). */
   readonly headRollRad: number;
-  /** Proportional biological saccade-lead ease-out turn duration in ms (`320–560ms` — zero robotic spin or abrupt snap!). */
   readonly turnDurationMs: number;
-  /** Always true in POV mode: camera position stays 100% locked at seated human eye anchor (ZERO boom orbit!). */
   readonly fixedEyeAnchor: true;
   readonly updatedAtMs: number;
 }
 
-/** `[Stage 3 #14 WORST]` Orientation & rival-count-aware Head-Turn POV yaw clamps (1:1 synced with `TableStage.ts`!):
- * - Portrait 2P (`412×915`/`448×998`, half-hFOV `~0.208 rad`): `±0.16 rad` (`±9.2°`) keeps North rival & chair anchored in frame!
- * - Portrait 3P–6P: `±0.44 rad`; Wide 2P: `±0.38 rad`; Wide 3P–6P: `±0.48 rad`. */
 export const HEAD_TURN_POV_MAX_YAW_RAD = 0.48;
 export const HEAD_TURN_POV_PORTRAIT_2P_MAX_YAW_RAD = 0.16;
 export const HEAD_TURN_POV_PORTRAIT_MULTI_MAX_YAW_RAD = 0.44;
@@ -122,25 +121,14 @@ export function resolveHeadTurnPovMaxYawRad(
   activeRivalCount: number,
 ): number {
   const isTwoPlayer = Math.max(1, Math.round(activeRivalCount)) <= 1;
-  if (orientation === 'portrait') {
-    return isTwoPlayer ? HEAD_TURN_POV_PORTRAIT_2P_MAX_YAW_RAD : HEAD_TURN_POV_PORTRAIT_MULTI_MAX_YAW_RAD;
-  }
-  return isTwoPlayer ? HEAD_TURN_POV_LANDSCAPE_2P_MAX_YAW_RAD : HEAD_TURN_POV_MAX_YAW_RAD;
+  return orientation === 'portrait'
+    ? isTwoPlayer
+      ? HEAD_TURN_POV_PORTRAIT_2P_MAX_YAW_RAD
+      : HEAD_TURN_POV_PORTRAIT_MULTI_MAX_YAW_RAD
+    : isTwoPlayer
+      ? HEAD_TURN_POV_LANDSCAPE_2P_MAX_YAW_RAD
+      : HEAD_TURN_POV_MAX_YAW_RAD;
 }
-
-const HEAD_TURN_POV_POSES: Readonly<
-  Record<HeadTurnPovTargetKind, { yaw: number; pitch: number; roll: number }>
-> = {
-  west: { yaw: -0.41, pitch: 0.045, roll: 0.015 },
-  west_near: { yaw: -0.41, pitch: 0.045, roll: 0.015 },
-  west_far: { yaw: -0.24, pitch: 0.04, roll: 0.010 },
-  north: { yaw: 0.0, pitch: 0.055, roll: 0.0 },
-  east_far: { yaw: 0.24, pitch: 0.04, roll: -0.010 },
-  east_near: { yaw: 0.41, pitch: 0.045, roll: -0.015 },
-  east: { yaw: 0.41, pitch: 0.045, roll: -0.015 },
-  felt_center: { yaw: 0.0, pitch: -0.26, roll: 0.0 },
-  hero_hand: { yaw: 0.0, pitch: -0.18, roll: 0.0 },
-};
 
 export function computeHeadTurnDurationMs(
   fromYawRad: number,
@@ -153,125 +141,23 @@ export function computeHeadTurnDurationMs(
 }
 
 export class HeadTurnPovController {
-  private state: HeadTurnPovState = {
+  private readonly rest: HeadTurnPovState = {
     active: false,
     targetKind: 'hero_hand',
     focusSeatOrId: null,
     headYawRad: 0,
-    headPitchRad: HEAD_TURN_POV_POSES.hero_hand.pitch,
+    headPitchRad: -0.18,
     headRollRad: 0,
     turnDurationMs: 360,
     fixedEyeAnchor: true,
     updatedAtMs: 0,
   };
-
-  public getState(): HeadTurnPovState {
-    return { ...this.state };
-  }
-
-  public setActive(active: boolean, nowMs: number): HeadTurnPovState {
-    if (!active) {
-      this.state = {
-        ...this.state,
-        active: false,
-        updatedAtMs: nowMs,
-      };
-      return this.getState();
-    }
-    const rest = HEAD_TURN_POV_POSES.hero_hand;
-    const dur = computeHeadTurnDurationMs(
-      this.state.headYawRad,
-      this.state.headPitchRad,
-      rest.yaw,
-      rest.pitch,
-    );
-    this.state = {
-      active: true,
-      targetKind: 'hero_hand',
-      focusSeatOrId: null,
-      headYawRad: rest.yaw,
-      headPitchRad: rest.pitch,
-      headRollRad: rest.roll,
-      turnDurationMs: dur,
-      fixedEyeAnchor: true,
-      updatedAtMs: nowMs,
-    };
-    return this.getState();
-  }
-
-  public glanceAt(
-    targetKind: HeadTurnPovTargetKind,
-    nowMs: number,
-    focusSeatOrId: string | null = null,
-    maxYawRad: number = HEAD_TURN_POV_MAX_YAW_RAD,
-  ): HeadTurnPovState {
-    const pose = HEAD_TURN_POV_POSES[targetKind] ?? HEAD_TURN_POV_POSES.hero_hand;
-    const safeLimit = clamp(maxYawRad, 0.12, HEAD_TURN_POV_MAX_YAW_RAD);
-    const clampedYaw = clamp(pose.yaw, -safeLimit, safeLimit);
-    const dur = computeHeadTurnDurationMs(
-      this.state.headYawRad,
-      this.state.headPitchRad,
-      clampedYaw,
-      pose.pitch,
-    );
-    this.state = {
-      active: true,
-      targetKind,
-      focusSeatOrId,
-      headYawRad: clampedYaw,
-      headPitchRad: pose.pitch,
-      headRollRad: pose.roll,
-      turnDurationMs: dur,
-      fixedEyeAnchor: true,
-      updatedAtMs: nowMs,
-    };
-    return this.getState();
-  }
-
-  public applyManualLook(
-    deltaYawRad: number,
-    deltaPitchRad: number,
-    nowMs: number,
-    maxYawRad: number = HEAD_TURN_POV_MAX_YAW_RAD,
-  ): HeadTurnPovState {
-    const safeLimit = clamp(maxYawRad, 0.12, HEAD_TURN_POV_MAX_YAW_RAD);
-    const nextYaw = clamp(
-      this.state.headYawRad + (Number.isFinite(deltaYawRad) ? deltaYawRad : 0),
-      -safeLimit,
-      safeLimit,
-    );
-    const nextPitch = clamp(
-      this.state.headPitchRad + (Number.isFinite(deltaPitchRad) ? deltaPitchRad : 0),
-      HEAD_TURN_POV_MAX_PITCH_DOWN_RAD,
-      HEAD_TURN_POV_MAX_PITCH_UP_RAD,
-    );
-    const nextRoll = clamp(-nextYaw * 0.028, -HEAD_TURN_POV_MAX_ROLL_RAD, HEAD_TURN_POV_MAX_ROLL_RAD);
-    const inferredTarget: HeadTurnPovTargetKind =
-      nextYaw <= -0.22
-        ? 'west'
-        : nextYaw >= 0.22
-          ? 'east'
-          : nextPitch <= -0.21
-            ? 'felt_center'
-            : nextPitch >= 0.0
-              ? 'north'
-              : 'hero_hand';
-    this.state = {
-      active: true,
-      targetKind: inferredTarget,
-      focusSeatOrId: null,
-      headYawRad: nextYaw,
-      headPitchRad: nextPitch,
-      headRollRad: nextRoll,
-      turnDurationMs: 140,
-      fixedEyeAnchor: true,
-      updatedAtMs: nowMs,
-    };
-    return this.getState();
-  }
+  public getState(): HeadTurnPovState { return { ...this.rest }; }
+  public setActive(_active: boolean, nowMs: number): HeadTurnPovState { return { ...this.rest, updatedAtMs: nowMs }; }
+  public glanceAt(_targetKind: HeadTurnPovTargetKind, nowMs: number): HeadTurnPovState { return { ...this.rest, updatedAtMs: nowMs }; }
+  public applyManualLook(_dy: number, _dp: number, nowMs: number): HeadTurnPovState { return { ...this.rest, updatedAtMs: nowMs }; }
 }
 
-/** Stage 5 Expanded Purposeful Multi-Camera Presets (locked 1:1 with Graphics #1 `TableStage.ts` & `DirectorVisualContract.ts`). */
 export type Stage5ShotPreset =
   | 'chip_rail_macro'
   | 'card_laydown_overhead'
@@ -280,7 +166,6 @@ export type Stage5ShotPreset =
   | 'calm_tell_closeup'
   | 'wsop_rail_holecam';
 
-/** Stage 5 Silent, Restrained, Camera-Matched TV Transitions (Producer #1 & #10 — ZERO audio swoosh!). */
 export type BroadcastTransitionKind =
   | 'straight_cut'
   | 'graphic_bar_wipe'
@@ -289,7 +174,6 @@ export type BroadcastTransitionKind =
   | 'tag_slide_out'
   | 'light_slash';
 
-/** Stage 5 Hero Participation Mode (Producer #7: Calm Clockwise Active Play vs Dramatic Spectate / Showdown). */
 export type BroadcastHeroParticipationState =
   | 'active'
   | 'spectating_folded'
@@ -297,7 +181,6 @@ export type BroadcastHeroParticipationState =
   | 'spectating_cleared'
   | 'showdown';
 
-/** Stage 5 3-Beat Tabletop Result Stage progression (Producer #15). */
 export type BroadcastResultStageBeat = 'proof_on_felt' | 'payout_reaction' | 'result_strip';
 
 export type BroadcastCutawayKind =
@@ -324,7 +207,6 @@ export type BroadcastCutawayKind =
   | 'macro_card_reveal_cam'
   | Stage5ShotPreset;
 
-/** Canonical 8-Camera Championship TV Broadcast Channel ID (`Stage 3 Max-Push`). */
 export type BroadcastEightCamId =
   | 'cam_1_iso_0deg'
   | 'cam_2_overhead_pip'
@@ -335,7 +217,6 @@ export type BroadcastEightCamId =
   | 'cam_7_head_turn_pov'
   | 'cam_8_showdown_package';
 
-/** Sculpted Carved-Walnut & Antique-Brass ESPN/WSOP Street & Action Lower-Third Broadcast Graphic. */
 export interface BroadcastTvLowerThirdState {
   active: boolean;
   cameraId: BroadcastEightCamId;
@@ -356,20 +237,12 @@ export type TvCameraChannel =
   | 'CAM_5_SIDE_DUEL'
   | 'CAM_6_SPLIT_SCREEN';
 
-/**
- * Phase-2 4 Locked TV Control-Room Cameras (`85/15` Straight-On `0°` Multi-Camera Broadcast Law):
- * - `cam_a_iso_0deg`: Straight-On `0°` Active-Rival Iso Cam (shallow-DOF bokeh, holds across `preActionThinkMs`!).
- * - `cam_b_overhead_felt`: Crisp Overhead Felt Action Cam (`48°–62°`) + optional Live `~96×96` `0°` Brass Rival PiP.
- * - `cam_c_split_or_dual`: Symmetrical `0°` Art-Deco Split-Screen or Interactive Dual Brass Rival Monitors (`05`/`06`/`08`/`09`).
- * - `cam_d_wide_establish`: Rare Wide Table Establishing (`<= 15%` airtime, `1.2–1.8s` max intro/deal start ONLY!).
- */
 export type BroadcastControlRoomCameraId =
   | 'cam_a_iso_0deg'
   | 'cam_b_overhead_felt'
   | 'cam_c_split_or_dual'
   | 'cam_d_wide_establish';
 
-/** Two-Tier Audio Perspective Mix mapping synced 1:1 with the 4 Locked TV Control-Room Cameras. */
 export type BroadcastCameraPerspective =
   | 'iso_0deg'
   | 'overhead_felt'
@@ -399,18 +272,12 @@ export interface BroadcastControlRoomBeatRequest {
   reactionName?: string | null;
   reactionStatusLabel?: string | null;
   reactionHeartRateBpm?: number | null;
-  /** Variable pre-action think pause (`650–950ms` routine, `1,100–1,600ms` medium, `1,800–2,800ms` tank) BEFORE CPU plays! */
   preActionThinkMs?: number;
-  /** Semantic Beat-2 think intensity band (`routine` | `medium` | `tank`) forwarded to Audio perspective & spoken tank lines. */
   thinkingTier?: PreActionThinkTier;
-  /** Comprehension read hold AFTER card/bet lands (`850–1,300ms`). */
   postActionHoldMs?: number;
-  /** Monotonic sequence ID deduplicating repeat ticks for the same Gameplay beat. */
   beatSeq?: number;
   activeRivalCount?: number;
-  /** True when Hero is actively deciding on `overhead_felt` (`holdMs: 0` steady until Hero acts). */
   isHeroDecision?: boolean;
-  /** Optional Stage 3.1/Stage 4 Split-Screen metadata for universal 8-game `split_duel` / `diagonal_split` beats. */
   splitReason?: SplitScreenDuelReason;
   splitLayout?: SplitScreenLayout;
   splitHeadline?: string | null;
@@ -418,63 +285,43 @@ export interface BroadcastControlRoomBeatRequest {
   splitPrimaryTag?: string | null;
   splitSecondaryTag?: string | null;
   triggerDiagonalSplit?: boolean;
-  /** Optional persistent lower-third broadcast stamp (e.g. `"GUS · RAISES $150"`). */
   actionStampLabel?: string | null;
-  /** Optional live Blackjack phase (`betting` | `player_turn` | `dealer_turn` | `hand_over`) for zero-duplicate & Dealer Reveal Split-Screen guards. */
   blackjackPhase?: string | null;
   forcePreemptProtected?: boolean;
 }
 
-/**
- * Live measurable Stage 3 4-Band Broadcast Camera-Budget Telemetry:
- * Enforces genuine televised camera diversity — killing `88.9%` overhead monotony AND `0.07%` vanished Split-Screens!
- * Targets: `camAIsoPct` (`35–45%`), `camBOverheadPct` (`25–35%`), `camCSplitOrDualPct` (`20–30%`), `camDWidePct` (`<= 5%`).
- */
 export interface BroadcastCameraBudgetTelemetry {
   totalTrackedMs: number;
   camAIsoMs: number;
   camBOverheadFeltMs: number;
   camCSplitOrDualMs: number;
   camDWideEstablishMs: number;
-  /** Primary non-wide share `(camA + camB + camC) / total * 100` — Target: `>= 95%` in TV mode! */
   primaryControlRoomPct: number;
-  /** Wide establishing share `camD / total * 100` — Target: `<= 5%` in TV mode! */
   wideEstablishPct: number;
-  /** Tight Straight-On `0°` Actor Close-Up share `camA / total * 100` — Target: `35–45%`. */
   camAIsoPct: number;
-  /** Tight-Cropped Overhead Felt + Bold PiP share `camB / total * 100` — Target: `25–35%`. */
   camBOverheadPct: number;
-  /** True Dual-Viewport Split-Screens & Dual Monitors share `camC / total * 100` — Target: `20–30%`. */
   camCSplitOrDualPct: number;
-  /** Wide Establishing share `camD / total * 100` — Target: `<= 5%`. */
   camDWidePct: number;
-  /** True once `>= 6s` tracked AND all 4 camera bands stay balanced (`camA >= 30%`, `camB <= 35%`, `camC >= 15%`, `camD <= 5%`). */
   fourBandBalanced: boolean;
-  /** Number of Split-Screen activations in the current hand (`>= 1` target per multi-street hand!). */
   splitActivations: number;
   activeCameraId: BroadcastControlRoomCameraId;
-  /** Active 8-camera championship TV channel (`cam_1_iso_0deg`..`cam_8_showdown_package`). */
   activeEightCamId?: BroadcastEightCamId;
-  /** Distinct championship TV camera angles fired in the current match/hand (`>= 4–6` target!). */
   distinctCamerasUsed?: readonly BroadcastEightCamId[];
   distinctCamerasCount?: number;
   cutCount: number;
   preActionThinkHoldsCount: number;
   lastPreActionThinkMs: number;
-  /** Stage 6 Law 1: Sticky Stage active state, remaining hold ms (`6,000–10,000ms`), and mid-turn routine cut counters (`0` target!). */
   stickyStageActive?: boolean;
   stickyHoldRemainingMs?: number;
   midTurnRoutineCutCount?: number;
   goFishTwoBeatTransitions?: number;
 }
 
-/** Stage 6 Law 1: Canonical sticky phase hold (`8,000ms`, right inside `6,000–10,000ms` zero-ping-pong floor). */
 export const STAGE6_STICKY_STAGE_HOLD_MS = 8000;
 
 export const TV_CONTROL_ROOM_WIDE_MAX_SHARE_PCT = 5;
 export const TV_CONTROL_ROOM_WIDE_HOLD_MIN_MS = Math.min(450, WIDE_RARE_MAX_HOLD_MS);
 export const TV_CONTROL_ROOM_WIDE_HOLD_MAX_MS = Math.min(600, WIDE_RARE_MAX_HOLD_MS);
-/** Stage 3.1 Calm Human TV Pacing (`~1.6–1.8×` calmer default `Broadcast` cadence across all 8 games!). */
 export const TV_PRE_ACTION_THINK_MIN_MS = 1250;
 export const TV_PRE_ACTION_THINK_TANK_MIN_MS = 2600;
 export const TV_PRE_ACTION_THINK_MAX_MS = 3800;
@@ -485,7 +332,6 @@ export function classifyControlRoomCameraId(opts: {
   splitActive?: boolean;
   dualMonitorsActive?: boolean;
   tableCamActive?: boolean;
-  /** Retained optional for API compatibility; intentionally ignored so wide `player_ots` NEVER pads Cam A! */
   isSingleRival1v1?: boolean;
 }): BroadcastControlRoomCameraId {
   if (opts.splitActive || opts.dualMonitorsActive || opts.preset === 'split_screen_duel') {
@@ -507,7 +353,6 @@ export function classifyControlRoomCameraId(opts: {
   ) {
     return 'cam_b_overhead_felt';
   }
-  // Strictly Straight-On 0° Iso Cams + Low WSOP Table-Rail Pot Cam (facing rival across pot/chips!)
   if (
     opts.preset === 'iso_actor_0deg' ||
     opts.preset === 'calm_tell_closeup' ||
@@ -521,7 +366,6 @@ export function classifyControlRoomCameraId(opts: {
   return 'cam_d_wide_establish';
 }
 
-/** Resolves the live shot into one of our 8 Championship TV Broadcast Channels (`Cam 1..Cam 8`). */
 export function resolveEightCameraId(opts: {
   preset?: DirectorShotPreset | BroadcastCutawayKind | null;
   splitActive?: boolean;
@@ -554,20 +398,12 @@ export function resolveEightCameraId(opts: {
   return 'cam_2_overhead_pip';
 }
 
-/**
- * Stage 5 Anti-Noise Stat-Card Gate (Producer #12):
- * Suppresses low-signal Hand-1 / zero-delta filler (`SHOE 312/312 · 100% LEFT`, `0 BOOKS LAID`, `ROUND 1 · 0-0`,
- * `52 CARDS LEFT`) so lower-third callouts appear ONLY when meaningful game state shifts!
- */
 export function isBoringFillerStatCard(
   stat: { eyebrow?: string | null; headline?: string | null; kind?: string | null } | null | undefined,
 ): boolean {
   if (!stat) return true;
   const combined = `${String(stat.eyebrow ?? '')} ${String(stat.headline ?? '')}`.replace(/\s+/g, ' ').trim();
   if (!combined) return true;
-  // [Lead C1 Defect B1 `08_war_living_cast_t0.png` + Stage 5 `#12`]:
-  // Suppress static Hand-1 / Turn-0 equal-deck / full-shoe / zero-progress filler FIRST (before keep-list!)
-  // so `"WBN · TERRITORY — YOU CONTROL 50% OF DECK"` or `"SHOE 312/312 · 100% LEFT"` NEVER slips through!
   if (
     /\b(312\s*\/\s*312|100%\s*(?:left|shoe|remaining|full)|you\s+control\s+50%|50%\s+of\s+deck|26\s*[–\-v]\s*26|26\s+vs\s+26|0\s+books?\s+laid|0\s+pairs?\s+laid|52\s+cards?\s+left|round\s+1\s*[·•-]\s*0\s*[–-]\s*0|no\s+books?\s+yet|shoe\s+fresh|0\s+pts?\s*[·•-]\s*0\s+pts?|you\s+hold\s+(?:17|20|25|33|50)%\s+of\s+(?:chips|table)|lowest\s+rival\s*[·•:\-]?\s*(?:5|7)\s*c(?:ards?)?|upcard\s+watch|top\s+discard|knock\s*(?:≤|<=)\s*10|hunting\s+first\s+book|ocean\s+report)\b/i.test(
       combined,
@@ -578,7 +414,6 @@ export function isBoringFillerStatCard(
   ) {
     return true;
   }
-  // Keep genuine high-signal gameplay events & threshold warnings
   if (
     /\b(hearts\s+broken|1\s+card\s+left|last\s+card|knock\s+ready|wall\s+at|book\s+chase|pot\s+odds|flush\s+draw|straight\s+draw|two-tone|paired\s+board|monotone|q♠|queen\s+watch|all[- ]?in|match\s+point|streak|heater|upset|comeback|final\s+2|final\s+two|deadwood\s+(?:[0-9]|1[0-5])\b|war\s+count|territory|you\s+control|low\s+shoe|cut\s+card|blackjack|21!|bust\s+watch|3\s+of\s+4)\b/i.test(
       combined,
@@ -653,70 +488,22 @@ export type SplitScreenDuelReason =
   | 'poker_river_sweat'
   | 'blackjack_dealer_reveal';
 
-/** Canonical Stage 4 Diagonal Split-Screen slash line aligned `0.0px` with WebGL2 & SVG beam. */
 export type BroadcastDiagonalCutLineNorm = DiagonalSplitCutLine;
 
-/** Wave 4.5 Kinetic Multi-Angle Diagonal Split Styles synced 1:1 with Gameplay `TvSplitVariant`. */
 export type BroadcastDiagonalSplitStyle = TvSplitVariant;
 
-/** Wave 4.5 Per-Game Default Prime-Time TV Show Broadcast Style (`5` distinct shows, zero clone feel!). */
 export function getDefaultTvBroadcastStyleForGame(
-  gameId: GameId | undefined,
-  handRotationIndex = 0,
+  _gameId: GameId | undefined,
+  _handRotationIndex = 0,
 ): TvBroadcastStyleId {
-  const rot = Math.abs(Math.trunc(handRotationIndex)) % 3;
-  switch (gameId) {
-    case 'poker_holdem':
-      return rot === 1 ? 'high_stakes_noir' : rot === 2 ? 'championship_split_duel' : 'sports_network_live';
-    case 'blackjack':
-      return rot === 1 ? 'sports_network_live' : 'high_stakes_noir';
-    case 'hearts':
-      return rot === 1 ? 'tabletop_overhead_tactical' : 'championship_split_duel';
-    case 'gin_rummy':
-      return rot === 1 ? 'high_stakes_noir' : 'championship_split_duel';
-    case 'classic_war':
-      return rot === 1 ? 'championship_split_duel' : 'game_show_primetime';
-    case 'go_fish':
-      return rot === 1 ? 'tabletop_overhead_tactical' : 'game_show_primetime';
-    case 'old_maid':
-      return rot === 1 ? 'game_show_primetime' : 'high_stakes_noir';
-    case 'crazy_eights':
-      return rot === 1 ? 'game_show_primetime' : 'tabletop_overhead_tactical';
-    default:
-      return 'sports_network_live';
-  }
+  return 'sports_network_live';
 }
 
-/** Wave 4.5 — 4 Canonical Studio-Wide Televised Broadcast Styles (`championship_wsop | grand_slam_invitational | studio_showtime | late_night_cinema`). */
 export function getDefaultTelevisedStyleForGame(
-  gameId: GameId | undefined,
-  handRotationIndex = 0,
+  _gameId: GameId | undefined,
+  _handRotationIndex = 0,
 ): TelevisedBroadcastStyleId {
-  const styles: readonly TelevisedBroadcastStyleId[] = [
-    'championship_wsop',
-    'grand_slam_invitational',
-    'studio_showtime',
-    'late_night_cinema',
-  ];
-  const baseIdx = (() => {
-    switch (gameId) {
-      case 'poker_holdem':
-        return 0; // championship_wsop
-      case 'hearts':
-      case 'gin_rummy':
-        return 1; // grand_slam_invitational
-      case 'go_fish':
-      case 'old_maid':
-      case 'crazy_eights':
-      case 'classic_war':
-        return 2; // studio_showtime
-      case 'blackjack':
-        return 3; // late_night_cinema
-      default:
-        return 0;
-    }
-  })();
-  return styles[(baseIdx + Math.abs(Math.trunc(handRotationIndex))) % styles.length];
+  return 'championship_wsop';
 }
 
 export interface BroadcastKeyPlayBadgeState {
@@ -733,7 +520,6 @@ export interface BroadcastMatchupBumperState extends TvMatchupBumperSpec {
   expiresAtMs: number;
 }
 
-/** Wave 4.5 Per-Game Prime-Time TV Channel Identity (`8` distinct shows!). */
 export function getDefaultTvChannelForGame(gameId: GameId | undefined): TvChannelIdentity {
   switch (gameId) {
     case 'poker_holdem':
@@ -757,14 +543,6 @@ export function getDefaultTvChannelForGame(gameId: GameId | undefined): TvChanne
   }
 }
 
-/**
- * Resolves the canonical Stage 4 / Wave 4.5 Diagonal Split-Screen slash line for Portrait vs Landscape/Desktop,
- * guaranteed `0.0px` aligned with Graphics #1's WebGL2 `diagonalCutLineNorm` composite pass:
- * - `'slash_forward'` (default): matches `getDefaultDiagonalCutLine(aspect)` (`(0,0.49)->(1,0.41)` / `(0.54,0)->(0.46,1)`)
- * - `'slash_back'`: mirrored reverse-slash angle (`(0,0.41)->(1,0.49)` / `(0.46,0)->(0.54,1)`)
- * - `'asymmetric_65_35'`: dramatic pressure-tilt split (`(0,0.55)->(1,0.47)` / `(0.60,0)->(0.52,1)`)
- * - `'even_50_50'`: balanced subtle prime-time duel cut (`(0,0.46)->(1,0.44)` / `(0.51,0)->(0.49,1)`)
- */
 export function solveDiagonalSplitCutLine(
   orientation: BroadcastOrientation,
   viewportWidth?: number,
@@ -784,23 +562,22 @@ export function solveDiagonalSplitCutLine(
       ? 0.45
       : 1.6;
   const isPortrait = aspect < 1.0;
+  // Stage 8 `[S8-BASE-09]`: Cap ALL Portrait diagonal split endpoints strictly `y <= 0.44` so community/tabletop cards never get sliced!
   if (style === 'slash_back') {
-    return isPortrait ? { x0: 0, y0: 0.41, x1: 1, y1: 0.49 } : { x0: 0.46, y0: 0, x1: 0.54, y1: 1 };
+    return isPortrait ? { x0: 0, y0: 0.40, x1: 1, y1: 0.44 } : { x0: 0.46, y0: 0, x1: 0.54, y1: 1 };
   }
   if (style === 'asymmetric_65_35') {
-    return isPortrait ? { x0: 0, y0: 0.55, x1: 1, y1: 0.47 } : { x0: 0.60, y0: 0, x1: 0.52, y1: 1 };
+    return isPortrait ? { x0: 0, y0: 0.44, x1: 1, y1: 0.40 } : { x0: 0.60, y0: 0, x1: 0.52, y1: 1 };
   }
   if (style === 'even_50_50') {
-    return isPortrait ? { x0: 0, y0: 0.46, x1: 1, y1: 0.44 } : { x0: 0.51, y0: 0, x1: 0.49, y1: 1 };
+    return isPortrait ? { x0: 0, y0: 0.43, x1: 1, y1: 0.43 } : { x0: 0.51, y0: 0, x1: 0.49, y1: 1 };
+  }
+  if (isPortrait) {
+    return { x0: 0, y0: 0.44, x1: 1, y1: 0.40 };
   }
   return getDefaultDiagonalCutLine(aspect);
 }
 
-/**
- * Stage 4 Dedicated Zero-Word-Salad Action Statement Banner State (`>= 18–22px`, `0px` overlap):
- * Replaces chatty AI banter bubbles across ALL 8 games with crisp factual action/result statements
- * (e.g., Go Fish two-beat `GUS → CLEO: "Do you have any 7s?"` -> `CLEO: "Go Fish!"`).
- */
 export interface BroadcastActionStatementState {
   active: boolean;
   seq: number;
@@ -817,7 +594,6 @@ export interface BroadcastActionStatementState {
   responseText?: string | null;
   rankLabel?: string | null;
   cardLabel?: string | null;
-  /** Stage 6 Law 3: Explicit inline card chip labels (`['7♥', '7♠']`, `['Q♠']`) rendered directly inside the `20–24px` Hero Action Stage Plaque! */
   inlineCardLabels?: readonly string[] | null;
   highlightCardIds?: readonly string[] | null;
   goFishBeat?: 'ask' | 'reply_hit' | 'reply_miss' | 'pond_draw' | null;
@@ -840,13 +616,9 @@ export interface BroadcastSplitScreenState {
   headline?: string | null;
   subHeadline?: string | null;
   equityLabel?: string | null;
-  /** Frameless outer-seam lower-third tag for Pane A (e.g. `"GLIMMER • ALL-IN $640"`). */
   primaryTag?: string | null;
-  /** Frameless outer-seam lower-third tag for Pane B (e.g. `"CLEO • CALLS $640"`). */
   secondaryTag?: string | null;
-  /** Optional interactive felt prompt in Pane B (e.g. `"↑ SWIPE TO SWEAT THE RIVER"`). */
   sweatCueText?: string | null;
-  /** North Star `05`/`06` Art-Deco Championship Split-Screen telemetry (strictly zero-ellipsis, mobile-ergonomic). */
   primaryName?: string | null;
   secondaryName?: string | null;
   primarySubtitle?: string | null;
@@ -869,43 +641,26 @@ export interface BroadcastSplitScreenState {
   chipLeaderLabel?: string | null;
   potLabel?: string | null;
   networkLabel?: string | null;
-  /** HARD ANTI-CHEAT: populated ONLY on rival-vs-rival turns or post-hand replays — never on live Hero draws! */
   spectatorXRayCards?: readonly string[];
-  /** Explicit normalized split-screen layout for WebGL2 scissor/composite pass (`auto` | `side_by_side` | `stacked` | `diagonal`). */
   splitLayout?: SplitScreenLayout;
-  /** Canonical normalized CSS-origin diagonal slash endpoints when `splitLayout === 'diagonal'`. */
   diagonalCutLineNorm?: BroadcastDiagonalCutLineNorm | null;
-  /** Wave 4.5 active diagonal angle variant so live Portrait <-> Landscape rotations preserve the slash geometry! */
   diagonalStyle?: BroadcastDiagonalSplitStyle;
-  /** Wave 4.5 3-Pane TV Triptych seat pair `[topLeftSeatId, topRightSeatId]` synced 1:1 with Graphics `TableStage.ts`! */
   triptychSeatIds?: [string, string] | null;
-  /** True when the player can tap once to dismiss a protected dramatic split-screen early. */
   dismissible?: boolean;
-  /** Protected minimum hold timestamp (ms) preventing `200ms` instant wipe before the player reads the clash! */
   protectedHoldUntilMs?: number;
 }
 
 export type BroadcastNormalizedScissorRect = NormalizedViewportRect;
 
-/**
- * Live Safe-Area Layout Bus (`Stage 3 #1 WORST` fix):
- * Carries real measured Pixel 11 Pro XL / iPhone Pro Max safe-area cutouts (`48px` top / `24px` bottom)
- * AND live `.table-topbar` bottom coordinate (`--cornice-bottom`) into BOTH WebGL2 scissor rects AND DOM chrome!
- */
 export interface BroadcastSafeAreaInsets {
-  /** Real `env(safe-area-inset-top)` in CSS px (`~48px` on Pixel 11 Pro XL). */
   safeTopPx?: number;
-  /** Live measured bottom edge of top navigation cornice (`calc(var(--safe-top) + 52px)` -> `~100px` on 48px notch). */
   corniceBottomPx?: number;
-  /** Real `env(safe-area-inset-bottom)` in CSS px (`~24px` on gesture-bar phones). */
   safeBottomPx?: number;
-  /** Live measured top edge of bottom rail in CSS px (when present). */
   bottomRailHeightPx?: number;
   safeLeftPx?: number;
   safeRightPx?: number;
 }
 
-/** Persistent Lower-Third Broadcast Action Stamp so every `0°` close-up / split-screen is instantly readable. */
 export interface BroadcastActionStampState {
   active: boolean;
   actorName: string;
@@ -916,24 +671,19 @@ export interface BroadcastActionStampState {
 }
 
 export interface BroadcastMultiFeedRectSolution {
-  /** Normalized CSS top-left `[0..1]` rect of the live WebGL2 PiP video cutout (`07` + Stage 3 `2.6×` Bold PiP). */
   pipWindowRectNorm: BroadcastNormalizedScissorRect;
-  /** Normalized CSS top-left `[0..1]` rects of the 2-Up live WebGL2 Dual Rival TV monitor cutouts (`08`/`09` & 3P Studio Deck). */
   dualWindowRectsNorm: readonly [BroadcastNormalizedScissorRect, BroadcastNormalizedScissorRect];
-  /** Normalized CSS top-left `[0..1]` rects of the 3-Up live WebGL2 4P Portrait Studio Monitor Strip (`Stage 4`). */
   tripleWindowRectsNorm: readonly [
     BroadcastNormalizedScissorRect,
     BroadcastNormalizedScissorRect,
     BroadcastNormalizedScissorRect,
   ];
-  /** Normalized CSS top-left `[0..1]` rects of the 4-Up live WebGL2 5P Wide-Screen Studio Monitor Strip (`BUG-S4-M5C`). */
   quadWindowRectsNorm: readonly [
     BroadcastNormalizedScissorRect,
     BroadcastNormalizedScissorRect,
     BroadcastNormalizedScissorRect,
     BroadcastNormalizedScissorRect,
   ];
-  /** Normalized CSS top-left `[0..1]` rects of the 5-Up live WebGL2 6-Max Wide-Screen Studio Monitor Strip (`BUG-S4-M5C`). */
   quintWindowRectsNorm: readonly [
     BroadcastNormalizedScissorRect,
     BroadcastNormalizedScissorRect,
@@ -941,16 +691,13 @@ export interface BroadcastMultiFeedRectSolution {
     BroadcastNormalizedScissorRect,
     BroadcastNormalizedScissorRect,
   ];
-  /** Plate `18v2` (`18_broadcast_overhead_rect_loupes_TARGET.jpg`): Twin Chamfered-Rectangular Upper Corner `0°` Cams (ZERO circles!) leaving open center macro-felt corridor! */
   cornerLoupesRectsNorm: readonly [BroadcastNormalizedScissorRect, BroadcastNormalizedScissorRect];
-  /** Plate `20` (`20_broadcast_redzone_control_mosaic_TARGET.jpg`): Asymmetric `60%` Big Left `ON AIR` + `40%` Right Vertical 3-Stack (`4` feeds). */
   redzoneMosaicRectsNorm: readonly [
     BroadcastNormalizedScissorRect,
     BroadcastNormalizedScissorRect,
     BroadcastNormalizedScissorRect,
     BroadcastNormalizedScissorRect,
   ];
-  /** Plate `20` 3-Feed variant (`60%` Big Left `ON AIR` + `40%` Right Vertical 2-Stack for 4P / 3-rival tables). */
   redzoneMosaicThreeRectsNorm: readonly [
     BroadcastNormalizedScissorRect,
     BroadcastNormalizedScissorRect,
@@ -958,14 +705,6 @@ export interface BroadcastMultiFeedRectSolution {
   ];
 }
 
-/**
- * Single-Source-of-Truth Normalized Viewport Rect Solver (`solveBroadcastMultiFeedRects` — Stage 4 Triple-Leap):
- * - **Live Safe-Area Anchoring:** Anchors strictly below `corniceBottomPx` (`safeTopPx + 52px` -> `106px` on `48px` notch).
- * - **Tall `~80%`-Portrait 2-Up Monitors (3P):** `208×238px` on Portrait `448×998` (`08_TARGET` hero portrait ratio, killing
- *   the bloated muddy brown lower slab while leaving a clean `y = 350..404px` lane for the `18–22px` Action Statement!).
- * - **Sleek 3-Up `3:4` Portrait Studio Strip (4P):** `138×182px` × 3 on Portrait `448×998` (`top = 106px`, `bottom = 288px`),
- *   `204×154px` × 3 on Desktop `1280×800`, and `144×96px` / `129×86px` × 3 on Landscape so ALL 3 rivals stay live!
- */
 export function solveBroadcastMultiFeedRects(
   orientation: BroadcastOrientation,
   viewportWidth: number,
@@ -996,20 +735,16 @@ export function solveBroadcastMultiFeedRects(
   let pipX: number;
   let pipY: number;
   if (isDesktop) {
-    // Exact 4:3 zero-squash studio PiP (`264×198px` on 1280×800) matching WebGL2 `glW/glH` 1:1!
     pipW = Math.max(256, Math.min(272, Math.round(vw * 0.208)));
     pipH = Math.round(pipW * 0.75);
     pipX = Math.max(12, vw - pipW - Math.max(18, safeRightPx + 12));
     pipY = Math.min(Math.max(66 + safeTopPx, desktopCorniceBottom + 8), Math.max(66 + safeTopPx, vh - pipH - safeBottomPx - 92));
   } else if (isCompactLandscape) {
-    // Exact 4:3 zero-squash studio-wing PiP (`212×159px` on 998×448; `196×147px` on 915×412)!
     pipW = Math.max(196, Math.min(216, Math.round(vw * 0.215)));
     pipH = Math.round(pipW * 0.75);
     pipX = Math.max(10, vw - pipW - Math.max(12, safeRightPx + 10));
     pipY = Math.min(Math.max(60 + safeTopPx, landscapeCorniceBottom + 10), Math.max(60 + safeTopPx, vh - pipH - safeBottomPx - 46));
   } else {
-    // Exact 4:3 zero-squash High-DPI Portrait Phone PiP (`412×915` -> `160×120px`; `448×998` -> `164×123px`).
-    // Producer Screenshot #1 Hard Floor: ALWAYS `pipY >= safeTopPx + 60px` AND `>= corniceBottomPx + 8px`!
     pipW =
       vw < 380
         ? Math.max(136, Math.min(152, Math.round(vw * 0.40)))
@@ -1027,24 +762,17 @@ export function solveBroadcastMultiFeedRects(
   let monGap: number;
   let monTop: number;
   if (isDesktop) {
-    // [Gameplay C1 `s5c1_12_gofish_d1280.png`]: Keep Desktop 2-Up Dual Monitors compact & tucked up (`top=54..60`,
-    // `h=176..192 -> bottom <= 246px`, `-42px` lift!) so 100% of the center Go Fish red Pond card spread stays uncovered!
     monH = Math.max(176, Math.min(192, Math.round(vh * 0.232)));
     monW = Math.min(Math.round(vw * 0.215), Math.round(monH * 1.24));
     monGap = 24;
     monTop = Math.max(54, desktopCorniceBottom + 2);
   } else if (isCompactLandscape) {
-    // [Stage 7 `BUG-BC-08` & `BUG-BC-21` — `07_gofish3p_landscape.png` & `s7_13_gofish_3p_l998.png`]:
-    // `top=46, h=84 -> bottom=130px` clears `[🏠]`, `[📹 TV]`, `[⚙]` (ending at `y=44px`) with `0px` bay-SVG clip,
-    // gives `+18px` daylight below the slim `24px` live-tag banner, stays `+45px` above the Ocean fan, AND delivers
-    // `+48%` taller visible animal portraits paired with `<= 24px` translucent smoked-glass bottom scrim!
-    monH = vh <= 420 ? 78 : 84;
+    const landSafeTop = Math.min(safeTopPx, 8);
+    monH = vh <= 420 ? 78 : 82;
     monW = Math.min(Math.round(vw * 0.27), Math.round(monH * 1.78));
     monGap = 20;
-    monTop = Math.max(46, safeTopPx + 46);
+    monTop = Math.max(50, landSafeTop + 50);
   } else {
-    // Stage 4 Candidate #2 Monumental Tall `~82%`-Portrait Dual Monitors (`208×262px` on 448×998, `190×238px` on 412×915):
-    // Fills ~26.3% viewport height matching `08_TARGET` and closes the floor gap above the Action Statement bridge lane!
     monGap = 10;
     const availW = Math.max(280, vw - 22 - safeLeftPx - safeRightPx);
     monW = Math.floor((availW - monGap) / 2);
@@ -1055,7 +783,6 @@ export function solveBroadcastMultiFeedRects(
   const monLeft0 = Math.max(8 + safeLeftPx, Math.round((vw - pairWidth) / 2));
   const monLeft1 = monLeft0 + monW + monGap;
 
-  // Stage 4 Candidate #2 Bold 3-Up Portrait Studio Strip (4P Games: Hearts 4P, Poker 4P, Crazy 8s 4P, Go Fish 4P, Old Maid 4P)
   let triW: number;
   let triH: number;
   let triGap: number;
@@ -1066,8 +793,6 @@ export function solveBroadcastMultiFeedRects(
     triW = Math.min(Math.round(vw * 0.165), Math.round(triH * 1.18));
     triTop = Math.max(62, desktopCorniceBottom + 6);
   } else if (isCompactLandscape) {
-    // [Stage 7 `BUG-BC-09`]: Lift Landscape 3-Up height (`66 -> 78px`, `top=58 -> bottom=136px`) paired with ultra-slim
-    // `<= 19px` translucent gradient scrim so rival chins/shoulders stay unclipped while clearing cornice & felt cards!
     triGap = 12;
     triH = vh <= 420 ? 72 : 78;
     triW = Math.min(Math.round(vw * 0.185), Math.round(triH * 2.02));
@@ -1076,7 +801,6 @@ export function solveBroadcastMultiFeedRects(
     triGap = 7;
     const triAvailW = Math.max(288, vw - 18 - safeLeftPx - safeRightPx);
     triW = Math.floor((triAvailW - triGap * 2) / 3);
-    // Tall `138×224px` (`top=106 -> bottom=330px`, ~22.5% vh) on 448×998: bold stop-motion close-ups + dedicated bridge lane below!
     triH = Math.max(150, Math.min(Math.round(vh * 0.236), Math.round(triW * 1.62)));
     triTop = Math.max(58, portraitCorniceBottom + 6);
   }
@@ -1085,8 +809,6 @@ export function solveBroadcastMultiFeedRects(
   const triLeft1 = triLeft0 + triW + triGap;
   const triLeft2 = triLeft1 + triW + triGap;
 
-  // Stage 4 Wave 4.4 (`BUG-S4-M5C`) Wide-Screen 4-Up (5P) & 5-Up (6-Max) Studio Monitor Strips:
-  // Keeps ALL 4..5 rivals simultaneously live on Desktop `1280×800` & Landscape `998×448` / `915×412`!
   const buildRowRects = (
     count: number,
     cardW: number,
@@ -1116,9 +838,8 @@ export function solveBroadcastMultiFeedRects(
     : isCompactLandscape
       ? Math.min(176, Math.floor((vw - 120 - quadGap * 3) / 4))
       : Math.floor((Math.max(288, vw - 22 - safeLeftPx - safeRightPx) - quadGap) / 2);
-  const quadTop = isDesktop ? Math.max(62, desktopCorniceBottom + 6) : isCompactLandscape ? Math.max(44, safeTopPx + 44) : triTop;
-  // [Stage 7 `BUG-BC-10` — `[BUG-S7-6MAX-01]`]: On Portrait phones, lay 4-Up as a clean 2-Top + 2-Bottom
-  // architectural studio grid (never 4 micro-skinny strips!) so all 4 rivals have full crisp `0°` portraits!
+  const landSafeTopGrid = Math.min(safeTopPx, 8);
+  const quadTop = isDesktop ? Math.max(62, desktopCorniceBottom + 6) : isCompactLandscape ? Math.max(44, landSafeTopGrid + 44) : triTop;
   const quadRects =
     !isDesktop && !isCompactLandscape
       ? [
@@ -1127,10 +848,6 @@ export function solveBroadcastMultiFeedRects(
         ]
       : buildRowRects(4, quadW, quadH, quadGap, quadTop);
 
-  // [Stage 7 `BUG-BC-09` & `BUG-BC-10` — `06_poker6max_landscape.png` & `r1_07_holdem_6max_park.png`]:
-  // - Compact Landscape 5-Up (`top=46, h=86 -> bottom=132px`) kills 46px letterbox slits while staying above Flop!
-  // - Portrait 6-Max 5-Up (`3-Top + 2-Bottom` centered `138×112px` each, `bottom <= 338px`) shows ALL 5 seated
-  //   rivals simultaneously (ZERO vanished Cleo & Sunny!) with full unclipped names & live portraits!
   const quintGap = isDesktop ? 12 : isCompactLandscape ? 8 : 7;
   const quintH = isDesktop
     ? Math.max(152, Math.min(168, Math.round(vh * 0.205)))
@@ -1144,7 +861,7 @@ export function solveBroadcastMultiFeedRects(
     : isCompactLandscape
       ? Math.min(164, Math.floor((vw - 86 - quintGap * 4) / 5))
       : triW;
-  const quintTop = isDesktop ? Math.max(62, desktopCorniceBottom + 6) : isCompactLandscape ? Math.max(46, safeTopPx + 46) : triTop;
+  const quintTop = isDesktop ? Math.max(62, desktopCorniceBottom + 6) : isCompactLandscape ? Math.max(46, landSafeTopGrid + 46) : triTop;
   const quintRects =
     !isDesktop && !isCompactLandscape
       ? [
@@ -1153,8 +870,6 @@ export function solveBroadcastMultiFeedRects(
         ]
       : buildRowRects(5, quintW, quintH, quintGap, quintTop);
 
-  // [Plate `18v2` — `18_broadcast_overhead_rect_loupes_TARGET.jpg` — ZERO CIRCLES!]:
-  // Twin Chamfered-Rectangular Antique-Brass Corner `0°` Cams pinned top-left & top-right with wide open center gap!
   const loupeW = isDesktop ? 224 : isCompactLandscape ? 172 : Math.max(132, Math.min(162, Math.round(vw * 0.352)));
   const loupeH = isDesktop ? 164 : isCompactLandscape ? (vh <= 420 ? 74 : 84) : Math.round(loupeW * 0.88);
   const loupeTop = isDesktop ? Math.max(62, desktopCorniceBottom + 6) : isCompactLandscape ? Math.max(52, landscapeCorniceBottom + 4) : Math.max(60, portraitCorniceBottom + 6);
@@ -1165,8 +880,6 @@ export function solveBroadcastMultiFeedRects(
     { x: round4(loupeRightX / vw), y: round4(loupeTop / vh), w: round4(loupeW / vw), h: round4(loupeH / vh) },
   ];
 
-  // [Plate `20` — `20_broadcast_redzone_control_mosaic_TARGET.jpg` — 100% CHAMFERED RECTANGLES!]:
-  // Asymmetric `60%` Big Left `ON AIR` Spotlight + `40%` Right Vertical 2- or 3-Feed Reaction Stack (pixel-aligned bottoms!).
   const rzPadX = isDesktop ? 24 : isCompactLandscape ? 16 + safeLeftPx : 10 + safeLeftPx;
   const rzGap = isDesktop ? 12 : 8;
   const rzTop = isDesktop ? Math.max(62, desktopCorniceBottom + 6) : isCompactLandscape ? Math.max(46, landscapeCorniceBottom + 4) : Math.max(60, portraitCorniceBottom + 6);
@@ -1256,11 +969,8 @@ export interface BroadcastPipFeedState {
   mainSeatId: string;
   mainMascotId?: MascotId | null;
   heartRateBpm?: number | null;
-  /** Synced 1:1 with Graphics' `0°` front-facing studio rig (eyes centered at ~38%, exact 4:3 zero-squash!). */
   framingMode?: 'front_0deg_headshot' | 'headshot_telephoto' | 'bust';
-  /** Plate `12`/`13` Result Stage live `0°` Dealer/Rival reaction PiP (clears automatically when X-Ray opens). */
   showdownReaction?: boolean;
-  /** Superstar Pillar 2 (`Plate 21`): Rival emotional state rendered cleanly inside bottom nameplate footer (`🔥 TILTED` / `❄ LOCKED IN`). */
   temperament?: 'calm' | 'tilted' | 'ice_cold';
   temperamentLabel?: string | null;
   rectNorm?: BroadcastNormalizedScissorRect;
@@ -1287,7 +997,6 @@ export interface BroadcastRivalLiveStat {
   lastActionAmount?: number | null;
   lastActionShort?: string | null;
   secondaryStatLabel?: string | null;
-  /** Superstar Pillar 2 (`Plate 21`): Live rival psychology (`tilted` / `ice_cold`). */
   temperament?: 'calm' | 'tilted' | 'ice_cold';
   temperamentLabel?: string | null;
 }
@@ -1305,7 +1014,6 @@ export interface BroadcastDualMonitorFeedItem {
   isFolded?: boolean;
   isAllIn?: boolean;
   isDanger?: boolean;
-  /** Superstar Pillar 2 (`Plate 21`): Rival emotional badge tucked strictly inside the bottom nameplate footer! */
   temperament?: 'calm' | 'tilted' | 'ice_cold';
   temperamentLabel?: string | null;
   rectNorm?: BroadcastNormalizedScissorRect;
@@ -1314,13 +1022,12 @@ export interface BroadcastDualMonitorFeedItem {
 export interface BroadcastDualMonitorsState {
   active: boolean;
   gameId: GameId;
-  /** `'interactive_target'` (Go Fish `08`/`09`), `'reaction_strip'`, `'studio_strip'`, `'showdown_reaction'` (Plate `13`), `'corner_loupes'` (Plate `18v2` chamfered rects), or `'redzone_mosaic'` (Plate `20` asymmetric `60/40` spotlight!). */
   mode?: 'interactive_target' | 'reaction_strip' | 'studio_strip' | 'showdown_reaction' | 'corner_loupes' | 'redzone_mosaic';
   promptTitle: string;
   promptSubtitle?: string | null;
   networkLabel?: string | null;
   tickerText?: string | null;
-  /** 2 (3P Dual) or 3 (4P 3-Up) strictly distinct straight-on `0°` live rival feeds! */
+  awaitingPondTap?: boolean;
   feeds: readonly BroadcastDualMonitorFeedItem[];
 }
 
@@ -1341,7 +1048,6 @@ export interface BroadcastAllInEquityRow {
 }
 
 export interface BroadcastAllInEquityState {
-  /** HARD ANTI-CHEAT LOCK: MUST be `true` (legally face-up All-In Runout only — NEVER mid-hand!). */
   isFaceUpRunout: boolean;
   street: 'preflop' | 'flop' | 'turn' | 'river';
   exact?: boolean;
@@ -1352,17 +1058,11 @@ export interface BroadcastAllInEquityState {
   neededOutsSummary?: string | null;
   chipLeaderLabel?: string | null;
   rows: readonly BroadcastAllInEquityRow[];
-  /** Explicit split-pot tie slice `[0..100]` for the center brass equity segment (`--eq-tie`). */
   tiePct?: number;
-  /** Highlighted live outs callout (e.g. `"11 OUTS • Any ♥ or 9"` / `"DRAWING DEAD"`). */
   outsCallout?: string | null;
-  /** Matchup drama tone driving tug-of-war equity bar visual grading. */
   dramaTone?: 'dominant' | 'coin_flip' | 'locked';
-  /** Previous primary % so CSS animates & flashes live Turn/River probability swings. */
   prevPrimaryPct?: number;
-  /** True when the mathematical favorite flipped on this street update. */
   leaderFlipped?: boolean;
-  /** Monotonic sequence bumped on every street/probability update. */
   pulseSeq?: number;
 }
 
@@ -1392,27 +1092,17 @@ export interface BroadcastDossierUnlockNote {
 }
 
 export type BroadcastDirectorShotRequest = DirectorShotRequest & {
-  /** Stage 5 extended preset tag forwarded verbatim alongside `preset` (1:1 locked with Graphics #1's `DIRECTOR_SHOT_PRESETS`). */
   stage5Preset?: Stage5ShotPreset;
   splitMode?: SplitScreenMode;
   secondaryFocusSeatOrId?: string;
-  /** Explicit zero-whiplash camera language: crisp TV control-room cut vs anchored seated eye-point head turn. */
   cameraLanguage?: BroadcastCameraLanguage;
-  /** Seated Human Head-Turn POV: anchor camera position at seated eyes and pivot lookAt only (zero crane fly!). */
   gazePivotOnly?: boolean;
-  /** Full biological fixed-eye Head-Turn POV telemetry (`headYawRad`, `headPitchRad`, `headRollRad`, `turnDurationMs`). */
   headTurnPov?: HeadTurnPovState;
-  /** True on Steep Above-Table Overhead (`58°–68°` table-only felt, ZERO flat background row of animals -> unlocks Landscape/Desktop PiP!). */
   steepTableOnlyOverhead?: boolean;
-  /** Zero-blur sharp broadcast optics (`false` keeps rooms & monitors razor-crisp on 3× DPR phones!). */
   shallowDofBokeh?: boolean;
-  /** Wave 4.5 TV Spotlight Sweat background dimmer intensity (`0..1`) for climax beats (`All-In`, `War`, `Q♠`, `BJ Reveal`). */
   spotlightDim01?: number;
-  /** Wave 4.5 active prime-time TV broadcast style forwarded to camera/scene lighting. */
   broadcastStyle?: TvBroadcastStyleId;
-  /** Wave 4.5 3-Pane TV Triptych seat pair `[leftSeat, rightSeat]` when `splitLayout === 'triptych'`. */
   triptychSeatIds?: [string, string];
-  /** Explicit normalized WebGL2 scissor layout for split_screen_duel. */
   splitLayout?: SplitScreenLayout;
 };
 
@@ -1577,15 +1267,10 @@ export interface PokerStreetBeatRequest {
   equityLabel?: string;
   primaryTag?: string;
   secondaryTag?: string;
-  /** Optional chip amount for `primaryTag` (auto-appended as `$150` if `primaryTag` lacks a dollar amount). */
   primaryAmountChips?: number;
-  /** Optional chip amount for `secondaryTag` (auto-appended as `$150` if `secondaryTag` lacks a dollar amount). */
   secondaryAmountChips?: number;
-  /** True on called face-up All-In Runout (unlocks 1x/hand Casino Royale 3-Beat Drop: 0ms splash -> 620ms vacuum -> 880ms Split-Screen). */
   isCalledAllInRunout?: boolean;
-  /** True on face-up All-In runout streets (uses generous `1.85s-2.1s` hold instead of snappy routine `1.18s-1.38s`). */
   isAllInClimax?: boolean;
-  /** True during interactive River Sweat to display `"↑ SWIPE TO SWEAT THE RIVER"` over Pane B. */
   interactiveSweat?: boolean;
   sweatCueText?: string;
   chyronBadge?: string;
@@ -1607,7 +1292,6 @@ export interface PokerStareDownBeatResult {
   stareDown: BroadcastStareDownState | null;
   atmosphereMood: DirectorAtmosphereMood;
   silenceDropMs: number;
-  /** Exact ms at which telephoto push-in settles on the rival's eyes (`480ms` synced 1:1 with Audio!). */
   tellSyncOnsetMs: number;
 }
 
@@ -1626,10 +1310,8 @@ export interface PokerRabbitHuntBeatResult {
 
 export interface PokerShowdownBeatRequest {
   winningHandRank?: string;
-  /** Best losing non-folded showdown hand (e.g. `"Flush, Q♥ High"`) for instant 0.2s "What Beat What" clarity! */
   runnerUpHandRank?: string;
   winnerName?: string;
-  /** Exact winning seat/playerId so the camera cuts to the ACTUAL winner (never staring at a losing rival!). */
   winnerSeatOrId?: string;
   winnerMascotId?: MascotId;
   runnerUpSeatOrId?: string;
@@ -1644,7 +1326,6 @@ export interface PokerShowdownBeatResult {
   decision: BroadcastCameraDecision;
   chyron: BroadcastChyronState | null;
   opticalPulse: BroadcastOpticalPulseState | null;
-  /** Exact 3D felt showdown staging timeline before ESPN X-Ray glides in (zero instant modal slam!). */
   holeFlipStartMs: number;
   winningFiveGlowStartMs: number;
   potSweepStartMs: number;
@@ -1667,7 +1348,6 @@ export interface BlackjackBeatRequest {
   handIndex?: number;
   totalHands?: number;
   payoutText?: string;
-  /** True when the sideways Double-Down card waits face-down for player tap/peel (`"TAP TO PEEL DOUBLE!"`). */
   heroWon?: boolean;
   streakCount?: number;
   interactivePeel?: boolean;
@@ -1693,8 +1373,6 @@ export interface MicroWinChoreographyResult {
   opticalPulse: BroadcastOpticalPulseState | null;
   chyron: BroadcastChyronState | null;
   reactionFollowUpDelayMs: number | null;
-  /** Idea B (*Casino Royale* All-In 3-Beat Drop — Audio-synced, called All-In Runouts 1x/hand max!):
-   *  `0ms` 12-chip avalanche -> `620ms` dead-silent room vacuum & narrowing spotlight (`260ms`) -> `880ms` 0ms hard cut! */
   allInThreeBeatTimings?: {
     chipSplashAtMs: number;
     silenceFreezeAtMs: number;
@@ -1927,10 +1605,6 @@ export const GAME_BROADCAST_PROFILES: Readonly<Record<string, GameBroadcastShowP
 
 export type ViewportProfile = 'portrait_narrow' | 'portrait' | 'landscape_compact' | 'desktop';
 
-/**
- * Single canonical viewport profile classifier shared across BroadcastDirector,
- * ParlorTableChrome, and ClassicsApp (`body[data-viewport-profile]`).
- */
 export function classifyViewportProfile(width: number, height: number): ViewportProfile {
   const w = Number.isFinite(width) && width > 0 ? width : 0;
   const h = Number.isFinite(height) && height > 0 ? height : 0;
@@ -1952,21 +1626,13 @@ export type TableCamMode = 'off' | 'momentary_peek' | 'locked';
 
 export const TABLE_CAM_HOLD_THRESHOLD_MS = CANONICAL_TABLE_CAM_HOLD_THRESHOLD_MS;
 export const TIER2_CUTAWAY_COOLDOWN_MS = 4_500;
-/** Intentional TV Program Bus hard cut (`0ms` atomic frame-0 snap between distinct rigs). */
 export const TV_PROGRAM_BUS_HARD_CUT_MS = 0;
-/** Smooth motivated pan duration when panning across the table to an active rival's turn. */
 export const TV_RIVAL_PAN_BLEND_MS = 520;
-/** Calm breathing hold so player angles (OTS / Side Duel / Master) stay put across turns (zero flip-flip-flip!). */
 export const TV_CALM_SHOT_HOLD_MS = 2_200;
-/** Minimum hold on a rival pan before switching to another routine rival (anti-fidget lock). */
 export const TV_RIVAL_PAN_MIN_HOLD_MS = 1_850;
-/** Minimum protected hold on automatic Overhead Set/Pair/Book/Meld/War showcases so cards read clearly. */
 export const TV_OVERHEAD_SET_MIN_HOLD_MS = 2_150;
-/** Generous breathing hold for true 3D Split-Screen presentation moments (`2.4s–3.2s`). */
 export const TV_SPLIT_SCREEN_HOLD_MS = 2_800;
-/** Stage 3.1 Split-Screen cooldown (`3.5s` routine, `0ms` climax — un-kills vanished Split-Screens!). */
 export const TV_SPLIT_SCREEN_COOLDOWN_MS = 3_500;
-/** Number of calm human turns a resting player angle (`player_ots` / `side_duel_angle`) holds before rotating. */
 export const TV_PLAYER_ANGLE_PERSIST_TURNS = 2;
 export const PORTRAIT_RIVAL_MIN_HOLD_MS = TV_RIVAL_PAN_MIN_HOLD_MS;
 export const PORTRAIT_RIVAL_MIN_HOLD_CINEMA_MS = 1_900;
@@ -2001,10 +1667,6 @@ export const BANTER_DWELL_BOUNDS_MS: Readonly<
 export const PACE_PRESET_MULTIPLIERS: Readonly<Record<BroadcastPacePreset, number>> =
   BROADCAST_PACE_MULTIPLIERS;
 
-/**
- * Computes human-readable post-card-land dwell on Normal (`broadcast` ~1.55x -> 900-1200ms)
- * and Relaxed (`cinema` ~1.85x -> 1150-1550ms) while keeping Fast (`snappy`) crisp!
- */
 export function resolveHumanReadingCpuDwellMs(
   rawDwellMs: number,
   pacePreset: BroadcastPacePreset,
@@ -2052,12 +1714,10 @@ export interface BroadcastAudioBridge {
   playAnimalVocal?(mascotId: MascotId, mood: AnimalVocalMood, seatCompass?: SeatCompass): void | Promise<void>;
   playMicroTactileTick?(kind: MicroTactileTickKind): void | Promise<void>;
   syncAtmosphereAmbience?(mood: AtmosphereAmbienceMood): void;
-  /** Grand-Slam casino suspense loop (ducks jazz -11dB + chest-timpani heartbeat on All-In / River Sweat / BJ Peek). */
   setCasinoSuspenseMode?(
     mode: 'poker_all_in_runout' | 'poker_river_sweat' | 'blackjack_dealer_peek_suspense' | 'none',
     durationMs?: number,
   ): void | Promise<void>;
-  /** Grand-Slam Sergio Leone Stare-Down audio hush + subtle physical micro-tell at 360-480ms push-in lock! */
   startStareDown?(opts?: {
     seatCompass?: SeatCompass;
     tellKind?: 'nervous_bluff' | 'calm_monster' | 'neutral';
@@ -2068,23 +1728,16 @@ export interface BroadcastAudioBridge {
   playPokerStreetReveal?(street: 'turn' | 'river', isAllInSweat?: boolean): void | Promise<void>;
   playPokerRabbitHuntReveal?(): void | Promise<void>;
   playBlackjackShoeHit?(hitIndex?: number, seatCompass?: SeatCompass): void | Promise<void>;
-  /** Crisp unpitched double clay/wood inflection when Turn/River flips the All-In equity leader! */
   playEquitySwingTick?(favoredHuman: boolean): void | Promise<void>;
-  /** Subtly warms/energizes room mix on hot streaks / big pots (0.0000 Own Music leak!). */
   setTableHeatTier?(tier: BroadcastTableHeatTier): void;
-  /** Pot-Gravity mix tuck when pot crosses 15xBB (tucks parlor chatter -2.5..-3.8 dB). */
   setPotGravityMix?(potBigBlinds: number): void;
   playBlackjackCutCardFlick?(): void | Promise<void>;
   playFlashBluffReveal?(reactorCount?: number): void | Promise<void>;
-  /** North Star TV sports-brass split-screen & Go Fish ask stinger (`05`/`06`/`07`/War Tie). */
   playBroadcastSplitScreenStinger?(
     kind: 'poker_allin' | 'old_maid_final' | 'war_clash' | 'gofish_ask',
   ): void | Promise<void>;
-  /** BPM-coupled tension heartbeat synced to live Gameplay heartRateBpm telemetry. */
   setTensionHeartbeatBpm?(bpm: number | null): void;
-  /** Subtle toggleable studio crowd gasp/applause/murmur on major broadcast swings. */
   playBroadcastCrowdReaction?(kind: 'gasp' | 'applause' | 'murmur', intensity01?: number): void | Promise<void>;
-  /** Phase-2 Two-Tier `0°` Iso-Cam vs. Overhead Felt Perspective Audio Mix + Beat-2 thinking tank lines. */
   setCameraPerspectiveMix?(
     perspective: BroadcastCameraPerspective,
     opts?: {
@@ -2095,7 +1748,6 @@ export interface BroadcastAudioBridge {
       preActionThinkMs?: number;
     },
   ): void;
-  /** Wave 4.5 4-Network Commercial Live-TV Broadcast Audio Hooks (Audio `086ef4f8` + Lead `TableCameraOrchestrator.ts:369` 1:1 contract). */
   setBroadcastStyle?(style: TelevisedBroadcastStyleId | TvBroadcastStyleId): void;
   playBroadcastChannelIdent?(styleOverride?: TelevisedBroadcastStyleId | TvBroadcastStyleId): void | Promise<void>;
   playBroadcastWipe?(tone?: string): void | Promise<void>;
@@ -2186,7 +1838,6 @@ export interface BanterCandidate {
   seatId: string;
   mascotId: MascotId;
   speakerName: string;
-  /** Optional short archetype badge shown beside speaker name (NEVER appended to dialogue text!). */
   speakerBadge?: string | null;
   text: string;
   priority: BanterPriority;
@@ -2232,21 +1883,13 @@ export interface BroadcastChyronState {
   priority: BanterPriority;
   startedAtMs: number;
   expiresAtMs: number;
-  /** True for deep odds/outs/equity analytical readouts shown ONLY in `'analyst'` oddsMode. */
   analystOnly?: boolean;
-  /** True for live probability/odds readouts suppressed in `'pure_felt'` oddsMode. */
   isOdds?: boolean;
-  /** Active game show identity for 6-Show editorial typography & motion signatures. */
   gameId?: GameId;
-  /** Balatro escalation tier (0 = standard, 1..4 = escalating sheen, spring punch & streak flourish). */
   escalationTier?: EscalationTier;
-  /** Compact zero-ellipsis streak/heat flourish tag (e.g. `2× STREAK`, `DOUBLE WAR`). */
   streakLabel?: string;
-  /** Optional suit accent for Wild-8 reversals or Q♠ dread drops. */
   suitAccent?: BroadcastSuitAccent;
-  /** Ringside Classic War 1-2-3-FLIP! progress pip indicator. */
   strikeStep?: 1 | 2 | 3 | 4;
-  /** Televised WSOP Texas Hold'em 4-street progress indicator (1=Pre, 2=Flop, 3=Turn, 4=River). */
   streetStep?: 1 | 2 | 3 | 4;
 }
 
@@ -2291,11 +1934,8 @@ export interface BroadcastShowdownRevealedHand {
   layoffs?: readonly string[];
   deadwood?: readonly string[];
   deadwoodPts?: number;
-  /** Optional Hold'em Showdown hand rank label (e.g. `"Two Pair, Aces & Tens"`). */
   handRankLabel?: string;
-  /** True when a beaten seat legally mucked at Showdown instead of tabling cards. */
   mucked?: boolean;
-  /** True for the pot winner row(s) at Hold'em Showdown. */
   isWinner?: boolean;
 }
 
@@ -2349,17 +1989,14 @@ export interface BroadcastShowdownState {
   isMatchOver?: boolean;
   showMatchActions?: boolean;
   fourColorSuits?: boolean;
-  /** Suppress redundant HTML card-chip rows in X-Ray when the 3D table already splays all cards face-up. */
   suppressRedundantCardPills?: boolean;
   standings?: readonly BroadcastShowdownStanding[];
   revealedHands?: readonly BroadcastShowdownRevealedHand[];
   ginBreakdown?: BroadcastShowdownGinBreakdown | null;
   pokerBreakdown?: BroadcastShowdownPokerBreakdown | null;
   blackjackBreakdown?: BroadcastShowdownBlackjackBreakdown | null;
-  /** Post-hand verified Rival Read Dossier unlock note (e.g. `"Gus double-blinks on missed River draws"`). */
   dossierUnlockNote?: string | BroadcastDossierUnlockNote | null;
   newlyUnlockedTitles?: readonly string[];
-  /** Stage 5 3-Beat Tabletop Result Stage (`proof_on_felt` -> `payout_reaction` -> `result_strip`). */
   resultStageBeat?: BroadcastResultStageBeat;
   payoutChips?: number | null;
   payoutLabel?: string | null;
@@ -2369,9 +2006,7 @@ export interface BroadcastShowdownState {
   matchHighlight?: string | null;
   winnerSeatId?: string | null;
   winningCardIds?: readonly string[];
-  /** Superstar Pillar 2 (`Plate 22`): Insider `"TAPE READ: Gus bluffed 7♣ 2♦ on Tilt at ♥138!"` breakdown line. */
   tapeBreakdownLine?: string | null;
-  /** Superstar Pillar 3 (`Plate 22`): Gleaming brass bounty callout (`"KNOCKOUT BOUNTY +$150"`, `"NATURAL 21 BONUS"`). */
   bountyLabel?: string | null;
   hotStreakCount?: number;
   hotStreakMultiplier?: number;
@@ -2387,20 +2022,14 @@ export interface BroadcastGameBugState {
   meterPct?: number;
   focusVignette?: boolean;
   hasTacticalChip?: boolean;
-  /** `[BUG-056]` Persistent Oklahoma Gin knock ceiling (`0` = `GIN ONLY`, `1..10` = `KNOCK ≤ N`). */
   knockLimit?: number | null;
-  /** `[BUG-056]` True when Oklahoma Gin upcard was a Spade (`♠ 2×` double-value hand). */
   doubleSpades?: boolean;
-  /** `[BUG-057]` Live 4P Crazy Eights: Action Club turn direction (`↻` CW vs `↺` CCW). */
   turnDirection?: 'cw' | 'ccw';
-  /** `[BUG-057]` Monotonic sequence counter bumped on Jack Reverse to trigger directional flash! */
   reverseFlashSeq?: number;
-  /** Texas Hold'em structured Row-0 telemetry (`BLINDS $10/$20 · POT $140 · TURN`). */
   pokerBlindsText?: string;
   pokerPotAmount?: number;
   pokerStreet?: 'PRE' | 'FLOP' | 'TURN' | 'RIVER' | 'SHOWDOWN';
   pokerAllIn?: boolean;
-  /** Casino Blackjack structured Row-0 telemetry (`SHOE 284c · BANK $1,250 · BET $50` / `HAND 1/2`). */
   blackjackShoeRemaining?: number;
   blackjackBankroll?: number;
   blackjackBetAmount?: number;
@@ -2422,11 +2051,8 @@ export type BroadcastHeatAuraKind =
 
 export interface DecisionBeatCameraSpec {
   escalationTier: EscalationTier;
-  /** Subtle hero FOV tightening during tense decision beats (`0` calm -> `-3.2°` climax heat). */
   fovDeltaDeg: number;
-  /** Steadicam organic breathing multiplier (`0.8` calm -> `1.35` climax heat). */
   breathingScale: number;
-  /** Gentle horizontal hover yaw steering during Old Maid Tell-Hunter fan inspection (`±0.06 rad`). */
   hoverYawRad: number;
   hoverSeatOrId: string | null;
   oldMaidHoverTension01: number;
@@ -2444,71 +2070,39 @@ export interface BroadcastChromeState {
   banter: ActiveBanterItem | null;
   showdown: BroadcastShowdownState | null;
   gameBug?: BroadcastGameBugState | null;
-  /** True during the brief diegetic crimson edge-pulse when Hearts break. */
   heartsBrokenPulseActive?: boolean;
   heartsBrokenPulseSeq?: number;
-  /** Active per-game diegetic optical lens pulse (War gold clash, Go Fish glint, Gin caliper, Crazy 8 suit burst, etc.). */
   opticalPulse?: BroadcastOpticalPulseState | null;
-  /** Live Balatro-style hand momentum / escalation state. */
   momentum?: BroadcastMomentumState;
-  /** Heat-coupled living decision-beat camera breathing & peripheral optical aura spec. */
   decisionHeat?: DecisionBeatCameraSpec;
-  /** Active true WebGL2 3D Split-Screen presentation state (drives razor-thin brushed-brass divider seam). */
   splitScreen?: BroadcastSplitScreenState | null;
-  /** Honest face-up All-In Runout live equity & outs telemetry (strictly null whenever any hole card is hidden!). */
   allInEquity?: BroadcastAllInEquityState | null;
-  /** Active Sergio Leone / Casino Royale Stare-Down room-dim state (ZERO cheat/bluff text!). */
   stareDown?: BroadcastStareDownState | null;
-  /** Active tactile felt prompt cue (`"↑ SWIPE TO SWEAT THE RIVER"` / `"TAP TO PEEL DOUBLE!"`). */
   tableCue?: BroadcastTableCueState | null;
-  /** Synchronized `0 | 1 | 2 | 3` Table Heat streak tier (drives `body[data-table-heat]` + salon ember aura!). */
   tableHeatTier?: BroadcastTableHeatTier;
-  /** North Star `07`: Live WebGL2 `~96×96` PiP reaction cam bezel state (null when hidden or <= 1 rival). */
   pipFeed?: BroadcastPipFeedState | null;
-  /** North Star `08`/`09`: Interactive Dual Straight-On (`0°`) Rival TV Monitors state (strictly 2 distinct rivals). */
   dualMonitors?: BroadcastDualMonitorsState | null;
-  /** Phase-2 `95/5` Locked TV Control-Room Camera Budget Telemetry (`>= 95%` Cam A/B/C vs `<= 5%` Cam D). */
   cameraBudget?: BroadcastCameraBudgetTelemetry;
-  /** Active camera view mode (`tv_broadcast` | `head_turn_pov` | `classic_seated` | `overhead`). */
   cameraViewMode?: BroadcastCameraViewMode;
-  /** Live Seated Human Head-Turn POV pose telemetry when `cameraViewMode === 'head_turn_pov'`. */
   headTurnPov?: HeadTurnPovState | null;
-  /** Live Safe-Area Layout Bus insets (`48px` top / `24px` bottom Pixel 11 Pro XL + `--cornice-bottom`). */
   safeAreaInsets?: BroadcastSafeAreaInsets;
-  /** Persistent Lower-Third Broadcast Action Stamp so every `0°` Close-Up & Split-Screen is unmistakable. */
   actionStamp?: BroadcastActionStampState | null;
-  /** Sculpted Carved-Walnut & Antique-Brass ESPN/WSOP 8-Camera Street & Action Lower-Third Package. */
   tvLowerThird?: BroadcastTvLowerThirdState | null;
-  /** Stage 4 Large (`18–22px`) Dedicated Zero-Overlap Factual Action Statement Banner (ZERO word salad!). */
   actionStatement?: BroadcastActionStatementState | null;
-  /** True in Stage 4 live gameplay: suppresses legacy AI flavor banter cards completely. */
   zeroWordSaladMode?: boolean;
-  /** Wave 4.5 Active Prime-Time TV Broadcast Style (`5` distinct visual show packages). */
   tvBroadcastStyle?: TvBroadcastStyleId;
-  /** Wave 4.5 Canonical 4-Package Studio Televised Broadcast Style (`championship_wsop | grand_slam_invitational | studio_showtime | late_night_cinema`). */
   televisedStyle?: TelevisedBroadcastStyleId;
-  /** Wave 4.5 Active 8-Game Network Theme synced 1:1 with Mobile UI `--s4-net-*` tokens. */
   tvNetworkTheme?: GameId | null;
-  /** Wave 4.5 Active TV Channel Identity (`WSOP`, `VIP 21`, `CLASH`, `GFTV`, `OMTV`, `GRAND SLAM`, `GIN TV`, `C8 LIVE`). */
   tvChannel?: TvChannelIdentity | null;
-  /** Wave 4.5 Skippable Hand-1 Matchup Tale-of-the-Tape Bumper (`1,550ms`, instant 1-frame tap dismiss!). */
   matchupBumper?: BroadcastMatchupBumperState | null;
-  /** Wave 4.5 Live `INSTANT REPLAY` / `KEY PLAY` / `MATCH POINT` Drama Stamp. */
   keyPlayBadge?: BroadcastKeyPlayBadgeState | null;
-  /** Wave 4.5 Live ESPN/WSOP Lower-Third Stat Card (`<= 36` chars, zero overlap with cards or action statements!). */
   tvStatCard?: (TvLowerThirdStatCard & { active: boolean; expiresAtMs: number }) | null;
-  /** Wave 4.5 Off-Actor Bystander Silent Reaction Cutaway Tag (`GUS · SWEATING`, `CLEO · PLOTTING`). */
   reactionCutaway?: (TvReactionCutawaySpec & { active: boolean; expiresAtMs: number }) | null;
-  /** Stage 5 Silent Camera-Matched Broadcast Transition sequence & kind (Producer #1 & #10 — ZERO audio swoosh!). */
   broadcastWipeSeq?: number;
   broadcastWipeTone?: 'gold' | 'crimson' | 'emerald' | 'cobalt';
   broadcastTransitionKind?: BroadcastTransitionKind;
-  /** Stage 5 Hero Participation Mode (`active` = calm clockwise play; `spectating_*`/`showdown` = full TV drama). */
   heroParticipationState?: BroadcastHeroParticipationState;
-  /** Wave 4.5 Active Poker Street for crisp WSOP `PRE • FLOP • TURN • RIVER` progress pips. */
   pokerStreet?: 'preflop' | 'flop' | 'turn' | 'river' | 'showdown' | null;
-  /** Wave 4.5 Part 3 (`W45-Q3` / Exec Driver P1): Compact Wimbledon/Noir Live Standings Scorebug
-   *  listing off-monitor active rivals when `Grand Slam` or `Noir` switches 3P/4P into Single Corner `0°` PiP! */
   standingsTicker?: readonly {
     seatId: string;
     name: string;
@@ -2516,7 +2110,6 @@ export interface BroadcastChromeState {
     isFolded?: boolean;
     isDanger?: boolean;
   }[] | null;
-  /** Live straight-on main camera focus seatId (`null` when Steep Overhead Felt) for `[BUG-S4-C7-01]` DOM hard-lock! */
   mainCameraFocusSeatId?: string | null;
 }
 
@@ -2540,10 +2133,6 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-/**
- * Formats an exact outs callout cleanly for ESPN / PokerGO All-In Runout graphics
- * (e.g. `"11 OUTS • Any ♥ or 9"` or `"DRAWING DEAD"`).
- */
 function normalizeAllInOutsCallout(rawSummary: string | undefined, outsCount?: number): string | null {
   const cleaned = (rawSummary ?? '').replace(/\s+/g, ' ').trim();
   if (cleaned) {
@@ -2564,11 +2153,6 @@ function normalizeAllInOutsCallout(rawSummary: string | undefined, outsCount?: n
   return null;
 }
 
-/**
- * Zero-glue adapter converting Gameplay's locked `PokerAllInEquityHud` (`visual.pokerHud.allInEquity`)
- * into `BroadcastAllInEquityState`. Strictly returns `null` whenever `isFaceUpRunout !== true` or
- * fewer than 2 active rows are present (100% honest zero-peeking guarantee!).
- */
 export function buildAllInEquityStateFromHud(
   hud:
     | {
@@ -2618,7 +2202,6 @@ export function buildAllInEquityStateFromHud(
 
   if (normalizedRows.length < 2) return null;
 
-  // Put Hero ('human' / 'south') on the left when Hero is involved; otherwise sort highest equity first.
   const heroIdx = normalizedRows.findIndex(
     (r) => r.seatId === 'human' || r.compass === 'south' || /^you$/i.test(r.name),
   );
@@ -2677,10 +2260,6 @@ export function buildAllInEquityStateFromHud(
   };
 }
 
-/**
- * Enforces `oddsMode` visibility rules cleanly (`pure_felt` suppresses all live odds/analyst
- * readouts; `broadcast` suppresses `analystOnly`; `analyst` permits all telemetry).
- */
 export function isChyronAllowedForOddsMode(
   chyron: Pick<BroadcastChyronState, 'analystOnly' | 'isOdds'> | null | undefined,
   oddsMode: BroadcastOddsMode,
@@ -2695,10 +2274,6 @@ export function isChyronAllowedForOddsMode(
   return true;
 }
 
-/**
- * Enforces the hard `<= 52` character mobile banter ceiling cleanly on word boundaries
- * using canonical `fitBroadcastText` (zero duplicate clamping logic across pods).
- */
 export function enforceMobileBanterLength(
   text: string | null | undefined,
   maxChars: number = BANTER_MAX_MOBILE_CHARS,
@@ -2707,9 +2282,6 @@ export function enforceMobileBanterLength(
   return fitBroadcastText(String(text ?? ''), Number.isFinite(maxChars) ? maxChars : BANTER_MAX_MOBILE_CHARS);
 }
 
-/**
- * Enforces `<= 14` character frameless climax chyron badge budget via canonical `fitBroadcastText`.
- */
 export function clampChyronBadge(
   badge: string | null | undefined,
   maxChars: number = CHYRON_MAX_BADGE_CHARS,
@@ -2718,11 +2290,6 @@ export function clampChyronBadge(
   return fitBroadcastText(String(badge ?? ''), Number.isFinite(maxChars) ? maxChars : CHYRON_MAX_BADGE_CHARS);
 }
 
-/**
- * Enforces `<= 28` character frameless climax chyron detail budget via canonical `fitBroadcastText`.
- * `[BUG-046]` Compacts verbose parenthetical card units (`(+10 cards)` -> `(+10)`) BEFORE clamping
- * and guarantees ZERO unclosed mid-parenthesis cutoffs (`"(+10"` -> `"(+10)"` or clean strip)!
- */
 export function clampChyronDetail(
   detail: string | null | undefined,
   maxChars: number = CHYRON_MAX_DETAIL_CHARS,
@@ -2731,15 +2298,11 @@ export function clampChyronDetail(
   if (budget <= 0) return '';
   let candidate = String(detail ?? '')
     .trim()
-    // `[BUG-054]` Defensive broadcast grammar polish (never ship `"You one card away"`!)
     .replace(/\bYou\s+one\s+card\s+away!?/i, "You're one card away!");
   if (candidate.length > budget) {
-    // Compact `(+10 cards)` / `(+4 pts)` -> `(+10)` / `(+4)` so spoils totals stay 100% readable inside 28 chars!
     candidate = candidate.replace(/\(([+-]?\d+)\s+(?:cards?|pts?)\)/gi, '($1)');
   }
   if (candidate.length > budget && /\s*(?:>|beats)\s+/i.test(candidate)) {
-    // [q32_03] Preserve full Poker rank identity on head-to-head comparisons (`Two Pair (Kings & 8s) > Pair of Kings` ->
-    // `Two Pair (K & 8) > Pair (Ks)`, <= 28 chars) instead of slicing mid-phrase to a dangling `> Pair`!
     const compactFace = (s: string): string =>
       s
         .replace(/\bAces\b/gi, 'As')
@@ -2767,7 +2330,6 @@ export function clampChyronDetail(
     if (pokerComp.length <= budget) {
       candidate = pokerComp;
     } else {
-      // Never leave a dangling broken RHS (`> Pair`, `> Two`, `> Three`); drop the comparison cleanly to keep the winning hand intact!
       const lhsOnly = candidate.split(/\s*(?:>|beats)\s+/i)[0]?.trim() ?? candidate;
       if (lhsOnly.length >= 6) {
         candidate = lhsOnly;
@@ -2783,7 +2345,6 @@ export function clampChyronDetail(
     if (/^\([+-]?\d+$/.test(tail) && fitted.length + 1 <= budget) {
       fitted = `${fitted})`;
     } else if (/^\([+-]?\d+$/.test(tail) && lastOpen > 0) {
-      // Fit closed numeric parens cleanly by trimming 1 trailing char before '(' if needed
       fitted = `${fitted.slice(0, lastOpen).trimEnd()} ${tail})`;
       if (fitted.length > budget) {
         fitted = fitted.slice(0, lastOpen).trimEnd();
@@ -2798,13 +2359,6 @@ export function clampChyronDetail(
 const HIGH_IMPACT_WORDS =
   /^(?:(?:10|[2-9JQKA])[♠♥♦♣]|(?:10|[2-9JQKA])s|Queen|Queens|King|Kings|Jack|Jacks|Ace|Aces|Spades|Hearts|Diamonds|Clubs|Gin|Knock|Knocked|Undercut|Moon|Hook|War|Bluff|Wild|Book|Books|Trio|Trios|Meld|Melds|Deadwood|Sweep|Flush|Royal|Fold|Raise|Check|All-In|Snap|Stolen)$/i;
 
-/**
- * Picks at most 1 kinetic gold emphasis token from a short mobile banter line.
- * Only highlights genuine card notations (`Q♠`, `10♥`), plural ranks (`4s`, `8s`),
- * or authentic card-game terms — NEVER random mid-sentence filler words like `"table's"`.
- * Splits cleanly across em-dashes (`—`) and en-dashes (`–`) so compound phrases
- * like `"4s—steady"` highlight ONLY a single crisp token.
- */
 export function pickEmphasisWord(text: string, explicitWord?: string): string | null {
   if (explicitWord && explicitWord.trim().length > 0) {
     const cleanExplicit = explicitWord.trim().split(/[—–]/)[0]?.trim() ?? '';
@@ -2815,7 +2369,6 @@ export function pickEmphasisWord(text: string, explicitWord?: string): string | 
   const tokens = text.split(/[\s—–]+/).filter(Boolean);
   if (tokens.length === 0) return null;
 
-  // Pass 1: Exact card symbols (`Q♠`, `2♣`, `10♥`) or plural ranks (`4s`, `8s`, `10s`)
   for (const tok of tokens) {
     const stripped = tok.replace(/^["'“”‘’(\[—–-]+|["'“”‘’)\],.!?;:—–-]+$/g, '');
     if (/^(?:10|[2-9JQKA])[♠♥♦♣]$/i.test(stripped) || /^(?:10|[2-9JQKA])s$/i.test(stripped)) {
@@ -2823,7 +2376,6 @@ export function pickEmphasisWord(text: string, explicitWord?: string): string | 
     }
   }
 
-  // Pass 2: Authentic card ranks, suits, and card-game terms ONLY (zero arbitrary longest-word fallback!)
   for (const tok of tokens) {
     const stripped = tok.replace(/^["'“”‘’(\[—–-]+|["'“”‘’)\],.!?;:—–-]+$/g, '');
     if (stripped.length >= 2 && HIGH_IMPACT_WORDS.test(stripped)) {
@@ -2834,10 +2386,6 @@ export function pickEmphasisWord(text: string, explicitWord?: string): string | 
   return null;
 }
 
-/**
- * Resolves strict mutual-exclusion between the Climax Chyron and Banter Rail on
- * compact `844x390` Landscape viewports so both NEVER occupy the felt simultaneously.
- */
 export function resolveLandscapeSlotExclusion(
   orientation: BroadcastOrientation,
   chyron: BroadcastChyronState | null,
@@ -2847,16 +2395,11 @@ export function resolveLandscapeSlotExclusion(
     return { chyron, banter };
   }
   const rank = (p: BanterPriority) => (p === 'P0' ? 3 : p === 'P1' ? 2 : 1);
-  // Climax chyron wins ties in landscape so urgent score/state alerts never drop
   if (rank(chyron.priority) >= rank(banter.priority)) {
     return { chyron, banter: null };
   }
   return { chyron: null, banter };
 }
-
-// ---------------------------------------------------------------------------
-// 1. Hybrid Table-Cam State Machine (Hold Momentary Peek vs Quick-Tap Lock)
-// ---------------------------------------------------------------------------
 
 export class TableCamController {
   private mode: TableCamMode = 'off';
@@ -2917,17 +2460,14 @@ export class TableCamController {
     const heldMs = Math.max(0, safeNow - this.pointerDownAtMs);
 
     if (this.wasLockedOnDown) {
-      // Any tap or release on an already-locked Table-Cam cleanly unlocks back to master table
       this.mode = 'off';
       this.wasLockedOnDown = false;
       return this.getSnapshot();
     }
 
     if (heldMs < this.holdThresholdMs) {
-      // Quick tap (< 220ms) promotes momentary peek to hands-free LOCKED overhead
       this.mode = 'locked';
     } else {
-      // Press-and-hold (>= 220ms) ends momentary peek cleanly when thumb lifts
       this.mode = 'off';
     }
     return this.getSnapshot();
@@ -2950,10 +2490,6 @@ export class TableCamController {
     return this.getSnapshot();
   }
 
-  /**
-   * `[BUG-047]` Activates unified Overhead mode from the top-bar `Top` view cycle WITHOUT
-   * flashing the red `[◎]` Table-Cam `● LOCKED` viewfinder tally!
-   */
   public lockForTopViewMode(): TableCamSnapshot {
     this.pointerActive = false;
     this.wasLockedOnDown = false;
@@ -2970,9 +2506,6 @@ export class TableCamController {
     return this.getSnapshot();
   }
 
-  /**
-   * Preserves `'locked'` Table-Cam cleanly across `Portrait <-> Landscape` rotations.
-   */
   public setOrientation(
     orientation: BroadcastOrientation,
     viewport?: { width: number; height: number },
@@ -2985,10 +2518,6 @@ export class TableCamController {
     return this.getSnapshot();
   }
 }
-
-// ---------------------------------------------------------------------------
-// 2. 3-Tier Priority Banter Queue (P0 > P1 > P2, >=6s Cooldown, 850ms Air Pocket)
-// ---------------------------------------------------------------------------
 
 interface PendingExchangeReply {
   candidate: BanterCandidate;
@@ -3063,10 +2592,6 @@ export class BroadcastBanterQueue {
     return this.tryActivate(candidate, nowMs, { paceScale });
   }
 
-  /**
-   * 2-beat air-pocket cross-seat exchange sequencer:
-   * Beat 1 (`primary`) displays cleanly -> 850ms silent air pocket -> Beat 2 (`reply`).
-   */
   public enqueueExchange(
     primary: BanterCandidate,
     reply: BanterCandidate | undefined,
@@ -3078,7 +2603,6 @@ export class BroadcastBanterQueue {
     if (!first.accepted || !first.item || !reply) {
       return first;
     }
-    // Cross-seat reply enters after primary finishes + 850ms broadcast air-pocket gap
     this.pendingReply = {
       candidate: reply,
       readyAtMs: first.item.expiresAtMs + BANTER_EXCHANGE_AIR_POCKET_MS,
@@ -3092,7 +2616,6 @@ export class BroadcastBanterQueue {
     this.pendingReply = null;
   }
 
-  /** Allows players to tap-to-dismiss the active banter line cleanly without locking out follow-ups. */
   public dismissActive(): boolean {
     if (!this.active) return false;
     this.active = null;
@@ -3102,10 +2625,6 @@ export class BroadcastBanterQueue {
     return true;
   }
 
-  /**
-   * Displays the human player's own 2-tier table quip cleanly (`4.2s` default) and optionally
-   * queues an in-character rival comeback after a short conversational beat.
-   */
   public enqueuePlayerQuip(
     quip: {
       speakerName: string;
@@ -3142,8 +2661,6 @@ export class BroadcastBanterQueue {
     };
     this.active = item;
     if (rivalReply) {
-      // Hold player's quip cleanly for its full dwell (default 4.2s, or immediate if tapped to dismiss),
-      // then fire the rival's voiced comeback right after a short 250ms conversational beat!
       this.pendingReply = {
         candidate: rivalReply,
         readyAtMs: nowMs + dwellMs + 250,
@@ -3173,7 +2690,6 @@ export class BroadcastBanterQueue {
       return { accepted: false, preempted: false, reason: 'empty_text', item: null };
     }
 
-    // Hard per-seat cooldown (>= 6000ms) for rival seats (player quip replies bypass when queued explicitly)
     const cooldownLeft =
       opts?.isPendingExchangeReply || candidate.seatId === 'human'
         ? 0
@@ -3182,7 +2698,6 @@ export class BroadcastBanterQueue {
       return { accepted: false, preempted: false, reason: 'seat_cooldown', item: null };
     }
 
-    // Routine silence budget: <= 1 ambient (P2) line per 3 turns
     if (
       candidate.priority === 'P2' &&
       !opts?.bypassAmbientBudget &&
@@ -3192,10 +2707,6 @@ export class BroadcastBanterQueue {
       return { accepted: false, preempted: false, reason: 'ambient_silence_budget', item: null };
     }
 
-    // Zero premature mid-sentence overwrite:
-    // - Urgent P0 climax can preempt a lower-priority P1/P2 line immediately (and preempt an armed non-P0 air pocket).
-    // - Every displayed line is otherwise protected for at least `BANTER_MIN_HOLD_BEFORE_REPLACE_MS` (2,600ms)
-    //   so humans always have time to read before a newer P0 or P1 (over P2) can replace it!
     let preempted = false;
     if (this.active && nowMs < this.active.expiresAtMs) {
       const elapsedMs = Math.max(0, nowMs - this.active.startedAtMs);
@@ -3208,7 +2719,6 @@ export class BroadcastBanterQueue {
         return { accepted: false, preempted: false, reason: 'active_line_protected', item: null };
       }
       preempted = true;
-      // Clear any stale pending reply from the preempted lower-priority exchange
       this.pendingReply = null;
     } else if (this.pendingReply && !opts?.isPendingExchangeReply) {
       const canPreemptAirPocket =
@@ -3262,10 +2772,6 @@ export class BroadcastBanterQueue {
   }
 }
 
-// ---------------------------------------------------------------------------
-// 3. Mobile-Proof Lease-Based Beat Watchdog (Visibility-Aware Pause/Resume)
-// ---------------------------------------------------------------------------
-
 export class BeatLeaseWatchdog {
   private active = false;
   private beatId: string | null = null;
@@ -3312,10 +2818,6 @@ export class BeatLeaseWatchdog {
     this.pausedRemainingMs = 0;
   }
 
-  /**
-   * Automatically freezes the lease countdown when mobile tabs/apps go to background
-   * (`document.visibilityState === 'hidden'`) and extends cleanly upon resume.
-   */
   public setDocumentHidden(hidden: boolean, nowMs: number): BeatLeaseStatus {
     const nextHidden = Boolean(hidden);
     if (nextHidden === this.paused) {
@@ -3373,9 +2875,6 @@ export class BeatLeaseWatchdog {
     };
   }
 
-  /**
-   * Optional DOM helper for Round 2 browser mounting (keeps core class zero-DOM-coupled).
-   */
   public attachDocumentVisibility(
     doc: VisibilityDocumentLike,
     clock: () => number = () => Date.now(),
@@ -3390,10 +2889,6 @@ export class BeatLeaseWatchdog {
     };
   }
 }
-
-// ---------------------------------------------------------------------------
-// 4. Adaptive Tempo Mirroring EMA (Human Decision Latency Tracker)
-// ---------------------------------------------------------------------------
 
 export class HumanTempoTracker {
   private emaMs: number;
@@ -3427,9 +2922,6 @@ export class HumanTempoTracker {
     return this.sampleCount;
   }
 
-  /**
-   * Normalized [-1, +1] speed offset: -1 at fastest (400ms), 0 at neutral (1600ms), +1 at slowest (4000ms).
-   */
   public getNormalizedTempoOffset(): number {
     if (this.emaMs <= TEMPO_LATENCY_NEUTRAL_MS) {
       return -(TEMPO_LATENCY_NEUTRAL_MS - this.emaMs) / (TEMPO_LATENCY_NEUTRAL_MS - TEMPO_LATENCY_MIN_MS);
@@ -3437,16 +2929,10 @@ export class HumanTempoTracker {
     return (this.emaMs - TEMPO_LATENCY_NEUTRAL_MS) / (TEMPO_LATENCY_MAX_MS - TEMPO_LATENCY_NEUTRAL_MS);
   }
 
-  /**
-   * Routine cadence scale strictly bounded to +/-15% (`[0.85, 1.15]`).
-   */
   public getRoutineCadenceScale(): number {
     return clamp(1.0 + 0.15 * this.getNormalizedTempoOffset(), 0.85, 1.15);
   }
 
-  /**
-   * Camille (Chameleon) strong exploitative tempo mirror factor (`[0.82, 1.22]`).
-   */
   public getCamilleMirrorFactor(): number {
     const offset = this.getNormalizedTempoOffset();
     if (offset < 0) {
@@ -3470,12 +2956,7 @@ export class HumanTempoTracker {
   }
 }
 
-// ---------------------------------------------------------------------------
-// 5. Unified Broadcast Control Room (`BroadcastDirector`)
-// ---------------------------------------------------------------------------
-
 function cutawayToShotPreset(kind: BroadcastCutawayKind): DirectorShotPreset {
-  // Emit canonical v2.0 + Producer Showrunner 6-Camera DirectorShotPreset values natively!
   switch (kind) {
     case 'eyes_over_cards':
       return 'eyes_over_cards';
@@ -3574,11 +3055,6 @@ function formatCardChipCompact(card: Card): string {
   return `${rankMap[card.rank] ?? String(card.rank)}${suitMap[card.suit] ?? ''}`;
 }
 
-/**
- * HARD ZERO-DUPLICATE CHARACTER LAW:
- * Verifies two broadcast feed slots depict strictly distinct seats AND strictly distinct animal mascots
- * so the same animal NEVER renders twice across Split-Screen, PiP, or Dual Rival Monitors!
- */
 export function areDistinctCharacters(
   aSeatId: string | null | undefined,
   aMascotId: MascotId | string | null | undefined,
@@ -3591,19 +3067,11 @@ export function areDistinctCharacters(
   const aMascot = normalizeIdentityKey(aMascotId);
   const bMascot = normalizeIdentityKey(bMascotId);
   if (aMascot && bMascot && aMascot === bMascot) return false;
-  // Also prevent seatId === other mascotId alias collisions (e.g. 'gus' vs 'gus'!).
   if (aMascot && aMascot === bSeat) return false;
   if (bMascot && bMascot === aSeat) return false;
   return true;
 }
 
-/**
- * Enforces the Zero-Duplicate Split-Screen Law:
- * - `rival_vs_rival` is permitted ONLY when `activeRivalCount` allows 2+ rivals AND left/right pass
- *   `areDistinctCharacters` (distinct non-human seatIds AND distinct mascotIds).
- * - On Hero vs. 1 Rival (`1v1`) or any duplicate character collision, deterministically falls back
- *   to `'rival_vs_felt'` (Rival vs. Hero Cards/Felt Board) — NEVER cloning an animal!
- */
 export function resolveZeroDuplicateSplitMode(params: {
   requestedMode: SplitScreenMode;
   primarySeatOrId?: string | null;
@@ -3655,14 +3123,6 @@ export function resolveZeroDuplicateSplitMode(params: {
   };
 }
 
-/**
- * Enforces the Stage 3 Hard Zero-Duplicate PiP Reaction Cam Law (`#2 WORST`):
- * Hides PiP (`null`) whenever:
- * 1. `activeRivalCount <= 1` (1v1 already fills the main frame),
- * 2. Candidate matches `mainSeatId` / `mainMascotId`,
- * 3. Candidate matches ANY live character rendered in the main camera (`visibleMainPassSeatIds` / `visibleMainPassMascotIds`!), OR
- * 4. Portrait Blackjack Dealer fail-safe: NEVER stamps Dealer PiP on top of Dealer already framed in Portrait main pass!
- */
 export function resolveZeroDuplicatePipFeed(params: {
   candidate: Omit<BroadcastPipFeedState, 'active'> | null | undefined;
   mainSeatId?: string | null;
@@ -3674,9 +3134,7 @@ export function resolveZeroDuplicatePipFeed(params: {
   gameId?: GameId;
   orientation?: BroadcastOrientation;
   mainPreset?: DirectorShotPreset | BroadcastCutawayKind | null;
-  /** Optional known House Dealer mascotId (double-locks Portrait BJ against aliased duplicate Dealer PiP). */
   dealerMascotId?: MascotId | null;
-  /** Only true if Graphics explicitly confirms House Dealer is feathered out of the main camera pass. */
   dealerFeatheredOut?: boolean;
 }): BroadcastPipFeedState | null {
   if (!params.candidate) return null;
@@ -3692,7 +3150,6 @@ export function resolveZeroDuplicatePipFeed(params: {
     return null;
   }
   const candSeatNorm = params.candidate.seatId.trim().toLowerCase();
-  // [CAND1-P0-03A] NEVER open a PiP camera on a busted/eliminated/vacated seat (empty wooden chair)!
   const eliminatedSeats = params.eliminatedSeatIds ?? [];
   for (let i = 0; i < eliminatedSeats.length; i += 1) {
     const eSeat = String(eliminatedSeats[i] ?? '').trim().toLowerCase();
@@ -3722,9 +3179,6 @@ export function resolveZeroDuplicatePipFeed(params: {
       return null;
     }
   }
-  // Producer Screenshot #1 Universal Blackjack Dealer Hard Double-Lock (ALL Orientations — Portrait, Landscape & Desktop):
-  // House Dealer (`north`/`dealer`/Dealer badge/Dealer name/matching `dealerMascotId`) is ALWAYS framed in the main
-  // pass — NEVER open a duplicate Dealer PiP unless Graphics explicitly confirms `dealerFeatheredOut === true`!
   const dealerMascotNorm = params.dealerMascotId ? String(params.dealerMascotId).trim().toLowerCase() : '';
   const isCandidateDealer =
     candSeatNorm === 'north' ||
@@ -3749,10 +3203,6 @@ export function resolveZeroDuplicatePipFeed(params: {
   };
 }
 
-/**
- * Enforces the Zero-Duplicate Multi-Monitor Law (`Stage 4` 2-Up 3P & 3-Up 4P Studio Monitors):
- * Deduplicates strictly by BOTH `seatId` AND `mascotId`, returning `null` unless at least 2 distinct rivals exist!
- */
 export function resolveZeroDuplicateMultiMonitors(
   feeds: readonly BroadcastDualMonitorFeedItem[] | null | undefined,
   maxCount: 2 | 3 | 4 | 5 = 3,
@@ -3773,10 +3223,6 @@ export function resolveZeroDuplicateMultiMonitors(
   return unique.length >= 2 ? unique : null;
 }
 
-/**
- * Enforces the Zero-Duplicate Dual Rival TV Monitors Law (`08`/`09`):
- * Deduplicates strictly by BOTH `seatId` AND `mascotId`, returning `null` unless 2 distinct rivals exist!
- */
 export function resolveZeroDuplicateDualMonitors(
   feeds: readonly BroadcastDualMonitorFeedItem[] | null | undefined,
 ): readonly [BroadcastDualMonitorFeedItem, BroadcastDualMonitorFeedItem] | null {
@@ -3796,7 +3242,6 @@ const SHOT_ANGULAR_PROFILE: Readonly<Record<string, { readonly pitch: number; re
   none: { pitch: 30, yaw: 0 },
   classic_seated: { pitch: 30, yaw: 0 },
   head_turn_pov: { pitch: 22, yaw: 0 },
-  // Producer North Star `04b` Dead-Level Law: ALL primary Hero, 6-Max, Iso & Felt cameras sit strictly at `yaw: 0` (`x = 0`)!
   master_establishing: { pitch: 34, yaw: 0 },
   player_ots: { pitch: 26, yaw: 0 },
   side_duel_angle: { pitch: 20, yaw: 0 },
@@ -3833,7 +3278,6 @@ export function computeAntiWhiplashBlendMs(
   requestedBlendMs: number,
 ): { blendMs: number; angularJumpDeg: number; clamped: boolean } {
   const angularJumpDeg = estimateCutAngularJumpDeg(prevKind, nextKind);
-  // Intentional TV Program Bus hard cut (`0ms` atomic Frame-0 snap between distinct cameras) has ZERO motion blur/whiplash!
   if (Number.isFinite(requestedBlendMs) && requestedBlendMs <= 0) {
     return { blendMs: 0, angularJumpDeg, clamped: false };
   }
@@ -3940,7 +3384,6 @@ export class BroadcastDirector {
   private continuityIntervalSumMs = 0;
   private continuityIntervalSamples = 0;
   private continuityMaxAngularJumpDeg = 0;
-  // Phase-2 `95/5` Locked TV Control-Room Camera-Budget Telemetry, Pre-Action Think-Hold & Head-Turn POV State
   private activeViewMode: BroadcastCameraViewMode = 'tv_broadcast';
   public readonly headTurnPov = new HeadTurnPovController();
   private budgetLastSampleAtMs = -Infinity;
@@ -3957,7 +3400,6 @@ export class BroadcastDirector {
   private lastControlRoomBeatSeq = -1;
   private lastKnownActiveRivalCount = 2;
   private lastActiveContenderSeatId: string | null = null;
-  private lastActiveContenderMascotId: MascotId | null = null;
   private lastSeatTelemetryById: Record<
     string,
     {
@@ -3982,21 +3424,13 @@ export class BroadcastDirector {
   private activeControlRoomThinkUntilMs = 0;
   private activeControlRoomThinkSeatId: string | null = null;
   private controlRoomIsoVariantCount = 0;
-  /** Stage 3.1 Live Safe-Area Layout Bus (`#1 WORST`) + Main-Pass Visibility (`#2 WORST`) + 4-Band Balancer (`#3/#4 WORST`). */
   private safeAreaInsets: BroadcastSafeAreaInsets = {};
   private visibleMainPassSeatIds: string[] = [];
   private visibleMainPassMascotIds: MascotId[] = [];
   private eliminatedSeatIds: string[] = [];
-  // Wave 4.5 Creative Multi-Style Live TV Broadcast Director State
   private activeTvDirectorSpec: TvBroadcastDirectorSpec | null = null;
-  private broadcastStylePref: BroadcastStyleId = 'auto';
+  private broadcastStylePref: BroadcastStyleId = 'championship_wsop';
   private activeTelevisedStyle: TelevisedBroadcastStyleId = 'championship_wsop';
-  private lockedAutoMatchStyleGameId: GameId | null = null;
-  private lockedAutoMatchStyle: TelevisedBroadcastStyleId | null = null;
-  private lastObservedDomBroadcastStyle: string =
-    typeof document !== 'undefined' && document.body
-      ? (document.body.dataset.broadcastStylePref ?? '').trim()
-      : '';
   private activeTvStyle: TvBroadcastStyleId = 'sports_network_live';
   private activeTvChannel: TvChannelIdentity | null = null;
   private activeMatchupBumper: BroadcastMatchupBumperState | null = null;
@@ -4006,7 +3440,6 @@ export class BroadcastDirector {
   private lastGoFishInteractiveMonitors: BroadcastDualMonitorsState | null = null;
   private goFishBonusReturnAtMs = 0;
   private lastGoFishBonusReturnSeq = -1;
-  /** [Auditor `BUG-S6-BASE-01`]: Hard lock preventing `goFishBonusReturnAtMs` from stomping an unanswered CPU->Hero ask! */
   private isGoFishAwaitingHumanReply = false;
   private activeTvStatCard: (TvLowerThirdStatCard & { active: boolean; expiresAtMs: number }) | null = null;
   private activeReactionCutaway: (TvReactionCutawaySpec & { active: boolean; expiresAtMs: number }) | null = null;
@@ -4017,10 +3450,8 @@ export class BroadcastDirector {
   private lastLightSlashAtMs = -999_999;
   private heroParticipationState: BroadcastHeroParticipationState = 'active';
   private isBlackjackHeroTurnNow = false;
-  private spectateTriptychToggle = 0;
   private lastActivePlayLayoutSwitchAtMs = -999_999;
   private calmMonitorConsecutiveBeats = 0;
-  /** Stage 6 Law 1 & Law 2: Sticky Stage (`8,000ms` calm phase hold, `0` routine ping-pong cuts) + Exact Go Fish 2-Beat Asker->Target State. */
   private stickyStageLockedUntilMs = 0;
   private stickyStageKind: 'studio_monitors_overhead' | 'iso_0deg_locked' | null = null;
   private midTurnRoutineCutCount = 0;
@@ -4044,8 +3475,6 @@ export class BroadcastDirector {
   private lastTvStatCardId = '';
   private lastAudioBroadcastStyle: string = '';
   private lastSpotlightRiserSeq = -1;
-  private handStyleRotationIndex = 0;
-  // Wave 4.5 Live Anti-Repetition Shot-Variety Enforcer: guarantees NO two consecutive dramatic clashes repeat the exact same slash!
   private lastDiagonalSplitStyle: BroadcastDiagonalSplitStyle | null = null;
   private diagonalAntiRepeatCursor = 0;
   private antiRepeatRotationsTriggered = 0;
@@ -4062,7 +3491,6 @@ export class BroadcastDirector {
   } | null = null;
   private lastCpuActionCamVariant: 'iso' | 'rail' = 'iso';
   private lastKnownGameId: GameId | undefined = undefined;
-  /** Stage 4 Dedicated Zero-Word-Salad Action Statement State Machine & Live Silence Lock. */
   private activeActionStatement: BroadcastActionStatementState | null = null;
   private lastActionStatementSeq = -1;
   private lastDiagonalTriggerSeq = -1;
@@ -4088,10 +3516,6 @@ export class BroadcastDirector {
     this.tempoTracker = new HumanTempoTracker();
   }
 
-  public setAudioBridge(bridge: BroadcastDirectorAudioBridge | null): void {
-    this.audioBridge = bridge;
-  }
-
   public getPreferences(): BroadcastUserPreferences {
     return { ...this.prefs };
   }
@@ -4101,8 +3525,6 @@ export class BroadcastDirector {
     if (patch.oddsMode) this.prefs.oddsMode = patch.oddsMode;
     if (patch.pacePreset) this.prefs.pacePreset = patch.pacePreset;
     if (patch.handedness) this.prefs.handedness = patch.handedness;
-    // [Classic Mode Cleanliness] When user toggles Classic (`steady`), retire TV Multi-Feed overlays
-    // (Dual Monitors, PiP Reaction Cam, Split-Screen) so the unobstructed 3D table + Classic Switcher Strip take over!
     if (this.prefs.cameraIntensity === 'steady') {
       this.dualMonitors = null;
       this.pipFeed = null;
@@ -4114,14 +3536,6 @@ export class BroadcastDirector {
     return this.getPreferences();
   }
 
-  public shouldShowLiveOdds(): boolean {
-    return this.prefs.oddsMode !== 'pure_felt';
-  }
-
-  public shouldShowAnalystDetails(): boolean {
-    return this.prefs.oddsMode === 'analyst';
-  }
-
   public getCameraViewMode(): BroadcastCameraViewMode {
     return this.activeViewMode;
   }
@@ -4130,11 +3544,6 @@ export class BroadcastDirector {
     return this.headTurnPov.getState();
   }
 
-  /**
-   * Stage 3.1 Live Safe-Area Layout Bus (`#1 WORST`):
-   * Syncs live measured Pixel 11 Pro XL / iPhone safe-area insets & `--cornice-bottom` directly into
-   * `solveBroadcastMultiFeedRects` so PiP, Dual Monitors, and Split-Screens NEVER render behind the top bar!
-   */
   public syncSafeAreaInsets(insets: BroadcastSafeAreaInsets | null | undefined): BroadcastSafeAreaInsets {
     const clean = (v: unknown): number | undefined =>
       typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined;
@@ -4149,15 +3558,6 @@ export class BroadcastDirector {
     return { ...this.safeAreaInsets };
   }
 
-  public getSafeAreaInsets(): BroadcastSafeAreaInsets {
-    return { ...this.safeAreaInsets };
-  }
-
-  /**
-   * Stage 3.1 Hard Zero-Duplicate Character PiP Law (`#2 WORST`):
-   * Consumes `TableStage.getVisibleMainPassSeatIds()` live and immediately clears any PiP matching a character
-   * already rendered in the main camera (making Duplicate Hector in Portrait Blackjack mathematically impossible!).
-   */
   public syncVisibleMainPassSeats(
     seats: readonly (string | { seatId?: string | null; mascotId?: MascotId | null })[] | null | undefined,
   ): void {
@@ -4200,10 +3600,6 @@ export class BroadcastDirector {
     return [...this.visibleMainPassSeatIds];
   }
 
-  /**
-   * `[CAND1-P0-03A]` Hard Empty-Chair PiP Lockout:
-   * Syncs busted/departed/eliminated seat IDs and immediately clears any PiP pointing at an empty chair!
-   */
   public syncEliminatedSeats(seatIds: readonly string[] | null | undefined): void {
     const clean = Array.isArray(seatIds)
       ? seatIds.map((s) => String(s ?? '').trim()).filter(Boolean)
@@ -4229,11 +3625,6 @@ export class BroadcastDirector {
     }
   }
 
-  /**
-   * Stage 3.1 1-Tap Split-Screen Dismiss (`#4 WORST`):
-   * Lets a player tap once to dismiss a protected dramatic Split-Screen early so Split-Screens stay visible
-   * for `2.4–3.2s` by default WITHOUT ever trapping the player's thumb!
-   */
   public dismissActiveSplitScreen(nowMs: number = performance.now()): boolean {
     if (!this.activeSplitScreen?.active || this.isHeroCommittedRunoutSplit()) {
       return false;
@@ -4251,10 +3642,6 @@ export class BroadcastDirector {
     return true;
   }
 
-  /**
-   * Unconditionally clears any active Split-Screen / Triptych duel (called by `main.ts:4395` on active
-   * Blackjack Hero decision turns so `[BUG-S4-C5-19]` NEVER traps `Hit / Stand / Double` inside a split!).
-   */
   public clearSplitScreenDuel(nowMs: number = performance.now()): boolean {
     const hadSplit = Boolean(this.activeSplitScreen?.active || this.camera.cutawayKind === 'split_screen_duel');
     this.activeSplitScreen = null;
@@ -4270,7 +3657,6 @@ export class BroadcastDirector {
     return hadSplit;
   }
 
-  /** Sets a crisp persistent Lower-Third Broadcast Action Stamp so every camera cut is self-explanatory. */
   public setActionStamp(
     spec: {
       actorName: string;
@@ -4296,10 +3682,6 @@ export class BroadcastDirector {
     };
   }
 
-  /**
-   * Stage 4 Zero-Word-Salad Mode toggle: suppresses all legacy AI flavor banter cards & spoken vocals
-   * during live gameplay in favor of crisp factual `18–22px` Action Statements (`setActionStatement`).
-   */
   public setZeroWordSaladMode(enabled: boolean): void {
     this.zeroWordSaladMode = Boolean(enabled);
     if (this.zeroWordSaladMode) {
@@ -4307,16 +3689,6 @@ export class BroadcastDirector {
     }
   }
 
-  public isZeroWordSaladMode(): boolean {
-    return this.zeroWordSaladMode;
-  }
-
-  /**
-   * Stage 4 Dedicated Zero-Word-Salad Action Statement Controller (`setActionStatement`):
-   * Drives the large (`18–22px` bold, `>= 10:1` contrast, `0px` card/face overlap) broadcast statement banner
-   * across ALL 8 games — supporting two-beat Go Fish Ask -> Response (`"Do you have any 7s?"` -> `"Go Fish!"`),
-   * Poker raises/streets, Blackjack reveals, Hearts Q♠, Crazy Eights Wild-8, Old Maid draws, Gin knocks, and War!
-   */
   public setActionStatement(
     spec:
       | ActionStatementSpec
@@ -4336,8 +3708,6 @@ export class BroadcastDirector {
       this.activeActionStatement = null;
       return null;
     }
-    // [Auditor `[BUG-C2-08A]` `c2_12c_bj_active_p448.png`]: NEVER display premature `"DEALER REVEALS"` / `"DEALER PEEK"`
-    // banner over Hero's active Blackjack `[Hit | Stand | Double | Surrender]` turn!
     const stmtGame = spec.gameId ?? this.lastKnownGameId;
     if (
       stmtGame === 'blackjack' &&
@@ -4383,8 +3753,6 @@ export class BroadcastDirector {
         ? Math.trunc(spec.seq)
         : ++this.localActionStatementSeq;
     const actorName = String(spec.actorName || spec.actorSeatId || 'TABLE').trim();
-    // ZERO-LEAK DEFENSE-IN-DEPTH: ONLY derive visible inline card chips from `goFishExchange.transferredCards`
-    // on a legally public face-up `reply_hit` transfer — NEVER on `pond_draw`, `reply_miss`, or `ask`!
     const derivedTransferCards =
       specExt.goFishExchange?.beat === 'reply_hit' &&
       Array.isArray(specExt.goFishExchange?.transferredCards)
@@ -4426,8 +3794,6 @@ export class BroadcastDirector {
         ? specExt.highlightCardIds.map((s) => String(s).trim()).filter(Boolean)
         : null;
     this.banterQueue.dismissActive();
-    // [Stage 6 Law 3 — ONE Unmistakable 20–24px Hero Action Stage Plaque]:
-    // Suppress competing tiny `10–13px` background chyrons, lower-thirds & stat cards when the Hero Plaque speaks!
     this.tvLowerThird = null;
     this.activeTvStatCard = null;
     if (this.chyron && this.chyron.priority !== 'P0') {
@@ -4465,142 +3831,25 @@ export class BroadcastDirector {
     this.activeActionStatement = null;
   }
 
-  /**
-   * First-Class Seated Human Head-Turn POV Glance (`requestHeadTurnPovGlance`):
-   * Keeps camera position strictly anchored in the player's seated chair (`fixedEyeAnchor: true`,
-   * `gazePivotOnly: true`) and smoothly turns only head `yaw`/`pitch`/`roll` toward the active
-   * rival, center felt, or Hero's hand using biological saccade-lead timing (`320–560ms`) —
-   * ZERO clunky camera orbit rotations or jump cuts!
-   */
   public requestHeadTurnPovGlance(
-    target: HeadTurnPovTargetKind,
+    _target: HeadTurnPovTargetKind,
     nowMs: number,
-    opts?: { focusSeatOrId?: string | null; activeRivalCount?: number },
+    _opts?: { focusSeatOrId?: string | null; activeRivalCount?: number },
   ): BroadcastCameraDecision {
-    this.activeViewMode = 'head_turn_pov';
-    this.activeSplitScreen = null;
-    this.pipFeed = null;
-    this.dualMonitors = null;
-    const tc = this.tableCam.getSnapshot();
-    const effRivals =
-      typeof opts?.activeRivalCount === 'number' && opts.activeRivalCount > 0
-        ? opts.activeRivalCount
-        : this.lastKnownActiveRivalCount;
-    // [Graphics #2 `s3_06_head_turn_pov_p448.png` Catch]: NEVER aim Head-Turn POV at an eliminated/vacated empty chair!
-    let safeTarget: HeadTurnPovTargetKind = target;
-    let safeFocusSeat: string | null = opts?.focusSeatOrId ?? null;
-    if (
-      safeFocusSeat &&
-      this.eliminatedSeatIds.some(
-        (e) => String(e ?? '').trim().toLowerCase() === safeFocusSeat!.trim().toLowerCase(),
-      )
-    ) {
-      safeFocusSeat = null;
-      safeTarget = 'north';
-    }
-    const maxYawRad = resolveHeadTurnPovMaxYawRad(tc.orientation, effRivals);
-    const pov = this.headTurnPov.glanceAt(safeTarget, nowMs, safeFocusSeat, maxYawRad);
-    const isCenterTarget = safeTarget === 'felt_center' || safeTarget === 'hero_hand';
-    const preset: DirectorShotPreset = 'head_turn_pov';
-    const shotRequest: BroadcastDirectorShotRequest = {
-      preset,
-      ...(pov.focusSeatOrId && !isCenterTarget ? { focusSeatOrId: pov.focusSeatOrId } : {}),
-      fixedEyeHeadTurn: true,
-      gazePivotOnly: true,
-      headYawRad: pov.headYawRad,
-      headPitchRad: pov.headPitchRad,
-      headRollRad: pov.headRollRad,
-      yawOffsetRad: pov.headYawRad,
-      pitchOffsetRad: pov.headPitchRad,
-      cameraLanguage: 'seated_head_turn',
-      headTurnPov: pov,
-      shallowDofBokeh: false,
-      bokehStrength01: 0,
-      blendMs: pov.turnDurationMs,
-      holdMs: 0,
-    };
-    this.camera = {
-      ...this.camera,
-      tier: isCenterTarget ? 0 : 1,
-      cutawayKind: 'head_turn_pov',
-      directorOwned: !isCenterTarget,
-      focusSeatOrId: pov.focusSeatOrId,
-      leanDeg: Math.round((pov.headYawRad * 180) / Math.PI),
-      activeUntilMs: 0,
-      shotRequest,
-    };
-    this.recordContinuityCut('head_turn_pov', pov.turnDurationMs, nowMs);
-    this.accumulateCameraBudget(nowMs);
-    return {
-      accepted: true,
-      reason: 'applied',
-      tier: this.camera.tier,
-      cutawayKind: 'head_turn_pov',
-      directorOwned: this.camera.directorOwned,
-      shotRequest,
-      leanDeg: this.camera.leanDeg,
-      cooldownRemainingMs: 0,
-    };
+    const synced = this.syncCameraViewMode('classic_seated', nowMs);
+    return this.makeAcceptedCameraDecision(0, 'classic_seated', synced.shotRequest, false);
   }
 
-  /**
-   * Smooth in-place Seated Human Head-Turn POV manual drag look (`±51.5°` clamped yaw, ZERO room orbiting!).
-   */
   public requestHeadTurnPovManualLook(
-    deltaYawRad: number,
-    deltaPitchRad: number,
+    _deltaYawRad: number,
+    _deltaPitchRad: number,
     nowMs: number,
-    opts?: { activeRivalCount?: number },
+    _opts?: { activeRivalCount?: number },
   ): BroadcastCameraDecision {
-    this.activeViewMode = 'head_turn_pov';
-    const tc = this.tableCam.getSnapshot();
-    const effRivals =
-      typeof opts?.activeRivalCount === 'number' && opts.activeRivalCount > 0
-        ? opts.activeRivalCount
-        : this.lastKnownActiveRivalCount;
-    const maxYawRad = resolveHeadTurnPovMaxYawRad(tc.orientation, effRivals);
-    const pov = this.headTurnPov.applyManualLook(deltaYawRad, deltaPitchRad, nowMs, maxYawRad);
-    const shotRequest: BroadcastDirectorShotRequest = {
-      preset: 'head_turn_pov',
-      fixedEyeHeadTurn: true,
-      gazePivotOnly: true,
-      headYawRad: pov.headYawRad,
-      headPitchRad: pov.headPitchRad,
-      headRollRad: pov.headRollRad,
-      yawOffsetRad: pov.headYawRad,
-      pitchOffsetRad: pov.headPitchRad,
-      cameraLanguage: 'seated_head_turn',
-      headTurnPov: pov,
-      shallowDofBokeh: false,
-      bokehStrength01: 0,
-      blendMs: pov.turnDurationMs,
-      holdMs: 0,
-    };
-    this.camera = {
-      ...this.camera,
-      tier: 0,
-      cutawayKind: 'head_turn_pov',
-      directorOwned: false,
-      focusSeatOrId: null,
-      leanDeg: Math.round((pov.headYawRad * 180) / Math.PI),
-      activeUntilMs: 0,
-      shotRequest,
-    };
-    return {
-      accepted: true,
-      reason: 'applied',
-      tier: 0,
-      cutawayKind: 'head_turn_pov',
-      directorOwned: false,
-      shotRequest,
-      leanDeg: this.camera.leanDeg,
-      cooldownRemainingMs: 0,
-    };
+    return this.requestHeadTurnPovGlance('hero_hand', nowMs);
   }
 
   public getCameraState(nowMs?: number): BroadcastCameraState {
-    // Cam 8 Multi-Beat Championship Showdown Package: auto-advance from Beat 1 (`macro_card_reveal_cam`)
-    // straight into Beat 2 (`iso_actor_0deg` Winner Front `0°` Victory Reaction) cleanly via `main.ts:4920`!
     if (
       nowMs !== undefined &&
       this.pendingShowdownVictoryCut &&
@@ -4620,16 +3869,7 @@ export class BroadcastDirector {
       };
       this.lastPortraitCutAtMs = nowMs;
       this.lastPortraitFocusSeatId = pending.winnerSeatId;
-      this.camera = {
-        ...this.camera,
-        tier: 2,
-        cutawayKind: 'iso_actor_0deg',
-        directorOwned: true,
-        focusSeatOrId: pending.winnerSeatId,
-        leanDeg: 0,
-        activeUntilMs: 0,
-        shotRequest: victoryShot,
-      };
+      this.camera = { ...this.camera, tier: 2, cutawayKind: 'iso_actor_0deg', directorOwned: true, focusSeatOrId: pending.winnerSeatId, leanDeg: 0, activeUntilMs: 0, shotRequest: victoryShot };
       this.recordContinuityCut('iso_actor_0deg', TV_PROGRAM_BUS_HARD_CUT_MS, nowMs);
       this.budgetDistinctEightCams.add('cam_8_showdown_package');
       this.budgetDistinctEightCams.add('cam_1_iso_0deg');
@@ -4650,9 +3890,6 @@ export class BroadcastDirector {
         this.prefs.cameraIntensity !== 'steady' &&
         this.camera.cutawayKind !== null
       ) {
-        // [Stage 3.1 `95/5` + Zero-Wide-Drop Law] NEVER drop back to `cutawayKind: null` (wide flat table!)
-        // when ANY cutaway expires in `tv_broadcast` mode! Settle cleanly onto `iso_actor_0deg` (for 1v1 /
-        // saturated overhead) or Steep Above-Table `overhead_felt_action`!
         const settleTotal =
           this.budgetCamAMs + this.budgetCamBMs + this.budgetCamCMs + this.budgetCamDMs;
         const settleOverheadPct = settleTotal > 0 ? (this.budgetCamBMs / settleTotal) * 100 : 0;
@@ -4677,31 +3914,10 @@ export class BroadcastDirector {
               blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
               holdMs: 0,
             }
-          : {
-              preset: 'overhead_felt_action',
-              yawOffsetRad: 0,
-              cameraLanguage: 'tv_control_room_cut',
-              steepTableOnlyOverhead: true,
-              shallowDofBokeh: false,
-              bokehStrength01: 0,
-              blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
-              holdMs: 0,
-            };
+          : this.makeTvShot('overhead_felt_action', { steepTableOnlyOverhead: true });
         this.activeSplitScreen = null;
         this.playerAngleTurnsHeld = 0;
-        this.camera = {
-          ...this.camera,
-          tier: 1,
-          cutawayKind: settleToIso ? 'iso_actor_0deg' : 'overhead_felt_action',
-          directorOwned: true,
-          focusSeatOrId: settleToIso ? 'north' : null,
-          leanDeg: 0,
-          activeUntilMs: 0,
-          shotRequest: settleShot,
-        };
-        // [Auditor `BUG-S4-C3-17` Turn-2 Go Fish Recovery]: When a Go Fish / Poker Diagonal Split expires onto
-        // Overhead Felt in a 3P/4P match, IMMEDIATELY restore the straight-on `0°` Dual/Studio Monitors so
-        // Go Fish NEVER drops into a crooked side-chair angle on Hero's bonus turn!
+        this.camera = { ...this.camera, tier: 1, cutawayKind: settleToIso ? 'iso_actor_0deg' : 'overhead_felt_action', directorOwned: true, focusSeatOrId: settleToIso ? 'north' : null, leanDeg: 0, activeUntilMs: 0, shotRequest: settleShot };
         if (
           !settleToIso &&
           !this.showdown?.active &&
@@ -4711,8 +3927,6 @@ export class BroadcastDirector {
           this.lastKnownActiveRivalCount >= 2
         ) {
           if (this.lastKnownGameId === 'go_fish' && this.lastGoFishInteractiveMonitors) {
-            // [Gameplay C5 `c5_01c` + Stage 7.5 Lead `L4708`]: Refresh card counts from live telemetry so restored
-            // interactive Dual Monitors NEVER show stale Turn-1 counts or downgrade into `studio_strip`!
             this.dualMonitors = {
               ...this.lastGoFishInteractiveMonitors,
               active: true,
@@ -4733,12 +3947,7 @@ export class BroadcastDirector {
             };
             this.pipFeed = null;
           } else if (this.lastKnownGameId === 'poker_holdem') {
-            if (this.shouldUseSinglePipOverStudioWall('poker_holdem', this.lastKnownActiveRivalCount)) {
-              this.dualMonitors = null;
-              this.mountStyleAwareSingleCornerPip('poker_holdem', this.lastKnownActiveRivalCount, null);
-            } else {
-              this.activateStudioMonitorsForMatch({ gameId: 'poker_holdem', emitLowerThird: false }, nowMs);
-            }
+            this.activateStudioMonitorsForMatch({ gameId: 'poker_holdem', emitLowerThird: false }, nowMs);
           } else if (
             this.lastKnownGameId === 'hearts' ||
             this.lastKnownGameId === 'crazy_eights'
@@ -4747,18 +3956,8 @@ export class BroadcastDirector {
           }
         }
       } else {
-        // Auto-settle back to Tier 0 Master Table once legacy cutaway hold finishes
         this.activeSplitScreen = null;
-        this.camera = {
-          ...this.camera,
-          tier: 0,
-          cutawayKind: null,
-          directorOwned: false,
-          focusSeatOrId: null,
-          leanDeg: 0,
-          activeUntilMs: 0,
-          shotRequest: null,
-        };
+        this.camera = { ...this.camera, tier: 0, cutawayKind: null, directorOwned: false, focusSeatOrId: null, leanDeg: 0, activeUntilMs: 0, shotRequest: null };
       }
     }
     return {
@@ -4767,15 +3966,6 @@ export class BroadcastDirector {
     };
   }
 
-  /**
-   * Maps the live director camera preset into the 6 canonical Producer Showrunner TV channels:
-   * - `CAM_1_MASTER`       (`master_establishing` / `cross_table_cam` / seated master)
-   * - `CAM_2_PLAYER_OTS`   (`player_ots` Over-The-Shoulder Player Turn)
-   * - `CAM_3_RIVAL_PAN`    (`rival_pan_iso` / `eyes_over_cards` / `close_up_rival` / side-seat rail)
-   * - `CAM_4_OVERHEAD_SET` (`overhead_set_showcase` / `table_showcase_overhead` / `macro_felt` / `table_cam`)
-   * - `CAM_5_SIDE_DUEL`    (`side_duel_angle` 2-Player diagonal rail duel)
-   * - `CAM_6_SPLIT_SCREEN` (`split_screen_duel` True WebGL2 Dual-Viewport 3D Split-Screen)
-   */
   public getActiveTvCameraChannel(nowMs?: number): TvCameraChannel {
     const cam = this.getCameraState(nowMs);
     const preset = cam.shotRequest?.preset ?? cam.cutawayKind;
@@ -4816,8 +4006,6 @@ export class BroadcastDirector {
   private isHeroCommittedRunoutSplit(): boolean {
     if (!this.activeSplitScreen?.active) return false;
     const reason = this.activeSplitScreen.reason;
-    // Only lock auto-runouts where Hero has zero remaining button/deck taps (`war_tie_duel` requires Hero
-    // to interactively tap the deck for burns/champion flip, so Hero turn MUST release the split seam `[BUG-RM2-01]`!).
     return (
       reason === 'poker_allin_showdown' ||
       reason === 'poker_hero_allin_runout' ||
@@ -4825,18 +4013,10 @@ export class BroadcastDirector {
     );
   }
 
-  /**
-   * Producer Showrunner Player-Turn Shot Selector (`player_ots` / `side_duel_angle` / `master_establishing`):
-   * - On YOUR turn in TV mode, selects Over-The-Shoulder (`player_ots`), 2-Player Side Duel (`side_duel_angle`),
-   *   or Broadcast Master (`master_establishing`) with rock-steady `holdMs: 0` while you think.
-   * - Anti-`flip-flip-flip` Breathing Law: holds a calm resting player angle across `TV_PLAYER_ANGLE_PERSIST_TURNS`
-   *   turns (or `TV_CALM_SHOT_HOLD_MS` = `2.2s`) instead of frantically flipping on every single draw!
-   */
   public requestPlayerTurnShot(
     req: {
       gameId?: GameId;
       rivalCount?: number;
-      /** Live count of remaining non-eliminated / non-folded rivals (`<= 1` unlocks Final-2 Heads-Up `side_duel_angle`!). */
       activeRivalCount?: number;
       focusSeatOrId?: string;
       isHandOpening?: boolean;
@@ -4847,8 +4027,6 @@ export class BroadcastDirector {
     },
     nowMs: number,
   ): BroadcastCameraDecision {
-    // [rs_14_360_bj_rebet.png] The instant Blackjack returns to player_turn, immediately retire any lingering
-    // `DEALER PEEK` chyron & peek lens glow so Hit/Stand/Double 2× never share screen with stale peek copy!
     if (req.gameId === 'blackjack') {
       this.isBlackjackHeroTurnNow = true;
       this.clearDealerPeekOverlays();
@@ -4870,21 +4048,8 @@ export class BroadcastDirector {
       };
     }
     if (this.prefs.cameraIntensity === 'steady') {
-      return {
-        accepted: false,
-        reason: 'steady_mode_suppressed',
-        tier: 0,
-        cutawayKind: null,
-        directorOwned: false,
-        shotRequest: null,
-        leanDeg: 0,
-        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
-      };
+      return { accepted: false, reason: 'steady_mode_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs) };
     }
-    // [Stage 3.1 #4 WORST Un-Kill Split-Screens + Auditor `BUG-S4-C5-19`]:
-    // NEVER trap Hero's active Blackjack decision turn (`Hit / Stand / Double / Surrender`) inside a stale
-    // `DEALER REVEALS` split-screen! For Blackjack Hero turns, unconditionally retire `activeSplitScreen`
-    // immediately; for other games, hold through `splitScreenProtectedHoldUntilMs` (`2.4–3.2s` dramatic read window).
     if (
       this.activeSplitScreen?.active &&
       !this.isHeroCommittedRunoutSplit() &&
@@ -4894,7 +4059,6 @@ export class BroadcastDirector {
       this.splitScreenProtectedHoldUntilMs = 0;
       this.protectedShotUntilMs = 0;
       this.protectedMicroWinUntilMs = 0;
-      // [Exec Driver C2 `18`]: Never leave stale `preset: 'split_screen_duel'` on `this.camera.shotRequest` after split clears!
       if (this.camera.cutawayKind === 'split_screen_duel' || this.camera.shotRequest?.preset === 'split_screen_duel') {
         const cleanPreset: DirectorShotPreset =
           (req.activeRivalCount ?? req.rivalCount ?? this.lastKnownActiveRivalCount) >= 2 && req.gameId !== 'blackjack'
@@ -4916,10 +4080,6 @@ export class BroadcastDirector {
         };
       }
     }
-    // [Auditor `BUG-S4-C6-08` P0 — `b03_camera_cycle_overhead_p448.png`]:
-    // On Portrait Hold'em Hero decision turns (`Fold / Call / Raise`), NEVER let a lingering side-seat rival
-    // close-up (`west` / `east` / `cpu-1` / `cpu-3`, which suppresses Portrait foreground hole cards!) block
-    // `requestPlayerTurnShot` behind `protectedRemMs > 0`!
     const isStuckOnPortraitSideSeatPoker = Boolean(
       req.gameId === 'poker_holdem' &&
         !this.activeSplitScreen?.active &&
@@ -4936,20 +4096,7 @@ export class BroadcastDirector {
     const protectedRemMs = this.getRemainingProtectedShotMs(nowMs);
     if (protectedRemMs > 0) {
       this.continuityBlockedAborts += 1;
-      return {
-        accepted: false,
-        reason: 'protected_showcase_active',
-        tier: this.camera.tier,
-        cutawayKind: this.camera.cutawayKind,
-        directorOwned: this.camera.directorOwned,
-        shotRequest: null,
-        leanDeg: this.camera.leanDeg,
-        cooldownRemainingMs: protectedRemMs,
-      };
-    }
-
-    if (this.activeViewMode === 'head_turn_pov') {
-      return this.requestHeadTurnPovGlance('hero_hand', nowMs);
+      return this.makeRejectedCameraDecision('protected_showcase_active', protectedRemMs, null);
     }
 
     const isWideViewport =
@@ -4965,11 +4112,6 @@ export class BroadcastDirector {
       this.lastKnownActiveRivalCount = Math.max(0, Math.round(effectiveRivals));
     }
     const resolvedRivalCount = effectiveRivals ?? this.lastKnownActiveRivalCount;
-    // [95/5 Zero-Flat-Full-Table Remake + Stage 3.1 4-Band Balance (`camB <= 35%`)]:
-    // - ALL 2P 1v1 Heads-Up games (`resolvedRivalCount <= 1`), Portrait Blackjack `betting` / hand-opening,
-    //   Portrait Hold'em Preflop (ZERO community cards on the felt yet — frame North rival + Hero hole cards like `02b`!),
-    //   and Portrait overhead-saturated (`camB > 32%`) Hero turns route to Straight-On `0°` North Iso (`shallowDofBokeh: false`)!
-    // - Post-flop 3P–6P multi-seat Hero turns (`flop/turn/river`) and Landscape multi-seat Hero turns stay on Steep Overhead + Bold PiP!
     const currentBudgetForHero = this.getCameraBudgetTelemetry(nowMs);
     const hasLiveStudioDeckRivals =
       resolvedRivalCount >= 2 &&
@@ -4996,10 +4138,6 @@ export class BroadcastDirector {
       isPortraitOverheadSaturatedHero;
 
     let chosen: 'player_ots' | 'side_duel_angle' | 'master_establishing' | 'iso_actor_0deg' | 'overhead_felt_action';
-    // [Producer 5:39 PM Zero-Side-View 0° Broadcast Law]:
-    // In `tv_broadcast`, NEVER emit oblique `player_ots`, `side_duel_angle`, or wide flat `master_establishing` —
-    // keep every Hero turn strictly on straight-on `0°` `iso_actor_0deg` (2P/Portrait BJ) or Steep `overhead_felt_action`
-    // + `0°` Studio Monitors / `0°` PiP (`3P–6P`)!
     const isObliqueOrWidePreferred =
       req.preferredAngle === 'master_establishing' ||
       req.preferredAngle === 'side_duel_angle' ||
@@ -5054,7 +4192,6 @@ export class BroadcastDirector {
     }
     this.playerTurnCycleIndex += 1;
 
-    // Producer North Star `04b` / Phase-2 Dead-Level `x = 0` Law: ZERO lateral yaw skew (`yawOffsetRad = 0`)!
     const yawOffsetRad = 0;
 
     const rawBlendMs =
@@ -5093,69 +4230,35 @@ export class BroadcastDirector {
       req.gameId !== 'blackjack' &&
       this.dualMonitors?.mode !== 'interactive_target'
     ) {
-      if (this.shouldUseSinglePipOverStudioWall(req.gameId, resolvedRivalCount)) {
-        this.dualMonitors = null;
-        this.mountStyleAwareSingleCornerPip(req.gameId, resolvedRivalCount, req.focusSeatOrId ?? null);
-      } else {
-        const studioDeck = this.activateStudioMonitorsForMatch(
-          {
-            gameId: req.gameId,
-            activeSeatId: null,
-            maxFeeds: Math.min(5, Math.max(2, resolvedRivalCount)) as 2 | 3 | 4 | 5,
-          },
-          nowMs,
-        );
-        if (studioDeck) {
-          this.pipFeed = null;
-        }
+      const studioDeck = this.activateStudioMonitorsForMatch(
+        {
+          gameId: req.gameId,
+          activeSeatId: null,
+          maxFeeds: Math.min(5, Math.max(2, resolvedRivalCount)) as 2 | 3 | 4 | 5,
+        },
+        nowMs,
+      );
+      if (studioDeck) {
+        this.pipFeed = null;
       }
     }
-    this.camera = {
-      ...this.camera,
-      tier: 1,
-      cutawayKind: chosen,
-      directorOwned: true,
-      focusSeatOrId: resolvedFocus ?? null,
-      leanDeg: 0,
-      activeUntilMs: 0,
-      shotRequest,
-    };
+    this.camera = { ...this.camera, tier: 1, cutawayKind: chosen, directorOwned: true, focusSeatOrId: resolvedFocus ?? null, leanDeg: 0, activeUntilMs: 0, shotRequest: shotRequest };
     const nextCamId = this.accumulateCameraBudget(nowMs);
     this.audioBridge?.setCameraPerspectiveMix?.(mapControlRoomCameraToPerspective(nextCamId), {
       seatOrId: resolvedFocus ?? null,
       transitionMs: 50,
     });
 
-    return {
-      accepted: true,
-      reason: 'applied',
-      tier: 1,
-      cutawayKind: chosen,
-      directorOwned: true,
-      shotRequest,
-      leanDeg: 0,
-      cooldownRemainingMs: 0,
-    };
+    return this.makeAcceptedCameraDecision(1, chosen, shotRequest);
   }
 
-  /**
-   * Producer Showrunner TRUE WEBGL2 3D SPLIT-SCREEN (`split_screen_duel`):
-   * - `rival_vs_felt`: 2-player matches OR when down to the final 2 players (`activeRivalCount <= 1`) —
-   *   Portrait Top 46% Rival Iso / Bottom 54% Steep Felt Duel; Landscape & Desktop Left 50% / Right 50%!
-   * - `rival_vs_rival`: Two distinct non-human rivals head-to-head (4P Go Fish rival-to-rival ask,
-   *   Hearts Q♠ dumper vs victim, upcoming Texas Hold'em AI-vs-AI all-in showdowns!).
-   * - Crisp `0ms` TV Program Bus cut + `2.2s–2.8s` protected breathing hold + `9s` cooldown on non-P0 beats!
-   */
   public requestSplitScreenDuel(
     req: {
       gameId?: GameId;
       reason: SplitScreenDuelReason;
       splitMode?: SplitScreenMode;
-      /** Stage 4 default: `'diagonal'` (true WebGL2 angled duel slash aligned `0.0px` with forged-brass SVG beam!). */
       splitLayout?: SplitScreenLayout;
-      /** Wave 4.5 diagonal angle style (`'slash_forward' | 'slash_back' | 'asymmetric_65_35' | 'even_50_50'`). */
       diagonalStyle?: BroadcastDiagonalSplitStyle;
-      /** Wave 4.5 3-Pane TV Triptych seat pair `[leftSeatId, rightSeatId]` when `splitLayout === 'triptych'`. */
       triptychSeatIds?: [string, string] | null;
       focusSeatOrId?: string;
       primaryMascotId?: MascotId | null;
@@ -5213,21 +4316,9 @@ export class BroadcastDirector {
       };
     }
     if (this.prefs.cameraIntensity === 'steady') {
-      return {
-        accepted: false,
-        reason: 'steady_mode_suppressed',
-        tier: 0,
-        cutawayKind: null,
-        directorOwned: false,
-        shotRequest: null,
-        leanDeg: 0,
-        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
-      };
+      return { accepted: false, reason: 'steady_mode_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs) };
     }
 
-    // [Lead `02b_bj4p_dealer_reveal_live_p448.png` P0 Lock]:
-    // Whenever `reason === 'blackjack_dealer_reveal'`, STRICTLY bind the top/left pane to the actual House Dealer
-    // (`'dealer'` / `'north'`), NEVER allowing a side tablemate (`tablemate-1` = Cleo) to hijack the Dealer Reveal camera!
     const isBjDealerReveal = req.reason === 'blackjack_dealer_reveal';
     const reqPrimaryIsDealer = /^(dealer|north)$/i.test(String(req.focusSeatOrId ?? '').trim());
     const cachedDealerMeta = this.lastSeatTelemetryById['dealer'] ?? this.lastSeatTelemetryById['north'];
@@ -5246,6 +4337,22 @@ export class BroadcastDirector {
         ? (cachedDealerMeta?.name ?? 'House Dealer')
         : req.primaryName;
 
+    const isPokerRoutineNonAllInSplit = Boolean(
+      req.gameId === 'poker_holdem' &&
+        req.reason !== 'poker_allin_showdown' &&
+        req.reason !== 'poker_hero_allin_runout' &&
+        req.reason !== 'poker_river_sweat',
+    );
+    const primaryFocusKey = String(lockedFocusSeat ?? '').trim().toLowerCase();
+    const isPokerFoldedContender = Boolean(
+      req.gameId === 'poker_holdem' &&
+        primaryFocusKey &&
+        this.lastSeatTelemetryById[primaryFocusKey]?.isFolded === true,
+    );
+    if (isPokerRoutineNonAllInSplit || isPokerFoldedContender) {
+      return this.makeRejectedCameraDecision('split_screen_ineligible', 0, null);
+    }
+
     const requestedMode: SplitScreenMode = isBjDealerReveal ? 'rival_vs_felt' : (req.splitMode ?? 'rival_vs_felt');
     const dedup = resolveZeroDuplicateSplitMode({
       requestedMode,
@@ -5261,59 +4368,21 @@ export class BroadcastDirector {
       req.reason === 'poker_river_sweat' ||
       (req.gameId === 'poker_holdem' && req.reason === 'poker_allin_showdown');
     if (mode === 'rival_vs_felt') {
-      // [Stage 3.1 #4 WORST — Un-Kill Split-Screens Across ALL 8 Games]:
-      // Allow genuine `rival_vs_felt` Split-Screens across ALL 8 games (including 3P–6P Blackjack Dealer Reveal,
-      // Hold'em Raise/3-Bet Faceoffs, War Clashes, Old Maid Pass/Final-4, Hearts Q♠/Broken, Crazy Wild-8, Gin Knock!)
-      // — ONLY reject non-climax calls that explicitly duplicated the same rival in `rival_vs_rival`!
       if (dedup.downgradedFromDuplicate && req.priority !== 'P0' && !isPokerHeroSweat) {
-        return {
-          accepted: false,
-          reason: 'split_screen_ineligible',
-          tier: this.camera.tier,
-          cutawayKind: this.camera.cutawayKind,
-          directorOwned: this.camera.directorOwned,
-          shotRequest: null,
-          leanDeg: this.camera.leanDeg,
-          cooldownRemainingMs: 0,
-        };
+        return this.makeRejectedCameraDecision('split_screen_ineligible', 0, null);
       }
-    }
-
-    if (this.activeViewMode === 'head_turn_pov') {
-      this.activeSplitScreen = null;
-      return this.requestHeadTurnPovGlance('north', nowMs, {
-        focusSeatOrId: req.focusSeatOrId ?? null,
-      });
     }
 
     const isP0 = req.priority === 'P0';
     const cooldownRemMs = this.getSplitScreenCooldownRemainingMs(nowMs);
     if (!isP0 && cooldownRemMs > 0) {
-      return {
-        accepted: false,
-        reason: 'tier2_cooldown_active',
-        tier: this.camera.tier,
-        cutawayKind: this.camera.cutawayKind,
-        directorOwned: this.camera.directorOwned,
-        shotRequest: null,
-        leanDeg: this.camera.leanDeg,
-        cooldownRemainingMs: cooldownRemMs,
-      };
+      return this.makeRejectedCameraDecision('tier2_cooldown_active', cooldownRemMs, null);
     }
 
     const microRemMs = this.getRemainingMicroWinLockMs(nowMs);
     if (!req.forcePreemptProtected && !isP0 && microRemMs > 0) {
       this.continuityBlockedAborts += 1;
-      return {
-        accepted: false,
-        reason: 'protected_showcase_active',
-        tier: this.camera.tier,
-        cutawayKind: this.camera.cutawayKind,
-        directorOwned: this.camera.directorOwned,
-        shotRequest: null,
-        leanDeg: this.camera.leanDeg,
-        cooldownRemainingMs: microRemMs,
-      };
+      return this.makeRejectedCameraDecision('protected_showcase_active', microRemMs, null);
     }
 
     const isReraiseSkirmish =
@@ -5335,26 +4404,17 @@ export class BroadcastDirector {
     );
     const primarySeat = dedup.primarySeatOrId;
     const secondarySeat = dedup.secondarySeatOrId ?? undefined;
-    // Stage 4 + Wave 4.5 Signature Per-Style Broadcast Split Geometry:
-    // Each of the 4 Televised Styles opens with its own distinct architectural split composition:
-    //   - `championship_wsop`: full kinetic 4-angle rotation (`slash_forward` -> `slash_back` -> `asymmetric_65_35` -> `even_50_50`)
-    //   - `grand_slam_invitational`: editorial balanced `even_50_50` Wimbledon court framing
-    //   - `studio_showtime`: star-spotlight `asymmetric_65_35` prime-time framing
-    //   - `late_night_cinema`: dramatic reverse-noir `slash_back` silver framing + chiaroscuro spotlight boost
-    const resolvedSplitLayout: SplitScreenLayout = req.splitLayout ?? 'diagonal';
+    const resolvedSplitLayout: SplitScreenLayout =
+      req.gameId === 'poker_holdem'
+        ? tc.orientation === 'portrait'
+          ? 'stacked'
+          : 'side_by_side'
+        : (req.splitLayout ?? 'diagonal');
     const resolvedDiagonalStyle: BroadcastDiagonalSplitStyle = (() => {
       if (req.diagonalStyle) return req.diagonalStyle;
       const requested = this.activeTvDirectorSpec?.splitVariant ?? null;
-      if (requested && requested !== this.lastDiagonalSplitStyle) {
-        return requested;
-      }
-      const styleCycleByShow: Record<TelevisedBroadcastStyleId, readonly BroadcastDiagonalSplitStyle[]> = {
-        championship_wsop: ['slash_forward', 'slash_back', 'asymmetric_65_35', 'even_50_50'],
-        grand_slam_invitational: ['even_50_50', 'slash_forward', 'slash_back', 'asymmetric_65_35'],
-        studio_showtime: ['asymmetric_65_35', 'slash_forward', 'even_50_50', 'slash_back'],
-        late_night_cinema: ['slash_back', 'even_50_50', 'asymmetric_65_35', 'slash_forward'],
-      };
-      const cycle = styleCycleByShow[this.activeTelevisedStyle] ?? styleCycleByShow.championship_wsop;
+      if (requested && requested !== this.lastDiagonalSplitStyle) return requested;
+      const cycle: readonly BroadcastDiagonalSplitStyle[] = ['slash_forward', 'slash_back', 'asymmetric_65_35', 'even_50_50'];
       let next = cycle[this.diagonalAntiRepeatCursor % cycle.length];
       this.diagonalAntiRepeatCursor += 1;
       if (next === this.lastDiagonalSplitStyle) {
@@ -5367,8 +4427,6 @@ export class BroadcastDirector {
     if (resolvedSplitLayout === 'diagonal') {
       this.lastDiagonalSplitStyle = resolvedDiagonalStyle;
       this.distinctDramaticStylesUsed.add(`diag:${resolvedDiagonalStyle}`);
-    } else if (resolvedSplitLayout === 'triptych') {
-      this.distinctDramaticStylesUsed.add('triptych_3pane');
     } else {
       this.distinctDramaticStylesUsed.add(`split:${resolvedSplitLayout}`);
     }
@@ -5376,30 +4434,12 @@ export class BroadcastDirector {
       resolvedSplitLayout === 'diagonal'
         ? solveDiagonalSplitCutLine(tc.orientation, tc.viewportWidth, tc.viewportHeight, resolvedDiagonalStyle)
         : undefined;
-    const styleRhythm = this.getTelevisedStyleRhythmProfile();
-    const spotlightDim01 = clamp(
-      Math.max(this.activeSpotlightDim01, isP0 ? 0.68 : 0.36) + styleRhythm.spotlightBoost,
-      0,
-      0.92,
-    );
-    const resolvedTriptychPair: [string, string] | undefined =
-      resolvedSplitLayout === 'triptych'
-        ? req.triptychSeatIds &&
-            req.triptychSeatIds.length >= 2 &&
-            isDistinctNonHumanRivalId(req.triptychSeatIds[0]) &&
-            isDistinctNonHumanRivalId(req.triptychSeatIds[1]) &&
-            req.triptychSeatIds[0].trim().toLowerCase() !== req.triptychSeatIds[1].trim().toLowerCase()
-          ? [req.triptychSeatIds[0].trim(), req.triptychSeatIds[1].trim()]
-          : secondarySeat && primarySeat.toLowerCase() !== secondarySeat.toLowerCase()
-            ? [primarySeat, secondarySeat]
-            : undefined
-        : undefined;
+    const spotlightDim01 = clamp(Math.max(this.activeSpotlightDim01, isP0 ? 0.68 : 0.36), 0, 0.92);
     const shotRequest: BroadcastDirectorShotRequest = {
       preset: 'split_screen_duel',
       splitMode: mode,
-      splitLayout: resolvedTriptychPair ? 'triptych' : resolvedSplitLayout,
-      ...(resolvedTriptychPair ? { triptychSeatIds: resolvedTriptychPair } : {}),
-      ...(diagonalCutLineNorm && !resolvedTriptychPair ? { diagonalCutLineNorm } : {}),
+      splitLayout: resolvedSplitLayout,
+      ...(diagonalCutLineNorm ? { diagonalCutLineNorm } : {}),
       focusSeatOrId: primarySeat,
       ...(secondarySeat ? { secondaryFocusSeatOrId: secondarySeat } : {}),
       yawOffsetRad: 0,
@@ -5411,9 +4451,6 @@ export class BroadcastDirector {
       blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
       holdMs,
     };
-    // [Stage 5 #1 + #10]: ZERO audio swoosh on visual transitions! Select a restrained, camera-matched silent transition:
-    // rare P0 climaxes (`allin`, `war_tie`, `qspade`, `old_maid_final`) may fire throttled `light_slash` (>= 12s cooldown);
-    // Noir uses `shutter_blink`; standard splits use clean `split_slide_in`!
     const splitTransitionTone: 'gold' | 'crimson' | 'emerald' | 'cobalt' =
       req.reason === 'war_tie_duel' ||
       req.reason === 'hearts_qspade_faceoff' ||
@@ -5449,9 +4486,6 @@ export class BroadcastDirector {
       void this.audioBridge?.playBroadcastDramaticRiser?.(1700);
     }
 
-    // Fire immediate sports-brass stinger + tucked studio murmur on marquee P0 Split-Screens (`05`/`06`/War Tie).
-    // (Audio 086ef4f8 catch: do NOT fire `triggerPreRevealSilenceDrop(200)` at t=0ms on top of the brass slam —
-    // reserve silence-drop strictly for 200ms BEFORE the River flip / Final Maid draw reveal!)
     if (isP0) {
       if (
         req.reason === 'poker_allin_showdown' ||
@@ -5468,13 +4502,11 @@ export class BroadcastDirector {
       }
     }
 
-    // HARD ANTI-CHEAT: Spectator X-Ray cards are ONLY allowed on rival-vs-rival turns or post-hand replays!
     const safeSpectatorXRay =
       (mode === 'rival_vs_rival' || req.isPostHandReplay) && req.spectatorXRayCards?.length
         ? [...req.spectatorXRayCards]
         : undefined;
 
-    // [BUG-VS1-01 + Stage 3.1 All-8-Game Split-Screen Playbook]: crisp TV headline/subheadline fallback per reason!
     const defaultHeadlineByReason: Record<SplitScreenDuelReason, { headline: string; subHeadline?: string }> = {
       poker_allin_showdown: { headline: 'ALL-IN', subHeadline: 'HEAD-TO-HEAD SHOWDOWN' },
       poker_hero_allin_runout: { headline: 'ALL-IN', subHeadline: 'HEAD-TO-HEAD RUNOUT' },
@@ -5551,11 +4583,8 @@ export class BroadcastDirector {
         req.networkLabel ??
         (req.gameId === 'old_maid' ? 'OMTV' : req.gameId === 'go_fish' ? 'GFTV' : 'CPC TV'),
       ...(safeSpectatorXRay ? { spectatorXRayCards: safeSpectatorXRay } : {}),
-      splitLayout: resolvedTriptychPair ? 'triptych' : resolvedSplitLayout,
-      ...(resolvedTriptychPair ? { triptychSeatIds: resolvedTriptychPair } : {}),
-      ...(diagonalCutLineNorm && !resolvedTriptychPair
-        ? { diagonalCutLineNorm, diagonalStyle: resolvedDiagonalStyle }
-        : {}),
+      splitLayout: resolvedSplitLayout,
+      ...(diagonalCutLineNorm ? { diagonalCutLineNorm, diagonalStyle: resolvedDiagonalStyle } : {}),
       dismissible: !isCommittedRunout,
       protectedHoldUntilMs: this.splitScreenProtectedHoldUntilMs,
     };
@@ -5590,11 +4619,6 @@ export class BroadcastDirector {
     };
   }
 
-  /**
-   * Stage 4 First-Class Diagonal Split-Screen Convenience Trigger (`requestDiagonalSplit`):
-   * Fires a true WebGL2 full-res MSAA HDR diagonal split-screen across ALL 8 games (2P–4P) with dynamic
-   * `diagonalCutLineNorm` aligned `0.0px` to `BroadcastChrome`'s sculpted gold/steel diagonal slash beam!
-   */
   public requestDiagonalSplit(
     req: Omit<Parameters<BroadcastDirector['requestSplitScreenDuel']>[0], 'splitLayout'>,
     nowMs: number,
@@ -5608,108 +4632,6 @@ export class BroadcastDirector {
     );
   }
 
-  /**
-   * Wave 4.5 First-Class 3-Pane WebGL2 TV Triptych (`requestTriptychShowdown`):
-   * Top-Left Rival A `0°` + Top-Right Rival B `0°` + Bottom Full-Width Overhead Felt, synced `0.0px`
-   * with Graphics #1's `TableStage.ts` `'triptych'` multi-pass renderer and BroadcastChrome's forged-gold T-bar!
-   */
-  public requestTriptychShowdown(
-    req: Omit<Parameters<BroadcastDirector['requestSplitScreenDuel']>[0], 'splitLayout' | 'splitMode'> & {
-      triptychSeatIds: [string, string];
-    },
-    nowMs: number,
-  ): BroadcastCameraDecision {
-    this.triggerSilentTransition('split_slide_in', 'gold', nowMs);
-    return this.requestSplitScreenDuel(
-      {
-        ...req,
-        splitMode: 'rival_vs_rival',
-        splitLayout: 'triptych',
-        focusSeatOrId: req.triptychSeatIds[0],
-        secondaryFocusSeatOrId: req.triptychSeatIds[1],
-        triptychSeatIds: req.triptychSeatIds,
-      },
-      nowMs,
-    );
-  }
-
-  /**
-   * Wave 4.5 Anti-Repetition Structural Style Switch:
-   * - `grand_slam_invitational` (Wimbledon Prestige) & `late_night_cinema` (Anamorphic Noir) break away from
-   *   the 3-box monitor wall on 2P–4P tables (`activeRivalCount <= 3`) -> framing Steep Overhead Felt / `0°` Iso
-   *   with ONE large styled Corner `0°` PiP so the upper architectural room breathes!
-   * - 5P/6-Max Hold'em (`activeRivalCount >= 4`) ALWAYS retains 4-Up/5-Up (Wide) or 3-Up (Portrait) Studio Monitors
-   *   so 6-Max NEVER drops to wide flat 5-cardboard cutouts!
-   */
-  /**
-   * [Auditor `[BUG-C2-04]` + Plate `14_broadcast_4p_hearts_3up_TARGET.jpg`]:
-   * Returns `true` when 4P Portrait Hearts (Pass-3 OR Live Tricks) or Hearts Pass-3 on ANY orientation/venue
-   * requires Plate `14` 3-Up `0°` Studio Monitors (`HECTOR | CLEO ● ON AIR | GUS`) from Frame 0 — overriding BOTH
-   * `grand_slam_invitational` single-PiP preference AND Gameplay `corner_pip_reaction` shot hints!
-   */
-  private isHeartsPlate14StudioWallRequired(
-    gameId: GameId | undefined,
-    activeRivalCount: number,
-  ): boolean {
-    if (gameId !== 'hearts' || activeRivalCount < 3) return false;
-    if (this.broadcastStylePref === 'late_night_cinema') return false;
-    const tcNow = this.tableCam.getSnapshot();
-    if (tcNow.orientation === 'portrait') {
-      return true;
-    }
-    const heartsSeatsCached = Object.entries(this.lastSeatTelemetryById)
-      .filter(([k]) => isDistinctNonHumanRivalId(k) && k !== 'dealer')
-      .map(([, v]) => v);
-    const allHeartsRivalsFull13Hand =
-      heartsSeatsCached.length >= 3 &&
-      heartsSeatsCached.slice(0, 3).every((s) => typeof s.handCount === 'number' && s.handCount === 13);
-    const hasLiveDomPassDock =
-      typeof document !== 'undefined' &&
-      Boolean(
-        document.querySelector(
-          '[data-testid="sr-pass-confirm"], .hearts-pass-dock, .pass-confirm-btn, [data-action="confirm-pass"]',
-        ),
-      );
-    return (
-      /pass|passing/i.test(this.lastTelemetryPhase) ||
-      allHeartsRivalsFull13Hand ||
-      hasLiveDomPassDock ||
-      /pass\s*3|select\s+3|passing/i.test(String(this.gameBug?.primaryText ?? '')) ||
-      /pass\s*3|select\s+3|passing/i.test(String(this.gameBug?.secondaryText ?? '')) ||
-      /pass\s*3|select\s+3|passing/i.test(String(this.lastEspnTickerLine ?? ''))
-    );
-  }
-
-  private shouldUseSinglePipOverStudioWall(
-    gameId: GameId | undefined,
-    activeRivalCount: number,
-  ): boolean {
-    if (!gameId || gameId === 'go_fish') return false;
-    if (gameId === 'poker_holdem' && activeRivalCount >= 4) return false;
-    // [Auditor `[BUG-C2-04]` + Plate `14_broadcast_4p_hearts_3up_TARGET.jpg`]:
-    // 4P Portrait Hearts (`GRAND SLAM HEARTS`) & Pass-3 ALWAYS run 3-Up `0°` Studio Monitors from Frame 0!
-    if (this.isHeartsPlate14StudioWallRequired(gameId, activeRivalCount)) {
-      return false;
-    }
-    // [Stage 7 `BUG-BC-05` — `lead_hunt/05_old_maid_3p.png`]: Multi-rival Old Maid (`activeRivalCount >= 2`)
-    // MUST ALWAYS use 2-Up/3-Up Studio Monitors on overhead felt across ALL TV styles (`grand_slam` / `noir` / `showtime` / `wsop`)
-    // so Turn-0 `"Lay N matching pairs first"` NEVER collapses to an empty blurry carpet with `monCount === 0`!
-    if (gameId === 'old_maid' && activeRivalCount >= 2) {
-      return false;
-    }
-    return (
-      activeRivalCount <= 3 &&
-      (this.activeTelevisedStyle === 'grand_slam_invitational' ||
-        this.activeTelevisedStyle === 'late_night_cinema')
-    );
-  }
-
-  /**
-   * [Auditor P0 `BUG-S4-C7-01` `d03g_poker_showdown_or_runout.png`]:
-   * Computes the live Frame-0 main-pass exclusion set (combining `visibleMainPassSeatIds` AND active straight-on
-   * `this.camera.focusSeatOrId` + its resolved `mascotId`) so `BroadcastDirector` NEVER emits a duplicate PiP
-   * for a rival currently framed straight-on in the main viewport (which TableStage suppresses -> empty hollow box!).
-   */
   private resolveLiveMainPassExclusions(): {
     seatIds: string[];
     mascotIds: MascotId[];
@@ -5750,122 +4672,12 @@ export class BroadcastDirector {
     };
   }
 
-  private mountStyleAwareSingleCornerPip(
-    gameId: GameId | undefined,
-    activeRivalCount: number,
-    preferredSeatId?: string | null,
-  ): boolean {
-    if (
-      activeRivalCount < 2 ||
-      this.showdown?.active ||
-      this.activeSplitScreen?.active ||
-      this.activeViewMode !== 'tv_broadcast'
-    ) {
-      return false;
-    }
-    const elimSet = new Set(this.eliminatedSeatIds.map((e) => e.trim().toLowerCase()));
-    const mainExcl = this.resolveLiveMainPassExclusions();
-    const excludedSeats = new Set(mainExcl.seatIds.map((s) => s.trim().toLowerCase()));
-    const excludedMascots = new Set(mainExcl.mascotIds.map((m) => String(m).trim().toLowerCase()));
-    const pickEntry = (rawKey?: string | null) => {
-      const k = String(rawKey ?? '').trim().toLowerCase();
-      if (!k || elimSet.has(k) || excludedSeats.has(k) || !isDistinctNonHumanRivalId(k)) return null;
-      if (gameId === 'blackjack' && (k === 'dealer' || k === 'north')) return null;
-      const entry = this.lastSeatTelemetryById[k];
-      if (!entry) return null;
-      if (entry.mascotId && excludedMascots.has(String(entry.mascotId).trim().toLowerCase())) return null;
-      return { seatId: k, entry };
-    };
-    const chosen =
-      pickEntry(preferredSeatId) ??
-      pickEntry(this.lastActiveContenderSeatId) ??
-      CANONICAL_STUDIO_SEAT_ORDER.map((k) => pickEntry(k)).find(Boolean) ??
-      Object.keys(this.lastSeatTelemetryById)
-        .map((k) => pickEntry(k))
-        .find(Boolean) ??
-      null;
-    if (!chosen) return false;
-    const mounted = this.setPipReactionFeed(
-      {
-        seatId: chosen.seatId,
-        mascotId: chosen.entry.mascotId,
-        name: chosen.entry.name,
-        statusLabel:
-          this.activeTelevisedStyle === 'late_night_cinema'
-            ? 'CAM 2 · NOIR'
-            : this.activeTelevisedStyle === 'grand_slam_invitational'
-              ? 'COURT CAM'
-              : 'WATCHING',
-        mainSeatId: mainExcl.effectiveMainSeatId,
-        mainMascotId: mainExcl.effectiveMainMascotId,
-        heartRateBpm: chosen.entry.heartRateBpm ?? null,
-        framingMode: 'front_0deg_headshot',
-        ...(chosen.entry.temperament && chosen.entry.temperament !== 'calm'
-          ? { temperament: chosen.entry.temperament }
-          : {}),
-        ...(chosen.entry.temperamentLabel ? { temperamentLabel: chosen.entry.temperamentLabel } : {}),
-      },
-      {
-        mainSeatId: mainExcl.effectiveMainSeatId,
-        mainMascotId: mainExcl.effectiveMainMascotId,
-        activeRivalCount,
-      },
-    );
-    return Boolean(mounted);
-  }
-
-  public setBroadcastStylePreference(style: BroadcastStyleId): TelevisedBroadcastStyleId {
-    this.broadcastStylePref = normalizeBroadcastStyleId(style, 'auto');
-    if (this.broadcastStylePref !== 'auto') {
-      this.activeTelevisedStyle = this.broadcastStylePref;
-    } else {
-      this.activeTelevisedStyle = getDefaultTelevisedStyleForGame(
-        this.gameBug?.gameId ?? this.lastKnownGameId,
-        this.handStyleRotationIndex,
-      );
-    }
-    const styleTone: 'gold' | 'crimson' | 'emerald' | 'cobalt' =
-      this.activeTelevisedStyle === 'grand_slam_invitational'
-        ? 'emerald'
-        : this.activeTelevisedStyle === 'championship_wsop'
-          ? 'cobalt'
-          : 'gold';
-    this.triggerSilentTransition(
-      this.activeTelevisedStyle === 'late_night_cinema' ? 'shutter_blink' : 'graphic_bar_wipe',
-      styleTone,
-      Date.now(),
-    );
-    this.syncAudioBroadcastStyle(this.activeTelevisedStyle);
-    // Live Instant Composition Transform (ZERO placebo style switch!): immediately swap between 3-Up Studio Wall
-    // (`championship_wsop` / `studio_showtime`) and Single Styled Corner `0°` PiP (`grand_slam_invitational` / `late_night_cinema`)!
-    const liveGameId = this.gameBug?.gameId ?? this.lastKnownGameId;
-    if (
-      liveGameId &&
-      liveGameId !== 'go_fish' &&
-      liveGameId !== 'blackjack' &&
-      this.activeViewMode === 'tv_broadcast' &&
-      this.prefs.cameraIntensity !== 'steady' &&
-      !this.showdown?.active &&
-      !this.activeSplitScreen?.active &&
-      this.lastKnownActiveRivalCount >= 2 &&
-      this.countAvailableStudioMonitorRivals(liveGameId) >= 2
-    ) {
-      if (this.shouldUseSinglePipOverStudioWall(liveGameId, this.lastKnownActiveRivalCount)) {
-        if (this.dualMonitors?.mode === 'studio_strip' || this.dualMonitors?.mode === 'reaction_strip') {
-          this.dualMonitors = null;
-        }
-        this.mountStyleAwareSingleCornerPip(liveGameId, this.lastKnownActiveRivalCount);
-      } else if (!this.dualMonitors?.active) {
-        const mounted = this.activateStudioMonitorsForMatch(
-          { gameId: liveGameId, emitLowerThird: false },
-          Date.now(),
-        );
-        if (mounted) {
-          this.pipFeed = null;
-        }
-      }
-    }
-    return this.activeTelevisedStyle;
+  public setBroadcastStylePreference(_style: BroadcastStyleId): TelevisedBroadcastStyleId {
+    this.broadcastStylePref = 'championship_wsop';
+    this.activeTelevisedStyle = 'championship_wsop';
+    this.activeTvStyle = 'sports_network_live';
+    this.syncAudioBroadcastStyle('championship_wsop');
+    return 'championship_wsop';
   }
 
   private syncAudioBroadcastStyle(style: TelevisedBroadcastStyleId | TvBroadcastStyleId): void {
@@ -5879,27 +4691,12 @@ export class BroadcastDirector {
     return this.broadcastStylePref;
   }
 
-  /** Wave 4.5 Per-Style Camera Rhythm & Lighting Multiplier (makes all 4 TV Styles FEEL like distinct broadcasts!). */
   private getTelevisedStyleRhythmProfile(): {
     holdMul: number;
     spotlightBoost: number;
     preferSingleFeedIso: boolean;
   } {
-    switch (this.activeTelevisedStyle) {
-      case 'grand_slam_invitational':
-        return { holdMul: 1.18, spotlightBoost: 0.05, preferSingleFeedIso: true };
-      case 'studio_showtime':
-        return { holdMul: 0.9, spotlightBoost: 0.08, preferSingleFeedIso: false };
-      case 'late_night_cinema':
-        return { holdMul: 1.25, spotlightBoost: 0.18, preferSingleFeedIso: true };
-      case 'championship_wsop':
-      default:
-        return { holdMul: 1.0, spotlightBoost: 0.0, preferSingleFeedIso: false };
-    }
-  }
-
-  public dismissMatchupBumper(): void {
-    this.activeMatchupBumper = null;
+    return { holdMul: 1.0, spotlightBoost: 0.0, preferSingleFeedIso: false };
   }
 
   public getShotVarietyReport(): {
@@ -5916,11 +4713,6 @@ export class BroadcastDirector {
     };
   }
 
-  /**
-   * Language (b) — Seated Human Head-Turn POV (`requestSeatedHeadTurnGlance`):
-   * Keeps camera position 100% anchored at seated player's eyes (`x = 0`, `gazePivotOnly: true`)
-   * and gently pivots gaze left/right/down to look at the speaking or acting rival — ZERO crane swinging!
-   */
   public requestSeatedHeadTurnGlance(
     req: {
       focusSeatOrId?: string;
@@ -5942,10 +4734,6 @@ export class BroadcastDirector {
     );
   }
 
-  /**
-   * Prevents `src/main.ts` from yanking `releaseCamera(380)` mid-beat while a motivated
-   * TV Control-Room Seat Iso cut (`>= 1400ms`), Split-Screen, or micro-win showcase is still holding!
-   */
   public shouldReleaseCameraAfterCpuAction(nowMs: number): boolean {
     if (nowMs < this.activeControlRoomThinkUntilMs) return false;
     if (this.activeSplitScreen?.active && nowMs < this.splitScreenProtectedHoldUntilMs) return false;
@@ -5960,23 +4748,14 @@ export class BroadcastDirector {
     if (this.getRemainingProtectedShotMs(nowMs) > 0) return false;
     if (this.camera.directorOwned && isPlayerPlayableHomeAngle(this.camera.cutawayKind)) return false;
     if (this.camera.directorOwned && this.camera.activeUntilMs > nowMs) return false;
-    // Hold has expired (or no director shot owns the camera): settle internal camera state and permit clean release!
     this.getCameraState(nowMs);
     return true;
   }
 
-  /**
-   * 3-Tier Camera Intensity Budget:
-   * - Tier 0: Rock-steady Master Table
-   * - Tier 1: Subtle conversational lean (6..10 deg)
-   * - Tier 2: Full cutaway (`eyes_over_cards`, `macro_felt`, `whip_pan_chain`, `table_cam`),
-   *           strictly rate-limited to <= 1 full cutaway per 15s unless P0 climax.
-   */
   public requestCameraShot(req: BroadcastCameraRequest, nowMs: number): BroadcastCameraDecision {
     this.getCameraState(nowMs);
     const tc = this.tableCam.getSnapshot();
 
-    // Respect manual player Table-Cam unless the shot itself is `table_cam`
     if (tc.active && req.cutawayKind !== 'table_cam') {
       return {
         accepted: false,
@@ -5989,20 +4768,7 @@ export class BroadcastDirector {
         cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
       };
     }
-    if (this.activeViewMode === 'head_turn_pov' && req.cutawayKind !== 'table_cam') {
-      const povTarget: HeadTurnPovTargetKind =
-        req.tier === 0
-          ? 'hero_hand'
-          : req.seatCompass && req.seatCompass !== 'south'
-            ? req.seatCompass
-            : 'felt_center';
-      return this.requestHeadTurnPovGlance(povTarget, nowMs, {
-        focusSeatOrId: req.focusSeatOrId ?? null,
-      });
-    }
 
-    // Tier 0: rock-steady Master Table reset (preserves classic_seated in steady mode!
-    // Emergency Producer Red Alert: on 5P/6-Max Hold'em in TV mode, NEVER drop to wide `seated` cardboard row!)
     if (req.tier === 0) {
       const isClassicSteady = this.prefs.cameraIntensity === 'steady';
       const protectSixMaxOverhead =
@@ -6034,16 +4800,7 @@ export class BroadcastDirector {
               blendMs: req.blendMs ?? 280,
               holdMs: 0,
             };
-      this.camera = {
-        ...this.camera,
-        tier: protectSixMaxOverhead ? 1 : 0,
-        cutawayKind: protectSixMaxOverhead ? 'overhead_felt_action' : null,
-        directorOwned: protectSixMaxOverhead,
-        focusSeatOrId: null,
-        leanDeg: 0,
-        activeUntilMs: 0,
-        shotRequest,
-      };
+      this.camera = { ...this.camera, tier: protectSixMaxOverhead ? 1 : 0, cutawayKind: protectSixMaxOverhead ? 'overhead_felt_action' : null, directorOwned: protectSixMaxOverhead, focusSeatOrId: null, leanDeg: 0, activeUntilMs: 0, shotRequest: shotRequest };
       if (protectSixMaxOverhead && !this.showdown?.active && !this.activeSplitScreen?.active) {
         this.activateStudioMonitorsForMatch({ gameId: 'poker_holdem', emitLowerThird: false }, nowMs);
       }
@@ -6059,21 +4816,10 @@ export class BroadcastDirector {
       };
     }
 
-    // Steady mode suppresses director-driven Tier 1 & Tier 2 cutaways (manual table_cam still allowed)
     if (this.prefs.cameraIntensity === 'steady' && req.cutawayKind !== 'table_cam') {
-      return {
-        accepted: false,
-        reason: 'steady_mode_suppressed',
-        tier: 0,
-        cutawayKind: null,
-        directorOwned: false,
-        shotRequest: null,
-        leanDeg: 0,
-        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
-      };
+      return { accepted: false, reason: 'steady_mode_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs) };
     }
 
-    // Tier 1: Conversational subtle safe lean strictly inside the 2.5D volumetric cone (`4..7 deg`, BUG-065)
     if (req.tier === 1) {
       const baseDeg = this.prefs.cameraIntensity === 'cinema' ? 6.5 : 5.0;
       const rawDeg = req.leanDeg ?? baseDeg;
@@ -6125,23 +4871,13 @@ export class BroadcastDirector {
       };
     }
 
-    // Tier 2: Full Broadcast Cutaway (strictly <= 1 per 15s unless P0 climax or explicit manual table_cam)
     const cutawayKind: BroadcastCutawayKind = req.cutawayKind ?? 'macro_felt';
     const isP0Climax = req.priority === 'P0';
     const isManualTableCam = cutawayKind === 'table_cam' && tc.active;
     const cooldownLeft = this.getTier2CooldownRemainingMs(nowMs);
 
     if (!isP0Climax && !isManualTableCam && cooldownLeft > 0) {
-      return {
-        accepted: false,
-        reason: 'tier2_cooldown_active',
-        tier: this.camera.tier,
-        cutawayKind: this.camera.cutawayKind,
-        directorOwned: this.camera.directorOwned,
-        shotRequest: null,
-        leanDeg: this.camera.leanDeg,
-        cooldownRemainingMs: cooldownLeft,
-      };
+      return this.makeRejectedCameraDecision('tier2_cooldown_active', cooldownLeft, null);
     }
 
     const intensityHoldMul = this.prefs.cameraIntensity === 'cinema' ? 1.15 : 1.0;
@@ -6198,14 +4934,6 @@ export class BroadcastDirector {
     return Math.max(0, Math.ceil(this.getPortraitCutMinHoldMs() - elapsed));
   }
 
-  /**
-   * Active Portrait TV Broadcast Rival Glide vs. Landscape CinemaScope Framing:
-   * - Portrait (`390x844`): actively glides onto the thinking/playing rival (`eyes_over_cards`,
-   *   `blendMs: 320..420`) with anti-nausea minimum shot hold so opponents feel alive & close!
-   * - Landscape (`844x390`): preserves wide side-by-side CinemaScope framing with subtler
-   *   Tier 1 lateral leans (`6..10 deg`) on side rivals (full close-in only on dramatic beats).
-   * - Steady mode & active manual Table-Cam cleanly suppress all director movement.
-   */
   public requestPortraitRivalFocus(
     req: {
       focusSeatOrId: string;
@@ -6220,11 +4948,6 @@ export class BroadcastDirector {
     nowMs: number,
   ): BroadcastCameraDecision {
     this.getCameraState(nowMs);
-    if (this.activeViewMode === 'head_turn_pov') {
-      const target: HeadTurnPovTargetKind =
-        req.seatCompass && req.seatCompass !== 'south' ? req.seatCompass : 'north';
-      return this.requestHeadTurnPovGlance(target, nowMs, { focusSeatOrId: req.focusSeatOrId });
-    }
     const tc = this.tableCam.getSnapshot();
 
     if (tc.active) {
@@ -6241,36 +4964,15 @@ export class BroadcastDirector {
     }
 
     if (this.prefs.cameraIntensity === 'steady') {
-      return {
-        accepted: false,
-        reason: 'steady_mode_suppressed',
-        tier: 0,
-        cutawayKind: null,
-        directorOwned: false,
-        shotRequest: null,
-        leanDeg: 0,
-        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
-      };
+      return { accepted: false, reason: 'steady_mode_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs) };
     }
 
     const microRemMs = this.getRemainingMicroWinLockMs(nowMs);
     if (!req.forcePreemptProtected && microRemMs > 0) {
       this.continuityBlockedAborts += 1;
-      return {
-        accepted: false,
-        reason: 'protected_showcase_active',
-        tier: this.camera.tier,
-        cutawayKind: this.camera.cutawayKind,
-        directorOwned: this.camera.directorOwned,
-        shotRequest: null,
-        leanDeg: this.camera.leanDeg,
-        cooldownRemainingMs: microRemMs,
-      };
+      return this.makeRejectedCameraDecision('protected_showcase_active', microRemMs, null);
     }
 
-    // Producer Showrunner Active Rival Pan (`rival_pan_iso`) across ALL viewports (Portrait, Landscape & Desktop):
-    // Kills the old 6-deg micro-wiggle & static webcam drift; smoothly pans (`480–580ms`) onto the active rival
-    // while enforcing a calm `TV_RIVAL_PAN_MIN_HOLD_MS` (`>= 1.6s`) anti-fidget hold!
     const minHoldMs = this.getPortraitCutMinHoldMs();
     const currentlyOnFeltOrReaction =
       this.camera.cutawayKind === 'macro_felt' ||
@@ -6290,22 +4992,9 @@ export class BroadcastDirector {
       ? Math.max(0, nowMs - this.lastPortraitCutAtMs)
       : Infinity;
     if (isSwitchingSeat && !req.isDramatic && elapsedSinceCut < minHoldMs) {
-      return {
-        accepted: false,
-        reason: 'tier2_cooldown_active',
-        tier: this.camera.tier,
-        cutawayKind: this.camera.cutawayKind,
-        directorOwned: this.camera.directorOwned,
-        shotRequest: null,
-        leanDeg: this.camera.leanDeg,
-        cooldownRemainingMs: Math.ceil(minHoldMs - elapsedSinceCut),
-      };
+      return this.makeRejectedCameraDecision('tier2_cooldown_active', Math.ceil(minHoldMs - elapsedSinceCut), null);
     }
 
-    // Multi-Camera TV Control-Room Switcher Law:
-    // Switch cleanly via crisp 0ms TV cuts (`TV_PROGRAM_BUS_HARD_CUT_MS`) to a locked straight-on `0°` Seat Iso Cam
-    // (`yawOffsetRad: 0`, `shallowDofBokeh: true`) holding >= 1400ms — ZERO cross-table camera crane swinging!
-    // (Honors explicit positive `req.blendMs` ONLY when caller specifically requests a telephoto lean-in like Stare-Down 480ms.)
     const rawBlendMs =
       typeof req.blendMs === 'number' && Number.isFinite(req.blendMs) && req.blendMs > 0
         ? Math.round(clamp(req.blendMs, 0, 720))
@@ -6341,36 +5030,12 @@ export class BroadcastDirector {
     this.activeSplitScreen = null;
     this.lastPortraitCutAtMs = nowMs;
     this.lastPortraitFocusSeatId = req.focusSeatOrId;
-    this.camera = {
-      ...this.camera,
-      tier: 2,
-      cutawayKind: resolvedRivalKind,
-      directorOwned: true,
-      focusSeatOrId: req.focusSeatOrId,
-      leanDeg: 0,
-      activeUntilMs: nowMs + holdMs,
-      shotRequest,
-    };
+    this.camera = { ...this.camera, tier: 2, cutawayKind: resolvedRivalKind, directorOwned: true, focusSeatOrId: req.focusSeatOrId, leanDeg: 0, activeUntilMs: nowMs + holdMs, shotRequest: shotRequest };
     this.accumulateCameraBudget(nowMs);
 
-    return {
-      accepted: true,
-      reason: 'applied',
-      tier: 2,
-      cutawayKind: resolvedRivalKind,
-      directorOwned: true,
-      shotRequest,
-      leanDeg: 0,
-      cooldownRemainingMs: 0,
-    };
+    return this.makeAcceptedCameraDecision(2, resolvedRivalKind, shotRequest);
   }
 
-  /**
-   * Producer Showrunner Active Rival Turn Pan (`requestRivalBroadcastFocus`):
-   * Smoothly pans (`blendMs: 520–580`) into Graphics' true telephoto `rival_pan_iso`
-   * across Portrait (`390x844`), Landscape (`844x390`), and Desktop (`1280x800`) —
-   * zero awkward 6-degree Tier-1 side wiggles and zero old `fov: 42` wide-camera overrides!
-   */
   public requestRivalBroadcastFocus(
     req: {
       gameId?: GameId;
@@ -6378,9 +5043,7 @@ export class BroadcastDirector {
       seatCompass: BroadcastSeatCompass;
       isDramatic?: boolean;
       isThinkingFocus?: boolean;
-      /** Routine quick fold/check/call: stay rock-steady on Cam 1 Master Table or anchor Seated Head-Turn POV! */
       isRoutineAction?: boolean;
-      /** When true on routine actions, gently pivot gaze from fixed seated eyes (`gazePivotOnly: true`) instead of cutting. */
       useSeatedHeadTurn?: boolean;
       isChainedTransition?: boolean;
       forcePreemptProtected?: boolean;
@@ -6392,11 +5055,6 @@ export class BroadcastDirector {
     nowMs: number,
   ): BroadcastCameraDecision {
     this.getCameraState(nowMs);
-    if (this.activeViewMode === 'head_turn_pov') {
-      const target: HeadTurnPovTargetKind =
-        req.seatCompass && req.seatCompass !== 'south' ? req.seatCompass : 'north';
-      return this.requestHeadTurnPovGlance(target, nowMs, { focusSeatOrId: req.focusSeatOrId });
-    }
     const tc = this.tableCam.getSnapshot();
     if (tc.active) {
       return {
@@ -6411,34 +5069,14 @@ export class BroadcastDirector {
       };
     }
     if (this.prefs.cameraIntensity === 'steady') {
-      return {
-        accepted: false,
-        reason: 'steady_mode_suppressed',
-        tier: 0,
-        cutawayKind: null,
-        directorOwned: false,
-        shotRequest: null,
-        leanDeg: 0,
-        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
-      };
+      return { accepted: false, reason: 'steady_mode_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs) };
     }
     const microRemMs = this.getRemainingMicroWinLockMs(nowMs);
     if (!req.forcePreemptProtected && microRemMs > 0) {
       this.continuityBlockedAborts += 1;
-      return {
-        accepted: false,
-        reason: 'protected_showcase_active',
-        tier: this.camera.tier,
-        cutawayKind: this.camera.cutawayKind,
-        directorOwned: this.camera.directorOwned,
-        shotRequest: null,
-        leanDeg: this.camera.leanDeg,
-        cooldownRemainingMs: microRemMs,
-      };
+      return this.makeRejectedCameraDecision('protected_showcase_active', microRemMs, null);
     }
 
-    // [Photo #2 Guard] Legacy routine Portrait side-corner `rival_pan_iso` stays calm (TV control-room
-    // seats use `requestControlRoomBeat` straight-on `0°` Iso instead of oblique side pans!).
     const isPortraitBroadcastFocusVp =
       tc.orientation === 'portrait' || (tc.viewportWidth > 0 && tc.viewportWidth < 760);
     const isSideCornerPokerFocus =
@@ -6449,21 +5087,9 @@ export class BroadcastDirector {
         req.seatCompass === 'west_far' ||
         req.seatCompass === 'east_far');
     if (isPortraitBroadcastFocusVp && isSideCornerPokerFocus) {
-      return {
-        accepted: false,
-        reason: 'calm_hold_preserved',
-        tier: this.camera.tier,
-        cutawayKind: this.camera.cutawayKind,
-        directorOwned: this.camera.directorOwned,
-        shotRequest: null,
-        leanDeg: this.camera.leanDeg,
-        cooldownRemainingMs: 0,
-      };
+      return this.makeRejectedCameraDecision('calm_hold_preserved', 0, null);
     }
 
-    // [BUG-RM1-08 / fr_06_p412_velvet_bj_outcome.png] 3P/4P Blackjack side tablemates (`west`/`east`, e.g. Hector/Gus):
-    // NEVER swing main cam sideways toward an empty off-table wall even when `forcePreemptProtected` is true!
-    // Non-forced calls preserve calm hold (below); forced calls redirect cleanly to Steep Above-Table Felt (`overhead_felt_action`).
     const isBlackjackDealerSeat =
       req.seatCompass === 'north' ||
       /dealer|^north$/i.test(String(req.focusSeatOrId ?? '').trim());
@@ -6484,8 +5110,6 @@ export class BroadcastDirector {
     const tcNow = this.tableCam.getSnapshot();
     const isPortraitVp =
       tcNow.orientation === 'portrait' || (tcNow.viewportWidth > 0 && tcNow.viewportWidth < 760);
-    // [Lead DEFECT-LIVE-1802-A] In Portrait/4P Blackjack, side tablemates sit off-frame — NEVER pan off Dealer + Table
-    // onto an empty side carpet/wall when a non-Dealer tablemate acts! Only Dealer (`north` / `'dealer'`) may be focused.
     if (
       req.gameId === 'blackjack' &&
       !req.forcePreemptProtected &&
@@ -6504,10 +5128,6 @@ export class BroadcastDirector {
       };
     }
 
-    // [Stage 3.1 #3 WORST — Kill 89% Overhead Monotony on Portrait 6-Max Poker]:
-    // On Landscape/Desktop 6-Max Poker (`!isPortraitVp`), all 5 rivals + felt stay cleanly framed (`04b` horseshoe);
-    // on Portrait (`isPortraitVp`), EVERY acting seat (including West/East `west_near`/`east_near`) gets crisp
-    // Straight-On `0°` Close-Ups so Portrait Poker feels like televised WSOP instead of an overhead drone!
     if (
       req.gameId === 'poker_holdem' &&
       !req.forcePreemptProtected &&
@@ -6525,9 +5145,6 @@ export class BroadcastDirector {
         cooldownRemainingMs: 0,
       };
     }
-    // [Anti-Whiplash Cadence Lock] Never whip the camera back-and-forth between different seats on routine
-    // non-dramatic plays within 900ms — preserve a calm readable hold instead of ping-pong cuts
-    // (still allows fresh-trick `isThinkingFocus` cuts up from felt/overhead so the next leader's head is never chopped!).
     if (
       !req.isDramatic &&
       !req.isThinkingFocus &&
@@ -6549,8 +5166,6 @@ export class BroadcastDirector {
       };
     }
 
-    // Routine quick folds/checks/calls: NEVER sling the camera across the room!
-    // Stay rock-steady on Cam 1 Dead-Level Master Table (or use anchored Seated Head-Turn POV if requested).
     if (req.isRoutineAction && !req.isDramatic && !this.stareDown?.active) {
       if (req.useSeatedHeadTurn) {
         return this.requestSeatedHeadTurnGlance(
@@ -6575,8 +5190,6 @@ export class BroadcastDirector {
       };
     }
 
-    // Crisp TV Control-Room Cut (`0ms`) onto locked straight-on `0°` Seat Iso Cam (`rival_pan_iso`)
-    // instead of swinging a crane across the room (`520ms` pan)! Honors explicit positive `req.blendMs` (e.g. Stare-Down 480ms).
     const desiredBlend =
       typeof req.blendMs === 'number' && Number.isFinite(req.blendMs) && req.blendMs > 0
         ? Math.round(clamp(req.blendMs, 0, 720))
@@ -6603,13 +5216,6 @@ export class BroadcastDirector {
     );
   }
 
-  /**
-   * Low-Angle Macro Card-Showdown Camera (`requestMacroCardShowcase`):
-   * Always drives Graphics' calibrated low-angle `macro_felt` optics (~26.7-29.3 deg pitch,
-   * `fov 34-36 deg`) so War clashes/ties/spoils, Old Maid Pairs, Go Fish Books/Pond swoops,
-   * Hearts Q♠/Breaks/Trick reads, Gin Melds/Knocks, Wild-8 slams, and Rival-to-Felt landing
-   * tracks make the cards the unmistakable star of the screen!
-   */
   public requestMacroCardShowcase(
     req: {
       reason: MacroShowcaseReason;
@@ -6636,40 +5242,13 @@ export class BroadcastDirector {
       };
     }
     if (this.prefs.cameraIntensity === 'steady') {
-      return {
-        accepted: false,
-        reason: 'steady_mode_suppressed',
-        tier: 0,
-        cutawayKind: null,
-        directorOwned: false,
-        shotRequest: null,
-        leanDeg: 0,
-        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
-      };
+      return { accepted: false, reason: 'steady_mode_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs) };
     }
 
-    // Producer Live-Playtest Classic War Zero-Whiplash Fix:
-    // Routine 1-card War flips (`war_duel_flip`) perform ZERO camera dive!
     if (req.reason === 'war_duel_flip') {
-      return {
-        accepted: false,
-        reason: 'routine_war_flip_suppressed',
-        tier: 0,
-        cutawayKind: null,
-        directorOwned: false,
-        shotRequest: null,
-        leanDeg: 0,
-        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
-      };
-    }
-    if (this.activeViewMode === 'head_turn_pov') {
-      return this.requestHeadTurnPovGlance('felt_center', nowMs, {
-        focusSeatOrId: req.focusSeatOrId ?? null,
-      });
+      return { accepted: false, reason: 'routine_war_flip_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs) };
     }
 
-    // Producer Showrunner TRUE 3D SPLIT-SCREEN strictly on Classic War Tie Stakes / Champion Flips!
-    // [Gameplay b01840e6 Live Catch]: NEVER allow `war_tie_stakes` to fire `"WAR CLASH"` inside Casino Blackjack or other games!
     if (
       (req.reason === 'war_tie_stakes' || req.reason === 'war_champion_flip') &&
       (!req.gameId || req.gameId === 'classic_war')
@@ -6706,9 +5285,6 @@ export class BroadcastDirector {
     }
 
     if (req.reason === 'blackjack_dealer_peek_suspense') {
-      // [BUG-P2-CLIP-05] NEVER slam into an extreme closeup clipping Hector's ears mid-deal!
-      // Frame the Blackjack felt cleanly on Cam B (`overhead_felt_action`, `<= 950ms`, `gazePivotOnly: true`)
-      // so shoe-to-felt cards + Dealer's 10/Ace upcard stay 100% legible without hiding Hero's hand.
       const peekHoldMs = Math.min(950, Math.max(650, req.durationMs ?? 900));
       const shotRequest: BroadcastDirectorShotRequest = {
         preset: 'overhead_felt_action',
@@ -6722,30 +5298,11 @@ export class BroadcastDirector {
         holdMs: peekHoldMs,
       };
       this.activeSplitScreen = null;
-      this.camera = {
-        ...this.camera,
-        tier: 1,
-        cutawayKind: 'overhead_felt_action',
-        directorOwned: true,
-        focusSeatOrId: req.focusSeatOrId ?? 'dealer',
-        leanDeg: 0,
-        activeUntilMs: nowMs + peekHoldMs,
-        shotRequest,
-      };
+      this.camera = { ...this.camera, tier: 1, cutawayKind: 'overhead_felt_action', directorOwned: true, focusSeatOrId: req.focusSeatOrId ?? 'dealer', leanDeg: 0, activeUntilMs: nowMs + peekHoldMs, shotRequest: shotRequest };
       this.accumulateCameraBudget(nowMs);
-      return {
-        accepted: true,
-        reason: 'applied',
-        tier: 1,
-        cutawayKind: 'overhead_felt_action',
-        directorOwned: true,
-        shotRequest,
-        leanDeg: 0,
-        cooldownRemainingMs: 0,
-      };
+      return this.makeAcceptedCameraDecision(1, 'overhead_felt_action', shotRequest);
     }
 
-    // Automatic Overhead Set / Pair / Book / Meld / War Spoils / Hearts Trick / Poker Community Streets / Blackjack Reveals:
     if (
       req.reason === 'old_maid_pair' ||
       req.reason === 'go_fish_book' ||
@@ -6773,7 +5330,6 @@ export class BroadcastDirector {
       );
     }
 
-    // Deduplicate fighting Q♠ / Hearts Broken back-to-back camera calls inside 600ms
     if (
       (req.reason === 'hearts_qspade' || req.reason === 'hearts_broken') &&
       this.lastMicroWinReason === req.reason &&
@@ -6814,7 +5370,6 @@ export class BroadcastDirector {
     const holdMs = Math.round(
       clamp((req.durationMs ?? defaultHold) * PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset], minHold, maxHold),
     );
-    // Crisp TV Program Bus hard cut (`0ms`) onto felt/board camera (zero nervous crab-walk swoops!)
     const blendMs = isLightTrack ? 260 : TV_PROGRAM_BUS_HARD_CUT_MS;
     const isPortraitViewport =
       tc.orientation === 'portrait' || (tc.viewportWidth > 0 && tc.viewportWidth < 760);
@@ -6896,14 +5451,6 @@ export class BroadcastDirector {
     };
   }
 
-  // -------------------------------------------------------------------------
-  // Multi-Angle TV Broadcast Choreography Across All 6 Games:
-  //   1. `requestTableShowcaseOverhead` — Automatic above-table crane on big card events!
-  //   2. `requestRailAngleShot`         — Rotating diagonal 3/4 `rail_left` / `rail_right` angles!
-  //   3. `requestCrossTableTwoShot`     — 3P/4P cross-table social two-shot during banter/asks!
-  //   4. `requestClassicSeatedView`     — Calm rock-steady Classic Seated player view!
-  // -------------------------------------------------------------------------
-
   public requestTableShowcaseOverhead(
     req: {
       reason: MacroShowcaseReason;
@@ -6929,24 +5476,10 @@ export class BroadcastDirector {
       };
     }
     if (this.prefs.cameraIntensity === 'steady') {
-      return {
-        accepted: false,
-        reason: 'steady_mode_suppressed',
-        tier: 0,
-        cutawayKind: null,
-        directorOwned: false,
-        shotRequest: null,
-        leanDeg: 0,
-        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
-      };
+      return { accepted: false, reason: 'steady_mode_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs) };
     }
 
     const isWarSpoils = req.reason === 'war_spoils_reveal';
-    if (this.activeViewMode === 'head_turn_pov') {
-      return this.requestHeadTurnPovGlance('felt_center', nowMs, {
-        focusSeatOrId: req.focusSeatOrId ?? null,
-      });
-    }
     const isCasinoQuickOverhead =
       req.reason === 'poker_flop_reveal' ||
       req.reason === 'poker_turn_reveal' ||
@@ -7003,8 +5536,6 @@ export class BroadcastDirector {
         3200,
       ),
     );
-    // Crisp TV Program Bus hard cut (`0ms`) directly to steep Overhead Set/Pair/Book/Meld/War Showcase!
-    // [Producer 5:39 PM Zero-Side-View 0° Broadcast Law]: Emit clean Stage 5 `card_laydown_overhead` in `tv_broadcast`!
     const blendMs = TV_PROGRAM_BUS_HARD_CUT_MS;
     const isTvShowcase = this.activeViewMode === 'tv_broadcast';
     const resolvedShowcasePreset: DirectorShotPreset = isTvShowcase
@@ -7032,16 +5563,7 @@ export class BroadcastDirector {
     this.lastMicroWinReason = req.reason;
     this.lastMicroWinAtMs = nowMs;
     this.recordContinuityCut(resolvedShowcaseKind, blendMs, nowMs);
-    this.camera = {
-      ...this.camera,
-      tier: 2,
-      cutawayKind: resolvedShowcaseKind,
-      directorOwned: true,
-      focusSeatOrId: req.focusSeatOrId ?? null,
-      leanDeg: 0,
-      activeUntilMs: nowMs + holdMs,
-      shotRequest,
-    };
+    this.camera = { ...this.camera, tier: 2, cutawayKind: resolvedShowcaseKind, directorOwned: true, focusSeatOrId: req.focusSeatOrId ?? null, leanDeg: 0, activeUntilMs: nowMs + holdMs, shotRequest: shotRequest };
 
     return {
       accepted: true,
@@ -7069,13 +5591,6 @@ export class BroadcastDirector {
     nowMs: number,
   ): BroadcastCameraDecision {
     this.getCameraState(nowMs);
-    if (this.activeViewMode === 'head_turn_pov') {
-      const target: HeadTurnPovTargetKind =
-        req.seatCompass && req.seatCompass !== 'south' ? req.seatCompass : 'north';
-      return this.requestHeadTurnPovGlance(target, nowMs, {
-        focusSeatOrId: req.focusSeatOrId ?? null,
-      });
-    }
     const tc = this.tableCam.getSnapshot();
     if (tc.active) {
       return {
@@ -7090,30 +5605,12 @@ export class BroadcastDirector {
       };
     }
     if (this.prefs.cameraIntensity === 'steady') {
-      return {
-        accepted: false,
-        reason: 'steady_mode_suppressed',
-        tier: 0,
-        cutawayKind: null,
-        directorOwned: false,
-        shotRequest: null,
-        leanDeg: 0,
-        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
-      };
+      return { accepted: false, reason: 'steady_mode_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs) };
     }
     const microRemMs = this.getRemainingMicroWinLockMs(nowMs);
     if (!req.forcePreemptProtected && microRemMs > 0) {
       this.continuityBlockedAborts += 1;
-      return {
-        accepted: false,
-        reason: 'protected_showcase_active',
-        tier: this.camera.tier,
-        cutawayKind: this.camera.cutawayKind,
-        directorOwned: this.camera.directorOwned,
-        shotRequest: null,
-        leanDeg: this.camera.leanDeg,
-        cooldownRemainingMs: microRemMs,
-      };
+      return this.makeRejectedCameraDecision('protected_showcase_active', microRemMs, null);
     }
 
     const isPortraitVp =
@@ -7138,8 +5635,6 @@ export class BroadcastDirector {
       req.gameId === 'classic_war' ||
       req.gameId === 'gin_rummy' ||
       (typeof req.rivalCount === 'number' && req.rivalCount <= 1);
-    // [Producer 5:39 PM Zero-Side-View 0° Broadcast Law]:
-    // Ban oblique `side_duel_angle` & `rival_pan_iso` in `tv_broadcast` — cut straight-on `0°` (`iso_actor_0deg`)!
     const resolvedKind: BroadcastCutawayKind =
       this.activeViewMode === 'tv_broadcast'
         ? 'iso_actor_0deg'
@@ -7155,7 +5650,6 @@ export class BroadcastDirector {
       clamp(req.holdMs ?? (isTwoPlayerDuel ? 2200 : 1850), TV_RIVAL_PAN_MIN_HOLD_MS, 3200) *
         PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
     );
-    // Producer North Star `04b` Dead-Level Law: ZERO crooked ±0.12 rad diagonal rail yaw!
     const shotRequest: BroadcastDirectorShotRequest = {
       preset: resolvedKind,
       ...(req.focusSeatOrId ? { focusSeatOrId: req.focusSeatOrId } : {}),
@@ -7171,16 +5665,7 @@ export class BroadcastDirector {
     this.turnsSinceLastRail = 0;
     this.lastPortraitCutAtMs = nowMs;
     this.lastPortraitFocusSeatId = req.focusSeatOrId ?? null;
-    this.camera = {
-      ...this.camera,
-      tier: 1,
-      cutawayKind: resolvedKind,
-      directorOwned: true,
-      focusSeatOrId: req.focusSeatOrId ?? null,
-      leanDeg: 0,
-      activeUntilMs: nowMs + holdMs,
-      shotRequest,
-    };
+    this.camera = { ...this.camera, tier: 1, cutawayKind: resolvedKind, directorOwned: true, focusSeatOrId: req.focusSeatOrId ?? null, leanDeg: 0, activeUntilMs: nowMs + holdMs, shotRequest: shotRequest };
 
     return {
       accepted: true,
@@ -7207,13 +5692,6 @@ export class BroadcastDirector {
     nowMs: number,
   ): BroadcastCameraDecision {
     this.getCameraState(nowMs);
-    if (this.activeViewMode === 'head_turn_pov') {
-      const target: HeadTurnPovTargetKind =
-        req.seatCompass && req.seatCompass !== 'south' ? req.seatCompass : 'north';
-      return this.requestHeadTurnPovGlance(target, nowMs, {
-        focusSeatOrId: req.focusSeatOrId ?? null,
-      });
-    }
     const tc = this.tableCam.getSnapshot();
     if (tc.active) {
       return {
@@ -7228,30 +5706,12 @@ export class BroadcastDirector {
       };
     }
     if (this.prefs.cameraIntensity === 'steady') {
-      return {
-        accepted: false,
-        reason: 'steady_mode_suppressed',
-        tier: 0,
-        cutawayKind: null,
-        directorOwned: false,
-        shotRequest: null,
-        leanDeg: 0,
-        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
-      };
+      return { accepted: false, reason: 'steady_mode_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs) };
     }
     const microRemMs = this.getRemainingMicroWinLockMs(nowMs);
     if (!req.forcePreemptProtected && microRemMs > 0) {
       this.continuityBlockedAborts += 1;
-      return {
-        accepted: false,
-        reason: 'protected_showcase_active',
-        tier: this.camera.tier,
-        cutawayKind: this.camera.cutawayKind,
-        directorOwned: this.camera.directorOwned,
-        shotRequest: null,
-        leanDeg: this.camera.leanDeg,
-        cooldownRemainingMs: microRemMs,
-      };
+      return this.makeRejectedCameraDecision('protected_showcase_active', microRemMs, null);
     }
 
     const isPortraitVp =
@@ -7272,8 +5732,6 @@ export class BroadcastDirector {
       };
     }
 
-    // When two distinct non-human rivals interact cross-table (Go Fish Ask->Respond OR Spectating Hearts/Poker face-off)
-    // and split-screen cooldown is open, elevate cleanly into true WSOP `rival_vs_rival` 0° Split-Screen!
     if (
       (this.heroParticipationState !== 'active' || req.gameId === 'go_fish') &&
       isDistinctNonHumanRivalId(req.focusSeatOrId) &&
@@ -7296,23 +5754,12 @@ export class BroadcastDirector {
       );
     }
 
-    // [Producer 5:39 PM Zero-Side-View 0° Broadcast Law — 0% Wide/Oblique in `tv_broadcast`]:
-    // Ban `master_establishing` unconditionally in `tv_broadcast` across BOTH 2P and 3P–6P tables!
     if (this.activeViewMode === 'tv_broadcast') {
       const useOverheadWall =
         this.lastKnownActiveRivalCount >= 2 || req.gameId === 'poker_holdem';
       const resolvedFocus = req.focusSeatOrId ?? req.seatCompass ?? 'north';
       const zeroDegShot: BroadcastDirectorShotRequest = useOverheadWall
-        ? {
-            preset: 'overhead_felt_action',
-            yawOffsetRad: 0,
-            cameraLanguage: 'tv_control_room_cut',
-            steepTableOnlyOverhead: true,
-            shallowDofBokeh: false,
-            bokehStrength01: 0,
-            blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
-            holdMs: 0,
-          }
+        ? this.makeTvShot('overhead_felt_action', { steepTableOnlyOverhead: true })
         : {
             preset: 'iso_actor_0deg',
             focusSeatOrId: resolvedFocus,
@@ -7324,29 +5771,15 @@ export class BroadcastDirector {
             holdMs: 0,
           };
       this.activeSplitScreen = null;
-      this.camera = {
-        ...this.camera,
-        tier: 1,
-        cutawayKind: useOverheadWall ? 'overhead_felt_action' : 'iso_actor_0deg',
-        directorOwned: true,
-        focusSeatOrId: useOverheadWall ? null : resolvedFocus,
-        leanDeg: 0,
-        activeUntilMs: 0,
-        shotRequest: zeroDegShot,
-      };
+      this.camera = { ...this.camera, tier: 1, cutawayKind: useOverheadWall ? 'overhead_felt_action' : 'iso_actor_0deg', directorOwned: true, focusSeatOrId: useOverheadWall ? null : resolvedFocus, leanDeg: 0, activeUntilMs: 0, shotRequest: zeroDegShot };
       if (useOverheadWall) {
         const targetGameId = req.gameId ?? this.lastKnownGameId;
         if (targetGameId && targetGameId !== 'go_fish' && targetGameId !== 'blackjack') {
-          if (this.shouldUseSinglePipOverStudioWall(targetGameId, this.lastKnownActiveRivalCount)) {
-            this.dualMonitors = null;
-            this.mountStyleAwareSingleCornerPip(targetGameId, this.lastKnownActiveRivalCount, req.focusSeatOrId);
-          } else {
-            const mounted = this.activateStudioMonitorsForMatch(
-              { gameId: targetGameId, emitLowerThird: false },
-              nowMs,
-            );
-            if (mounted) this.pipFeed = null;
-          }
+          const mounted = this.activateStudioMonitorsForMatch(
+            { gameId: targetGameId, emitLowerThird: false },
+            nowMs,
+          );
+          if (mounted) this.pipFeed = null;
         }
       } else {
         this.dualMonitors = null;
@@ -7386,16 +5819,7 @@ export class BroadcastDirector {
     this.activeSplitScreen = null;
     this.lastPortraitCutAtMs = nowMs;
     this.lastPortraitFocusSeatId = focus;
-    this.camera = {
-      ...this.camera,
-      tier: 2,
-      cutawayKind: 'master_establishing',
-      directorOwned: true,
-      focusSeatOrId: focus,
-      leanDeg: 0,
-      activeUntilMs: nowMs + holdMs,
-      shotRequest,
-    };
+    this.camera = { ...this.camera, tier: 2, cutawayKind: 'master_establishing', directorOwned: true, focusSeatOrId: focus, leanDeg: 0, activeUntilMs: nowMs + holdMs, shotRequest: shotRequest };
 
     return {
       accepted: true,
@@ -7409,13 +5833,6 @@ export class BroadcastDirector {
     };
   }
 
-  /**
-   * Event-Motivated 6-Show Broadcast Angle Planner (Kills Blind `turn % 2` Modulo Pendulum!):
-   * - Respects each game's unique television show grammar (`GAME_BROADCAST_PROFILES`).
-   * - Prevents back-to-back opposing `rail_left -> rail_right` whiplash across consecutive turns.
-   * - Keeps `old_maid` intimate (`eyes_over_cards`), `go_fish` social (`cross_table_cam`),
-   *   `gin_rummy` calm & unhurried, `hearts` trick-motivated, and `crazy_eights` punchy on suit flips.
-   */
   public selectMotivatedTurnAngle(
     ctx?: BroadcastTurnContext,
   ): 'eyes_over_cards' | 'rail_left' | 'rail_right' | 'cross_table_cam' {
@@ -7432,9 +5849,7 @@ export class BroadcastDirector {
       return 'eyes_over_cards';
     }
 
-    // Per-game motivated TV director grammar (zero generic modulo toggling!)
     if (gameId === 'old_maid') {
-      // Noir psychological thriller: stay intimate on the active rival, never pendulum-swing rails!
       return 'eyes_over_cards';
     }
     if (gameId === 'go_fish') {
@@ -7444,44 +5859,36 @@ export class BroadcastDirector {
       return 'eyes_over_cards';
     }
     if (gameId === 'classic_war') {
-      // Ringside boxing duel stays rock-steady centered on the active rival
       return 'eyes_over_cards';
     }
     if (gameId === 'gin_rummy') {
-      // Calm chess thriller: only vary to a diagonal rail every 4+ turns, never opposing back-to-back!
       if (!prevWasRail && this.turnsSinceLastRail >= 4) {
         return this.pickSafeRailAngle(ctx?.seatCompass);
       }
       return 'eyes_over_cards';
     }
     if (gameId === 'crazy_eights') {
-      // Arcade swagger: punch onto a diagonal rail on suit reversals or every 3rd turn
       if (!prevWasRail && (ctx?.isSuitReversal || this.turnsSinceLastRail >= 3)) {
         return this.pickSafeRailAngle(ctx?.seatCompass);
       }
       return 'eyes_over_cards';
     }
     if (gameId === 'hearts') {
-      // WSOP Championship: diagonal rail on fresh trick leads or adjacent side-seat sweeps, never opposing rail whiplash
       if (!prevWasRail && (ctx?.isFreshTrickLead || this.turnsSinceLastRail >= 3)) {
         return this.pickSafeRailAngle(ctx?.seatCompass);
       }
       return 'eyes_over_cards';
     }
     if (gameId === 'poker_holdem') {
-      // HOLDEM_WSOP 6-Max: calm motivated ISO pan onto acting seat (west_near/west_far/north/east_far/east_near),
-      // occasional safe diagonal rail on big raises without opposing whiplash!
       if (!prevWasRail && ctx?.isDramatic && this.turnsSinceLastRail >= 3) {
         return this.pickSafeRailAngle(ctx?.seatCompass);
       }
       return 'eyes_over_cards';
     }
     if (gameId === 'blackjack') {
-      // BLACKJACK_VIP: intimate Monte Carlo focus strictly locked on the North House Dealer!
       return 'eyes_over_cards';
     }
 
-    // Legacy fallback when caller omits gameId: still prevents opposing rail whiplash!
     if (prevWasRail) {
       this.continuityOpposingRailPrevented += 1;
       return 'eyes_over_cards';
@@ -7514,23 +5921,6 @@ export class BroadcastDirector {
     return desired;
   }
 
-  /**
-   * Backward-compatible alias routing directly through the Event-Motivated 6-Show Planner.
-   */
-  public nextTvBroadcastTurnAngleKind(
-    opts?: BroadcastTurnContext,
-  ): 'eyes_over_cards' | 'rail_left' | 'rail_right' | 'cross_table_cam' {
-    return this.selectMotivatedTurnAngle(opts);
-  }
-
-  /**
-   * 3P/4P Portrait Target-Lock Camera (`BUG-021` Fix — Go Fish `Sunny <-> Jinx` & Old Maid Donor Lock):
-   * - Portrait (`390x844` / `360x660`): rapidly swings onto the player's selected side rival with
-   *   Portrait-safe `fov: 45` so 100% of their face, ears & held fan sit cleanly inside the 390px frame!
-   * - Wide (`844x390` / Desktop): preserves full ensemble framing with a subtle directional Tier-1 lean.
-   * - Strictly respects active protected micro-win showcases (`old_maid_pair` / `go_fish_book`) so a
-   *   target-lock NEVER kills a celebration in `<250ms`!
-   */
   public requestTargetLockFocus(
     req: {
       focusSeatOrId: string;
@@ -7561,51 +5951,19 @@ export class BroadcastDirector {
       tc.orientation === 'landscape' ||
       (tc.viewportWidth >= 900 && tc.viewportWidth > tc.viewportHeight);
     const isSideSeat = cardinalTarget === 'west' || cardinalTarget === 'east';
-    // [BUG-Q12-02B] In 3P Portrait Go Fish / Old Maid Classic mode (`cameraIntensity === 'steady'`),
-    // Dual Monitors are OFF so a dead-ahead `0°` Portrait lens stares at an empty window/pond while
-    // West/East rivals sit off-frame. Allow a calm Seated Human Head-Turn (`eyes_over_cards` +
-    // `seated_head_turn`) onto West/East side seats while keeping ALL North seats, ALL Landscape/Desktop
-    // views, and ALL TV cutaways strictly `steady_mode_suppressed`!
     const isClassicPortraitSideHeadTurn =
       this.prefs.cameraIntensity === 'steady' &&
       !isWide &&
       isSideSeat &&
       (req.gameId === 'go_fish' || req.gameId === 'old_maid');
     if (this.prefs.cameraIntensity === 'steady' && !isClassicPortraitSideHeadTurn) {
-      return {
-        accepted: false,
-        reason: 'steady_mode_suppressed',
-        tier: 0,
-        cutawayKind: null,
-        directorOwned: false,
-        shotRequest: null,
-        leanDeg: 0,
-        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
-      };
+      return { accepted: false, reason: 'steady_mode_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs) };
     }
     const microRemMs = this.getRemainingMicroWinLockMs(nowMs);
-    if (this.activeViewMode === 'head_turn_pov') {
-      const target: HeadTurnPovTargetKind =
-        req.seatCompass && req.seatCompass !== 'south' ? req.seatCompass : 'north';
-      return this.requestHeadTurnPovGlance(target, nowMs, {
-        focusSeatOrId: req.focusSeatOrId ?? null,
-      });
-    }
     if (!req.forcePreemptProtected && microRemMs > 0) {
       this.continuityBlockedAborts += 1;
-      return {
-        accepted: false,
-        reason: 'protected_showcase_active',
-        tier: this.camera.tier,
-        cutawayKind: this.camera.cutawayKind,
-        directorOwned: this.camera.directorOwned,
-        shotRequest: null,
-        leanDeg: this.camera.leanDeg,
-        cooldownRemainingMs: microRemMs,
-      };
+      return this.makeRejectedCameraDecision('protected_showcase_active', microRemMs, null);
     }
-    // [q36_04 Defense-in-Depth] Never let `requestTargetLockFocus` overwrite an active Old Maid Final-2
-    // split-screen duel with single-camera `eyes_over_cards` (causing HTML split seam to slice Cleo's nose!).
     if (!req.forcePreemptProtected && this.activeSplitScreen?.active && this.activeSplitScreen.gameId === 'old_maid') {
       return {
         accepted: false,
@@ -7636,10 +5994,6 @@ export class BroadcastDirector {
       );
     }
 
-    // [Stage 7 `BUG-BC-22` — Auditor `[BUG-S7-R2NEW-02]` `v19_oldmaid_pairs_laid.png` Zero-Side-View 0° Law]:
-    // In `tv_broadcast`, NEVER cut an Old Maid West/East side donor into oblique 3/4 `eyes_over_cards` (which shows
-    // a broken left-chopped table & dangling legs behind Hero's fan)! Frame the pluckable side donor dead-on `0°`
-    // via `iso_actor_0deg` (`TableStage.wantMainIsoStudioFront` renders Cleo straight across with clickable fan!).
     const useStraightOnOldMaidTvDonor = Boolean(
       this.activeViewMode === 'tv_broadcast' &&
         !isClassicPortraitSideHeadTurn &&
@@ -7678,26 +6032,8 @@ export class BroadcastDirector {
       this.pipFeed = null;
       this.lastPortraitCutAtMs = nowMs;
       this.lastPortraitFocusSeatId = req.focusSeatOrId;
-      this.camera = {
-        ...this.camera,
-        tier: 1,
-        cutawayKind: 'iso_actor_0deg',
-        directorOwned: true,
-        focusSeatOrId: req.focusSeatOrId,
-        leanDeg: 0,
-        activeUntilMs: 0,
-        shotRequest: isoDonorShot,
-      };
-      return {
-        accepted: true,
-        reason: 'applied',
-        tier: 1,
-        cutawayKind: 'iso_actor_0deg',
-        directorOwned: true,
-        shotRequest: isoDonorShot,
-        leanDeg: 0,
-        cooldownRemainingMs: 0,
-      };
+      this.camera = { ...this.camera, tier: 1, cutawayKind: 'iso_actor_0deg', directorOwned: true, focusSeatOrId: req.focusSeatOrId, leanDeg: 0, activeUntilMs: 0, shotRequest: isoDonorShot };
+      return this.makeAcceptedCameraDecision(1, 'iso_actor_0deg', isoDonorShot);
     }
 
     const isOldMaidNorthDonor = req.gameId === 'old_maid' && cardinalTarget === 'north';
@@ -7709,8 +6045,6 @@ export class BroadcastDirector {
       : Math.round(
           clamp(req.holdMs ?? 2200, 900, 4200) * PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
         );
-    // Pixel-locked to Graphics (`TableStage.ts` preserveFeltContext Portrait side-seat optics: anchorX * 0.74, fov 46)!
-    // Old Maid North donor gets a gentle upward gaze tilt so player's own hand never occludes the donor's pluckable fan!
     const shotRequest: BroadcastDirectorShotRequest = {
       preset: 'eyes_over_cards',
       focusSeatOrId: req.focusSeatOrId,
@@ -7727,34 +6061,11 @@ export class BroadcastDirector {
     this.activeSplitScreen = null;
     this.lastPortraitCutAtMs = nowMs;
     this.lastPortraitFocusSeatId = req.focusSeatOrId;
-    this.camera = {
-      ...this.camera,
-      tier: 2,
-      cutawayKind: 'eyes_over_cards',
-      directorOwned: true,
-      focusSeatOrId: req.focusSeatOrId,
-      leanDeg: 0,
-      activeUntilMs: persistentHold ? 0 : nowMs + holdMs,
-      shotRequest,
-    };
+    this.camera = { ...this.camera, tier: 2, cutawayKind: 'eyes_over_cards', directorOwned: true, focusSeatOrId: req.focusSeatOrId, leanDeg: 0, activeUntilMs: persistentHold ? 0 : nowMs + holdMs, shotRequest: shotRequest };
 
-    return {
-      accepted: true,
-      reason: 'applied',
-      tier: 2,
-      cutawayKind: 'eyes_over_cards',
-      directorOwned: true,
-      shotRequest,
-      leanDeg: 0,
-      cooldownRemainingMs: 0,
-    };
+    return this.makeAcceptedCameraDecision(2, 'eyes_over_cards', shotRequest);
   }
 
-  /**
-   * Canonical Camera View Mode Synchronizer (`BUG-015/016` Fix — Top-Bar `TV -> Classic -> Overhead`):
-   * Keeps `cameraIntensity`, `tableCam`, and the authoritative 3D `DirectorShotRequest` 100% locked
-   * in sync so cycling top-bar view modes ALWAYS moves the live 3D camera!
-   */
   public syncCameraViewMode(
     viewMode: BroadcastCameraViewMode | 'classic',
     nowMs: number,
@@ -7764,85 +6075,12 @@ export class BroadcastDirector {
     shotRequest: BroadcastDirectorShotRequest;
     steadicamEnabled: boolean;
   } {
+    // Stage 8 2-Camera Lock (`TV Broadcast` default vs `Table View` `classic_seated`):
     const normalizedMode: BroadcastCameraViewMode =
-      viewMode === 'classic' ? 'classic_seated' : viewMode;
+      viewMode === 'tv_broadcast' ? 'tv_broadcast' : 'classic_seated';
     this.activeViewMode = normalizedMode;
-
-    if (normalizedMode === 'overhead') {
-      this.headTurnPov.setActive(false, nowMs);
-      this.activeSplitScreen = null;
-      const prev = this.tableCam.getSnapshot();
-      const next = this.tableCam.lockForTopViewMode();
-      this.syncCameraWithTableCam(prev, next);
-      const shotRequest: BroadcastDirectorShotRequest = {
-        preset: 'table_cam',
-        steepTableOnlyOverhead: true,
-        blendMs: 260,
-        holdMs: 0,
-      };
-      this.recordContinuityCut('table_cam', 260, nowMs);
-      this.accumulateCameraBudget(nowMs);
-      return {
-        viewMode: 'overhead',
-        tableCam: next,
-        shotRequest,
-        steadicamEnabled: false,
-      };
-    }
-
     const prevTc = this.tableCam.getSnapshot();
     const releasedTc = prevTc.active ? this.tableCam.release() : prevTc;
-
-    if (normalizedMode === 'head_turn_pov') {
-      this.activeSplitScreen = null;
-      this.pipFeed = null;
-      this.dualMonitors = null;
-      this.lastGoFishPipFocusKey = '';
-      this.isGoFishAwaitingHumanReply = false;
-      this.lastGoFishTwoBeatState = null;
-      this.protectedShotUntilMs = 0;
-      this.protectedMicroWinUntilMs = 0;
-      this.syncCameraWithTableCam(prevTc, releasedTc);
-      if (this.prefs.cameraIntensity === 'steady') {
-        this.prefs.cameraIntensity = 'balanced';
-      }
-      const pov = this.headTurnPov.setActive(true, nowMs);
-      const shotRequest: BroadcastDirectorShotRequest = {
-        preset: 'head_turn_pov',
-        fixedEyeHeadTurn: true,
-        gazePivotOnly: true,
-        headYawRad: pov.headYawRad,
-        headPitchRad: pov.headPitchRad,
-        headRollRad: pov.headRollRad,
-        yawOffsetRad: pov.headYawRad,
-        pitchOffsetRad: pov.headPitchRad,
-        cameraLanguage: 'seated_head_turn',
-        headTurnPov: pov,
-        shallowDofBokeh: false,
-        bokehStrength01: 0,
-        blendMs: pov.turnDurationMs,
-        holdMs: 0,
-      };
-      this.camera = {
-        ...this.camera,
-        tier: 0,
-        cutawayKind: 'head_turn_pov',
-        directorOwned: false,
-        focusSeatOrId: null,
-        leanDeg: 0,
-        activeUntilMs: 0,
-        shotRequest,
-      };
-      this.recordContinuityCut('head_turn_pov', pov.turnDurationMs, nowMs);
-      this.accumulateCameraBudget(nowMs);
-      return {
-        viewMode: 'head_turn_pov',
-        tableCam: releasedTc,
-        shotRequest,
-        steadicamEnabled: false,
-      };
-    }
-
     this.headTurnPov.setActive(false, nowMs);
 
     if (normalizedMode === 'classic_seated') {
@@ -7858,16 +6096,7 @@ export class BroadcastDirector {
         blendMs: 300,
         holdMs: 0,
       };
-      this.camera = {
-        ...this.camera,
-        tier: 0,
-        cutawayKind: 'classic_seated',
-        directorOwned: false,
-        focusSeatOrId: null,
-        leanDeg: 0,
-        activeUntilMs: 0,
-        shotRequest,
-      };
+      this.camera = { ...this.camera, tier: 0, cutawayKind: 'classic_seated', directorOwned: false, focusSeatOrId: null, leanDeg: 0, activeUntilMs: 0, shotRequest: shotRequest };
       this.recordContinuityCut('classic_seated', 300, nowMs);
       this.accumulateCameraBudget(nowMs);
       return {
@@ -7883,54 +6112,25 @@ export class BroadcastDirector {
     }
     this.activeSplitScreen = null;
     this.syncCameraWithTableCam(prevTc, releasedTc);
-    // Full-Remake `95/5` Zero-Flat-Full-Table Default: entering TV Broadcast cuts straight onto crisp Steep
-    // Above-Table Overhead (`overhead_felt_action`, `steepTableOnlyOverhead: true`, `blendMs: 0`, `yawOffsetRad: 0`)!
-    const shotRequest: BroadcastDirectorShotRequest = {
-      preset: 'overhead_felt_action',
-      yawOffsetRad: 0,
-      cameraLanguage: 'tv_control_room_cut',
-      steepTableOnlyOverhead: true,
-      shallowDofBokeh: false,
-      bokehStrength01: 0,
-      blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
-      holdMs: 0,
-    };
+    const shotRequest: BroadcastDirectorShotRequest = this.makeTvShot('overhead_felt_action', { steepTableOnlyOverhead: true });
     this.playerAngleTurnsHeld = 1;
     this.lastPlayerAngleChangeAtMs = nowMs;
-    this.camera = {
-      ...this.camera,
-      tier: 1,
-      cutawayKind: 'overhead_felt_action',
-      directorOwned: true,
-      focusSeatOrId: null,
-      leanDeg: 0,
-      activeUntilMs: 0,
-      shotRequest,
-    };
+    this.camera = { ...this.camera, tier: 1, cutawayKind: 'overhead_felt_action', directorOwned: true, focusSeatOrId: null, leanDeg: 0, activeUntilMs: 0, shotRequest: shotRequest };
     this.recordContinuityCut('overhead_felt_action', TV_PROGRAM_BUS_HARD_CUT_MS, nowMs);
-    // [C3 Live Catch `c3_15_poker_4p_tv_recover_d1280.png`]: Returning from Head-Turn POV / Classic into TV Broadcast
-    // during any 3P+ multi-rival match MUST immediately restore our 2-Up / 3-Up / 4-Up / 5-Up Studio Monitors!
     if (
       this.lastKnownGameId &&
       this.lastKnownGameId !== 'blackjack' &&
       this.lastKnownGameId !== 'go_fish' &&
       this.countAvailableStudioMonitorRivals(this.lastKnownGameId) >= 2
     ) {
-      if (this.shouldUseSinglePipOverStudioWall(this.lastKnownGameId, this.lastKnownActiveRivalCount)) {
-        this.dualMonitors = null;
-        this.mountStyleAwareSingleCornerPip(this.lastKnownGameId, this.lastKnownActiveRivalCount);
-      } else {
-        this.activateStudioMonitorsForMatch(
-          {
-            gameId: this.lastKnownGameId,
-            emitLowerThird: false,
-          },
-          nowMs,
-        );
-      }
+      this.activateStudioMonitorsForMatch(
+        {
+          gameId: this.lastKnownGameId,
+          emitLowerThird: false,
+        },
+        nowMs,
+      );
     }
-    // [BUG-RM3-12] Returning from POV / Overhead / Classic into TV Broadcast MUST NOT credit non-TV dwell time
-    // into `camDWideEstablishMs` — reset active budget bucket cleanly to `cam_b_overhead_felt` at `nowMs`!
     this.budgetActiveCamId = 'cam_b_overhead_felt';
     this.budgetLastSampleAtMs = nowMs;
     this.accumulateCameraBudget(nowMs);
@@ -7947,12 +6147,6 @@ export class BroadcastDirector {
     };
   }
 
-  /**
-   * Unified 6-Show Micro-Win Choreography Conductor (Sakurai Anticipation -> Hitstop -> Follow-Through
-   * + Balatro Streak Escalation + Per-Game Bespoke Camera Preset + Diegetic Optical Lens Pulse):
-   * Replaces generic one-size-fits-all `table_showcase_overhead` with bespoke TV-highlight direction
-   * across War, Hearts, Old Maid, Go Fish, Gin Rummy & Crazy Eights — with hard protected lockouts!
-   */
   public requestMicroWinChoreography(
     req: MicroWinChoreographyRequest,
     nowMs: number,
@@ -7961,9 +6155,6 @@ export class BroadcastDirector {
     const tc = this.tableCam.getSnapshot();
     const isPortrait = tc.orientation === 'portrait' || (tc.viewportWidth > 0 && tc.viewportWidth < 760);
 
-    // 1. Update Balatro momentum & compute Escalation Tier (1..4)
-    // [R6 P1 #2 Rescue] Never increment Hero's win streak on non-win beats (Double Down, Split, Peek, Runout,
-    // Poker streets, Split Pot) or on 4P `dealer_bust` unless an explicit positive win streak was confirmed!
     const isNonWinBeat =
       req.reason === 'blackjack_dealer_peek_suspense' ||
       req.reason === 'blackjack_double_down' ||
@@ -8006,7 +6197,6 @@ export class BroadcastDirector {
           : 1;
     const paceMul = PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset];
 
-    // 2. Sakurai Timing Curve (Anticipation -> Hitstop -> Follow-Through scaled by game & streak)
     const tierFollowBonusMs = tier >= 3 ? 340 : tier === 2 ? 180 : 0;
     const isWarSpoils = req.reason === 'war_spoils_reveal';
     const isQSpade = req.reason === 'hearts_qspade';
@@ -8025,8 +6215,6 @@ export class BroadcastDirector {
       (req.reason === 'poker_reraise_clash' && this.heroParticipationState !== 'active');
     const isPokerBluffCaught = req.reason === 'poker_bluff_caught';
     const isPokerSplitPot = req.reason === 'poker_split_pot';
-    // [Auditor `[BUG-C2-08A]` `c2_12c_bj_active_p448.png`]: NEVER fire premature `"DEALER REVEALS"` runout camera/chyron
-    // while Hero is still actively deciding `[Hit | Stand | Double | Surrender]` in Blackjack!
     if (req.reason === 'blackjack_dealer_runout' && this.isBlackjackHeroTurnNow) {
       return {
         decision: this.makeRejectedCameraDecision('steady_mode_suppressed'),
@@ -8096,8 +6284,6 @@ export class BroadcastDirector {
     );
     const totalHoldMs = Math.max(followThroughMs, hitstopMs + followThroughMs);
 
-    // 3. Bespoke Per-Game Camera Cutaway Selection (Producer 6-Camera Live TV Switcher + True 3D Split-Screen!):
-    // [Gameplay b01840e6 Live Catch]: Guard `war_tie_duel` ("WAR CLASH") strictly to `classic_war` (never Blackjack/Poker!).
     const isWarTieOrChamp =
       (req.reason === 'war_tie_stakes' || req.reason === 'war_champion_flip') &&
       (!req.gameId || req.gameId === 'classic_war');
@@ -8106,10 +6292,6 @@ export class BroadcastDirector {
       isDistinctNonHumanRivalId(req.victimId) &&
       req.actorId!.trim().toLowerCase() !== req.victimId!.trim().toLowerCase();
     const isRivalVsRivalQSpade = isQSpade && hasTwoDistinctRivals;
-    // [BUG-076] Called ALL-IN RUNOUTS (`poker_allin_runout` with `isAllInClimax !== false` & `poker_river_sweat`)
-    // MUST ALWAYS use `rival_vs_felt` so Pane A frames the key rival's face & Pane B ALWAYS shows the live 5-card
-    // Community Board + flush-seam ESPN Equity Strip! Reserve `rival_vs_rival` strictly for pre-runout standoffs
-    // (`poker_reraise_clash` or uncalled shoves with `isAllInClimax === false`).
     const isPokerRivalVsRival =
       isPokerAllInOrSweat &&
       hasTwoDistinctRivals &&
@@ -8167,7 +6349,6 @@ export class BroadcastDirector {
         nowMs,
       );
     } else if (isPokerAllInOrSweat) {
-      // Synced 1:1 with Audio Director `086ef4f8`'s rebuilt `poker_all_in_runout.mp3` (`2.82s` orchestral timpani heartbeat!)
       decision = this.requestSplitScreenDuel(
         {
           gameId: 'poker_holdem',
@@ -8194,8 +6375,6 @@ export class BroadcastDirector {
         nowMs,
       );
     } else if (isBlackjackPeek) {
-      // [Stage 3.1 #4/#7 WORST + BUG-S3-C2-03 + BUG-S3-C4-01]: Dealer hole-card peek cuts to a crisp Top/Bottom `0°`
-      // Dealer-vs-Felt Split-Screen naming the ACTUAL House Dealer (`SHELLDON`/`HECTOR` — NEVER a tablemate like Cleo!).
       this.audioBridge?.setCasinoSuspenseMode?.('blackjack_dealer_peek_suspense');
       const dealerHint = `${req.splitHeadline ?? ''} ${req.splitPrimaryTag ?? ''} ${req.chyronBadge ?? ''} ${req.chyronDetail ?? ''}`.trim();
       const dealerMeta = this.resolveContenderTelemetryMeta(
@@ -8245,8 +6424,6 @@ export class BroadcastDirector {
         nowMs,
       );
     } else if (isBlackjackDealerBust) {
-      // [Stage 3.1 #4/#7 WORST + BUG-S3-C2-03 + BUG-S3-C4-01]: Replace legacy wide `master_establishing` pull with a bold `0°`
-      // Dealer-Bust Split-Screen naming the actual House Dealer (NEVER falling back to a side tablemate!).
       const dealerBustHint = `${req.splitHeadline ?? ''} ${req.splitPrimaryTag ?? ''} ${req.chyronBadge ?? ''} ${req.chyronDetail ?? ''}`.trim();
       const dealerMeta = this.resolveContenderTelemetryMeta(
         req.focusSeatOrId ?? 'dealer',
@@ -8278,66 +6455,6 @@ export class BroadcastDirector {
         nowMs,
       );
     } else if (
-      this.heroParticipationState !== 'active' &&
-      (req.reason === 'poker_river_reveal' || req.reason === 'poker_turn_reveal') &&
-      (req.reason === 'poker_turn_reveal' || this.budgetSplitActivations < 4) &&
-      (req.reason === 'poker_river_reveal' ||
-        this.budgetSplitActivations === 0 ||
-        this.getSplitScreenCooldownRemainingMs(nowMs) === 0) &&
-      (() => {
-        const cand =
-          (isDistinctNonHumanRivalId(req.focusSeatOrId) ? req.focusSeatOrId!.trim() : null) ??
-          this.lastActiveContenderSeatId;
-        if (!cand) return false;
-        const isElim = this.eliminatedSeatIds.some((e) => e.toLowerCase() === cand.toLowerCase());
-        if (isElim) return false;
-        if (req.reason === 'poker_river_reveal') return true;
-        const b = this.getCameraBudgetTelemetry(nowMs);
-        return this.budgetSplitActivations === 0 || b.camBOverheadPct >= 24;
-      })()
-    ) {
-      // [Stage 3.1 #3/#4 WORST — Organic Multi-Street Hold'em Split-Screens with Live Plate 05 Telemetry]:
-      const contenderSeat =
-        (isDistinctNonHumanRivalId(req.focusSeatOrId) ? req.focusSeatOrId!.trim() : null) ??
-        this.lastActiveContenderSeatId!;
-      const contenderMeta = this.resolveContenderTelemetryMeta(
-        contenderSeat,
-        this.lastActiveContenderMascotId,
-      );
-      const contenderName = contenderMeta.name || contenderSeat.toUpperCase();
-      const isRiver = req.reason === 'poker_river_reveal';
-      const livePotLabel =
-        typeof this.gameBug?.pokerPotAmount === 'number' && this.gameBug.pokerPotAmount > 0
-          ? `POT $${Math.round(this.gameBug.pokerPotAmount).toLocaleString('en-US')}`
-          : req.chyronDetail?.trim() || null;
-      decision = this.requestSplitScreenDuel(
-        {
-          gameId: 'poker_holdem',
-          reason: isRiver ? 'poker_river_sweat' : 'poker_raise_faceoff',
-          splitMode: 'rival_vs_felt',
-          focusSeatOrId: contenderSeat,
-          primaryMascotId: contenderMeta.mascotId ?? undefined,
-          primaryName: contenderName,
-          primarySubtitle: contenderMeta.subtitle ?? undefined,
-          primaryStackLabel: livePotLabel ?? (isRiver ? 'RIVER DECISION' : 'TURN ACTION'),
-          primaryBpm: contenderMeta.heartRateBpm ?? undefined,
-          primaryBluffIndexLabel: contenderMeta.bluffIndexLabel ?? undefined,
-          secondaryName: 'COMMUNITY BOARD',
-          secondarySubtitle: isRiver ? '5TH & FINAL CARD' : '4TH STREET',
-          potLabel: livePotLabel ?? undefined,
-          cardsToComeLabel: isRiver ? 'FINAL STREET' : '1 CARD TO COME',
-          priority: 'P0',
-          durationMs: isRiver ? 2650 : 2500,
-          headline: isRiver ? 'THE RIVER' : 'THE TURN',
-          subHeadline: isRiver ? 'FINAL CARD · SHOWDOWN AHEAD' : '4TH STREET · PRESSURE MOUNTS',
-          primaryTag: `${contenderName.toUpperCase()} • ${isRiver ? 'RIVER SWEAT' : 'IN THE HAND'}`,
-          secondaryTag: livePotLabel ?? (isRiver ? '5TH STREET LIVE' : '4TH STREET LIVE'),
-          forcePreemptProtected: true,
-        },
-        nowMs,
-      );
-    } else if (
-      this.heroParticipationState === 'active' &&
       !req.isAllInClimax &&
       !isPokerClimax &&
       ((req.gameId === 'poker_holdem' &&
@@ -8347,16 +6464,16 @@ export class BroadcastDirector {
         this.dualMonitors?.active &&
         this.camera.cutawayKind === 'overhead_felt_action') ||
         (req.gameId === 'blackjack' &&
+          this.heroParticipationState === 'active' &&
           (req.reason === 'blackjack_dealer_runout' || req.reason === 'blackjack_double_down') &&
           this.camera.cutawayKind === 'iso_actor_0deg' &&
           this.camera.directorOwned) ||
         (((req.gameId === 'hearts' && req.reason === 'hearts_broken') ||
           (req.gameId === 'crazy_eights' && isWildEight)) &&
+          this.heroParticipationState === 'active' &&
           this.dualMonitors?.active &&
           this.camera.cutawayKind === 'overhead_felt_action'))
     ) {
-      // [Stage 6 Law 1 — Sticky Stage Zero-Ping-Pong]: Keep Hold'em Studio Monitors, Blackjack 0° Dealer,
-      // and Hearts/Crazy Eights 3-Up Studio Monitors 100% STILL on routine board reveals & dealer flips!
       if (nowMs > 0) {
         this.stickyStageLockedUntilMs = Math.max(this.stickyStageLockedUntilMs, nowMs + STAGE6_STICKY_STAGE_HOLD_MS);
       }
@@ -8374,7 +6491,6 @@ export class BroadcastDirector {
       req.reason === 'poker_flop_reveal' ||
       req.reason === 'blackjack_double_down'
     ) {
-      // Cam 5 (`table_rail_pot_cam`): Low WSOP/ESPN table-rail hero lens skimming across clay chips & Flop/Double!
       const isFlop = req.reason === 'poker_flop_reveal';
       const livePotStr =
         typeof this.gameBug?.pokerPotAmount === 'number' && this.gameBug.pokerPotAmount > 0
@@ -8408,7 +6524,6 @@ export class BroadcastDirector {
       isGinClimax ||
       isWildEight
     ) {
-      // Cam 6 (`macro_card_reveal_cam`): Tight dramatic card-flip / board-impact macro close-up across ALL 8 games!
       const macroTarget: string =
         req.reason === 'poker_river_reveal' || req.reason === 'poker_turn_reveal'
           ? 'board'
@@ -8519,9 +6634,6 @@ export class BroadcastDirector {
       }
     }
 
-    // 4. Diegetic Per-Game Optical Lens Pulse (Zero-Box Full-Bleed Broadcast Drama across all 8 TV shows!)
-    // WSOP Escalation Contrast: keep routine limped Flop/Turn beats restrained (`0.34–0.42`) so real All-In
-    // Runouts, River Sweats & Re-Raise Wars explode at `0.88–1.00` instead of crying wolf every street!
     const isRoutinePokerStreet = isPokerCommunity && !isPokerClimax;
     const opticalKind: BroadcastOpticalPulseKind =
       req.reason === 'hearts_qspade' || req.reason === 'hearts_broken' || req.reason === 'hearts_moon_threat'
@@ -8570,7 +6682,6 @@ export class BroadcastDirector {
       this.triggerHeartsBrokenPulse(nowMs, 1200);
     }
 
-    // 5. Audio Tension Mix & Pre-Reveal Silence Drop on High-Stakes Climaxes
     const silenceDropMs =
       isQSpade ||
       isPokerAllInOrSweat ||
@@ -8586,7 +6697,6 @@ export class BroadcastDirector {
       this.triggerClimaxSilenceDrop(silenceDropMs);
     }
 
-    // 6. Optional 8-Show Escalated Broadcast Chyron
     let chyron: BroadcastChyronState | null = null;
     if (req.chyronBadge) {
       const tone: BroadcastChyronState['tone'] =
@@ -8595,8 +6705,6 @@ export class BroadcastDirector {
           : opticalKind === 'gofish_book_glint' || opticalKind === 'blackjack_dealer_bust_emerald'
             ? 'emerald'
             : 'gold';
-      // Avoid echoing redundant poker/blackjack heat labels (`RIVER SWEAT` after `THE RIVER`, `NATURAL 21!` after `BLACKJACK! 3:2`),
-      // and NEVER flash fake `2× STREAK` / `3× ON FIRE` on non-win beats (`DOUBLE DOWN!`, `SPLIT HANDS`, `DEALER PEEK`, etc.)!
       const rawHeat = isNonWinBeat || isUnverifiedDealerBust ? null : mom.heatLabel;
       const isRedundantCasinoHeat =
         (req.gameId === 'poker_holdem' || req.gameId === 'blackjack') &&
@@ -8671,12 +6779,6 @@ export class BroadcastDirector {
     };
   }
 
-  /**
-   * Dedicated `HOLDEM_WSOP` Showrunner Entrypoint (`requestPokerStreetBeat`):
-   * Single typed trigger for Flop/Turn/River `overhead_set_showcase` (`1.6s-2.0s`),
-   * AI-vs-AI Re-Raise/All-In `rival_vs_rival` 3D Split-Screen, Hero All-In / River Sweat
-   * `rival_vs_felt` 3D Split-Screen, `BLUFF CAUGHT!`, and `SPLIT POT` chyrons!
-   */
   public requestPokerStreetBeat(
     req: PokerStreetBeatRequest,
     nowMs: number,
@@ -8867,12 +6969,6 @@ export class BroadcastDirector {
     }
   }
 
-  /**
-   * 3D Felt Showdown Choreography Beat (`requestPokerShowdownBeat`):
-   * Holds a true `2.0s-2.4s` unobstructed `overhead_set_showcase` so surviving rivals flip hole cards
-   * in WSOP aggressor-first order -> winning 5 cards elevate + glow gold -> 3D clay pot sweeps across
-   * the felt BEFORE gliding in the ESPN X-Ray panel (ZERO instant modal slam!).
-   */
   public requestPokerShowdownBeat(
     req: PokerShowdownBeatRequest,
     nowMs: number,
@@ -8884,12 +6980,10 @@ export class BroadcastDirector {
     this.audioBridge?.setCasinoSuspenseMode?.('none');
     this.syncHandMomentum({ pokerStreet: 'showdown', pokerAllIn: false }, 'poker_holdem');
 
-    // Synced to Graphics' snappy Stage 2 flips (190ms) + 5-card lift (180ms) + curved 18-chip pot sweep (500ms) = ~1250ms felt theater -> 1650ms X-Ray glide!
     const rawDuration = clamp(req.durationMs ?? 1650, 1450, 2400);
     const paceMul = PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset];
     const xrayRevealDelayMs = Math.round(clamp(rawDuration * paceMul, 1150, 2600));
 
-    // Clear any stale losing-rival focus before cutting to the actual Showdown winner / board!
     this.lastPortraitFocusSeatId = null;
     const winnerFocusSeat =
       !req.isSplitPot && isDistinctNonHumanRivalId(req.winnerSeatOrId)
@@ -8922,8 +7016,6 @@ export class BroadcastDirector {
         ? `$${Math.round(req.potAmount).toLocaleString('en-US')}`
         : '';
     const isHeroWinner = Boolean(req.winnerName && /^you$/i.test(req.winnerName.trim()));
-    // [BUG-PLAY-06B] Surface the actual pot won cleanly inside `CHYRON_MAX_BADGE_CHARS` (14 chars) so big pots
-    // (`$10,025`) NEVER get truncated off the badge, and OMIT `streetStep: 4` so 4 golden bars never read as `----`!
     const rawWinnerUpper = req.winnerName?.trim().toUpperCase() ?? '';
     const fullWinBadge = isHeroWinner
       ? potCompact
@@ -8975,7 +7067,6 @@ export class BroadcastDirector {
       nowMs,
     );
 
-    // Millisecond-locked to Graphics Stage 2 snappy timings (flips 190ms, 5-card lift +16mm @ 420ms, curved clay pot sweep @ 760ms -> settles ~1250ms)!
     const holeFlipStartMs = Math.round(90 * Math.min(1.15, paceMul));
     const winningFiveGlowStartMs = Math.round(clamp(xrayRevealDelayMs * 0.26, 360, 560));
     const potSweepStartMs = Math.round(clamp(xrayRevealDelayMs * 0.48, 680, 980));
@@ -8991,19 +7082,12 @@ export class BroadcastDirector {
     };
   }
 
-  /**
-   * HOME RUN #1 — Sergio Leone / Casino Royale "Stare-Down" Beat (`requestPokerStareDownBeat`):
-   * Locks tight telephoto `rival_pan_iso` capped strictly at `<= 1.35×` (`fov: 32` Portrait / `30` Wide —
-   * zero blurry upscale!), `blendMs: 480` frame-locked to Audio's physical micro-tell onset, `320ms` room
-   * hush, chiaroscuro spotlight dim, and ZERO AI text slop telling the player whether it's a bluff!
-   */
   public requestPokerStareDownBeat(
     req: PokerStareDownBeatRequest,
     nowMs: number,
   ): PokerStareDownBeatResult {
     const tc = this.tableCam.getSnapshot();
     const isPortrait = tc.orientation === 'portrait' || (tc.viewportWidth > 0 && tc.viewportWidth < 760);
-    // Critic guardrail: cap zoom strictly <= 1.35x (`43/32 = 1.34x` Portrait, `40/30 = 1.33x` Wide)
     const stareFov = isPortrait ? 32 : 30;
     const holdMs = Math.round(clamp(req.durationMs ?? 2400, 1400, 4200));
     const compass: BroadcastSeatCompass = req.seatCompass ?? 'north';
@@ -9086,11 +7170,6 @@ export class BroadcastDirector {
     }
   }
 
-  /**
-   * 1-Tap `🐇 Rabbit Hunt` Post-Fold Board Peek (`requestPokerRabbitHuntBeat`):
-   * Brief `1.85s` `overhead_set_showcase` flipping un-dealt Turn/River cards (`540ms` Graphics flight + `1.31s` read)
-   * with wry table chyron (`RABBIT HUNT • 9♥ WAS COMING!`) and zero chip impact.
-   */
   public requestPokerRabbitHuntBeat(
     req: PokerRabbitHuntBeatRequest,
     nowMs: number,
@@ -9135,10 +7214,6 @@ export class BroadcastDirector {
     return { decision, chyron, opticalPulse, holdMs };
   }
 
-  /**
-   * Instant `⏩ Skip to Next Hand` Cutaway Cancel (`cancelCutawaysForFastForward`):
-   * Zero-latency cancel when a folded 6-Max player fast-forwards to the next hand!
-   */
   public cancelCutawaysForFastForward(nowMs: number): BroadcastCameraDecision {
     this.activeSplitScreen = null;
     this.pipFeed = null;
@@ -9157,40 +7232,18 @@ export class BroadcastDirector {
     return this.syncHandMomentum({ tableHeatTier: tier }, this.gameBug?.gameId ?? this.lastMomentumGameId);
   }
 
-  public setTableCue(cue: Omit<BroadcastTableCueState, 'startedAtMs'> | null, nowMs = 0): void {
-    this.tableCue = cue ? { ...cue, startedAtMs: nowMs } : null;
-  }
-
-  public clearTableCue(): void {
-    this.tableCue = null;
-  }
-
-  /**
-   * Audio's cross-discipline pitch: subtle `~3cm` camera lean-in (`0 -> -2.4 deg` FOV) coupled smoothly
-   * to interactive 3D card squeeze (`0.0 -> 0.86`), snapping cleanly back on reveal (`>= 0.86` or `0`)!
-   */
   public setCardSqueezeProgress(progress01: number): DecisionBeatCameraSpec {
     const clean = Number.isFinite(progress01) ? clamp(progress01, 0, 1) : 0;
     this.cardSqueezeProgress01 = clean >= 0.86 ? 0 : clean;
     return this.getDecisionBeatCameraSpec(this.gameBug?.gameId ?? this.lastMomentumGameId);
   }
 
-  /**
-   * Unasked-for Poker Caliper Gravity Lean-In (`setPokerSizingHeat`):
-   * Keeps routine bets (`<= 55%` of stack) rock-steady (`0°`), then smoothly leans the camera
-   * `0 -> -1.8°` FOV forward as the player drags the open-felt brass caliper toward ALL-IN (`1.0`),
-   * resetting cleanly to `0` on commit/cancel or new hand!
-   */
   public setPokerSizingHeat(ratio01: number): DecisionBeatCameraSpec {
     const clean = Number.isFinite(ratio01) ? clamp(ratio01, 0, 1) : 0;
     this.pokerSizingHeat01 = clean;
     return this.getDecisionBeatCameraSpec(this.gameBug?.gameId ?? this.lastMomentumGameId);
   }
 
-  /**
-   * Critic Pitch D (`Flash the Bluff`): 1-tap post-fold hole-card flash (e.g. showing `7♠ 2♦` after
-   * winning uncontested) -> crisp `1.15s` felt spotlight + rival shock reaction cutaway!
-   */
   public requestPokerFlashBluffBeat(
     req: { cardsLabel?: string; victimSeatOrId?: string; durationMs?: number },
     nowMs: number,
@@ -9228,8 +7281,6 @@ export class BroadcastDirector {
     this.pendingShowdownVictoryCut = null;
     this.tvLowerThird = null;
     this.lastCpuActionCamVariant = 'iso';
-    // [BUG-RM1-03 95/5 Budget Lock] Do NOT reset `budgetWideUsedThisHand` on Hand 2+!
-    // Hand 1 gets at most ONE <= 600ms opening establish; Hand 2+ opens directly on Steep Above-Table / 0° Iso (`>= 98%` Primary!).
     this.budgetWideUsedThisHand = true;
   }
 
@@ -9252,9 +7303,6 @@ export class BroadcastDirector {
       (isDealerLookup
         ? Object.entries(this.lastSeatTelemetryById).find(([k]) => /^dealer$|^north$/i.test(k))?.[1]
         : undefined);
-    // [BUG-S3-C4-01]: Extract actual House Dealer / contender mascot from headline/tag hint (e.g.
-    // "SHELLDON CHECKING FOR BLACKJACK" -> `tortoise` / `SHELLDON`) — NEVER fall back to
-    // `lastActiveContenderMascotId` on dealer lookups (which stamped tablemate `CLEO` over Shelldon!).
     const hintMatch = (() => {
       const h = String(hintText ?? '').trim();
       if (!h) return null;
@@ -9362,11 +7410,6 @@ export class BroadcastDirector {
     return { ...this.tvLowerThird };
   }
 
-  /**
-   * Cam 5 (`table_rail_pot_cam` — Low WSOP/ESPN Edge-of-Table Chip-Pot Lens):
-   * Skims low across milled 3D clay chips & Flop/Turn/River toward the active rival/North, paired
-   * with our carved-walnut & forged-brass TV Broadcast Lower-Third!
-   */
   public requestTableRailPotCam(
     req: {
       gameId?: GameId;
@@ -9379,20 +7422,8 @@ export class BroadcastDirector {
     },
     nowMs: number,
   ): BroadcastCameraDecision {
-    if (this.activeViewMode === 'head_turn_pov') {
-      return this.requestHeadTurnPovGlance('felt_center', nowMs);
-    }
     if (this.prefs.cameraIntensity === 'steady') {
-      return {
-        accepted: false,
-        reason: 'steady_mode_suppressed',
-        tier: 0,
-        cutawayKind: null,
-        directorOwned: false,
-        shotRequest: null,
-        leanDeg: 0,
-        cooldownRemainingMs: 0,
-      };
+      return { accepted: false, reason: 'steady_mode_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: 0 };
     }
     const paceMul = PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset];
     const holdMs = Math.round(clamp(req.durationMs ?? 1950, 1350, 2900) * paceMul);
@@ -9400,10 +7431,6 @@ export class BroadcastDirector {
     const tcRail = this.tableCam.getSnapshot();
     const isPortraitRail =
       tcRail.orientation === 'portrait' || (tcRail.viewportWidth > 0 && tcRail.viewportWidth < 760);
-    // [Stage 5 C3 Zero-Oblique `0°` Law — Kills `c2_01_holdem4p_active_p448.png` crooked 25° table & `c2_03` hollow PiP]:
-    // NEVER emit oblique `table_rail_pot_cam` (`25°–35°` yaw skew) in `tv_broadcast`!
-    // - Rival focus -> Plate `15` Full-Frame Seated `0°` (`iso_actor_0deg`) + distinct-rival `0°` Corner PiP!
-    // - Board/Dealer focus -> Dead-level `x = 0` `card_laydown_overhead` (`steepTableOnlyOverhead: true`) keeping Studio Monitors live!
     const isNonSeatTableTarget = /^(?:board|felt|table|discard|stock|pot|war|dealer|center|community|deck)$/i.test(focus);
     const usePlate15SeatedIso =
       this.activeViewMode === 'tv_broadcast' &&
@@ -9479,36 +7506,21 @@ export class BroadcastDirector {
       this.lastKnownActiveRivalCount >= 2 &&
       this.countAvailableStudioMonitorRivals(targetGameId) >= 2
     ) {
-      if (this.shouldUseSinglePipOverStudioWall(targetGameId, this.lastKnownActiveRivalCount)) {
-        // [Auditor `[BUG-C3-P0-02]` `c3_06` Flop Empty-Floor Guard]: NEVER leave 3P+ overhead with 0 rivals!
-        this.dualMonitors = null;
-        this.mountStyleAwareSingleCornerPip(targetGameId, this.lastKnownActiveRivalCount, null);
-      } else {
-        this.pipFeed = null;
-        this.activateStudioMonitorsForMatch(
-          {
-            gameId: targetGameId,
-            activeSeatId: isDistinctNonHumanRivalId(focus) ? focus : null,
-            emitLowerThird: false,
-          },
-          nowMs,
-        );
-      }
+      this.pipFeed = null;
+      this.activateStudioMonitorsForMatch(
+        {
+          gameId: targetGameId,
+          activeSeatId: isDistinctNonHumanRivalId(focus) ? focus : null,
+          emitLowerThird: false,
+        },
+        nowMs,
+      );
     } else {
       this.dualMonitors = null;
       this.pipFeed = null;
     }
     this.consecutiveOverheadBeats = 0;
-    this.camera = {
-      ...this.camera,
-      tier: 1,
-      cutawayKind: resolvedRailKind,
-      directorOwned: true,
-      focusSeatOrId: usePlate15SeatedIso ? focus : null,
-      leanDeg: 0,
-      activeUntilMs: nowMs + holdMs,
-      shotRequest,
-    };
+    this.camera = { ...this.camera, tier: 1, cutawayKind: resolvedRailKind, directorOwned: true, focusSeatOrId: usePlate15SeatedIso ? focus : null, leanDeg: 0, activeUntilMs: nowMs + holdMs, shotRequest: shotRequest };
     if (req.kicker || req.headline) {
       const compactRailHeadline = fitBroadcastText(
         (req.headline ?? 'POT LIVE').replace(/\s*·\s*STAKES LIVE/i, '').trim(),
@@ -9534,23 +7546,9 @@ export class BroadcastDirector {
       seatOrId: usePlate15SeatedIso ? focus : null,
       transitionMs: 60,
     });
-    return {
-      accepted: true,
-      reason: 'applied',
-      tier: 1,
-      cutawayKind: resolvedRailKind,
-      directorOwned: true,
-      shotRequest,
-      leanDeg: 0,
-      cooldownRemainingMs: 0,
-    };
+    return this.makeAcceptedCameraDecision(1, resolvedRailKind, shotRequest);
   }
 
-  /**
-   * Cam 6 (`macro_card_reveal_cam` — Dramatic Tight Card-Flip Close-Up):
-   * Fills the frame with the River flip, Blackjack Dealer hole-card reveal, War 3-burn clash,
-   * Gin knock spread, Hearts `Q♠` slam, or Crazy 8s Wild-8 reversal!
-   */
   public requestMacroCardRevealCam(
     req: {
       gameId?: GameId;
@@ -9565,20 +7563,8 @@ export class BroadcastDirector {
     },
     nowMs: number,
   ): BroadcastCameraDecision {
-    if (this.activeViewMode === 'head_turn_pov') {
-      return this.requestHeadTurnPovGlance('felt_center', nowMs);
-    }
     if (this.prefs.cameraIntensity === 'steady') {
-      return {
-        accepted: false,
-        reason: 'steady_mode_suppressed',
-        tier: 0,
-        cutawayKind: null,
-        directorOwned: false,
-        shotRequest: null,
-        leanDeg: 0,
-        cooldownRemainingMs: 0,
-      };
+      return { accepted: false, reason: 'steady_mode_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: 0 };
     }
     const paceMul = PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset];
     const holdMs = Math.round(clamp(req.durationMs ?? 1750, 1200, 2600) * paceMul);
@@ -9606,7 +7592,6 @@ export class BroadcastDirector {
       this.lastKnownActiveRivalCount >= 2 &&
       this.countAvailableStudioMonitorRivals(macroGameId) >= 2
     ) {
-      // [Auditor `[BUG-C3-P0-02]` + Superstar Plate `18v2`]: Keep twin chamfered corner `0°` cams alive over Turn/River/Board macro!
       this.pipFeed = null;
       this.activateCornerLoupesLaydown(
         {
@@ -9619,16 +7604,7 @@ export class BroadcastDirector {
       this.dualMonitors = null;
       this.pipFeed = null;
     }
-    this.camera = {
-      ...this.camera,
-      tier: 2,
-      cutawayKind: 'macro_card_reveal_cam',
-      directorOwned: true,
-      focusSeatOrId: focus,
-      leanDeg: 0,
-      activeUntilMs: nowMs + holdMs,
-      shotRequest,
-    };
+    this.camera = { ...this.camera, tier: 2, cutawayKind: 'macro_card_reveal_cam', directorOwned: true, focusSeatOrId: focus, leanDeg: 0, activeUntilMs: nowMs + holdMs, shotRequest: shotRequest };
     if (req.kicker || req.headline) {
       this.setTvLowerThird(
         {
@@ -9647,16 +7623,7 @@ export class BroadcastDirector {
     this.budgetDistinctEightCams.add('cam_6_macro_card_reveal');
     this.accumulateCameraBudget(nowMs);
     this.audioBridge?.setCameraPerspectiveMix?.('overhead_felt', { transitionMs: 50 });
-    return {
-      accepted: true,
-      reason: 'applied',
-      tier: 2,
-      cutawayKind: 'macro_card_reveal_cam',
-      directorOwned: true,
-      shotRequest,
-      leanDeg: 0,
-      cooldownRemainingMs: 0,
-    };
+    return this.makeAcceptedCameraDecision(2, 'macro_card_reveal_cam', shotRequest);
   }
 
   private countAvailableStudioMonitorRivals(gameId?: GameId): number {
@@ -9673,13 +7640,6 @@ export class BroadcastDirector {
     return seenMascots.size;
   }
 
-  /**
-   * Stage 4 Studio Multi-Monitor Deck (`activateStudioMonitorsForMatch`):
-   * Mounts sleek tall `~80%`-portrait straight-on `0°` Studio Monitors above Steep Overhead Felt across
-   * ALL 3P (`2-Up`) and 4P+ (`3-Up`) games (*Hearts, Poker, Crazy Eights, Old Maid, Go Fish, Blackjack*)
-   * so rivals are NEVER hidden behind an empty table void! Highlights the active seat cleanly with warm-gold
-   * glow (ZERO `"✓ TARGETED"` stickers, ZERO muddy brown wood slabs, ZERO duplicate characters!).
-   */
   public activateStudioMonitorsForMatch(
     req: {
       gameId: GameId;
@@ -9702,17 +7662,12 @@ export class BroadcastDirector {
     if (this.dualMonitors?.active && this.dualMonitors.mode === 'interactive_target') {
       return this.dualMonitors;
     }
-    // [Stage 7 `BUG-BC-10` — Auditor `[BUG-S7-6MAX-01]` `r1_07_holdem_6max_park.png`]:
-    // Show ALL seated non-eliminated rivals (up to 5-Up in 6-Max!) on BOTH Portrait (`3-Top + 2-Bottom` studio grid)
-    // AND Landscape/Desktop (`5-Up` strip) so Cleo & Sunny NEVER vanish off a 6-Max table!
     const seatedNonElimCount = this.countAvailableStudioMonitorRivals(req.gameId);
     const desiredCount = Math.max(seatedNonElimCount, req.maxFeeds ?? this.lastKnownActiveRivalCount);
     const maxCount: 2 | 3 | 4 | 5 =
       desiredCount >= 5 ? 5 : desiredCount === 4 ? 4 : desiredCount === 3 ? 3 : 2;
     const elimSet = new Set(this.eliminatedSeatIds.map((e) => e.trim().toLowerCase()));
     const activeKey = String(req.activeSeatId ?? '').trim().toLowerCase();
-    // [Auditor `BUG-S6-BASE-04` + Lead `02_holdem`/`05_oldmaid` Actor/Statement Sync Lock]:
-    // Never light up next-seat `[ON AIR]` while a stale previous rival's plaque sits beneath it after its 1,850ms comprehension hold!
     if (
       activeKey &&
       this.activeActionStatement?.active &&
@@ -9790,8 +7745,6 @@ export class BroadcastDirector {
           }
         }
       } else if (req.gameId === 'go_fish') {
-        // [Stage 7 `BUG-BC-12` — Auditor `[BUG-S7-PIP-02]` `r1_09_gofish_3p_reply_pip.png`]:
-        // Casual Go Fish monitors MUST show card & book counts — NEVER Poker `♥ 97 BPM`!
         const hasCards = typeof entry.handCount === 'number' && Number.isFinite(entry.handCount);
         const hasBooks = typeof entry.score === 'number' && Number.isFinite(entry.score);
         if (hasCards && hasBooks) {
@@ -9847,7 +7800,6 @@ export class BroadcastDirector {
     if (activeKey) {
       addByKey(activeKey);
     }
-    // Canonical left-to-right table seat order (west -> north -> east) for stable non-jumping monitor positions!
     for (const k of CANONICAL_STUDIO_SEAT_ORDER) {
       if (candidates.length >= maxCount) break;
       if (this.lastSeatTelemetryById[k]) addByKey(k);
@@ -9857,16 +7809,11 @@ export class BroadcastDirector {
       addByKey(k);
     }
     if (candidates.length < 2) return null;
-    // [C4 Live Catch `c4_02` / `c4_03`]: Keep chosen monitors in rock-steady canonical left-to-right table order
-    // (`west -> north -> east`) so Folded Camille NEVER jumps from Slot 5 into Slot 1 on POV exit or rotation!
     const seatOrderIdx = (seatId: string): number => {
       const i = CANONICAL_STUDIO_SEAT_ORDER.indexOf(seatId.trim().toLowerCase());
       return i >= 0 ? i : 99;
     };
     candidates.sort((a, b) => seatOrderIdx(a.seatId) - seatOrderIdx(b.seatId));
-    // [Stage 7.5 Emergency P0 `BUG-S75-GF-01`]: NEVER mount Go Fish monitors as dead non-interactive `studio_strip`
-    // (`isTargetable: false`, zero `[ASK]` buttons)! Preserve the selected rival target & always keep Go Fish monitors
-    // in `'interactive_target'` mode so players can tap ANY rival face or `[ASK]` button in default TV Broadcast!
     if (req.gameId === 'go_fish') {
       const prevSelSeatLow = (
         this.dualMonitors?.feeds.find((f) => f.isSelected && f.isTargetable)?.seatId ??
@@ -9932,12 +7879,6 @@ export class BroadcastDirector {
     return mounted;
   }
 
-  /**
-   * Cam 4 Expanded (`Table Watch` Dual/3-Up Front-Facing `0°` Rival TV Monitors across 3P/4P games!):
-   * Mounts non-blocking twin/triple `0°` reaction monitors (`mode: 'reaction_strip'`) over Overhead Felt during
-   * multi-rival CPU beats in Hold'em, Hearts, Crazy Eights, and Old Maid so forward-facing rivals
-   * react live simultaneously! Clears automatically on Split-Screen / Showdown.
-   */
   public activateTableWatchDualMonitors(
     req: {
       gameId: GameId;
@@ -9999,8 +7940,6 @@ export class BroadcastDirector {
       addByKey(k);
     }
     if (candidates.length < 2) return null;
-    // [C4 Live Catch `c4_02` / `c4_03`]: Keep chosen monitors in rock-steady canonical left-to-right table order
-    // (`west -> north -> east`) so Folded Camille NEVER jumps from Slot 5 into Slot 1 on POV exit or rotation!
     const seatOrderIdx = (seatId: string): number => {
       const i = CANONICAL_STUDIO_SEAT_ORDER.indexOf(seatId.trim().toLowerCase());
       return i >= 0 ? i : 99;
@@ -10055,16 +7994,12 @@ export class BroadcastDirector {
         this.activeSplitScreen?.active ||
         this.dualMonitors?.active,
     );
-    // [Lead Candidate #3 Catch (`BroadcastDirector.ts:7311-7340`)]: Gate BOTH airtime billing AND `budgetCutCount`
-    // strictly on `shouldBillActiveSample` so Lobby / Showdown-idle / released `null` frames NEVER stall on a prior
-    // `budgetActiveCamId` (which previously caused `151s` runaway billing and `cutCount=1679`!).
     const shouldBillActiveSample =
       this.prefs.cameraIntensity !== 'steady' &&
       this.activeViewMode === 'tv_broadcast' &&
       hasLiveShotState &&
       !this.showdown?.active;
     if (shouldBillActiveSample && Number.isFinite(this.budgetLastSampleAtMs) && nowMs > this.budgetLastSampleAtMs) {
-      // Cap single-step delta at 5s so backgrounded browser tabs never skew airtime ratios.
       const deltaMs = Math.min(5000, nowMs - this.budgetLastSampleAtMs);
       switch (this.budgetActiveCamId) {
         case 'cam_a_iso_0deg':
@@ -10153,16 +8088,6 @@ export class BroadcastDirector {
     };
   }
 
-  /**
-   * Phase-2 4-Beat Straight-On `0°` Multi-Camera TV Control Room Switcher (`requestControlRoomBeat`):
-   * - ZERO camera-on-a-stick flying swings (hard `0ms` TV control-room cuts between 4 locked cameras).
-   * - `iso_actor_0deg` (Cam A): Cuts to Straight-On `0°` Active-Rival Iso BEFORE CPU plays, protecting the
-   *   full `preActionThinkMs` (`650–2,800ms`) + `postActionHoldMs` so rivals visibly think before acting!
-   * - `overhead_felt` / `pip_react` (Cam B): Crisp Overhead Felt Action Cam (`48°–62°`) + Live `~96×96` `0°` Brass PiP.
-   * - `split_duel` (Cam C): Symmetrical `0°` Art-Deco Split-Screen / Dual Monitors.
-   * - `wide_rare` (Cam D): Hard-capped `1.2–1.8s` intro/deal context ONLY, mechanically redirected to Cam B
-   *   whenever wide airtime reaches `>= 14%` (guaranteeing `>= 85%` Cam A/B/C vs `<= 15%` Cam D!).
-   */
   public requestControlRoomBeat(
     req: BroadcastControlRoomBeatRequest,
     nowMs: number,
@@ -10189,16 +8114,7 @@ export class BroadcastDirector {
       };
     }
     if (this.prefs.cameraIntensity === 'steady') {
-      return {
-        accepted: false,
-        reason: 'steady_mode_suppressed',
-        tier: 0,
-        cutawayKind: null,
-        directorOwned: false,
-        shotRequest: null,
-        leanDeg: 0,
-        cooldownRemainingMs: 0,
-      };
+      return { accepted: false, reason: 'steady_mode_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: 0 };
     }
     if (typeof req.beatSeq === 'number' && req.beatSeq >= 0 && req.beatSeq === this.lastControlRoomBeatSeq) {
       return {
@@ -10212,9 +8128,6 @@ export class BroadcastDirector {
         cooldownRemainingMs: Math.max(0, this.camera.activeUntilMs - nowMs),
       };
     }
-    // [Stage 3.1 #4 WORST Un-Kill Split-Screens]: Protect active dramatic Split-Screen through its
-    // `splitScreenProtectedHoldUntilMs` (`2.4–3.2s` read window, 1-tap dismissible via `dismissActiveSplitScreen()`),
-    // then clear cleanly on Hero turn once the dramatic hold finishes!
     if (
       req.isHeroDecision &&
       this.activeSplitScreen?.active &&
@@ -10260,9 +8173,6 @@ export class BroadcastDirector {
         cooldownRemainingMs: microRemMs,
       };
     }
-    // Protect active Beat 2 pre-action think pause from stray `wide_rare` or same-seat duplicate `iso_actor_0deg`,
-    // while ALWAYS permitting Beat 3 action commits (`overhead_felt` / `pip_react` / `split_duel`) AND a brand-new
-    // rival seat's Beat 1 `iso_actor_0deg` so zero motivated turns are ever delayed!
     const thinkRemMs = Math.max(0, this.activeControlRoomThinkUntilMs - nowMs);
     if (!req.forcePreemptProtected && thinkRemMs > 0) {
       const sameThinkingSeat =
@@ -10286,34 +8196,14 @@ export class BroadcastDirector {
       this.lastControlRoomBeatSeq = req.beatSeq;
     }
 
-    if (this.activeViewMode === 'head_turn_pov') {
-      // Natural Seated Human Head-Turn POV: smoothly turn neck toward active rival, nod down to felt, or rest on Hero hand!
-      if (req.isHeroDecision) {
-        return this.requestHeadTurnPovGlance('hero_hand', nowMs);
-      }
-      if (req.kind === 'overhead_felt' || req.kind === 'wide_rare') {
-        return this.requestHeadTurnPovGlance('felt_center', nowMs);
-      }
-      const seatCompassTarget: HeadTurnPovTargetKind =
-        req.actorCompass && req.actorCompass !== 'south' ? req.actorCompass : 'north';
-      return this.requestHeadTurnPovGlance(seatCompassTarget, nowMs, {
-        focusSeatOrId: req.actorSeatId ?? null,
-      });
-    }
-
     const paceScale = PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset];
     const currentBudget = this.getCameraBudgetTelemetry(nowMs);
 
-    // Full-Remake `95/5` + Stage 4 Anti-Flat-Full-Table Law: NEVER linger on wide flat full-table rows (`<= 5%` wide,
-    // `0%` mid-hand!) and route `'diagonal_split'` / `triggerDiagonalSplit` cleanly to first-class WebGL2 diagonal split!
     let effectiveKind: BroadcastControlRoomBeatKind = req.triggerDiagonalSplit ? 'diagonal_split' : req.kind;
     const requestedDiagonalSplit = effectiveKind === 'diagonal_split' || req.splitLayout === 'diagonal';
     if (effectiveKind === 'diagonal_split') {
       effectiveKind = 'split_duel';
     }
-    // [EMERGENCY PRODUCER RED ALERT — 0% WIDE 5-CARDBOARD-CUTOUT SHOTS IN TV MODE FOREVER]:
-    // Ban `wide_rare` (`master_establishing`) UNCONDITIONALLY on ALL multi-rival tables (`>= 2` rivals) and
-    // ALL `poker_holdem` / `blackjack` matches in `tv_broadcast` mode (NOT even a 1-second cold-open!).
     const wideBannedMultiSeat =
       this.activeViewMode === 'tv_broadcast' &&
       ((req.activeRivalCount ?? this.lastKnownActiveRivalCount) >= 2 ||
@@ -10330,9 +8220,6 @@ export class BroadcastDirector {
       effectiveKind = 'overhead_felt';
     }
 
-    // [BUG-RM1-08 + Auditor `[BUG-S6-C1-04]` Portrait Blackjack Sticky Lock]:
-    // On Blackjack, NEVER cut main camera onto side tablemates OR pop `HECTOR ♥88` PiP cutaways while Dealer
-    // `iso_actor_0deg` is already locked — stay rock-solid 0° on Dealer + Felt (`0` mid-hand cuts!).
     const isDealerSeat =
       req.actorCompass === 'north' ||
       /dealer|^north$/i.test(String(req.actorSeatId ?? '').trim());
@@ -10347,27 +8234,12 @@ export class BroadcastDirector {
       this.pipFeed = null;
       this.stickyStageKind = 'iso_0deg_locked';
       if (nowMs > 0) this.stickyStageLockedUntilMs = Math.max(this.stickyStageLockedUntilMs, nowMs + STAGE6_STICKY_STAGE_HOLD_MS);
-      return {
-        accepted: true,
-        reason: 'calm_hold_preserved',
-        tier: this.camera.tier,
-        cutawayKind: this.camera.cutawayKind,
-        directorOwned: this.camera.directorOwned,
-        shotRequest: this.camera.shotRequest ? { ...this.camera.shotRequest } : null,
-        leanDeg: 0,
-        cooldownRemainingMs: 0,
-      };
+      return this.makeAcceptedCameraDecision(this.camera.tier, this.camera.cutawayKind, this.camera.shotRequest ? { ...this.camera.shotRequest } : null, this.camera.directorOwned, 'calm_hold_preserved', 0);
     }
     if (req.gameId === 'blackjack' && effectiveKind === 'iso_actor_0deg' && !isDealerSeat) {
       effectiveKind = 'overhead_felt';
     }
 
-    // [Stage 3.1 #3 & #4 WORST — 4-Band Televised Showrunner State Machine]:
-    // 1. Blackjack Dealer Turn / Reveal ALWAYS cuts to a dramatic Top/Bottom `0°` Dealer-vs-Felt Split-Screen!
-    // 2. Track active non-eliminated contender for Turn/River Split-Screens.
-    // 3. Kill empty-felt overhead snaps on passive CPU Folds/Checks/Stands (`-> iso_actor_0deg` with action stamp!).
-    // 4. Promote CPU aggressive commits (`RAISE`/`BET`/`ALL-IN`/`WILD`/`KNOCK`) AND budget-starved rival beats
-    //    into `split_duel` (`camC`, `20–30%` target), and hold `camB <= 35%` (`overheadSaturated > 28%` / `>= 1` streak)!
     const isWideCtrlViewport =
       tc.orientation === 'landscape' ||
       (tc.viewportWidth >= 900 && tc.viewportWidth > tc.viewportHeight);
@@ -10378,7 +8250,6 @@ export class BroadcastDirector {
     ) {
       this.lastActiveContenderSeatId = req.actorSeatId!.trim();
       if (req.actorMascotId) {
-        this.lastActiveContenderMascotId = req.actorMascotId;
       }
     }
     const canPromoteActorMainCam =
@@ -10398,11 +8269,6 @@ export class BroadcastDirector {
       !req.isHeroDecision &&
       (req.blackjackPhase === 'dealer_turn' ||
         /dealer.*(reveal|hit|turn|flip|peek)/i.test(String(req.actionStampLabel ?? '')));
-    // [Gameplay + Lead C5 P0 `c5_08b_park_poker6max_flop_l998.png`]:
-    // On 5P/6-Max Hold'em (`activeRivalCount >= 4`) in TV mode, NEVER let routine CPU beats (`CHECK`/`CALL`/`FOLD`/
-    // routine `BET`/`RAISE`) drop out of the 5-Up Studio Monitor Wall onto full-screen `iso_actor_0deg` (which exposes
-    // all 5 sliced cardboard cutouts at screen edges!). Keep 5P/6-Max routine beats on Steep Overhead + 5-Up Studio
-    // Monitors (`● ON AIR` spotlighting the acting rival!) and reserve full-screen cuts ONLY for climax Splits/Triptychs!
     const ctrlRivalCountEarly = req.activeRivalCount ?? this.lastKnownActiveRivalCount;
     const isHeroSpectatingInCtrl = this.heroParticipationState !== 'active';
     const isPhysicalCtrlDuelException =
@@ -10415,10 +8281,6 @@ export class BroadcastDirector {
     const isClimaxUnthrottledSplitEarly =
       isPhysicalCtrlDuelException ||
       (isHeroSpectatingInCtrl && (requestedDiagonalSplit || Boolean(req.forcePreemptProtected)));
-    // [Stage 6 Law 1 — STICKY STAGE / ZERO-PING-PONG CAMERA LAW]:
-    // During active human play (`!isHeroSpectatingInCtrl`), once multi-rival games (`Hold'em`, `Hearts`, `Crazy Eights`)
-    // are on Studio Monitors (`2-Up/3-Up/5-Up`) + Overhead Felt, stay 100% LOCKED across ALL routine plays — NEVER jumping
-    // `Overhead -> Iso -> Rail -> Macro -> Overhead` mid-turn! Active rival highlights cleanly via bold golden `ON AIR` frame!
     const isStage6ClimaxBreak =
       (isPhysicalCtrlDuelException && !isBlackjackDealerRevealBeat) ||
       Boolean(req.forcePreemptProtected) ||
@@ -10465,8 +8327,6 @@ export class BroadcastDirector {
       effectiveKind = 'iso_actor_0deg';
     }
     if (isBlackjackDealerRevealBeat) {
-      // [Stage 6 Law 1 — Zero Blackjack Dealer Ping-Pong]: Keep active Blackjack locked calmly on straight-on `0°`
-      // Dealer (`iso_actor_0deg`) through hole-flip & draws (`0` bounce cuts!) unless an explicit split duel is forced!
       const forceBjSplit =
         Boolean(req.forcePreemptProtected) ||
         req.kind === 'split_duel' ||
@@ -10484,7 +8344,6 @@ export class BroadcastDirector {
       currentBudget.camCSplitOrDualPct < 24 &&
       this.budgetSplitActivations < 4
     ) {
-      // Spectating dramatic rival Raise/Bet -> crisp dismissible `rival_vs_felt` Split-Screen!
       effectiveKind = 'split_duel';
     } else if (
       isHeroSpectatingInCtrl &&
@@ -10523,9 +8382,6 @@ export class BroadcastDirector {
         effectiveKind = 'iso_actor_0deg';
       }
     }
-    // [Stage 6 Law 1 — 2P / Dealer Sticky `0°` Lock]:
-    // On 2-player & Dealer tables (`Blackjack`, `Gin Rummy`, `Classic War`, `2P Old Maid`), stay 100% LOCKED on
-    // straight-on `0°` `iso_actor_0deg` through routine play — NEVER bounce to `overhead_felt` / `table_rail_pot` / `macro_card_reveal`!
     const isTwoPlayerOrDealerTable =
       !isHeroSpectatingInCtrl &&
       !isStage6ClimaxBreak &&
@@ -10545,9 +8401,6 @@ export class BroadcastDirector {
       this.stickyStageKind = 'iso_0deg_locked';
       if (nowMs > 0) this.stickyStageLockedUntilMs = Math.max(this.stickyStageLockedUntilMs, nowMs + STAGE6_STICKY_STAGE_HOLD_MS);
     }
-    // [Stage 6 Law 1 — Multi-Rival Zero-Cut Sticky Preservation]:
-    // If multi-rival Studio Monitors + Overhead Felt are ALREADY mounted on routine active play, keep the camera
-    // 100% STILL (`0` cuts!) and simply glide the golden `ON AIR` highlight onto the acting rival!
     if (
       lockMultiRivalStickyStage &&
       effectiveKind === 'overhead_felt' &&
@@ -10569,22 +8422,9 @@ export class BroadcastDirector {
           nowMs,
         );
       }
-      return {
-        accepted: true,
-        reason: 'calm_hold_preserved',
-        tier: this.camera.tier,
-        cutawayKind: this.camera.cutawayKind,
-        directorOwned: this.camera.directorOwned,
-        shotRequest: this.camera.shotRequest,
-        leanDeg: 0,
-        cooldownRemainingMs: 0,
-      };
+      return this.makeAcceptedCameraDecision(this.camera.tier, this.camera.cutawayKind, this.camera.shotRequest, this.camera.directorOwned, 'calm_hold_preserved', 0);
     }
 
-    // [Stage 3.1 Seed-Independent 4-Band Guard + Stage 5 `#7` Active-Hero Calm Lock]:
-    // 1. While Hero is actively playing (`!isHeroSpectatingInCtrl`), NEVER let routine mid-hand `split_duel` /
-    //    `diagonal_split` fire unless it is a true physical duel exception (BJ Dealer Reveal, ALL-IN, Old Maid Final-2, War Tie)!
-    // 2. When spectating, cap non-climax splits once `camC >= 27%` or `splitActivations >= 4` so 4-band balance holds!
     const isClimaxUnthrottledSplit =
       isPhysicalCtrlDuelException ||
       (isHeroSpectatingInCtrl && (requestedDiagonalSplit || Boolean(req.forcePreemptProtected)));
@@ -10635,9 +8475,6 @@ export class BroadcastDirector {
       useSingleRival0degHeroTurn &&
       (effectiveKind === 'overhead_felt' || effectiveKind === 'iso_actor_0deg' || effectiveKind === 'pip_react')
     ) {
-      // [BUG-P2-G1-01] Portrait Hero Decision Turn -> `iso_actor_0deg` (`focusSeatOrId: 'north'`), engaging Graphics'
-      // `isPortrait02bHeroTurn` (`TableStage.ts:1366-1391`, `preserveFeltContext: true`, `fov: 43`) so North rival's
-      // full face/ears + venue window/lanterns + table + Hero's curled hole cards all frame like `02b_TARGET`!
       this.activeControlRoomThinkUntilMs = 0;
       this.activeControlRoomThinkSeatId = null;
       this.activeSplitScreen = null;
@@ -10700,35 +8537,16 @@ export class BroadcastDirector {
       } else {
         this.pipFeed = null;
       }
-      this.camera = {
-        ...this.camera,
-        tier: 1,
-        cutawayKind: 'iso_actor_0deg',
-        directorOwned: true,
-        focusSeatOrId: 'north',
-        leanDeg: 0,
-        activeUntilMs: 0,
-        shotRequest,
-      };
+      this.camera = { ...this.camera, tier: 1, cutawayKind: 'iso_actor_0deg', directorOwned: true, focusSeatOrId: 'north', leanDeg: 0, activeUntilMs: 0, shotRequest: shotRequest };
       this.accumulateCameraBudget(nowMs);
       this.audioBridge?.setCameraPerspectiveMix?.('overhead_felt', {
         seatOrId: pipSeatId,
         mascotId: pipMascot,
         transitionMs: 50,
       });
-      return {
-        accepted: true,
-        reason: 'applied',
-        tier: 1,
-        cutawayKind: 'iso_actor_0deg',
-        directorOwned: true,
-        shotRequest,
-        leanDeg: 0,
-        cooldownRemainingMs: 0,
-      };
+      return this.makeAcceptedCameraDecision(1, 'iso_actor_0deg', shotRequest);
     }
 
-    // Explicit Cam 5 (`table_rail_pot`), Cam 6 (`macro_card_reveal`), or Cam 4 (`table_watch_dual`) direct beats:
     if (effectiveKind === 'table_rail_pot') {
       const potTxt =
         typeof this.gameBug?.pokerPotAmount === 'number' && this.gameBug.pokerPotAmount > 0
@@ -10761,8 +8579,6 @@ export class BroadcastDirector {
     }
 
     if (effectiveKind === 'iso_actor_0deg' && isDistinctNonHumanRivalId(req.actorSeatId)) {
-      // [Stage 6 Law 1]: On 2P/Dealer tables already locked on straight-on `0°` `iso_actor_0deg`, keep the camera
-      // 100% STILL without re-cutting or firing noisy lower-thirds!
       if (
         isTwoPlayerOrDealerTable &&
         this.camera.cutawayKind === 'iso_actor_0deg' &&
@@ -10772,18 +8588,8 @@ export class BroadcastDirector {
       ) {
         this.stickyStageKind = 'iso_0deg_locked';
         if (nowMs > 0) this.stickyStageLockedUntilMs = Math.max(this.stickyStageLockedUntilMs, nowMs + STAGE6_STICKY_STAGE_HOLD_MS);
-        return {
-          accepted: true,
-          reason: 'calm_hold_preserved',
-          tier: this.camera.tier,
-          cutawayKind: this.camera.cutawayKind,
-          directorOwned: this.camera.directorOwned,
-          shotRequest: this.camera.shotRequest,
-          leanDeg: 0,
-          cooldownRemainingMs: 0,
-        };
+        return this.makeAcceptedCameraDecision(this.camera.tier, this.camera.cutawayKind, this.camera.shotRequest, this.camera.directorOwned, 'calm_hold_preserved', 0);
       }
-      // [Stage 6 Law 1]: On active multi-rival play, keep Studio Monitors locked (`8,000ms` sticky stage, ZERO beat cap!)
       const sinceLastActiveSwitchMs =
         nowMs > 0 && this.lastActivePlayLayoutSwitchAtMs > -900_000
           ? nowMs - this.lastActivePlayLayoutSwitchAtMs
@@ -10814,16 +8620,7 @@ export class BroadcastDirector {
           },
           nowMs,
         );
-        return {
-          accepted: true,
-          reason: 'calm_hold_preserved',
-          tier: this.camera.tier,
-          cutawayKind: this.camera.cutawayKind,
-          directorOwned: this.camera.directorOwned,
-          shotRequest: this.camera.shotRequest,
-          leanDeg: 0,
-          cooldownRemainingMs: 0,
-        };
+        return this.makeAcceptedCameraDecision(this.camera.tier, this.camera.cutawayKind, this.camera.shotRequest, this.camera.directorOwned, 'calm_hold_preserved', 0);
       }
       this.calmMonitorConsecutiveBeats = 0;
       if (nowMs > 0) {
@@ -10845,8 +8642,6 @@ export class BroadcastDirector {
         typeof req.postActionHoldMs === 'number' && Number.isFinite(req.postActionHoldMs)
           ? clamp(req.postActionHoldMs, 1100, 3200)
           : defaultPostMs;
-      // [Stage 3.1 #6 WORST Calm Human TV Pacing (`1.6–1.8×` calmer default `Broadcast`)]:
-      // Give players real unhurried time to read who acted, watch the expression, and hear the full audio sting!
       const tierMinHoldMs =
         req.thinkingTier === 'routine'
           ? 1650
@@ -10860,7 +8655,6 @@ export class BroadcastDirector {
       const actorMeta = this.resolveContenderTelemetryMeta(focusSeatId, req.actorMascotId);
       const actorLabelName =
         actorMeta.name || resolveMascotDisplayName(req.actorMascotId) || focusSeatId.toUpperCase();
-      // [Stage 6 Law 1]: Only jump to `table_rail_pot_cam` when Hero is SPECTATING (NEVER hijack active routine raises!)
       if (
         isHeroSpectatingInCtrl &&
         !req.isHeroDecision &&
@@ -10900,7 +8694,6 @@ export class BroadcastDirector {
           },
           nowMs,
         );
-        // [Stage 6 Law 3]: Suppress noisy `12px` `CAM 1 · LIVE ISO` lower-third whenever Hero Action Stage Plaque is live!
         if (!req.isHeroDecision && !this.activeActionStatement?.active) {
           this.setTvLowerThird(
             {
@@ -10916,9 +8709,6 @@ export class BroadcastDirector {
           );
         }
       }
-      // [Stage 6 Law 1 + Auditor `BUG-S6-BASE-02` `s6b_06_gin.png`]:
-      // NEVER zoom into `calm_tell_closeup` during active human play (hides Hero's 10-card Gin hand & causes Crazy 8s
-      // mid-turn thrashing)! Reserve `calm_tell_closeup` strictly for high-tension spectating tank moments!
       const useTightTellCloseup =
         isHeroSpectatingInCtrl &&
         !req.isHeroDecision &&
@@ -10971,8 +8761,6 @@ export class BroadcastDirector {
           isoPipMascot = distinctWatcher.mascotId ?? null;
         }
       }
-      // [BUG-P2-S21-01 Guard] If caller passed `actorRivalMeta.name` as fallback for a DIFFERENT `reactionSeatId`,
-      // derive the PiP label strictly from `reactionMascotId` so caption & 3D WebGL2 animal NEVER mismatch!
       const actorDisplayName = resolveMascotDisplayName(req.actorMascotId);
       const reactionDisplayName = resolveMascotDisplayName(isoPipMascot);
       const isoPipName =
@@ -11015,22 +8803,11 @@ export class BroadcastDirector {
         this.budgetPreActionThinkHolds += 1;
         this.budgetLastPreActionThinkMs = rawThinkMs;
       }
-      // Protect the full pre-action think pause in `activeControlRoomThinkUntilMs` (without blocking Beat 3 commits
-      // or a subsequent rival's fresh Beat 1 `iso_actor_0deg`!).
       this.activeControlRoomThinkUntilMs = rawThinkMs > 0 ? nowMs + Math.round(rawThinkMs) : 0;
       this.activeControlRoomThinkSeatId = rawThinkMs > 0 ? focusSeatId : null;
       this.lastPortraitCutAtMs = nowMs;
       this.lastPortraitFocusSeatId = focusSeatId;
-      this.camera = {
-        ...this.camera,
-        tier: 1,
-        cutawayKind: 'iso_actor_0deg',
-        directorOwned: true,
-        focusSeatOrId: focusSeatId,
-        leanDeg: 0,
-        activeUntilMs: nowMs + totalHoldMs,
-        shotRequest,
-      };
+      this.camera = { ...this.camera, tier: 1, cutawayKind: 'iso_actor_0deg', directorOwned: true, focusSeatOrId: focusSeatId, leanDeg: 0, activeUntilMs: nowMs + totalHoldMs, shotRequest: shotRequest };
       this.accumulateCameraBudget(nowMs);
       this.audioBridge?.setCameraPerspectiveMix?.('iso_0deg', {
         seatOrId: focusSeatId,
@@ -11045,16 +8822,7 @@ export class BroadcastDirector {
               : 'routine'),
         preActionThinkMs: Math.round(rawThinkMs),
       });
-      return {
-        accepted: true,
-        reason: 'applied',
-        tier: 1,
-        cutawayKind: 'iso_actor_0deg',
-        directorOwned: true,
-        shotRequest,
-        leanDeg: 0,
-        cooldownRemainingMs: 0,
-      };
+      return this.makeAcceptedCameraDecision(1, 'iso_actor_0deg', shotRequest);
     }
 
     if (effectiveKind === 'split_duel' && isDistinctNonHumanRivalId(req.actorSeatId)) {
@@ -11177,9 +8945,6 @@ export class BroadcastDirector {
     }
 
     if (effectiveKind === 'wide_rare') {
-      // [Producer 5:39 PM Zero-Side-View 0° Broadcast Law]:
-      // NEVER emit wide `master_establishing` in `tv_broadcast`! Route `wide_rare` cleanly onto Steep `overhead_felt_action`
-      // + `0°` Studio Monitors (`>= 2` rivals) or straight-on `0°` `iso_actor_0deg` (`2P`), keeping `0%` oblique side seats!
       this.activeControlRoomThinkUntilMs = 0;
       this.activeControlRoomThinkSeatId = null;
       const holdMs = Math.round(
@@ -11218,16 +8983,7 @@ export class BroadcastDirector {
       } else {
         this.dualMonitors = null;
       }
-      this.camera = {
-        ...this.camera,
-        tier: 1,
-        cutawayKind: resolvedWideKind,
-        directorOwned: true,
-        focusSeatOrId: useZeroDegIso ? 'north' : null,
-        leanDeg: 0,
-        activeUntilMs: nowMs + holdMs,
-        shotRequest,
-      };
+      this.camera = { ...this.camera, tier: 1, cutawayKind: resolvedWideKind, directorOwned: true, focusSeatOrId: useZeroDegIso ? 'north' : null, leanDeg: 0, activeUntilMs: nowMs + holdMs, shotRequest: shotRequest };
       this.accumulateCameraBudget(nowMs);
       this.audioBridge?.setCameraPerspectiveMix?.(
         useOverheadWall ? 'overhead_felt' : useZeroDegIso ? 'iso_0deg' : 'wide_establish',
@@ -11237,20 +8993,9 @@ export class BroadcastDirector {
           transitionMs: 60,
         },
       );
-      return {
-        accepted: true,
-        reason: 'applied',
-        tier: 1,
-        cutawayKind: resolvedWideKind,
-        directorOwned: true,
-        shotRequest,
-        leanDeg: 0,
-        cooldownRemainingMs: 0,
-      };
+      return this.makeAcceptedCameraDecision(1, resolvedWideKind, shotRequest);
     }
 
-    // Default / `overhead_felt` / `pip_react` -> Cam B TRUE Steep Above-Table Overhead (`58°–68°` table-only felt,
-    // ZERO flat background row of animals!) + Bold `2.6×` `0°` Brass PiP (`#5 WORST`) with Hard Zero-Duplicate Law (`#2 WORST`)!
     this.activeControlRoomThinkUntilMs = 0;
     this.activeControlRoomThinkSeatId = null;
     this.consecutiveOverheadBeats += 1;
@@ -11268,7 +9013,6 @@ export class BroadcastDirector {
       holdMs,
     };
     this.activeSplitScreen = null;
-    // [BUG-P2-S21-01 Guard] Strictly lock `pipSeatId`, `pipMascot`, and `pipName` to the SAME rival!
     const hasExplicitReactionSeat = isDistinctNonHumanRivalId(req.reactionSeatId);
     const hasDistinctActorSeat = isDistinctNonHumanRivalId(req.actorSeatId);
     const reactionMatchesActor =
@@ -11296,9 +9040,6 @@ export class BroadcastDirector {
           ? req.reactionName
           : canonicalPipName)
       : canonicalPipName;
-    // [Stage 3.1 #2 WORST Hard Zero-Duplicate Character PiP Law]:
-    // Abolish blind `'felt_overhead'` guessing! Always check `this.visibleMainPassSeatIds` AND block
-    // Portrait Blackjack Dealer PiP during dealer_turn/hand_over/betting or whenever Dealer is visible in main pass!
     const isPortraitBjDealerSuppressed =
       req.gameId === 'blackjack' &&
       tc.orientation === 'portrait' &&
@@ -11306,26 +9047,22 @@ export class BroadcastDirector {
         req.blackjackPhase === 'hand_over' ||
         req.blackjackPhase === 'betting' ||
         this.visibleMainPassSeatIds.some((s) => /^(north|dealer)$/i.test(s.trim())));
-    // Stage 4 Majority (`>= 80%`) Straight-On `0°` Studio Multi-Monitors (2-Up for 3P, 3-Up for 4P+) across ALL
-    // multi-rival games (Poker, Hearts, Crazy 8s, Old Maid, non-interactive Go Fish, Landscape/Desktop BJ)!
-    // Eliminates the 60–80% empty table desert where 2 of 3 rivals disappeared completely!
     const tvShotVariant = this.activeTvDirectorSpec?.cameraShotVariant;
     const activeRivalTotal = req.activeRivalCount ?? this.lastKnownActiveRivalCount;
-    const isForcedHeartsPlate14 = this.isHeartsPlate14StudioWallRequired(req.gameId, activeRivalTotal);
-    const isForcedOldMaidWall = req.gameId === 'old_maid' && activeRivalTotal >= 2;
+    const isForcedWallGame =
+      (req.gameId === 'hearts' && activeRivalTotal >= 3) ||
+      (req.gameId === 'old_maid' && activeRivalTotal >= 2) ||
+      (req.gameId === 'poker_holdem' && activeRivalTotal >= 2);
     const tvPrefersSingleFeedShowcase =
-      !isForcedHeartsPlate14 &&
-      !isForcedOldMaidWall &&
+      !isForcedWallGame &&
       (tvShotVariant === 'iso_tight_0deg' ||
         tvShotVariant === 'iso_macro_eyes' ||
         tvShotVariant === 'corner_pip_reaction' ||
         tvShotVariant === 'reaction_cutaway');
-    const stylePrefersSinglePip = this.shouldUseSinglePipOverStudioWall(req.gameId, activeRivalTotal);
     const wantsStage4StudioMonitors =
       req.gameId &&
       req.gameId !== 'go_fish' &&
       !(req.gameId === 'blackjack' && (req.blackjackPhase === 'betting' || tc.orientation === 'portrait')) &&
-      !(stylePrefersSinglePip && effectiveKind !== 'studio_monitors' && effectiveKind !== 'table_watch_dual') &&
       !(tvPrefersSingleFeedShowcase && effectiveKind !== 'studio_monitors' && effectiveKind !== 'table_watch_dual') &&
       activeRivalTotal >= 2 &&
       this.countAvailableStudioMonitorRivals(req.gameId) >= 2 &&
@@ -11348,18 +9085,13 @@ export class BroadcastDirector {
       if (mountedStudio) {
         this.pipFeed = null;
       }
-    } else if (
-      stylePrefersSinglePip &&
-      (this.dualMonitors?.mode === 'studio_strip' || this.dualMonitors?.mode === 'reaction_strip')
-    ) {
-      this.dualMonitors = null;
     } else if (this.dualMonitors?.mode === 'reaction_strip' && req.isHeroDecision) {
       this.dualMonitors = null;
     }
 
     const fallbackHoldemPipEntry =
       !pipSeatId &&
-      (req.gameId === 'poker_holdem' || stylePrefersSinglePip) &&
+      req.gameId === 'poker_holdem' &&
       (req.activeRivalCount ?? this.lastKnownActiveRivalCount) >= 2
         ? Object.entries(this.lastSeatTelemetryById).find(
             ([k]) =>
@@ -11401,39 +9133,16 @@ export class BroadcastDirector {
     } else if (effectiveKind === 'overhead_felt' || isPortraitBjDealerSuppressed || this.dualMonitors?.active) {
       this.pipFeed = null;
     }
-    this.camera = {
-      ...this.camera,
-      tier: 1,
-      cutawayKind: 'overhead_felt_action',
-      directorOwned: true,
-      focusSeatOrId: isDistinctNonHumanRivalId(req.actorSeatId) ? req.actorSeatId!.trim() : null,
-      leanDeg: 0,
-      activeUntilMs: holdMs > 0 ? nowMs + holdMs : 0,
-      shotRequest,
-    };
+    this.camera = { ...this.camera, tier: 1, cutawayKind: 'overhead_felt_action', directorOwned: true, focusSeatOrId: isDistinctNonHumanRivalId(req.actorSeatId) ? req.actorSeatId!.trim() : null, leanDeg: 0, activeUntilMs: holdMs > 0 ? nowMs + holdMs : 0, shotRequest: shotRequest };
     this.accumulateCameraBudget(nowMs);
     this.audioBridge?.setCameraPerspectiveMix?.('overhead_felt', {
       seatOrId: pipSeatId,
       mascotId: pipMascot,
       transitionMs: 50,
     });
-    return {
-      accepted: true,
-      reason: 'applied',
-      tier: 1,
-      cutawayKind: 'overhead_felt_action',
-      directorOwned: true,
-      shotRequest,
-      leanDeg: 0,
-      cooldownRemainingMs: 0,
-    };
+    return this.makeAcceptedCameraDecision(1, 'overhead_felt_action', shotRequest);
   }
 
-  /**
-   * Honest Live All-In Runout Equity & Outs Setter (`setAllInRunoutEquity`):
-   * HARD ANTI-CHEAT GATE: refuses and clears state unless `state.isFaceUpRunout === true` AND at least
-   * 2 contenders are present (zero mid-hand cheating / zero hidden-card leaks EVER!).
-   */
   public setAllInRunoutEquity(
     state: BroadcastAllInEquityState | null,
   ): BroadcastAllInEquityState | null {
@@ -11541,12 +9250,6 @@ export class BroadcastDirector {
     };
   }
 
-  /**
-   * Dedicated `BLACKJACK_VIP` Showrunner Entrypoint (`requestBlackjackBeat`):
-   * Single typed trigger for Dealer Hole-Card Peek Suspense (`rival_pan_iso` on North House Dealer),
-   * Sideways Double-Down Flip / Split Spotlight / Dealer Runout (`overhead_set_showcase`, `1.6s-2.0s`),
-   * Champagne-Gold `BLACKJACK! 3:2` Natural 21 burst, and `DEALER BUST!` celebration!
-   */
   public requestBlackjackBeat(
     req: BlackjackBeatRequest,
     nowMs: number,
@@ -11569,8 +9272,6 @@ export class BroadcastDirector {
           nowMs,
         );
       case 'double_down':
-        // [R7 unseen_04] ParlorTableChrome renders the single canonical `↑ Peel or Tap to Reveal Double`
-        // felt prompt right above the hand-total pill — suppress Broadcast's duplicate `TAP TO PEEL DOUBLE!` cue!
         this.tableCue = null;
         return this.requestMicroWinChoreography(
           {
@@ -11655,7 +9356,6 @@ export class BroadcastDirector {
       }
       case 'cut_card_warning': {
         void this.audioBridge?.playBlackjackCutCardFlick?.();
-        // Graphics + Skeptic `b80bf3d8` Upgrade: physical crimson cut card inside acrylic shoe + audio flick — ZERO neon HUD flash, ZERO camera yank!
         const chyron = this.showChyron(
           {
             badge: req.chyronBadge ?? 'CUT CARD',
@@ -11707,13 +9407,6 @@ export class BroadcastDirector {
     }
   }
 
-  /**
-   * Direct Face Reaction Cutaway (`requestReactionCutaway`):
-   * Fires a crisp `650-850ms` `close_up_rival` (`fov 34 deg Portrait / 33 deg Wide`) straight
-   * onto a hurt or thrilled rival's face (`shock` / `smug` / `salty`) when a big play lands
-   * (stealing an Ace in War, dumping Q♠, catching 2+ cards in Go Fish, catching the Old Maid,
-   * Undercutting in Gin) before moving to the next turn!
-   */
   public requestReactionCutaway(
     req: {
       focusSeatOrId: string;
@@ -11741,24 +9434,7 @@ export class BroadcastDirector {
       };
     }
     if (this.prefs.cameraIntensity === 'steady') {
-      return {
-        accepted: false,
-        reason: 'steady_mode_suppressed',
-        tier: 0,
-        cutawayKind: null,
-        directorOwned: false,
-        shotRequest: null,
-        leanDeg: 0,
-        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
-      };
-    }
-
-    if (this.activeViewMode === 'head_turn_pov') {
-      const target: HeadTurnPovTargetKind =
-        req.seatCompass && req.seatCompass !== 'south' ? req.seatCompass : 'north';
-      return this.requestHeadTurnPovGlance(target, nowMs, {
-        focusSeatOrId: req.focusSeatOrId ?? null,
-      });
+      return { accepted: false, reason: 'steady_mode_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs) };
     }
 
     const isP0 = req.priority === 'P0';
@@ -11766,19 +9442,9 @@ export class BroadcastDirector {
       ? Math.max(0, nowMs - this.lastReactionCutAtMs)
       : Infinity;
     if (!isP0 && sinceLastReaction < REACTION_ROUTINE_COOLDOWN_MS) {
-      return {
-        accepted: false,
-        reason: 'tier2_cooldown_active',
-        tier: this.camera.tier,
-        cutawayKind: this.camera.cutawayKind,
-        directorOwned: this.camera.directorOwned,
-        shotRequest: null,
-        leanDeg: this.camera.leanDeg,
-        cooldownRemainingMs: Math.ceil(REACTION_ROUTINE_COOLDOWN_MS - sinceLastReaction),
-      };
+      return this.makeRejectedCameraDecision('tier2_cooldown_active', Math.ceil(REACTION_ROUTINE_COOLDOWN_MS - sinceLastReaction), null);
     }
 
-    // [BUG-RM1-08] 3P/4P Blackjack side tablemates NEVER trigger off-table side reaction close-ups; stay on Steep Overhead!
     if (
       req.gameId === 'blackjack' &&
       !/dealer|^north$/i.test(String(req.focusSeatOrId ?? '').trim())
@@ -11819,27 +9485,9 @@ export class BroadcastDirector {
     this.lastReactionCutAtMs = nowMs;
     this.lastPortraitFocusSeatId = null;
     this.protectedShotUntilMs = Math.max(this.protectedShotUntilMs, nowMs + holdMs);
-    this.camera = {
-      ...this.camera,
-      tier: 2,
-      cutawayKind: 'close_up_rival',
-      directorOwned: true,
-      focusSeatOrId: req.focusSeatOrId,
-      leanDeg: 0,
-      activeUntilMs: nowMs + holdMs,
-      shotRequest,
-    };
+    this.camera = { ...this.camera, tier: 2, cutawayKind: 'close_up_rival', directorOwned: true, focusSeatOrId: req.focusSeatOrId, leanDeg: 0, activeUntilMs: nowMs + holdMs, shotRequest: shotRequest };
 
-    return {
-      accepted: true,
-      reason: 'applied',
-      tier: 2,
-      cutawayKind: 'close_up_rival',
-      directorOwned: true,
-      shotRequest,
-      leanDeg: 0,
-      cooldownRemainingMs: 0,
-    };
+    return this.makeAcceptedCameraDecision(2, 'close_up_rival', shotRequest);
   }
 
   private getRemainingMicroWinLockMs(nowMs: number): number {
@@ -12036,12 +9684,6 @@ export class BroadcastDirector {
     return null;
   }
 
-  /**
-   * Old Maid Tell-Hunter Hover Steering:
-   * Tracks thumb/pointer slide across a rival's pluckable fan (`slotNormX ∈ [0, 1]`)
-   * and feeds subtle horizontal yaw steer (`±3.5°`) + tell-tension lens tightening into
-   * `getDecisionBeatCameraSpec()`, automatically clearing when `donorId === null`.
-   */
   public setOldMaidHoverTension(
     donorId: string | null,
     slotNormX: number | null,
@@ -12064,12 +9706,6 @@ export class BroadcastDirector {
     return this.getDecisionBeatCameraSpec('old_maid');
   }
 
-  /**
-   * Heat-Coupled Living Decision-Beat Camera & Peripheral Aura Spec:
-   * Translates live `BroadcastMomentumConductor` heat (`escalationTier 0..4`, `warDepth`,
-   * `oneCardDanger`, `moonStalking`, `ginLowDeadwood`, `oldMaidHoverTension01`) into
-   * smooth FOV tightening, breathing presence, and zero-box per-game peripheral light grading!
-   */
   public getDecisionBeatCameraSpec(gameId?: GameId): DecisionBeatCameraSpec {
     const resolvedGame = gameId ?? this.gameBug?.gameId ?? this.lastMomentumGameId;
     const isSteady = this.prefs.cameraIntensity === 'steady';
@@ -12181,15 +9817,10 @@ export class BroadcastDirector {
 
   public getRemainingProtectedShotMs(nowMs: number): number {
     this.getCameraState(nowMs);
-    // [Stage 3.1 #4 WORST Un-Kill Split-Screens]: Honor active Split-Screen's `splitScreenProtectedHoldUntilMs`
-    // (`2.4–3.2s` dramatic read window, 1-tap dismissible via `dismissActiveSplitScreen()`) BEFORE legacy R6
-    // `rival_vs_rival` instant-yield runs — killing the `24ms` Split-Screen erasure bug!
     if (this.activeSplitScreen?.active && nowMs < this.splitScreenProtectedHoldUntilMs) {
       return Math.max(0, Math.ceil(this.splitScreenProtectedHoldUntilMs - nowMs));
     }
     if (!this.camera.directorOwned) return 0;
-    // Once the protected Split-Screen read window expires (or player taps `[SKIP ▸]`), routine non-Stare-Down
-    // `rival_pan_iso` AND `rival_vs_rival` yield cleanly in `0ms` so Hero's turn is never blocked!
     if (
       (this.camera.cutawayKind === 'rival_pan_iso' && !this.stareDown?.active) ||
       (this.camera.cutawayKind === 'split_screen_duel' &&
@@ -12224,28 +9855,11 @@ export class BroadcastDirector {
       this.camera.cutawayKind === 'split_screen_duel'
     ) {
       this.activeSplitScreen = null;
-      this.camera = {
-        ...this.camera,
-        tier: 0,
-        cutawayKind: null,
-        directorOwned: false,
-        focusSeatOrId: null,
-        leanDeg: 0,
-        activeUntilMs: 0,
-        shotRequest: null,
-      };
+      this.camera = { ...this.camera, tier: 0, cutawayKind: null, directorOwned: false, focusSeatOrId: null, leanDeg: 0, activeUntilMs: 0, shotRequest: null };
       this.lastPortraitFocusSeatId = null;
     }
   }
 
-  /**
-   * Post-Release Card Landing Focus (4-Beat Poker-TV Steadicam):
-   * - True P0 climaxes (War Tie 4th-card flip, Broken Hearts / Q♠ drop, Gin Knock, Showdown)
-   *   lean gently onto `macro_felt`, strictly gated by hard `TIER2_CUTAWAY_COOLDOWN_MS` (15s)!
-   * - Consecutive AI turns (`chainToNextRival: true`) NEVER yank back to Home between seats;
-   *   they hold composed framing until the next rival glide smoothly chains West -> North -> East!
-   * - Returning control to Human or finishing a trick glides calmly back to Hero Table (`tier: 0`).
-   */
   public requestCardLandingFocus(
     req: { isHighImpact: boolean; holdMs?: number; blendMs?: number; chainToNextRival?: boolean },
     nowMs: number,
@@ -12267,35 +9881,13 @@ export class BroadcastDirector {
     }
 
     if (this.prefs.cameraIntensity === 'steady') {
-      return {
-        accepted: false,
-        reason: 'steady_mode_suppressed',
-        tier: 0,
-        cutawayKind: null,
-        directorOwned: false,
-        shotRequest: null,
-        leanDeg: 0,
-        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
-      };
-    }
-
-    if (this.activeViewMode === 'head_turn_pov') {
-      return this.requestHeadTurnPovGlance('felt_center', nowMs);
+      return { accepted: false, reason: 'steady_mode_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs) };
     }
 
     if (req.isHighImpact) {
       const cooldownLeft = this.getTier2CooldownRemainingMs(nowMs);
       if (cooldownLeft > 0) {
-        return {
-          accepted: false,
-          reason: 'tier2_cooldown_active',
-          tier: this.camera.tier,
-          cutawayKind: this.camera.cutawayKind,
-          directorOwned: this.camera.directorOwned,
-          shotRequest: null,
-          leanDeg: this.camera.leanDeg,
-          cooldownRemainingMs: cooldownLeft,
-        };
+        return this.makeRejectedCameraDecision('tier2_cooldown_active', cooldownLeft, null);
       }
       const holdMs = Math.round(
         clamp(req.holdMs ?? 860, 420, 1800) * PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
@@ -12306,8 +9898,6 @@ export class BroadcastDirector {
         blendMs,
         holdMs,
       };
-      // Leaving rival framing for the tabletop felt: clear `lastPortraitFocusSeatId` without
-      // stamping `lastPortraitCutAtMs`, so the next rival's deliberation cuts cleanly UP to `eyes_over_cards`.
       this.lastPortraitFocusSeatId = null;
       this.camera = {
         ...this.camera,
@@ -12333,27 +9923,12 @@ export class BroadcastDirector {
     }
 
     if (req.chainToNextRival) {
-      return {
-        accepted: false,
-        reason: 'chained_rival_active',
-        tier: this.camera.tier,
-        cutawayKind: this.camera.cutawayKind,
-        directorOwned: this.camera.directorOwned,
-        shotRequest: null,
-        leanDeg: this.camera.leanDeg,
-        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
-      };
+      return this.makeRejectedCameraDecision('chained_rival_active', this.getTier2CooldownRemainingMs(nowMs), null);
     }
 
     return this.requestCameraShot({ tier: 0, blendMs: req.blendMs ?? 360 }, nowMs);
   }
 
-  /**
-   * Micro-Win & War Choreography Felt Showcase Camera:
-   * Smoothly centers the camera on the felt (`table_focus` / `macro_felt` / low felt-skimming
-   * `dramatic_low`) for `0.95–1.65s` so Pairs, Books, Gin Melds, Wild-8 slams, Q♠ drops, and
-   * War 1-2-3 / Spoils Reveal fans stay dead-center and legible before any rival turn sweeps off.
-   */
   public requestFeltShowcaseFocus(
     req: {
       kind: 'micro_victory' | 'war_choreography' | 'dramatic_clash';
@@ -12380,22 +9955,7 @@ export class BroadcastDirector {
     }
 
     if (this.prefs.cameraIntensity === 'steady') {
-      return {
-        accepted: false,
-        reason: 'steady_mode_suppressed',
-        tier: 0,
-        cutawayKind: null,
-        directorOwned: false,
-        shotRequest: null,
-        leanDeg: 0,
-        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
-      };
-    }
-
-    if (this.activeViewMode === 'head_turn_pov') {
-      return this.requestHeadTurnPovGlance('felt_center', nowMs, {
-        focusSeatOrId: req.focusSeatOrId ?? null,
-      });
+      return { accepted: false, reason: 'steady_mode_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs) };
     }
 
     const isWarChoreo = req.kind === 'war_choreography';
@@ -12430,20 +9990,9 @@ export class BroadcastDirector {
       holdMs,
     };
 
-    // Leaving rival framing for felt showcase: clear `lastPortraitFocusSeatId` without stamping
-    // `lastPortraitCutAtMs`, so the next rival turn cuts cleanly UP without decapitation!
     this.lastPortraitFocusSeatId = null;
     this.protectedShotUntilMs = Math.max(this.protectedShotUntilMs, nowMs + holdMs);
-    this.camera = {
-      ...this.camera,
-      tier: 2,
-      cutawayKind: 'macro_felt',
-      directorOwned: true,
-      focusSeatOrId: req.focusSeatOrId ?? null,
-      leanDeg: 0,
-      activeUntilMs: nowMs + holdMs,
-      shotRequest,
-    };
+    this.camera = { ...this.camera, tier: 2, cutawayKind: 'macro_felt', directorOwned: true, focusSeatOrId: req.focusSeatOrId ?? null, leanDeg: 0, activeUntilMs: nowMs + holdMs, shotRequest: shotRequest };
 
     return {
       accepted: true,
@@ -12457,15 +10006,6 @@ export class BroadcastDirector {
     };
   }
 
-  /**
-   * Instant 1-frame player yield: any player tap/drag immediately cancels active
-   * director-driven cutaways and hands the camera cleanly back to Master Table,
-   * without corrupting an explicit player-owned locked Table-Cam view.
-   */
-  /**
-   * Immediately retires any lingering Blackjack `DEALER PEEK` chyron & peek optical glow the millisecond
-   * Blackjack moves out of `dealer_peek` into `player_turn` (`Hit / Stand / Double 2× / Surrender` live).
-   */
   private clearDealerPeekOverlays(): void {
     const hadPeekChyron = Boolean(
       this.chyron &&
@@ -12511,29 +10051,17 @@ export class BroadcastDirector {
       }
       this.audioBridge?.setCasinoSuspenseMode?.('none');
     }
-    // [BUG-PLAY-01 + Mobile UI a04] Immediately release Dealer Peek split, hold & zoom lock the millisecond
-    // Blackjack moves into Hero's turn, Dealer Runout, or Dealer Bust!
     if (hadPeekChyron || hadPeekSplit || hadDealerIso) {
       this.protectedMicroWinUntilMs = 0;
       this.protectedShotUntilMs = 0;
       if (hadDealerIso) {
-        this.camera = {
-          ...this.camera,
-          tier: 0,
-          cutawayKind: null,
-          directorOwned: false,
-          focusSeatOrId: null,
-          leanDeg: 0,
-          activeUntilMs: 0,
-          shotRequest: null,
-        };
+        this.camera = { ...this.camera, tier: 0, cutawayKind: null, directorOwned: false, focusSeatOrId: null, leanDeg: 0, activeUntilMs: 0, shotRequest: null };
       }
     }
   }
 
   public notifyPlayerInteraction(nowMs: number): BroadcastCameraDecision {
     this.clearDealerPeekOverlays();
-    // Instant 1-frame dismissal of Hand-1 Matchup Bumper & Lower-Third Stat Card so neither ever crowds a card tap!
     this.activeMatchupBumper = null;
     this.activeTvStatCard = null;
     const tc = this.tableCam.getSnapshot();
@@ -12550,11 +10078,6 @@ export class BroadcastDirector {
       };
     }
 
-    // Preserve rock-steady player-playable home angles (`player_ots`, `side_duel_angle`,
-    // `master_establishing`, `classic_seated`, `overhead_felt_action`, and permanent `02b` Hero `iso_actor_0deg`
-    // where `activeUntilMs === 0`) when tapping/dragging foreground cards!
-    // Immediately yield any timed cutaway (`activeUntilMs > 0` CPU `iso_actor_0deg`, `split_screen_duel`,
-    // `rival_pan_iso`, `overhead_set_showcase`, `close_up_rival`, etc.)!
     const isPermanentHomeShot =
       isPlayerPlayableHomeAngle(this.camera.cutawayKind) &&
       (this.camera.cutawayKind !== 'iso_actor_0deg' || this.camera.activeUntilMs === 0);
@@ -12612,7 +10135,6 @@ export class BroadcastDirector {
 
   private syncCameraWithTableCam(prev: TableCamSnapshot, next: TableCamSnapshot): void {
     if (!prev.active && next.active) {
-      // Player-owned Table-Cam immediately supersedes any active director cutaway
       this.activeSplitScreen = null;
       this.protectedShotUntilMs = 0;
       this.protectedMicroWinUntilMs = 0;
@@ -12714,10 +10236,7 @@ export class BroadcastDirector {
     this.pokerSizingHeat01 = 0;
     this.eliminatedSeatIds = [];
     this.lastActiveContenderSeatId = null;
-    this.lastActiveContenderMascotId = null;
     this.lastSeatTelemetryById = {};
-    this.lockedAutoMatchStyleGameId = null;
-    this.lockedAutoMatchStyle = null;
     this.heroParticipationState = 'active';
     this.briefRoomEstablisherUsedThisMatch = false;
     this.showdownBeatStartedAtMs = 0;
@@ -12814,7 +10333,6 @@ export class BroadcastDirector {
     this.showdownManualSkippedToStrip = false;
     this.lastKnownActiveRivalCount = 2;
     this.lastActiveContenderSeatId = null;
-    this.lastActiveContenderMascotId = null;
     this.activeControlRoomThinkUntilMs = 0;
     this.activeControlRoomThinkSeatId = null;
     this.camera = {
@@ -12838,7 +10356,6 @@ export class BroadcastDirector {
     const snap = this.tableCam.setOrientation(orientation, viewport);
     const isPortraitNow =
       snap.orientation === 'portrait' || (snap.viewportWidth > 0 && snap.viewportWidth < 760);
-    // Keep active Stage 5 `card_laydown_overhead` & Showdown overhead FOV synced 1:1 on live Portrait <-> Landscape rotation!
     if (this.camera.shotRequest) {
       if (this.camera.cutawayKind === 'card_laydown_overhead') {
         const nextFov = isPortraitNow ? 55 : 47;
@@ -12858,8 +10375,6 @@ export class BroadcastDirector {
         }
       }
     }
-    // Re-solve 3-Up Portrait <-> 4-Up/5-Up Wide Studio Monitor count immediately on live rotation
-    // (ONLY when not currently on a single-rival `iso_actor_0deg` / `calm_tell_closeup` / `wsop_rail_holecam` shot!).
     if (
       this.dualMonitors?.active &&
       this.dualMonitors.mode !== 'interactive_target' &&
@@ -13019,10 +10534,6 @@ export class BroadcastDirector {
     return this.lastTension01;
   }
 
-  public getTension(): number {
-    return this.lastTension01;
-  }
-
   public triggerClimaxSilenceDrop(silenceMs = 300): void {
     this.audioBridge?.triggerPreRevealSilenceDrop?.(silenceMs);
   }
@@ -13038,9 +10549,6 @@ export class BroadcastDirector {
 
   public setGameBug(bug: BroadcastGameBugState | null): void {
     this.gameBug = bug ? { ...bug } : null;
-    // [Graphics #1 Candidate #3 Catch (`s3_05c`)]: Keep active Split-Screen `potLabel`, `subHeadline`, and
-    // `secondarySubtitle` 1:1 live-synced with `gameBug.pokerPotAmount` so top header (`POT $250`) and
-    // Split-Screen (`● LIVE · POT $250` / `POT $250 · HEAD-TO-HEAD`) NEVER disagree!
     if (
       this.activeSplitScreen?.active &&
       this.gameBug?.gameId === 'poker_holdem' &&
@@ -13058,8 +10566,6 @@ export class BroadcastDirector {
         secondarySubtitle: replaceStalePot(this.activeSplitScreen.secondarySubtitle),
       };
     }
-    // [BUG-S3-C5-01]: Keep active `.bc-tv-lower-third` live-synced with `pokerPotAmount` too so
-    // top cornice (`POT $375`) and lower-third (`POT $375 · STAKES LIVE`) NEVER disagree!
     if (
       this.tvLowerThird?.active &&
       this.gameBug?.gameId === 'poker_holdem' &&
@@ -13088,24 +10594,12 @@ export class BroadcastDirector {
     }
   }
 
-  public getGameBug(): BroadcastGameBugState | null {
-    return this.gameBug ? { ...this.gameBug } : null;
-  }
-
-  /** Fires a diegetic crimson edge-pulse + table glass flash when Hearts break. */
   public triggerHeartsBrokenPulse(nowMs: number, durationMs = 1150): number {
     this.heartsBrokenPulseSeq += 1;
     this.heartsBrokenPulseUntilMs = nowMs + Math.max(500, durationMs);
     return this.heartsBrokenPulseSeq;
   }
 
-  /**
-   * Stage 5 Silent, Camera-Matched TV Transition Trigger (Producer #1 & #10):
-   * - ZERO audio wipe/swoosh sound ever fired!
-   * - `'straight_cut'` emits no visual graphic (pure TV control-room cut).
-   * - `'light_slash'` is hard-throttled (`>= 12,000ms` cooldown) and automatically steps down
-   *   to restrained `'graphic_bar_wipe'` / `'shutter_blink'` if called again within cooldown.
-   */
   public triggerSilentTransition(
     kind: BroadcastTransitionKind,
     tone: 'gold' | 'crimson' | 'emerald' | 'cobalt' = 'gold',
@@ -13131,16 +10625,14 @@ export class BroadcastDirector {
     return resolvedKind;
   }
 
-  public getHeroParticipationState(): BroadcastHeroParticipationState {
-    return this.heroParticipationState;
-  }
-
   public setHeroParticipationState(state: BroadcastHeroParticipationState): void {
     this.heroParticipationState = state;
   }
 
   private makeRejectedCameraDecision(
     reason: BroadcastCameraDecision['reason'],
+    cooldownRemainingMs = 0,
+    shotRequest: BroadcastDirectorShotRequest | null = this.camera.shotRequest,
   ): BroadcastCameraDecision {
     return {
       accepted: false,
@@ -13148,16 +10640,39 @@ export class BroadcastDirector {
       tier: this.camera.tier,
       cutawayKind: this.camera.cutawayKind,
       directorOwned: this.camera.directorOwned,
-      shotRequest: this.camera.shotRequest,
+      shotRequest,
       leanDeg: this.camera.leanDeg,
-      cooldownRemainingMs: 0,
+      cooldownRemainingMs,
     };
   }
 
-  /**
-   * Stage 5 Expanded Camera #1 (`#11/#15`): Low *High Stakes Poker* Chip-Rail Macro Angle
-   * skimming across Hero's cards & chip stacks toward the center pot (pot pushes, big raises, Beat-2 payout).
-   */
+  private makeAcceptedCameraDecision(
+    tier: CameraTier,
+    cutawayKind: BroadcastCutawayKind | null,
+    shotRequest: BroadcastDirectorShotRequest | null,
+    directorOwned = true,
+    reason: BroadcastCameraDecision['reason'] = 'applied',
+    leanDeg = 0,
+  ): BroadcastCameraDecision {
+    return { accepted: true, reason, tier, cutawayKind, directorOwned, shotRequest, leanDeg, cooldownRemainingMs: 0 };
+  }
+
+  private makeTvShot(
+    preset: DirectorShotPreset,
+    overrides?: Partial<BroadcastDirectorShotRequest>,
+  ): BroadcastDirectorShotRequest {
+    return {
+      preset,
+      yawOffsetRad: 0,
+      cameraLanguage: 'tv_control_room_cut',
+      shallowDofBokeh: false,
+      bokehStrength01: 0,
+      blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
+      holdMs: 0,
+      ...overrides,
+    };
+  }
+
   public requestChipRailMacro(
     req: {
       gameId?: GameId;
@@ -13185,35 +10700,13 @@ export class BroadcastDirector {
     };
     this.activeSplitScreen = null;
     this.triggerSilentTransition(req.transition ?? 'straight_cut', 'gold', nowMs);
-    this.camera = {
-      ...this.camera,
-      tier: 1,
-      cutawayKind: 'chip_rail_macro',
-      directorOwned: true,
-      focusSeatOrId: req.focusSeatOrId ?? null,
-      leanDeg: 0,
-      activeUntilMs: nowMs > 0 ? nowMs + holdMs : 0,
-      shotRequest,
-    };
+    this.camera = { ...this.camera, tier: 1, cutawayKind: 'chip_rail_macro', directorOwned: true, focusSeatOrId: req.focusSeatOrId ?? null, leanDeg: 0, activeUntilMs: nowMs > 0 ? nowMs + holdMs : 0, shotRequest: shotRequest };
     this.budgetDistinctEightCams.add('cam_5_table_rail_pot');
     this.accumulateCameraBudget(nowMs);
     this.audioBridge?.setCameraPerspectiveMix?.('overhead_felt', { transitionMs: 70 });
-    return {
-      accepted: true,
-      reason: 'applied',
-      tier: 1,
-      cutawayKind: 'chip_rail_macro',
-      directorOwned: true,
-      shotRequest,
-      leanDeg: 0,
-      cooldownRemainingMs: 0,
-    };
+    return this.makeAcceptedCameraDecision(1, 'chip_rail_macro', shotRequest);
   }
 
-  /**
-   * Stage 5 Expanded Camera #2 (`#12/#15`): Dedicated Above-Table Card-Laydown Overhead Reveal
-   * framing 100% of Old Maid pairs, Go Fish 4-card books, Gin melds, Poker boards & Beat-1 Showdown proof uncovered!
-   */
   public requestCardLaydownReveal(
     req: {
       gameId?: GameId;
@@ -13227,9 +10720,6 @@ export class BroadcastDirector {
     if (this.activeViewMode !== 'tv_broadcast' || this.prefs.cameraIntensity === 'steady') {
       return this.makeRejectedCameraDecision('steady_mode_suppressed');
     }
-    // [Stage 6 Law 1 — Auditor `[BUG-S6-C1-04/06]` & Exec Driver Old Maid 0-Cut Lock]:
-    // When Old Maid or Blackjack is ALREADY locked on Sticky Stage (`iso_actor_0deg` or `overhead_felt_action` + `studio_strip`),
-    // NEVER bounce away to `card_laydown_overhead` / `corner_loupes` on routine pair lays or dealer flips (`0` cuts!).
     if (
       !this.showdown?.active &&
       !req.holdIndefinitely &&
@@ -13237,16 +10727,7 @@ export class BroadcastDirector {
       (this.camera.cutawayKind === 'iso_actor_0deg' ||
         (this.camera.cutawayKind === 'overhead_felt_action' && Boolean(this.dualMonitors?.active)))
     ) {
-      return {
-        accepted: true,
-        reason: 'calm_hold_preserved',
-        tier: this.camera.tier,
-        cutawayKind: this.camera.cutawayKind,
-        directorOwned: this.camera.directorOwned,
-        shotRequest: this.camera.shotRequest ? { ...this.camera.shotRequest } : null,
-        leanDeg: 0,
-        cooldownRemainingMs: 0,
-      };
+      return this.makeAcceptedCameraDecision(this.camera.tier, this.camera.cutawayKind, this.camera.shotRequest ? { ...this.camera.shotRequest } : null, this.camera.directorOwned, 'calm_hold_preserved', 0);
     }
     const tc = this.tableCam.getSnapshot();
     const isPortrait = tc.orientation === 'portrait' || (tc.viewportWidth > 0 && tc.viewportWidth < 760);
@@ -13265,9 +10746,6 @@ export class BroadcastDirector {
       holdMs,
     };
     this.activeSplitScreen = null;
-    // [Plate `18v2` — `18_broadcast_overhead_rect_loupes_TARGET.jpg` — ZERO CIRCLES!]:
-    // During mid-hand card laydowns (`gin_rummy` Knock/Meld, `go_fish` 4-Card Book, `crazy_eights` Wild-8 chain,
-    // `old_maid` pair laydown), frame the macro felt cleanly between Twin Chamfered-Rectangular Corner `0°` Cams!
     if (
       !this.showdown?.active &&
       req.gameId &&
@@ -13276,36 +10754,13 @@ export class BroadcastDirector {
       this.activateCornerLoupesLaydown({ gameId: req.gameId, headline: req.headline ?? null }, nowMs);
     }
     this.triggerSilentTransition(req.transition ?? 'straight_cut', 'emerald', nowMs);
-    this.camera = {
-      ...this.camera,
-      tier: 2,
-      cutawayKind: 'card_laydown_overhead',
-      directorOwned: true,
-      focusSeatOrId: null,
-      leanDeg: 0,
-      activeUntilMs: req.holdIndefinitely || nowMs <= 0 ? 0 : nowMs + holdMs,
-      shotRequest,
-    };
+    this.camera = { ...this.camera, tier: 2, cutawayKind: 'card_laydown_overhead', directorOwned: true, focusSeatOrId: null, leanDeg: 0, activeUntilMs: req.holdIndefinitely || nowMs <= 0 ? 0 : nowMs + holdMs, shotRequest: shotRequest };
     this.budgetDistinctEightCams.add('cam_6_macro_card_reveal');
     this.accumulateCameraBudget(nowMs);
     this.audioBridge?.setCameraPerspectiveMix?.('overhead_felt', { transitionMs: 60 });
-    return {
-      accepted: true,
-      reason: 'applied',
-      tier: 2,
-      cutawayKind: 'card_laydown_overhead',
-      directorOwned: true,
-      shotRequest,
-      leanDeg: 0,
-      cooldownRemainingMs: 0,
-    };
+    return this.makeAcceptedCameraDecision(2, 'card_laydown_overhead', shotRequest);
   }
 
-  /**
-   * Superstar Wave Plate `18v2` (`18_broadcast_overhead_rect_loupes_TARGET.jpg` — ZERO CIRCLES!):
-   * Mounts Twin Chamfered-Rectangular Antique-Brass Corner `0°` Cams pinned top-left & top-right with an open
-   * center sky/rail gap directly above the Macro Overhead felt during Gin Knocks, Go Fish Books & Wild-8 chains!
-   */
   public activateCornerLoupesLaydown(
     req: {
       gameId: GameId;
@@ -13377,11 +10832,6 @@ export class BroadcastDirector {
     return mounted;
   }
 
-  /**
-   * Superstar Wave Plate `20` (`20_broadcast_redzone_control_mosaic_TARGET.jpg` — 100% CHAMFERED RECTANGLES!):
-   * Asymmetric RedZone Control-Room Mosaic (`60%` large left crimson-rimmed `ON AIR` spotlight `0°` cam + `40%`
-   * right vertical 2- or 3-feed mini reaction stack) for Hearts Shoot-the-Moon Watch, Folded Poker Spectate & Hot Streaks!
-   */
   public activateRedZoneMosaic(
     req: {
       gameId: GameId;
@@ -13461,11 +10911,6 @@ export class BroadcastDirector {
     return mounted;
   }
 
-  /**
-   * Superstar Wave Plate `19` (`19_broadcast_wsop_rail_holecam_TARGET.jpg`):
-   * Ultra-Low WSOP Rail-Level / Hole-Cam (`0` monitor boxes!) skimming past giant foreground curled hole cards
-   * & towering clay chips dead-on `0°` toward the rim-lit active rival on River shoves, All-In calls & BJ Doubles!
-   */
   public requestWsopRailHoleCam(
     req: {
       gameId?: GameId;
@@ -13496,21 +10941,11 @@ export class BroadcastDirector {
       blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
       holdMs,
     };
-    // Plate `19` Zero-Monitor-Box Law: clear ALL PiP, Monitor walls & Split seams for pure cinematic focus!
     this.activeSplitScreen = null;
     this.dualMonitors = null;
     this.pipFeed = null;
     this.triggerSilentTransition(req.transition ?? 'shutter_blink', 'crimson', nowMs);
-    this.camera = {
-      ...this.camera,
-      tier: 2,
-      cutawayKind: 'wsop_rail_holecam',
-      directorOwned: true,
-      focusSeatOrId: focus,
-      leanDeg: 0,
-      activeUntilMs: nowMs > 0 ? nowMs + holdMs : 0,
-      shotRequest,
-    };
+    this.camera = { ...this.camera, tier: 2, cutawayKind: 'wsop_rail_holecam', directorOwned: true, focusSeatOrId: focus, leanDeg: 0, activeUntilMs: nowMs > 0 ? nowMs + holdMs : 0, shotRequest: shotRequest };
     if (req.actionHeadline) {
       const combinedStmt = req.oddsTag ? `${req.actionHeadline} · ${req.oddsTag}` : req.actionHeadline;
       this.setActionStatement(
@@ -13532,22 +10967,9 @@ export class BroadcastDirector {
     this.budgetDistinctEightCams.add('cam_5_table_rail_pot');
     this.accumulateCameraBudget(nowMs);
     this.audioBridge?.setCameraPerspectiveMix?.('iso_0deg', { seatOrId: focus, transitionMs: 60 });
-    return {
-      accepted: true,
-      reason: 'applied',
-      tier: 2,
-      cutawayKind: 'wsop_rail_holecam',
-      directorOwned: true,
-      shotRequest,
-      leanDeg: 0,
-      cooldownRemainingMs: 0,
-    };
+    return this.makeAcceptedCameraDecision(2, 'wsop_rail_holecam', shotRequest);
   }
 
-  /**
-   * Stage 5 Expanded Camera #3 (`#13`): Unobstructed War 4th-Card Split Reveal + Face-Up Spoils
-   * holding cleanly while `awaitingSpoilsCollect` waits for the player's tap-to-collect!
-   */
   public requestWarFourthCardReveal(
     req: {
       awaitingSpoilsCollect?: boolean;
@@ -13575,8 +10997,6 @@ export class BroadcastDirector {
     };
     this.activeSplitScreen = null;
     this.dualMonitors = null;
-    // [Plate `16_broadcast_2p_war_4th_card_split_TARGET.jpg`]: Pair Graphics' tuned unobstructed 4th-Card + Spoils
-    // overhead camera with a live `0°` Rival Reaction PiP above the cards so the opponent stays visibly reacting!
     const warRivalEntry = Object.entries(this.lastSeatTelemetryById).find(
       ([k]) => isDistinctNonHumanRivalId(k) && k !== 'dealer',
     );
@@ -13595,37 +11015,13 @@ export class BroadcastDirector {
       };
     }
     this.triggerSilentTransition(req.transition ?? 'split_slide_in', 'crimson', nowMs);
-    this.camera = {
-      ...this.camera,
-      tier: 2,
-      cutawayKind: 'war_4th_card_split',
-      directorOwned: true,
-      focusSeatOrId: null,
-      leanDeg: 0,
-      activeUntilMs: holdIndef || nowMs <= 0 ? 0 : nowMs + holdMs,
-      shotRequest,
-    };
+    this.camera = { ...this.camera, tier: 2, cutawayKind: 'war_4th_card_split', directorOwned: true, focusSeatOrId: null, leanDeg: 0, activeUntilMs: holdIndef || nowMs <= 0 ? 0 : nowMs + holdMs, shotRequest: shotRequest };
     this.budgetDistinctEightCams.add('cam_6_macro_card_reveal');
     this.accumulateCameraBudget(nowMs);
     this.audioBridge?.setCameraPerspectiveMix?.('overhead_felt', { transitionMs: 60 });
-    return {
-      accepted: true,
-      reason: 'applied',
-      tier: 2,
-      cutawayKind: 'war_4th_card_split',
-      directorOwned: true,
-      shotRequest,
-      leanDeg: 0,
-      cooldownRemainingMs: 0,
-    };
+    return this.makeAcceptedCameraDecision(2, 'war_4th_card_split', shotRequest);
   }
 
-  /**
-   * Stage 5 Expanded Camera #4 (`#11` + Producer `5:39 PM` Zero-Side-View `0°` Broadcast Mandate):
-   * Match-Open Establisher in `tv_broadcast` NEVER emits wide flat oblique side-seat rows!
-   * - On 3P–6P tables (`activeRivalCount >= 2` & non-Blackjack): opens on Steep Overhead Felt + `0°` Studio Monitor Wall!
-   * - On 2P tables (or Blackjack): opens dead-center straight-on `0°` `iso_actor_0deg` framing North rival + venue!
-   */
   public requestBriefRoomEstablisher(gameId?: GameId, nowMs = 0): BroadcastCameraDecision {
     if (
       this.activeViewMode !== 'tv_broadcast' ||
@@ -13666,39 +11062,15 @@ export class BroadcastDirector {
       this.dualMonitors = null;
     }
     this.triggerSilentTransition('graphic_bar_wipe', 'gold', nowMs);
-    this.camera = {
-      ...this.camera,
-      tier: 1,
-      cutawayKind: resolvedKind,
-      directorOwned: true,
-      focusSeatOrId: useMultiMonitorWall ? null : 'north',
-      leanDeg: 0,
-      activeUntilMs: nowMs > 0 ? nowMs + holdMs : 0,
-      shotRequest,
-    };
+    this.camera = { ...this.camera, tier: 1, cutawayKind: resolvedKind, directorOwned: true, focusSeatOrId: useMultiMonitorWall ? null : 'north', leanDeg: 0, activeUntilMs: nowMs > 0 ? nowMs + holdMs : 0, shotRequest: shotRequest };
     this.accumulateCameraBudget(nowMs);
     this.audioBridge?.setCameraPerspectiveMix?.(
       useMultiMonitorWall ? 'overhead_felt' : 'iso_0deg',
       { seatOrId: useMultiMonitorWall ? null : 'north', transitionMs: 80 },
     );
-    return {
-      accepted: true,
-      reason: 'applied',
-      tier: 1,
-      cutawayKind: resolvedKind,
-      directorOwned: true,
-      shotRequest,
-      leanDeg: 0,
-      cooldownRemainingMs: 0,
-    };
+    return this.makeAcceptedCameraDecision(1, resolvedKind, shotRequest);
   }
 
-  /**
-   * Stage 5 Expanded Camera #5 (`#11/#14` + Producer `5:39 PM` Straight-On `0°` Multi-Window Variety):
-   * Restrained Tight `0°` Calm Tell Close-Up showcasing Graphics #1's organic head tilts/nods/turns,
-   * card/table eye gaze & smooth eyelid blinks — and on 3P+ tables optionally auto-pairing a DISTINCT
-   * reacting rival in a `0°` Corner PiP (`0` duplicates)!
-   */
   public requestCalmTellCloseup(
     req: {
       focusSeatOrId: string;
@@ -13730,13 +11102,11 @@ export class BroadcastDirector {
       blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
       holdMs,
     };
-    // Hard Zero-Duplicate Character Law: straight-on `calm_tell_closeup` NEVER shows the same rival in Studio Monitors or PiP!
     this.activeSplitScreen = null;
     this.dualMonitors = null;
     if (this.pipFeed?.active && this.pipFeed.seatId.trim().toLowerCase() === seat.toLowerCase()) {
       this.pipFeed = null;
     }
-    // On 3P+ tables, optionally attach a DISTINCT reacting rival in a `0°` Corner PiP (2-camera straight-on `0°` pairing!)
     const mainMeta = this.resolveContenderTelemetryMeta(seat, null);
     const mainMascotLow = String(mainMeta.mascotId ?? '').trim().toLowerCase();
     const preferredPipId = isDistinctNonHumanRivalId(req.reactionPipSeatId)
@@ -13779,32 +11149,13 @@ export class BroadcastDirector {
       }
     }
     this.triggerSilentTransition(req.transition ?? 'shutter_blink', 'gold', nowMs);
-    this.camera = {
-      ...this.camera,
-      tier: 1,
-      cutawayKind: 'calm_tell_closeup',
-      directorOwned: true,
-      focusSeatOrId: seat,
-      leanDeg: 0,
-      activeUntilMs: nowMs > 0 ? nowMs + holdMs : 0,
-      shotRequest,
-    };
+    this.camera = { ...this.camera, tier: 1, cutawayKind: 'calm_tell_closeup', directorOwned: true, focusSeatOrId: seat, leanDeg: 0, activeUntilMs: nowMs > 0 ? nowMs + holdMs : 0, shotRequest: shotRequest };
     this.budgetDistinctEightCams.add('cam_1_iso_0deg');
     this.accumulateCameraBudget(nowMs);
     this.audioBridge?.setCameraPerspectiveMix?.('iso_0deg', { seatOrId: seat, transitionMs: 70 });
-    return {
-      accepted: true,
-      reason: 'applied',
-      tier: 1,
-      cutawayKind: 'calm_tell_closeup',
-      directorOwned: true,
-      shotRequest,
-      leanDeg: 0,
-      cooldownRemainingMs: 0,
-    };
+    return this.makeAcceptedCameraDecision(1, 'calm_tell_closeup', shotRequest);
   }
 
-  /** Immediately advances a 3-Beat Tabletop Result Stage to Beat 3 (`result_strip`) on player tap. */
   public advanceShowdownToResultStrip(): BroadcastShowdownState | null {
     this.showdownManualSkippedToStrip = true;
     if (!this.showdown) return null;
@@ -13828,17 +11179,13 @@ export class BroadcastDirector {
       return;
     }
     const isFreshShowdownOpen = Boolean(state.active && !this.showdown?.active);
-    // [BUG-MARATHON-01 & BUG-MARATHON-02] Immediately clear active PiP, Dual Monitors, and stale street
-    // chyrons (`THE TURN · 4th Street live`) on settled hand/Showdown so PiP NEVER covers `Dealer 20` / `Dealer Soft 21`
-    // and stale betting street banners NEVER linger over hand settlement!
+    const prevDualFeedsForShowdown = this.dualMonitors?.feeds ? [...this.dualMonitors.feeds] : [];
     if (state.active) {
       this.heroParticipationState = 'showdown';
       this.pipFeed = null;
       this.dualMonitors = null;
       this.activeActionStatement = null;
       this.audioBridge?.setTensionHeartbeatBpm?.(null);
-      // [Mobile UI Live Catch `hw_04_bj_midhand_448.png`]: Always retire active Split-Screen when hand settlement /
-      // Showdown opens so `YOUR HAND / BET $25` NEVER overlaps Blackjack `BLACKJACK! +$37.50` or `Rebet $25 & Deal ▸`!
       this.activeSplitScreen = null;
       this.splitScreenProtectedHoldUntilMs = 0;
       if (
@@ -13855,11 +11202,12 @@ export class BroadcastDirector {
         this.showdownManualSkippedToStrip = false;
         this.triggerSilentTransition('shutter_blink', 'gold', this.showdownBeatStartedAtMs);
       }
-      // [Plate `13_result_stage_0deg_broadcast_TARGET.jpg` + Plate `12`]:
-      // Keep live `0°` Rival Reaction Monitors (top 2 rivals with `DEFEATED`/`WINNER`/`FOLDED` + holding cards!)
-      // OR Blackjack Dealer `0°` Reaction PiP alive above the golden-haloed winning felt during Beat 1/2 Result Stage!
-      // Automatically suppresses whenever `state.xrayOpen === true` or outside `tv_broadcast`.
-      if (!state.xrayOpen && this.activeViewMode === 'tv_broadcast') {
+      const sdTableSnap = this.tableCam.getSnapshot();
+      const isShortCompactLandscapeShowdown =
+        sdTableSnap.orientation === 'landscape' &&
+        sdTableSnap.viewportHeight > 0 &&
+        sdTableSnap.viewportHeight <= 540;
+      if (!state.xrayOpen && this.activeViewMode === 'tv_broadcast' && !isShortCompactLandscapeShowdown) {
         const showdownGameId = state.gameId ?? this.lastKnownGameId;
         if (showdownGameId === 'blackjack') {
           const dealerEntry =
@@ -13887,97 +11235,133 @@ export class BroadcastDirector {
               framingMode: 'front_0deg_headshot',
               showdownReaction: true,
             };
-            // [Auditor `[BUG-C4-P0-01/P0-04]` `c3_12d`]: Ensure camera reports `steepTableOnlyOverhead: true` on BJ
-            // Result Stage so `livePipFeedNow` permits Dealer `0°` Reaction PiP above the winning blackjack hand!
-            const bjSdShot: BroadcastDirectorShotRequest = {
-              preset: 'overhead_felt_action',
-              yawOffsetRad: 0,
-              cameraLanguage: 'tv_control_room_cut',
-              steepTableOnlyOverhead: true,
-              shallowDofBokeh: false,
-              bokehStrength01: 0,
-              blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
-              holdMs: 0,
-            };
-            this.camera = {
-              ...this.camera,
-              tier: 1,
-              cutawayKind: 'overhead_felt_action',
-              directorOwned: true,
-              focusSeatOrId: null,
-              leanDeg: 0,
-              activeUntilMs: 0,
-              shotRequest: bjSdShot,
-            };
+            const bjSdShot: BroadcastDirectorShotRequest = this.makeTvShot('overhead_felt_action', { steepTableOnlyOverhead: true });
+            this.camera = { ...this.camera, tier: 1, cutawayKind: 'overhead_felt_action', directorOwned: true, focusSeatOrId: null, leanDeg: 0, activeUntilMs: 0, shotRequest: bjSdShot };
           }
         } else if (
           showdownGameId &&
           showdownGameId !== 'classic_war' &&
-          showdownGameId !== 'gin_rummy' &&
-          this.countAvailableStudioMonitorRivals(showdownGameId) >= 2
+          showdownGameId !== 'gin_rummy'
         ) {
-          const seenM = new Set<string>();
-          const seenS = new Set<string>();
-          const reactionFeeds: BroadcastDualMonitorFeedItem[] = [];
-          const orderKeys = [
-            ...CANONICAL_STUDIO_SEAT_ORDER,
-            ...Object.keys(this.lastSeatTelemetryById).filter((k) => !CANONICAL_STUDIO_SEAT_ORDER.includes(k)),
-          ];
-          const revealedBySeat = new Map<string, { isWinner?: boolean; mucked?: boolean; cards?: readonly string[]; handRankLabel?: string }>();
+          const revealedBySeat = new Map<string, { seatId?: string; seatName?: string; isWinner?: boolean; mucked?: boolean; cards?: readonly string[]; handRankLabel?: string }>();
           for (const rh of state.revealedHands ?? []) {
-            const k = String(rh.seatId ?? rh.seatName ?? '').trim().toLowerCase();
-            if (k) revealedBySeat.set(k, rh);
+            const k = String(rh.seatId ?? '').trim().toLowerCase();
             const n = String(rh.seatName ?? '').trim().toLowerCase();
+            if (k) revealedBySeat.set(k, rh);
             if (n) revealedBySeat.set(n, rh);
           }
-          for (const rawKey of orderKeys) {
-            if (reactionFeeds.length >= 2) break;
-            const k = rawKey.trim().toLowerCase();
-            if (!k || k === 'dealer' || seenS.has(k) || !isDistinctNonHumanRivalId(k)) continue;
-            const entry = this.lastSeatTelemetryById[k];
-            if (!entry?.mascotId || seenM.has(entry.mascotId)) continue;
-            seenS.add(k);
-            seenM.add(entry.mascotId);
-            const displayName = entry.name || resolveMascotDisplayName(entry.mascotId) || k.toUpperCase();
-            const rev = revealedBySeat.get(k) ?? revealedBySeat.get(displayName.toLowerCase());
+          const seatPool = new Map<string, { seatId: string; mascotId: MascotId; name: string; isFolded: boolean; secondaryStatLabel?: string }>();
+          for (const [rawK, entry] of Object.entries(this.lastSeatTelemetryById)) {
+            const k = rawK.trim().toLowerCase();
+            if (!k || k === 'dealer' || !isDistinctNonHumanRivalId(k) || !entry?.mascotId) continue;
+            seatPool.set(k, {
+              seatId: k,
+              mascotId: entry.mascotId,
+              name: entry.name || resolveMascotDisplayName(entry.mascotId) || k.toUpperCase(),
+              isFolded: Boolean(entry.isFolded),
+              secondaryStatLabel: entry.secondaryStatLabel ?? undefined,
+            });
+          }
+          for (const pf of prevDualFeedsForShowdown) {
+            const k = String(pf.seatId ?? '').trim().toLowerCase();
+            if (!k || k === 'dealer' || !isDistinctNonHumanRivalId(k) || !pf.mascotId || seatPool.has(k)) continue;
+            seatPool.set(k, {
+              seatId: k,
+              mascotId: pf.mascotId,
+              name: pf.name || resolveMascotDisplayName(pf.mascotId) || k.toUpperCase(),
+              isFolded: Boolean(pf.isFolded),
+            });
+          }
+          const winnerKey = String(state.winnerSeatId ?? '').trim().toLowerCase();
+          const summaryAndWinnerText = `${state.winnerLabel ?? ''} ${state.scoreSummary ?? ''}`;
+          const maxSdFeeds =
+            showdownGameId === 'poker_holdem' && seatPool.size >= 3 ? 3 : 2;
+          const rankedCandidates = [...seatPool.values()].map((entry) => {
+            const nameLow = entry.name.trim().toLowerCase();
+            const mascotNameLow = (resolveMascotDisplayName(entry.mascotId) ?? '').trim().toLowerCase();
+            const rev =
+              revealedBySeat.get(entry.seatId) ??
+              revealedBySeat.get(nameLow) ??
+              (mascotNameLow ? revealedBySeat.get(mascotNameLow) : undefined);
+            const nameRegex = new RegExp(`\\b${entry.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
             const isSeatWinner = Boolean(
               rev?.isWinner ||
-                (state.winnerLabel && new RegExp(`\\b${displayName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(state.winnerLabel)),
+                (winnerKey && winnerKey === entry.seatId) ||
+                (state.winnerLabel && nameRegex.test(state.winnerLabel)),
             );
-            const isSeatFolded = Boolean(entry.isFolded || rev?.mucked);
+            const hasRevealedLiveHand = Boolean(
+              rev && !rev.mucked && Array.isArray(rev.cards) && rev.cards.length > 0,
+            );
+            const namedAsRunnerUp = Boolean(!isSeatWinner && nameRegex.test(summaryAndWinnerText));
+            const isSeatFolded = Boolean(!isSeatWinner && !hasRevealedLiveHand && !namedAsRunnerUp && (entry.isFolded || rev?.mucked));
+            const tier = isSeatWinner
+              ? 0
+              : hasRevealedLiveHand || namedAsRunnerUp
+                ? 1
+                : !isSeatFolded
+                  ? 2
+                  : 3;
+            const canonIdx = CANONICAL_STUDIO_SEAT_ORDER.indexOf(entry.seatId);
+            return {
+              entry,
+              rev,
+              isSeatWinner,
+              isSeatFolded,
+              tier,
+              canonIdx: canonIdx >= 0 ? canonIdx : 99,
+            };
+          });
+          rankedCandidates.sort((a, b) => a.tier - b.tier || a.canonIdx - b.canonIdx);
+          const seenM = new Set<string>();
+          const reactionFeeds: BroadcastDualMonitorFeedItem[] = [];
+          for (const cand of rankedCandidates) {
+            if (reactionFeeds.length >= maxSdFeeds) break;
+            if (seenM.has(cand.entry.mascotId)) continue;
+            seenM.add(cand.entry.mascotId);
+            const { entry, rev, isSeatWinner, isSeatFolded } = cand;
             const holdingCards =
               rev && !rev.mucked && Array.isArray(rev.cards) && rev.cards.length > 0
                 ? rev.cards.slice(0, 2).join(' ')
                 : '';
+            const rawCleanRank = String(rev?.handRankLabel ?? '')
+              .replace(/\s*\([^)]*\)/g, '')
+              .trim();
+            const cleanRankLabel =
+              maxSdFeeds >= 3
+                ? rawCleanRank
+                    .replace(/^Pair\s+of\s+/i, '')
+                    .replace(/^Three\s+of\s+a\s+Kind$/i, 'Trips')
+                    .replace(/^Four\s+of\s+a\s+Kind$/i, 'Quads')
+                : rawCleanRank;
             const extraSub = String(entry.secondaryStatLabel ?? '').trim();
-            // [Auditor `[BUG-C4-P0-14]` `p03_holdem_beat3_sparkline.png`]: Row 1 badge ALREADY shows `WINNER` / `FOLDED` / `DEFEATED` —
-            // NEVER repeat `"WINNER · "`, `"FOLDED"`, or `"DEFEATED"` in Row 2 `statLine`!
             const statusStat = isSeatWinner
               ? holdingCards
-                ? rev?.handRankLabel
-                  ? `${holdingCards} · ${rev.handRankLabel}`
+                ? cleanRankLabel
+                  ? `${holdingCards} · ${cleanRankLabel}`
                   : `HOLDING ${holdingCards}`
-                : rev?.handRankLabel || ''
+                : cleanRankLabel || ''
               : isSeatFolded
                 ? extraSub && /out\s+on/i.test(extraSub)
                   ? extraSub
                   : ''
                 : holdingCards
-                  ? `HOLDING ${holdingCards}`
+                  ? cleanRankLabel
+                    ? `${holdingCards} · ${cleanRankLabel}`
+                    : `HOLDING ${holdingCards}`
                   : extraSub;
             reactionFeeds.push({
-              seatId: k,
+              seatId: entry.seatId,
               mascotId: entry.mascotId,
-              name: displayName,
+              name: entry.name,
               subtitle: isSeatWinner ? 'WINNER' : isSeatFolded ? 'FOLDED' : 'DEFEATED',
-              statLine: fitBroadcastText(statusStat, 24),
-              askButtonLabel: displayName,
+              statLine: fitBroadcastText(statusStat, 22),
+              askButtonLabel: entry.name,
               isTargetable: false,
               isSelected: isSeatWinner,
               isFolded: isSeatFolded && !isSeatWinner,
             });
           }
-          if (reactionFeeds.length === 2) {
+          if (reactionFeeds.length >= 2) {
             this.dualMonitors = {
               active: true,
               gameId: showdownGameId,
@@ -13986,32 +11370,27 @@ export class BroadcastDirector {
               networkLabel: this.activeTvChannel?.code ?? 'LIVE',
               feeds: reactionFeeds,
             };
-            // [Auditor `[BUG-C3-P0-02]` `c3_07b` + Plate `13`]: Switch camera off `iso_actor_0deg` onto Steep Overhead
-            // Felt so winning cards sit centered beneath the Twin `0°` Reaction Monitors and `data-camera-preset` never hides them!
-            const sdOverheadShot: BroadcastDirectorShotRequest = {
-              preset: 'overhead_felt_action',
-              yawOffsetRad: 0,
-              cameraLanguage: 'tv_control_room_cut',
-              steepTableOnlyOverhead: true,
-              shallowDofBokeh: false,
-              bokehStrength01: 0,
-              blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
-              holdMs: 0,
+            const sdOverheadShot: BroadcastDirectorShotRequest = this.makeTvShot('overhead_felt_action', { steepTableOnlyOverhead: true });
+            this.camera = { ...this.camera, tier: 1, cutawayKind: 'overhead_felt_action', directorOwned: true, focusSeatOrId: null, leanDeg: 0, activeUntilMs: 0, shotRequest: sdOverheadShot };
+          } else if (reactionFeeds.length === 1) {
+            const solo = reactionFeeds[0];
+            this.pipFeed = {
+              active: true,
+              seatId: solo.seatId,
+              mascotId: solo.mascotId,
+              name: solo.name,
+              statusLabel: solo.subtitle || 'SHOWDOWN',
+              mainSeatId: 'felt_overhead',
+              mainMascotId: null,
+              heartRateBpm: null,
+              framingMode: 'front_0deg_headshot',
+              showdownReaction: true,
             };
-            this.camera = {
-              ...this.camera,
-              tier: 1,
-              cutawayKind: 'overhead_felt_action',
-              directorOwned: true,
-              focusSeatOrId: null,
-              leanDeg: 0,
-              activeUntilMs: 0,
-              shotRequest: sdOverheadShot,
-            };
+            const sdSoloShot: BroadcastDirectorShotRequest = this.makeTvShot('overhead_felt_action', { steepTableOnlyOverhead: true });
+            this.camera = { ...this.camera, tier: 1, cutawayKind: 'overhead_felt_action', directorOwned: true, focusSeatOrId: null, leanDeg: 0, activeUntilMs: 0, shotRequest: sdSoloShot };
           }
         }
       }
-      // [Exec Driver `18`]: Ensure `shotRequest.preset` is NEVER stuck on `'split_screen_duel'` when Showdown opens!
       if (this.camera.cutawayKind === 'split_screen_duel' || this.camera.shotRequest?.preset === 'split_screen_duel') {
         this.camera = {
           ...this.camera,
@@ -14028,9 +11407,6 @@ export class BroadcastDirector {
           },
         };
       }
-      // [Auditor `BUG-S4-C5-13` + Stage 5 `#15` Beat-1 Proof-on-Felt]:
-      // Cut straight to Steep Above-Table Proof (`card_laydown_overhead` for Stage 5 / `overhead_felt_action` compat)
-      // leaving 100% of winning tabletop cards & board uncovered — NEVER an empty busted rival chair backrest!
       const isHeroOrMatchEndShowdown = Boolean(
         state.isMatchOver ||
           /\b(you\s+win|match\s+victory|winner:\s*you|split\s+pot|push|blackjack|win\s+the\s+table)\b/i.test(
@@ -14051,8 +11427,6 @@ export class BroadcastDirector {
           preset: 'overhead_felt_action',
           focusSeatOrId: undefined,
           steepTableOnlyOverhead: true,
-          // [Gameplay C6 `edge_01b_poker_spectator_showdown_p448.png`]: Use wide `56°` FOV on Portrait so all
-          // 5 Hold'em community cards (`7♦..J♦`) fit 100% edge-to-edge without left/right clipping!
           fov: isPortraitSd ? 56 : 48,
           blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
           holdMs: 0,
@@ -14064,7 +11438,6 @@ export class BroadcastDirector {
           directorOwned: true,
           focusSeatOrId: null,
           leanDeg: 0,
-          // `activeUntilMs: 0` holds Steep Overhead Felt indefinitely through Showdown (NEVER expires to `settleToIso` onto an empty busted chair!)
           activeUntilMs: 0,
           shotRequest: showdownOverheadShot,
         };
@@ -14075,7 +11448,6 @@ export class BroadcastDirector {
         this.prefs.cameraIntensity !== 'steady' &&
         state.gameId !== 'classic_war'
       ) {
-        // Non-casino games (Go Fish / Gin / Hearts / Crazy Eights / Old Maid): Beat-1 Above-Table Proof on Felt!
         this.requestCardLaydownReveal(
           { gameId: state.gameId, holdIndefinitely: true, transition: 'straight_cut' },
           this.showdownBeatStartedAtMs,
@@ -14104,29 +11476,9 @@ export class BroadcastDirector {
       ...this.showdown,
       xrayOpen: nextXRayOpen,
     };
-    // [Auditor `[BUG-C4-P0-17]` `p04_holdem_slowmo_replay.png`]: When `↺ Replay` / `X-Ray` opens, lock camera on
-    // `overhead_felt_action` (`steepTableOnlyOverhead: true`) so a seated rival's face is NEVER sliced at the nose behind the top bar!
     if (nextXRayOpen && this.activeViewMode === 'tv_broadcast' && this.prefs.cameraIntensity !== 'steady') {
-      const xrayOverheadShot: BroadcastDirectorShotRequest = {
-        preset: 'overhead_felt_action',
-        yawOffsetRad: 0,
-        cameraLanguage: 'tv_control_room_cut',
-        steepTableOnlyOverhead: true,
-        shallowDofBokeh: false,
-        bokehStrength01: 0,
-        blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
-        holdMs: 0,
-      };
-      this.camera = {
-        ...this.camera,
-        tier: 2,
-        cutawayKind: 'overhead_felt_action',
-        directorOwned: true,
-        focusSeatOrId: null,
-        leanDeg: 0,
-        activeUntilMs: 0,
-        shotRequest: xrayOverheadShot,
-      };
+      const xrayOverheadShot: BroadcastDirectorShotRequest = this.makeTvShot('overhead_felt_action', { steepTableOnlyOverhead: true });
+      this.camera = { ...this.camera, tier: 2, cutawayKind: 'overhead_felt_action', directorOwned: true, focusSeatOrId: null, leanDeg: 0, activeUntilMs: 0, shotRequest: xrayOverheadShot };
     }
     return { ...this.showdown };
   }
@@ -14148,25 +11500,6 @@ export class BroadcastDirector {
   // --- Tick & Render State Snapshot ---
 
   public tick(nowMs: number): BroadcastChromeState {
-    // Live Settings Sync (`c5_04..06` + `[C3-BUG-05]` Sticky-Noir Fix):
-    // Read ONLY `dataset.broadcastStylePref` (explicit user Settings choice written by `ParlorFolios.ts:132`),
-    // NEVER `dataset.broadcastStyle` (which `ParlorTableChrome.ts:4958` overwrites with per-game resolved style
-    // like Blackjack's `late_night_cinema`, previously poisoning War/Crazy 8s/6-Max Hold'em into permanent Noir!).
-    if (typeof document !== 'undefined' && document.body) {
-      const domPrefNow = (document.body.dataset.broadcastStylePref ?? '').trim();
-      if (domPrefNow && domPrefNow !== this.lastObservedDomBroadcastStyle) {
-        this.lastObservedDomBroadcastStyle = domPrefNow;
-        if (
-          domPrefNow === 'auto' ||
-          domPrefNow === 'championship_wsop' ||
-          domPrefNow === 'grand_slam_invitational' ||
-          domPrefNow === 'studio_showtime' ||
-          domPrefNow === 'late_night_cinema'
-        ) {
-          this.setBroadcastStylePreference(domPrefNow);
-        }
-      }
-    }
     this.getCameraState(nowMs);
     this.watchdog.check(nowMs);
     if (this.chyron && nowMs >= this.chyron.expiresAtMs) {
@@ -14182,8 +11515,6 @@ export class BroadcastDirector {
     if (this.activeActionStatement && nowMs >= this.activeActionStatement.expiresAtMs) {
       this.activeActionStatement = null;
     }
-    // [Stage 5 `#15` 3-Beat Tabletop Result Stage Auto-Progression]:
-    // Beat 1 (`proof_on_felt`, 0..1350ms) -> Beat 2 (`payout_reaction`, 1350..2550ms) -> Beat 3 (`result_strip`, >= 2550ms).
     if (this.showdown?.active && !this.showdownManualSkippedToStrip) {
       if (this.showdownBeatStartedAtMs === 0 && nowMs > 0) {
         this.showdownBeatStartedAtMs = nowMs;
@@ -14232,10 +11563,6 @@ export class BroadcastDirector {
         }
       }
     }
-    // [Gameplay C7 P1 `c7_01c_aquarium_gofish_turn2_monitors_p448.png`]:
-    // On Hero's Go Fish bonus turn (`gave_cards` + `isHumanTurn`), no CPU beat fires at `t=+2450ms` to expire
-    // the tight Iso + waveform ask banner. Auto-restore interactive Dual Monitors + Steep Overhead Felt cleanly
-    // right on `tick(nowMs)` so Hero immediately sees both targets for their bonus ask!
     if (
       this.goFishBonusReturnAtMs > 0 &&
       nowMs >= this.goFishBonusReturnAtMs &&
@@ -14257,26 +11584,8 @@ export class BroadcastDirector {
         };
       }
       if (this.camera.cutawayKind !== 'overhead_felt_action') {
-        const gfReturnOverhead: BroadcastDirectorShotRequest = {
-          preset: 'overhead_felt_action',
-          yawOffsetRad: 0,
-          cameraLanguage: 'tv_control_room_cut',
-          steepTableOnlyOverhead: true,
-          shallowDofBokeh: false,
-          bokehStrength01: 0,
-          blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
-          holdMs: 0,
-        };
-        this.camera = {
-          ...this.camera,
-          tier: 1,
-          cutawayKind: 'overhead_felt_action',
-          directorOwned: true,
-          focusSeatOrId: null,
-          leanDeg: 0,
-          activeUntilMs: 0,
-          shotRequest: gfReturnOverhead,
-        };
+        const gfReturnOverhead: BroadcastDirectorShotRequest = this.makeTvShot('overhead_felt_action', { steepTableOnlyOverhead: true });
+        this.camera = { ...this.camera, tier: 1, cutawayKind: 'overhead_felt_action', directorOwned: true, focusSeatOrId: null, leanDeg: 0, activeUntilMs: 0, shotRequest: gfReturnOverhead };
       }
     }
     const activeTvLowerThirdNow =
@@ -14294,8 +11603,6 @@ export class BroadcastDirector {
       !this.showdown?.active
         ? { ...this.activeActionStatement }
         : null;
-    // Stage 4 Single-Banner Law + Portrait `CAM 5 · RAIL POT` Clip Fix (`c7_09`):
-    // Suppress competing `.bc-chyron` whenever crisp Action Statement or `cam_5_table_rail_pot` Lower-Third is mounted!
     const railPotLowerThirdActive = activeTvLowerThirdNow?.cameraId === 'cam_5_table_rail_pot';
     const visibleChyron =
       this.chyron &&
@@ -14304,8 +11611,6 @@ export class BroadcastDirector {
       isChyronAllowedForOddsMode(this.chyron, this.prefs.oddsMode)
         ? { ...this.chyron }
         : null;
-    // Stage 4 Zero-Word-Salad Law: suppress legacy AI flavor banter cards whenever live zero-word-salad mode
-    // or crisp Stage 4 Action Statement is active!
     const suppressLiveBanter = Boolean(this.zeroWordSaladMode || activeActionStatementNow);
     const rawBanter = suppressLiveBanter ? null : this.banterQueue.getActive(nowMs);
     this.emitBanterVocalOnce(rawBanter);
@@ -14361,9 +11666,6 @@ export class BroadcastDirector {
       ) {
         return null;
       }
-      // [Plate `12`/`13` Blackjack Dealer & Plate `16` War 4th-Card / Spoils Reaction PiP]:
-      // When main cam is Steep Overhead Felt (`steepTableOnlyOverhead: true`), Dealer / 2P War rival is NOT in the
-      // main pass — allow `showdownReaction` & `war_4th_card_split` live `0°` PiP cleanly even on 2P tables (`activeRivalCount === 1`)!
       const allowWarSpoilsPip = Boolean(
         this.camera.cutawayKind === 'war_4th_card_split' && this.pipFeed?.active,
       );
@@ -14379,10 +11681,6 @@ export class BroadcastDirector {
           rectNorm: multiRectsSd.pipWindowRectNorm,
         };
       }
-      // [Stage 3.1 #2 WORST + CAND1-P0-03A + Auditor P0 `BUG-S4-C7-01` Live Zero-Duplicate Re-Validation]:
-      // ALWAYS cross-check against live Frame-0 `this.camera.focusSeatOrId` + `visibleMainPassSeatIds`!
-      // If the main camera just cut straight-on onto the PiP rival (`CLEO` in `d03g`), immediately swap
-      // the PiP to a DIFFERENT active rival OR clear `this.pipFeed = null` (ZERO empty hollow PiP frames!).
       const mainExcl = this.resolveLiveMainPassExclusions();
       const effectiveMainSeat =
         mainExcl.effectiveMainSeatId !== 'felt_overhead'
@@ -14404,26 +11702,7 @@ export class BroadcastDirector {
       });
       if (!validated) {
         this.pipFeed = null;
-        if (
-          this.shouldUseSinglePipOverStudioWall(this.lastKnownGameId, this.lastKnownActiveRivalCount) &&
-          this.mountStyleAwareSingleCornerPip(this.lastKnownGameId, this.lastKnownActiveRivalCount, null) &&
-          this.pipFeed
-        ) {
-          validated = resolveZeroDuplicatePipFeed({
-            candidate: this.pipFeed,
-            mainSeatId: effectiveMainSeat,
-            mainMascotId: effectiveMainMascot,
-            activeRivalCount: this.lastKnownActiveRivalCount,
-            visibleMainPassSeatIds: mainExcl.seatIds,
-            visibleMainPassMascotIds: mainExcl.mascotIds,
-            eliminatedSeatIds: this.eliminatedSeatIds,
-            gameId: this.lastKnownGameId,
-            orientation: tableCam.orientation,
-            dealerMascotId: this.lastSeatTelemetryById['dealer']?.mascotId ?? null,
-            mainPreset: this.camera.cutawayKind,
-          });
-        }
-        if (!validated) return null;
+        return null;
       }
       const multiRects = solveBroadcastMultiFeedRects(
         tableCam.orientation,
@@ -14437,8 +11716,13 @@ export class BroadcastDirector {
       };
     })();
     const liveDualMonitorsNow: BroadcastDualMonitorsState | null = (() => {
+      const isShortLandscapeNow =
+        tableCam.orientation === 'landscape' &&
+        tableCam.viewportHeight > 0 &&
+        tableCam.viewportHeight <= 540;
       const allowShowdownDual = Boolean(
-        this.showdown?.active &&
+        !isShortLandscapeNow &&
+          this.showdown?.active &&
           !this.showdown.xrayOpen &&
           this.dualMonitors?.mode === 'showdown_reaction',
       );
@@ -14501,98 +11785,7 @@ export class BroadcastDirector {
         })),
       };
     })();
-    const liveStandingsTickerNow = (() => {
-      if (
-        liveDualMonitorsNow?.active ||
-        !livePipFeedNow?.active ||
-        this.activeViewMode !== 'tv_broadcast' ||
-        this.showdown?.active ||
-        liveSplitScreen
-      ) {
-        return null;
-      }
-      const gameIdNow = this.gameBug?.gameId ?? this.lastKnownGameId ?? null;
-      if (gameIdNow === 'blackjack' || gameIdNow === 'classic_war' || gameIdNow === 'gin_rummy') {
-        return null;
-      }
-      const pipSeatNorm = livePipFeedNow.seatId.trim().toLowerCase();
-      const pipMascotNorm = livePipFeedNow.mascotId;
-      // [Plate `15_broadcast_6p_poker_0deg_seated_plus_pip_TARGET.jpg`]: Exclude BOTH the Top-Right Corner PiP rival
-      // AND the Full-Frame `0°` Main-Cam rival so the Compact Left Seat Rail lists ONLY the remaining off-camera rivals!
-      const mainExclTicker = this.resolveLiveMainPassExclusions();
-      const mainSeatNormTicker =
-        mainExclTicker.effectiveMainSeatId && mainExclTicker.effectiveMainSeatId !== 'felt_overhead'
-          ? mainExclTicker.effectiveMainSeatId.trim().toLowerCase()
-          : '';
-      const seenMascots = new Set<string>(
-        [pipMascotNorm, mainExclTicker.effectiveMainMascotId].filter((x): x is MascotId => Boolean(x)),
-      );
-      const seenSeats = new Set<string>([pipSeatNorm, ...(mainSeatNormTicker ? [mainSeatNormTicker] : [])]);
-      const rows: Array<{
-        seatId: string;
-        name: string;
-        stat: string;
-        isFolded?: boolean;
-        isDanger?: boolean;
-      }> = [];
-      const candidateKeys = [
-        ...CANONICAL_STUDIO_SEAT_ORDER,
-        ...Object.keys(this.lastSeatTelemetryById).filter((k) => !CANONICAL_STUDIO_SEAT_ORDER.includes(k)),
-      ];
-      const maxRows = tableCam.orientation === 'landscape' && tableCam.viewportHeight <= 520 ? 2 : 3;
-      for (const rawKey of candidateKeys) {
-        if (rows.length >= maxRows) break;
-        const k = rawKey.trim().toLowerCase();
-        if (!k || k === 'dealer' || seenSeats.has(k) || !isDistinctNonHumanRivalId(k)) continue;
-        if (this.eliminatedSeatIds.some((e) => e.trim().toLowerCase() === k)) continue;
-        const entry = this.lastSeatTelemetryById[k];
-        if (!entry || (entry.mascotId && seenMascots.has(entry.mascotId))) continue;
-        seenSeats.add(k);
-        if (entry.mascotId) seenMascots.add(entry.mascotId);
-        const shortName = String(entry.name || k).trim().split(/\s+/)[0].toUpperCase().slice(0, 9);
-        let stat = '';
-        let isDanger = false;
-        if (entry.isFolded) {
-          stat = 'FOLD';
-        } else if (gameIdNow === 'poker_holdem') {
-          const stackStr =
-            typeof entry.stackChips === 'number' && Number.isFinite(entry.stackChips)
-              ? `$${Math.round(entry.stackChips).toLocaleString('en-US')}`
-              : '';
-          if (entry.isAllIn) {
-            stat = stackStr ? `${stackStr} · ALL-IN` : 'ALL-IN';
-            isDanger = true;
-          } else {
-            stat = stackStr || (typeof entry.heartRateBpm === 'number' ? `♥${entry.heartRateBpm}` : 'LIVE');
-          }
-        } else if (gameIdNow === 'hearts') {
-          const ptsPart = typeof entry.score === 'number' && Number.isFinite(entry.score) ? `${Math.round(entry.score)} pts` : '';
-          const cardsPart = typeof entry.handCount === 'number' && Number.isFinite(entry.handCount) ? `${Math.round(entry.handCount)}c` : '';
-          stat = [ptsPart, cardsPart].filter(Boolean).join(' · ') || 'LIVE';
-          isDanger = typeof entry.score === 'number' && entry.score >= 75;
-        } else {
-          const hc = typeof entry.handCount === 'number' && Number.isFinite(entry.handCount) ? Math.round(entry.handCount) : null;
-          if (hc !== null) {
-            stat = hc === 1 ? '1 CARD!' : `${hc}c`;
-            isDanger = hc <= 2;
-          } else if (typeof entry.score === 'number' && Number.isFinite(entry.score)) {
-            stat = `${Math.round(entry.score)} pts`;
-          } else if (typeof entry.heartRateBpm === 'number' && Number.isFinite(entry.heartRateBpm)) {
-            stat = `♥${Math.round(entry.heartRateBpm)}`;
-          } else {
-            stat = 'LIVE';
-          }
-        }
-        rows.push({
-          seatId: k,
-          name: shortName,
-          stat,
-          isFolded: Boolean(entry.isFolded),
-          isDanger,
-        });
-      }
-      return rows.length > 0 ? rows : null;
-    })();
+    const liveStandingsTickerNow = null;
 
     const liveMatchupBumperNow =
       this.activeMatchupBumper &&
@@ -14602,8 +11795,6 @@ export class BroadcastDirector {
       !liveSplitScreen
         ? { ...this.activeMatchupBumper }
         : null;
-    // [Gameplay C1 `s5c1_10c_hearts_p448.png`]: Suppress `pipFeed` at the Director source while `matchupBumper`
-    // is live so WebGL2 NEVER renders a cropped top-right animal chin peeking out behind `CONSERVATORY OPEN`!
     const effectivePipFeedNow = liveMatchupBumperNow ? null : livePipFeedNow;
 
     return {
@@ -14617,8 +11808,8 @@ export class BroadcastDirector {
         ? {
             ...this.showdown,
             turningPoint: this.showdown.turningPoint ? { ...this.showdown.turningPoint } : null,
-            bluffConfessions: this.showdown.bluffConfessions.map((c) => ({ ...c })),
-            replaySteps: this.showdown.replaySteps.map((s) => ({ ...s })),
+            bluffConfessions: (this.showdown.bluffConfessions ?? []).map((c) => ({ ...c })),
+            replaySteps: (this.showdown.replaySteps ?? []).map((s) => ({ ...s })),
             standings: this.showdown.standings?.map((st) => ({ ...st })),
             revealedHands: this.showdown.revealedHands?.map((rh) => ({
               ...rh,
@@ -14743,15 +11934,10 @@ export class BroadcastDirector {
     };
   }
 
-  /**
-   * Stage 3.1 Bold `2.6×` Live WebGL2 PiP Reaction Cam Controller (`setPipReactionFeed`):
-   * Enforces the Hard Zero-Duplicate Character Law against BOTH `mainSeatId` AND live `visibleMainPassSeatIds`!
-   */
   public setPipReactionFeed(
     candidate: Omit<BroadcastPipFeedState, 'active'> | null,
     opts?: { mainSeatId?: string | null; mainMascotId?: MascotId | null; activeRivalCount?: number },
   ): BroadcastPipFeedState | null {
-    // [rm_07 Head-Turn POV / BUG-MARATHON-01] NEVER mount a PiP box in Head-Turn POV, Classic Seated, Steady, or Showdown!
     if (
       this.prefs.cameraIntensity === 'steady' ||
       this.activeViewMode === 'head_turn_pov' ||
@@ -14807,11 +11993,6 @@ export class BroadcastDirector {
     this.lastPipAskStingerKey = '';
   }
 
-  /**
-   * North Star `08`/`09`: Interactive Dual Straight-On (`0°`) Rival TV Monitors Controller.
-   * Deduplicates strictly by BOTH `seatId` AND `mascotId` (`dual[0] !== dual[1]`), returning `null`
-   * unless at least 2 distinct non-human rivals are available!
-   */
   public setDualMonitorFeeds(
     spec: Omit<BroadcastDualMonitorsState, 'active' | 'feeds'> & {
       feeds: readonly BroadcastDualMonitorFeedItem[];
@@ -14836,11 +12017,9 @@ export class BroadcastDirector {
         spec.networkLabel ??
         (spec.gameId === 'go_fish' ? 'GFTV' : spec.gameId === 'old_maid' ? 'OMTV' : 'CPC TV'),
       tickerText: spec.tickerText ?? null,
+      ...(spec.awaitingPondTap ? { awaitingPondTap: true } : {}),
       feeds: uniqueFeeds,
     };
-    // [Lead C3 P0 `11_gofish3p_aquarium_448.png`]: Whenever Go Fish interactive Dual Monitors or Multi-Up Studio
-    // Monitors (`studio_strip` / `redzone_mosaic` / `corner_loupes`) mount in TV mode, ensure the main camera is
-    // strictly Steep Overhead Felt (`steepTableOnlyOverhead: true`) so `iso_actor_0deg` NEVER hides scissor heads!
     if (
       this.activeViewMode === 'tv_broadcast' &&
       !this.showdown?.active &&
@@ -14887,33 +12066,20 @@ export class BroadcastDirector {
     this.dualMonitors = null;
   }
 
-  /**
-   * Zero-Glue North Star Vertical Slice Telemetry Ingestion (`syncNorthStarTelemetry`):
-   * Streams Gameplay's live `NorthStarBroadcastTelemetry` directly into Broadcast's
-   * `05` Poker All-In Split-Screen, `06` Old Maid Final-2 Split-Screen, `07` PiP Reaction Cam,
-   * `08`/`09` Go Fish Dual Rival Monitors, and Audio BPM heartbeat!
-   */
   public syncNorthStarTelemetry(
     telemetry: NorthStarBroadcastTelemetry | null | undefined,
     opts?: {
       gameId?: GameId;
       activeRivalCount?: number;
       boardCards?: readonly Card[];
-      /** Live selected rival target seatId (Go Fish Dual Monitors `BUG-PLAY-04` active highlight). */
       selectedTargetSeatId?: string | null;
-      /** Active player manual seat override (`◄ Cleo`); when set, automated control-room beats yield! */
       manualFocusSeat?: string | null;
-      /** True when Hero currently holds turn priority. */
       isHumanTurn?: boolean;
-      /** Live per-rival gameplay stats (stacks, card counts, scores, fold/all-in tags) for Stage 4 Studio Monitor footers. */
       rivalStats?: readonly BroadcastRivalLiveStat[];
-      /** Optional live gameplay phase (`'pass' | 'passing' | 'playing' | 'betting' | 'showdown'`) for Frame-0 layout sync (`[BUG-S5-C1-02]`). */
       phase?: string | null;
-      /** Stage 5 Hero participation override (`active` = calm clockwise play; `spectating_*` = dramatic rival splits/triptychs!). */
       heroParticipationState?: BroadcastHeroParticipationState;
       isHeroSpectating?: boolean;
       heroFolded?: boolean;
-      /** Superstar Wave Pillar 1 (`src/main.ts:10091`): live clutch drama trigger for Plate 19 (`wsop_rail_holecam`) & Plate 20 (`redzone_mosaic`). */
       clutchDrama?: {
         active: boolean;
         level01: number;
@@ -14925,13 +12091,15 @@ export class BroadcastDirector {
     nowMs = 0,
   ): BroadcastCameraDecision | null {
     if (!telemetry) {
-      this.pipFeed = null;
-      this.dualMonitors = null;
+      if (!(this.showdown?.active && this.pipFeed?.showdownReaction)) {
+        this.pipFeed = null;
+      }
+      if (!(this.showdown?.active && this.dualMonitors?.mode === 'showdown_reaction')) {
+        this.dualMonitors = null;
+      }
       this.audioBridge?.setTensionHeartbeatBpm?.(null);
       return null;
     }
-    // Stage 4 Live Zero-Word-Salad Lock: every live game tick driven by Gameplay telemetry suppresses legacy AI
-    // flavor banter bubbles & voice foley in favor of crisp factual `18–22px` Action Statements!
     this.zeroWordSaladMode = true;
     this.banterQueue.dismissActive();
     if (opts?.gameId) {
@@ -14943,7 +12111,6 @@ export class BroadcastDirector {
     if (typeof opts?.phase === 'string') {
       this.lastTelemetryPhase = opts.phase;
     }
-    // [Stage 5 #7 Calm Active-Play vs Dramatic Spectate/Showdown]: Resolve Hero participation state cleanly every tick!
     const telExt = telemetry as NorthStarBroadcastTelemetry & {
       heroParticipationState?: BroadcastHeroParticipationState | 'spectating_folded' | 'spectating_allin' | 'spectating_cleared';
       laydownRevealBeat?: {
@@ -14983,10 +12150,6 @@ export class BroadcastDirector {
             : 'active';
     const isHeroSpectatingNow = this.heroParticipationState !== 'active';
 
-    // [Auditor Stage 5 #6 Root-Cause Kill]: NEVER blast infinite clipped heartbeat SFX loops during everyday
-    // Go Fish endgame (10-13 books) or routine non-climax turns! Gate `setTensionHeartbeatBpm` strictly to
-    // genuine high-tension climax duels (`poker_holdem` all-in/river sweat/staredown/`>=104 BPM`, `old_maid` Final-2,
-    // `classic_war` tie clash, `hearts` Q♠/Moon climax, or active P0 split-screen)!
     const gameForBpm = opts?.gameId ?? this.lastKnownGameId;
     const isHeartbeatClimaxGame =
       gameForBpm === 'poker_holdem' ||
@@ -15014,9 +12177,6 @@ export class BroadcastDirector {
       this.audioBridge?.setTensionHeartbeatBpm?.(null);
     }
 
-    // [Stage 5 #13 + Auditor `[BUG-S5-C1-08A/B]` + Exec Driver #2]:
-    // Auto-ingest Gameplay's War 4th-Card Split & Face-Up Spoils Reveal (holds cleanly until tap-to-collect!)
-    // AND clear redundant lower-third chyrons & forehead action statements while `[war-spoils-collect-bar]` owns the beat!
     if (
       opts?.gameId === 'classic_war' &&
       telExt.warFourthCardReveal &&
@@ -15048,8 +12208,6 @@ export class BroadcastDirector {
       }
     }
 
-    // [Stage 5 #12]: Auto-ingest Gameplay's Physical Card-Laydown Above-Table Overhead Reveal
-    // (Old Maid matching pairs, Go Fish 4-card books, Gin melds, Hearts penalties, Crazy 8s leftovers, Poker winning 5!)
     if (
       telExt.laydownRevealBeat &&
       telExt.laydownRevealBeat.requestOverheadCam !== false &&
@@ -15068,8 +12226,6 @@ export class BroadcastDirector {
             lr.kind === 'poker_winning_5' ||
             (this.dualMonitors?.active && this.camera.cutawayKind === 'overhead_felt_action'));
         if (isStickyPreservedLaydown) {
-          // [Stage 6 Law 1 — Kill Old Maid 6-Cut Ping-Pong & Routine Laydown Jumps]:
-          // Keep camera LOCKED calmly on current stage and announce cleanly via the ONE `22–24px` Hero Action Plaque!
           if (lr.headline && !telemetry.actionStatement) {
             this.setActionStatement(
               {
@@ -15102,7 +12258,6 @@ export class BroadcastDirector {
       this.lastLaydownRevealKey = '';
     }
 
-    // Ingest Stage 4 Canonical Action Statement (`telemetry.actionStatement`) for all 8 games (including 2-beat Go Fish!)
     const incomingStmt = telemetry.actionStatement ?? null;
     if (incomingStmt && (incomingStmt.headline || incomingStmt.text)) {
       const sameSeqDifferentPhase =
@@ -15117,9 +12272,6 @@ export class BroadcastDirector {
       }
     }
 
-    // Always ingest `rivalBiometrics` -> `lastSeatTelemetryById` + `eliminatedSeatIds` up front so
-    // Cam 4 Table Watch, Split-Screen dealer lookups (`[BUG-S3-C4-01]`), and PiP always have fresh
-    // mascot/name/BPM metadata even before a `recommendedCameraBeat` fires!
     const allTelemetryBiometrics = telemetry.rivalBiometrics ?? [];
     if (allTelemetryBiometrics.length > 0) {
       this.lastBiometricRivals = allTelemetryBiometrics.map((b) => ({
@@ -15242,34 +12394,12 @@ export class BroadcastDirector {
         }
       }
     }
-    // Wave 4.5 Live Multi-Style TV Broadcast Director Consumption (`tvBroadcastDirector` across ALL 8 games):
-    // Rotates between 5 distinct prime-time TV show styles, ingests ESPN Lower-Third stat cards, bystander
-    // reaction cutaways, and TV Spotlight Sweat dimmers — breaking static monitor-wall repetition!
     const tvDir = telemetry.tvBroadcastDirector;
     if (tvDir) {
       this.activeTvDirectorSpec = tvDir;
-      this.activeTvStyle = tvDir.broadcastStyle ?? getDefaultTvBroadcastStyleForGame(opts?.gameId, this.handStyleRotationIndex);
-      // [Live Audit `h01 -> h02` War Mid-Hand Style Whiplash Fix]:
-      // Lock the `'auto'` televised network style per match/game so Turn 1 (`Showtime` Ruby/Gold) NEVER
-      // abruptly whiplash-flips into `Noir 24P` Pitch Black on Flip #2 of the SAME match! Explicit Settings
-      // choices (`broadcastStylePref !== 'auto'`) and match resets always switch immediately!
-      if (this.broadcastStylePref !== 'auto') {
-        this.activeTelevisedStyle = this.broadcastStylePref;
-      } else {
-        const gameForLock = opts?.gameId ?? this.lastKnownGameId ?? null;
-        if (gameForLock && this.lockedAutoMatchStyleGameId === gameForLock && this.lockedAutoMatchStyle) {
-          this.activeTelevisedStyle = this.lockedAutoMatchStyle;
-        } else {
-          const chosenStyle =
-            tvDir.televisedStyle ?? getDefaultTelevisedStyleForGame(opts?.gameId, this.handStyleRotationIndex);
-          this.activeTelevisedStyle = chosenStyle;
-          if (gameForLock) {
-            this.lockedAutoMatchStyleGameId = gameForLock;
-            this.lockedAutoMatchStyle = chosenStyle;
-          }
-        }
-      }
-      this.syncAudioBroadcastStyle(this.activeTelevisedStyle);
+      this.activeTvStyle = 'sports_network_live';
+      this.activeTelevisedStyle = 'championship_wsop';
+      this.syncAudioBroadcastStyle('championship_wsop');
       this.activeTvChannel = tvDir.channel ?? getDefaultTvChannelForGame(opts?.gameId);
       this.activeSpotlightDim01 =
         tvDir.spotlightSweat?.active && typeof tvDir.spotlightSweat.intensity01 === 'number'
@@ -15285,9 +12415,6 @@ export class BroadcastDirector {
           (opts?.gameId === 'go_fish' ||
             /HUNTING FIRST BOOK|OCEAN REPORT/i.test(`${incomingStat.eyebrow ?? ''} ${incomingStat.headline ?? ''}`)),
       );
-      // [Stage 6 Law 3 — Kill Book-Reading Tiny Stat Cards + Exec Driver `01b` `GFTV · OCEAN REPORT`]:
-      // Suppress competing `12px` `.bc-tv-stat-card` during active play whenever a crisp `20–24px` Hero Action Plaque
-      // is live, on Go Fish / Old Maid active play, during Studio Monitors, or on filler stats!
       if (
         (opts?.gameId === 'old_maid' && opts?.isHumanTurn) ||
         (opts?.gameId === 'go_fish' && !isHeroSpectatingNow) ||
@@ -15345,7 +12472,6 @@ export class BroadcastDirector {
           tone: meta.tone,
           expiresAtMs: nowMs + 2600,
         };
-        // [Stage 5 #1 + #10]: Silent, restrained transition (ZERO `playBroadcastWipe` swoosh audio!)
         this.triggerSilentTransition(
           kind === 'match_point' || kind === 'upset_alert' ? 'light_slash' : 'graphic_bar_wipe',
           meta.tone,
@@ -15363,85 +12489,17 @@ export class BroadcastDirector {
           expiresAtMs: nowMs + clamp(tvDir.reactionCutaway.durationMs || 2200, 1400, 3200),
         };
       }
-      // [Stage 5 #7 + Auditor P0 `[BUG-S5-C1-05]`]: STRICT calm active-play gate!
-      // NEVER fire 3-Pane TV Triptych while Hero is actively in the hand (`!isHeroSpectatingNow`) — unleash ONLY
-      // when Hero is spectating (`spectating_folded` / `spectating_allin` / `spectating_cleared`)!
-      const wantsLiveTriptych =
-        tvDir.cameraShotVariant === 'triptych_3pane' &&
-        tvDir.seq !== this.lastTvDirectorSeq &&
-        !this.showdown?.active &&
-        !opts?.manualFocusSeat &&
-        opts?.gameId !== 'blackjack' &&
-        isHeroSpectatingNow;
       if (tvDir.seq !== this.lastTvDirectorSeq) {
         this.lastTvDirectorSeq = tvDir.seq;
       }
-      if (wantsLiveTriptych) {
-        const rawTripSeats = (tvDir.triptychSeatIds ?? []).filter((s) => isDistinctNonHumanRivalId(s));
-        const uniqueTrip: string[] = [];
-        for (const s of rawTripSeats) {
-          const clean = s.trim();
-          if (!uniqueTrip.some((u) => u.toLowerCase() === clean.toLowerCase())) {
-            uniqueTrip.push(clean);
-          }
-          if (uniqueTrip.length >= 2) break;
-        }
-        if (uniqueTrip.length >= 2) {
-          const mA = this.resolveContenderTelemetryMeta(uniqueTrip[0]);
-          const mB = this.resolveContenderTelemetryMeta(uniqueTrip[1]);
-          return this.requestTriptychShowdown(
-            {
-              gameId: opts?.gameId,
-              reason:
-                opts?.gameId === 'hearts'
-                  ? 'hearts_qspade_faceoff'
-                  : opts?.gameId === 'go_fish'
-                    ? 'rival_vs_rival_ask'
-                    : 'poker_reraise_clash',
-              triptychSeatIds: [uniqueTrip[0], uniqueTrip[1]],
-              primaryMascotId: mA.mascotId ?? null,
-              secondaryMascotId: mB.mascotId ?? null,
-              primaryName: mA.name,
-              secondaryName: mB.name,
-              primaryBpm: mA.heartRateBpm ?? undefined,
-              secondaryBpm: mB.heartRateBpm ?? undefined,
-              headline: tvDir.lowerThirdStatCard?.headline ?? tvDir.channel?.title ?? '3-WAY SHOWDOWN',
-              subHeadline: tvDir.channel?.code ? `${tvDir.channel.code} · TRIPTYCH` : '3-PANE LIVE',
-              activeRivalCount: opts?.activeRivalCount ?? this.lastKnownActiveRivalCount,
-              priority: 'P0',
-              durationMs: 2500,
-              forcePreemptProtected: true,
-            },
-            nowMs,
-          );
-        }
-      }
     } else if (opts?.gameId) {
-      if (this.lastKnownGameId !== opts.gameId) {
-        this.handStyleRotationIndex = 0;
-      }
-      this.activeTvStyle = getDefaultTvBroadcastStyleForGame(opts.gameId, this.handStyleRotationIndex);
-      // [Self-Caught C7 `c7_09 -> c7_10` War Mid-Match Style Flip Fix]:
-      // Lock the `'auto'` match style here too so a Turn-1 fallback tick (`Showtime`) is NEVER overwritten
-      // by a Turn-2 round rotator (`Noir 24P`) mid-match!
-      if (this.broadcastStylePref !== 'auto') {
-        this.activeTelevisedStyle = this.broadcastStylePref;
-      } else if (this.lockedAutoMatchStyleGameId === opts.gameId && this.lockedAutoMatchStyle) {
-        this.activeTelevisedStyle = this.lockedAutoMatchStyle;
-      } else {
-        const chosenFallbackStyle = getDefaultTelevisedStyleForGame(opts.gameId, this.handStyleRotationIndex);
-        this.activeTelevisedStyle = chosenFallbackStyle;
-        this.lockedAutoMatchStyleGameId = opts.gameId;
-        this.lockedAutoMatchStyle = chosenFallbackStyle;
-      }
-      this.syncAudioBroadcastStyle(this.activeTelevisedStyle);
+      this.activeTvStyle = 'sports_network_live';
+      this.activeTelevisedStyle = 'championship_wsop';
+      this.syncAudioBroadcastStyle('championship_wsop');
       this.activeTvChannel = getDefaultTvChannelForGame(opts.gameId);
       this.activeSpotlightDim01 = 0;
     }
 
-    // [Superstar Plate `20` RedZone Control-Room Mosaic]: Organically activate Asymmetric `60%` Big Left `ON AIR`
-    // + `40%` Right Stack on Hearts Shoot-the-Moon Watch, Rival Hot Streaks (`>= 2`), or Portrait Folded Poker Spectate
-    // EVEN on Frame 0 before `studio_strip` has mounted!
     const rzGameId = opts?.gameId ?? this.dualMonitors?.gameId ?? this.lastKnownGameId;
     const liveClutchForMosaic = opts?.clutchDrama ?? telExt.clutchDrama ?? null;
     if (
@@ -15466,8 +12524,6 @@ export class BroadcastDirector {
       const hotStreakRivalTop =
         (telemetry as unknown as { rivalHotStreak?: { seatId?: string; count?: number } | null }).rivalHotStreak ?? null;
       const tcMosaicTop = this.tableCam.getSnapshot();
-      // [Stage 6 Law 1]: Keep RedZone Mosaic strictly for Hearts Shoot-the-Moon Alert & Folded Poker Spectate
-      // (NEVER flip monitor geometry back and forth mid-hand on routine `2×` streaks!).
       const wantsRedZoneNow =
         Boolean(heartsMoonSeatTop || clutchIsMoonTop) ||
         (this.heroParticipationState === 'spectating_folded' &&
@@ -15505,10 +12561,6 @@ export class BroadcastDirector {
       }
     }
 
-    // Live 0ms Studio Monitor Stat Sync + 6-Max Portrait Dynamic Active-Actor Swap (`Mobile UI 1000% Push`):
-    // Whenever 2-Up/3-Up/5-Up studio monitors are mounted, immediately refresh live per-game stats AND prioritize
-    // whoever just acted (`actionStatement.actorSeatId` / `recommendedCameraBeat.actorSeatId` / last raiser) so
-    // Seats 4–5 (`Hank`/`Camille`) rotate visibly into Portrait's 3-Up strip with an `ON AIR` tally spotlight!
     if (
       this.dualMonitors?.active &&
       this.dualMonitors.mode === 'studio_strip' &&
@@ -15549,8 +12601,6 @@ export class BroadcastDirector {
       );
     }
 
-    // [Stage 6 Law 1]: Keep Plate `19` WSOP Rail Hole-Cam strictly for true P0 climaxes (`all_in` / `bj_double` /
-    // high-tension `river_sweat` `level01 >= 0.85`), NEVER pulling off Sticky Studio Monitors on routine River checks!
     const liveClutchForRail = opts?.clutchDrama ?? telExt.clutchDrama ?? null;
     if (
       liveClutchForRail?.active &&
@@ -15581,59 +12631,16 @@ export class BroadcastDirector {
       );
     }
 
-      // Classic Mode (`steady`) or First-Person `head_turn_pov`: suppress TV Split-Screen, PiP & Dual Monitors!
-      if (this.prefs.cameraIntensity === 'steady' || this.activeViewMode === 'head_turn_pov') {
+      if (this.prefs.cameraIntensity === 'steady' || this.activeViewMode !== 'tv_broadcast') {
         this.pipFeed = null;
         this.dualMonitors = null;
         this.activeSplitScreen = null;
         this.lastGoFishPipFocusKey = '';
-        if (this.activeViewMode === 'head_turn_pov' && telemetry.recommendedCameraBeat) {
-          const rec = telemetry.recommendedCameraBeat;
-          if (opts?.isHumanTurn) {
-            return this.requestHeadTurnPovGlance('hero_hand', nowMs);
-          }
-          if (rec.kind === 'overhead_felt' || rec.kind === 'wide_rare') {
-            return this.requestHeadTurnPovGlance('felt_center', nowMs);
-          }
-          const allBios = telemetry.rivalBiometrics ?? [];
-          const elimSet = new Set(
-            this.eliminatedSeatIds.map((e) => String(e ?? '').trim().toLowerCase()).filter(Boolean),
-          );
-          const activeBios = allBios.filter(
-            (b) => !elimSet.has(String(b.seatId ?? '').trim().toLowerCase()),
-          );
-          const lookupBios = activeBios.length > 0 ? activeBios : allBios;
-          const actorKey = String(rec.actorSeatId ?? '').trim().toLowerCase();
-          const bioIdx = actorKey
-            ? lookupBios.findIndex((b) => String(b.seatId ?? '').trim().toLowerCase() === actorKey)
-            : -1;
-          const totalR = lookupBios.length;
-          // [Graphics #2 `s3_06_head_turn_pov_p448.png`]: If actorSeatId isn't seated or is eliminated, look at
-          // an active/north seat (or felt) rather than blindly staring at an empty West wooden chair!
-          const inferredTarget: HeadTurnPovTargetKind =
-            bioIdx < 0 || totalR <= 1
-              ? 'north'
-              : totalR === 2
-                ? bioIdx === 0
-                  ? 'west'
-                  : 'east'
-                : bioIdx === 0
-                  ? 'west'
-                  : bioIdx === totalR - 1
-                    ? 'east'
-                    : 'north';
-          const safeFocusId =
-            bioIdx >= 0 ? lookupBios[bioIdx].seatId : (lookupBios[0]?.seatId ?? null);
-          return this.requestHeadTurnPovGlance(inferredTarget, nowMs, {
-            focusSeatOrId: safeFocusId,
-          });
-        }
         return null;
       }
 
-    // 1. Plate 05: Poker All-In Head-to-Head Art-Deco Split-Screen enrichment
     const pokerSplit = telemetry.pokerAllInSplit;
-    if (pokerSplit && pokerSplit.active && pokerSplit.seats.length >= 2) {
+    if (pokerSplit && pokerSplit.active && pokerSplit.seats.length >= 2 && !this.showdown?.active) {
       this.pipFeed = null;
       this.dualMonitors = null;
       const a = pokerSplit.seats[0];
@@ -15647,8 +12654,6 @@ export class BroadcastDirector {
             : 'BOARD COMPLETE';
       const hasHuman = a.isHuman || b.isHuman;
       const requestedMode: SplitScreenMode = hasHuman ? 'rival_vs_felt' : 'rival_vs_rival';
-      // [BUG-NS-SWEEP1-BCAST-01] Align Pane A camera (`focusSeatOrId`) 1:1 with Pane A telemetry (`primary*`)
-      // and Pane B (`secondary*`) with Hero (on `rival_vs_felt`) or Rival B (on `rival_vs_rival`)!
       const paneASeat = hasHuman ? (a.isHuman ? b : a) : a;
       const paneBSeat = hasHuman ? (a.isHuman ? a : b) : b;
       const secondaryRival = hasHuman ? undefined : paneBSeat;
@@ -15735,29 +12740,16 @@ export class BroadcastDirector {
             focusSeatOrId: paneASeat.seatId,
             shotRequest: updatedShot,
           };
-          return {
-            accepted: true,
-            reason: 'applied',
-            tier: 2,
-            cutawayKind: 'split_screen_duel',
-            directorOwned: true,
-            shotRequest: updatedShot,
-            leanDeg: 0,
-            cooldownRemainingMs: 0,
-          };
+          return this.makeAcceptedCameraDecision(2, 'split_screen_duel', updatedShot);
         }
       }
       return null;
     }
 
-    // 2. Plate 06: Old Maid Final-2 Match Point Split-Screen (zero-spoiler Spectator X-Ray!)
     const omFinal = telemetry.oldMaidFinalDraw;
     if (omFinal && omFinal.active) {
       this.pipFeed = null;
       this.dualMonitors = null;
-      // [q34_01 & q36 P1] Evaluate `heroIsDonor` FIRST so even if `isSpectatorXRayLegal` is ever true
-      // when Hero is the 2-card donor (`donorId === 'human'`), `isCpuVsCpu` stays strictly false and
-      // Pane A maps to the rival drawer while Pane B maps to Hero (`YOU` NEVER stamps over Cleo/Gus)!
       const heroIsDonor = !isDistinctNonHumanRivalId(omFinal.donorId);
       const isCpuVsCpu =
         !omFinal.isHeroDrawing &&
@@ -15815,7 +12807,6 @@ export class BroadcastDirector {
           nowMs,
         );
       } else if (this.activeSplitScreen) {
-        // Live hover-tell / BPM / Bluff Index / zero-spoiler X-Ray refresh as finger glides between Card A & Card B!
         const needsSeatRetarget =
           isDistinctNonHumanRivalId(paneASeatId) &&
           this.activeSplitScreen.primarySeatOrId !== paneASeatId;
@@ -15848,30 +12839,14 @@ export class BroadcastDirector {
             focusSeatOrId: paneASeatId,
             shotRequest: updatedShot,
           };
-          return {
-            accepted: true,
-            reason: 'applied',
-            tier: 2,
-            cutawayKind: 'split_screen_duel',
-            directorOwned: true,
-            shotRequest: updatedShot,
-            leanDeg: 0,
-            cooldownRemainingMs: 0,
-          };
+          return this.makeAcceptedCameraDecision(2, 'split_screen_duel', updatedShot);
         }
       }
       return null;
     }
 
-    // 3. Plates 07–09: Go Fish Live PiP Reaction Cam & Dual Straight-On Rival TV Monitors
     const gfMon = telemetry.goFishMonitor;
     if (gfMon && gfMon.active) {
-      // [Auditor `BUG-S4-C5-23` P0 — `gp02_gofish_beat_t1800ms.png`]: Always sync live `rv.handCount` & `rv.booksCompleted`
-      // on EVERY Go Fish tick (both `dual_target_select` AND `tight_pip_ask`!) into `lastSeatTelemetryById` AND
-      // cached `lastGoFishInteractiveMonitors` so recovered Turn-2 Dual Monitors NEVER show stale `5 CARDS` after a hit!
-      // [Stage 7 `[S7-EXEC-03]` / `BUG-BC-25` — `S7_04_gofish_rocco_p390.png`]: Keep Portrait Go Fish 2-Up/3-Up stat
-      // lines compact (`5c · 0B` on narrow `<= 420px` phones or 3-Up; `5c · 0 books` on wide Portrait; full words on
-      // Desktop vertical stack) so `ROCCO`/`SHELLDON`/`GLIMMER`/`HECTOR` NEVER clip `'S'` off `BOOKS` at the gold frame!
       const formatGfStatLine = (cards: number, books: number): string => {
         const c = Math.max(0, Math.round(cards));
         const b = Math.max(0, Math.round(books));
@@ -15919,10 +12894,6 @@ export class BroadcastDirector {
         this.isGoFishAwaitingHumanReply = true;
         this.goFishBonusReturnAtMs = 0;
       }
-      // [Stage 7.5 Emergency P0 `BUG-S75-GF-02` — Gameplay `gf_t2_pre.png`]:
-      // On Turn 2+ when Hero is ready to pick a target (`opts?.isHumanTurn === true && !gfAwaitingHumanReplyFlag`)
-      // and >=2 rivals hold cards, NEVER stay stranded on a stale CPU `tight_pip_ask` + `WATCHING` PiP or `idle`
-      // (`mons: []`) — immediately clear PiP and restore interactive 2-Up/3-Up `[ASK ...]` monitors!
       const gfTargetableRivalCount = gfMon.rivals.filter((r) => r.handCount > 0).length;
       const staleCpuBeatOnHeroTurn = Boolean(
         gfMon.mode === 'tight_pip_ask' &&
@@ -15938,8 +12909,14 @@ export class BroadcastDirector {
           !gfAwaitingHumanReplyFlag &&
           gfTargetableRivalCount >= 2,
       );
+      const gfAwaitingPondTapFlag = Boolean(
+        (gfMon as unknown as { awaitingPondTap?: boolean }).awaitingPondTap,
+      );
       if (
-        (gfMon.mode === 'dual_target_select' || staleCpuBeatOnHeroTurn || idleHeroMultiRivalGoFish) &&
+        (gfMon.mode === 'dual_target_select' ||
+          staleCpuBeatOnHeroTurn ||
+          idleHeroMultiRivalGoFish ||
+          gfAwaitingPondTapFlag) &&
         gfMon.rivals.length >= 2 &&
         !gfAwaitingHumanReplyFlag
       ) {
@@ -15975,13 +12952,19 @@ export class BroadcastDirector {
         const wasGfDualActive = Boolean(
           this.dualMonitors?.active && this.dualMonitors.mode === 'interactive_target',
         );
+        const gfAwaitingPondTap = Boolean(
+          (gfMon as unknown as { awaitingPondTap?: boolean }).awaitingPondTap,
+        );
         const mountedGfDual = this.setDualMonitorFeeds({
           gameId: 'go_fish',
           mode: 'interactive_target',
-          promptTitle: gfMon.askBannerText || 'CHOOSE YOUR TARGET',
-          promptSubtitle: 'GO FISH CHAMPIONSHIP',
+          promptTitle: gfAwaitingPondTap
+            ? 'GO FISH! · TAP OCEAN POND TO DRAW'
+            : gfMon.askBannerText || 'CHOOSE YOUR TARGET',
+          promptSubtitle: gfAwaitingPondTap ? '' : 'GO FISH CHAMPIONSHIP',
           networkLabel: 'GFTV',
           tickerText: gfMon.espnCommentaryTicker || telemetry.espnTickerLine,
+          awaitingPondTap: gfAwaitingPondTap,
           feeds: gfMon.rivals.map((rv) => ({
             seatId: rv.seatId,
             mascotId: rv.mascotId,
@@ -15993,8 +12976,8 @@ export class BroadcastDirector {
                 ? `LAST SOUGHT: ${formatRankPluralUpper(rv.lastSoughtRank)} · ${rv.suspicionMeter}`
                 : `METER: ${rv.suspicionMeter}`,
             askButtonLabel: `ASK ${rv.name.toUpperCase()}`,
-            isTargetable: rv.handCount > 0,
-            isSelected: rv.handCount > 0 && rv.seatId === activeTargetSeatId,
+            isTargetable: !gfAwaitingPondTap && rv.handCount > 0,
+            isSelected: !gfAwaitingPondTap && rv.handCount > 0 && rv.seatId === activeTargetSeatId,
           })),
         });
         if (mountedGfDual) {
@@ -16005,50 +12988,13 @@ export class BroadcastDirector {
             ...mountedGfDual,
             feeds: mountedGfDual.feeds.map((f) => ({ ...f })),
           };
-          // [Auditor `BUG-S4-C3-17` + `[BUG-S6-C1-01]` Go Fish Turn-0 Guarantee]: Whenever Go Fish freshly mounts
-          // `dual_target_select` (`!wasGfDualActive`) OR main pass isn't on `overhead_felt_action`, ALWAYS emit
-          // Steep Overhead Felt (`overhead_felt_action`) so `TableStage` immediately exits `classic_seated`/`eyes_over_cards`!
           if (!this.activeSplitScreen?.active && (!wasGfDualActive || this.camera.cutawayKind !== 'overhead_felt_action')) {
-            const gfOverheadShot: BroadcastDirectorShotRequest = {
-              preset: 'overhead_felt_action',
-              yawOffsetRad: 0,
-              cameraLanguage: 'tv_control_room_cut',
-              steepTableOnlyOverhead: true,
-              shallowDofBokeh: false,
-              bokehStrength01: 0,
-              blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
-              holdMs: 0,
-            };
-            this.camera = {
-              ...this.camera,
-              tier: 1,
-              cutawayKind: 'overhead_felt_action',
-              directorOwned: true,
-              focusSeatOrId: null,
-              leanDeg: 0,
-              activeUntilMs: 0,
-              shotRequest: gfOverheadShot,
-            };
-            return {
-              accepted: true,
-              reason: 'applied',
-              tier: 1,
-              cutawayKind: 'overhead_felt_action',
-              directorOwned: true,
-              shotRequest: gfOverheadShot,
-              leanDeg: 0,
-              cooldownRemainingMs: 0,
-            };
+            const gfOverheadShot: BroadcastDirectorShotRequest = this.makeTvShot('overhead_felt_action', { steepTableOnlyOverhead: true });
+            this.camera = { ...this.camera, tier: 1, cutawayKind: 'overhead_felt_action', directorOwned: true, focusSeatOrId: null, leanDeg: 0, activeUntilMs: 0, shotRequest: gfOverheadShot };
+            return this.makeAcceptedCameraDecision(1, 'overhead_felt_action', gfOverheadShot);
           }
         }
       } else if (gfMon.mode === 'tight_pip_ask') {
-        // [Stage 6 Law 2 — PRODUCER'S EXACT GO FISH 2-BEAT CAMERA (ZERO BOUNCE-BACK!)]:
-        // 1) CPU asks YOU -> Lock straight-on `0°` `iso_actor_0deg` on Asking CPU (`askerId`) and HOLD completely STILL
-        //    through Hero's `[Hand Over Two 7s]` / `[Say "Go Fish!"]` reply (`0` extra cuts!).
-        // 2) CPU A asks CPU B -> Beat 1 (`ask`/`pending`): lock straight-on `0°` on CPU A (`askerId`).
-        //    Beat 2 (`reply_hit`/`reply_miss`/`pond_draw` or `gave_cards`/`go_fish`): EXACTLY ONE single clean cut
-        //    to straight-on `0°` on CPU B (`targetId`) and HOLD through card transfer or `GO FISH!` draw —
-        //    ZERO bounce-back to CPU A, ZERO diagonal split, ZERO cluttered side PiP!
         const askBeat = gfMon.activeAskBeat;
         const gfExchange =
           (incomingStmt as unknown as {
@@ -16137,8 +13083,6 @@ export class BroadcastDirector {
         }
         this.dualMonitors = null;
         this.activeSplitScreen = null;
-        // [Auditor `BUG-S6-BASE-01`]: Track `isGoFishAwaitingHumanReply` and cancel `goFishBonusReturnAtMs` immediately
-        // whenever ANY CPU ask (`CPU -> Hero` or `CPU A -> CPU B`) is live so Dual Monitors NEVER stomp Gus's question!
         this.isGoFishAwaitingHumanReply = Boolean(isCpuAskingHero && !isBeat2Reply);
         if (isCpuAskingHero || isCpuVsCpuAsk) {
           this.goFishBonusReturnAtMs = 0;
@@ -16164,7 +13108,6 @@ export class BroadcastDirector {
                 ? 'east'
                 : 'north';
         };
-        // Case 1: Hero asked CPU and got told `"GO FISH!"` -> single clean cut to Overhead Felt + Target PiP so Hero taps Ocean!
         const isHeroTapPondGoFish =
           (askBeat?.outcome === 'go_fish' || gfExchange?.beat === 'reply_miss' || gfExchange?.beat === 'pond_draw') &&
           !askerIsCpu &&
@@ -16226,20 +13169,13 @@ export class BroadcastDirector {
             return pondDecision;
           }
         }
-        // Case 2: CPU asks YOU OR CPU A asks CPU B -> Exact 2-Beat Straight-On `0°` Focus (ZERO bounce-back, ZERO side PiP clutter!)
         const exchangeSeq = askBeat?.seq ?? incomingStmt?.seq ?? 0;
         let mainFocusSeatId: string | null = null;
         let nextPhase: 'asker' | 'target' = 'asker';
         if (isCpuAskingHero) {
-          // Lock 100% STILL on Asking CPU through both ask AND Hero's reply!
           mainFocusSeatId = rawAskerId;
           nextPhase = 'asker';
         } else if (isCpuVsCpuAsk) {
-          // Producer's Exact Go Fish Flow (ZERO Confusing Back-and-Forth Camera Flipping!):
-          // - Beat 1 (`ask`/`pending`): Lock `0°` on Asker (`"Camille, do you have any 8s?"`).
-          // - Beat 2 MISS (`reply_miss` / `"Go Fish!"`): ONE clean cut to Target (`Camille`) -> `"Go Fish."` -> moves on!
-          // - Beat 2 HIT (`reply_hit` / card passed over): STAY LOCKED on Asker (`Gus`) while the card flies over —
-          //   ZERO flip to Camille and right back to Gus on the bonus turn!
           const alreadyLockedOnTarget =
             this.lastGoFishTwoBeatState !== null &&
             this.lastGoFishTwoBeatState.phase === 'target' &&
@@ -16261,9 +13197,6 @@ export class BroadcastDirector {
           mainFocusSeatId = gfMon.rivals[0]?.seatId ?? null;
           nextPhase = 'asker';
         }
-        // Keep full-frame straight-on `0°` character clean during CPU-vs-CPU 2-Beat, unanswered Human Reply, AND Beat-2
-        // replies (`YOU: "GO FISH!"` — killing `s6_02c`/`s6_01d_2` 1-beat flash Hank/Cleo PiP!). Preserve Plate `07`
-        // watcher PiP when explicitly requested with `isWatchingPip` + `askBannerText` outside those!
         const watcherPlate07 = !isCpuVsCpuAsk && !gfAwaitingHumanReplyFlag && !isBeat2Reply && gfMon.askBannerText
           ? gfMon.rivals.find((r) => r.isWatchingPip && r.seatId !== mainFocusSeatId)
           : undefined;
@@ -16319,9 +13252,6 @@ export class BroadcastDirector {
               seatId: mainFocusSeatId,
             };
           }
-          // [Auditor `[BUG-S6-C1-02]`]: While awaiting Hero's Go Fish reply (`isGoFishAwaitingHumanReply`), lock
-          // straight-on `0°` focus INDEFINITELY (`holdMs: 0`, `activeUntilMs: 0`) so `TableStage` NEVER expires Gus/Cleo
-          // back to wide angled legs/chair at `t=+3.2s` before Hero taps `[Hand Over]` / `[Say "Go Fish!"]`!
           const gfHoldMs = this.isGoFishAwaitingHumanReply ? 0 : Math.max(2600, gfMon.cpuAskDwellMs || 2600);
           if (alreadyFramedOnTarget) {
             this.camera = {
@@ -16363,8 +13293,6 @@ export class BroadcastDirector {
         this.lastGoFishPipFocusKey = '';
       }
     } else {
-      // [Stage 4] Preserve active 2-Up/3-Up `'studio_strip'` monitors across non-Go-Fish 3P/4P games while clearing
-      // Go Fish `'interactive_target'` monitors outside Go Fish!
       if (this.dualMonitors?.mode === 'interactive_target') {
         this.dualMonitors = null;
       }
@@ -16376,12 +13304,6 @@ export class BroadcastDirector {
       }
     }
 
-    // 3b. [Stage 5 #7 Calm Clockwise Active-Play vs Dramatic Spectate/Showdown]:
-    // While Hero is actively playing (`heroParticipationState === 'active'`), BAN frantic mid-turn diagonal splits
-    // and auto-promoted routine clashes (War regular flips, Poker routine raises, Gin discards, Go Fish asks) —
-    // keep the table calm & clockwise! Unleash full Diagonal Splits & 3-Pane Triptychs when Hero is SPECTATING
-    // (`spectating_folded` / `spectating_allin` / `spectating_cleared`) OR on true physical duel exceptions
-    // (War Tie Clash, Blackjack Dealer Reveal after Hero stands, Called All-In Runout, Old Maid Final-2)!
     const stmtGameForDiag = incomingStmt?.gameId ?? opts?.gameId;
     const stmtHeadlineText = String(incomingStmt?.headline ?? incomingStmt?.text ?? '').trim();
     const isPhysicalDuelExceptionStmt = Boolean(
@@ -16390,9 +13312,6 @@ export class BroadcastDirector {
         (stmtGameForDiag === 'old_maid' && Boolean(telemetry.oldMaidFinalDraw?.active)) ||
         Boolean(telemetry.pokerAllInSplit?.active),
     );
-    // [Auditor P0 `[BUG-S5-C1-05]`]: STRICT calm active-play default! NEVER allow mid-hand `diagonal_vs_slash`
-    // when Hero is active (`!isHeroSpectatingNow`) unless it is a true physical duel exception (War tie/4th card,
-    // Blackjack Dealer reveal after Hero stands, Old Maid Final-2, or Poker Called All-In runout)!
     const allowDiagonalSplitFromStmt = Boolean(
       incomingStmt &&
         incomingStmt.triggerDiagonalSplit &&
@@ -16429,19 +13348,12 @@ export class BroadcastDirector {
       );
       const primaryFocus = stmtActor ?? stmtTarget ?? this.lastActiveContenderSeatId;
       const gId = incomingStmt.gameId ?? opts?.gameId;
-      // [Lead `02b_bj4p_dealer_reveal_live_p448.png` + `BUG-S4-C4-14` + Auditor `BUG-S4-C5-19` P0 Lock]:
-      // In Blackjack, NEVER let a non-dealer tablemate (`tablemate-1` = Cleo), a premature Hero bust/hit/double,
-      // OR ANY statement arriving while Hero's live decision turn (`isHumanTurn === true`: Hit/Stand/Double/Surrender)
-      // is active fire `blackjack_dealer_reveal` diagonal split!
       const isNonDealerBjStatement =
         gId === 'blackjack' &&
         (opts?.isHumanTurn === true ||
           ((incomingStmt.actorSeatId === 'human' ||
             Boolean(primaryFocus && !/^(dealer|north)$/i.test(primaryFocus.trim()))) &&
             !/\bdealer\b/i.test(String(incomingStmt.headline || incomingStmt.text || ''))));
-      // [Stage 7 `BUG-BC-11` — Auditor `[BUG-S7-WAR-01]` `r1_17_war_2p.png`]:
-      // Classic War 2P ALREADY frames Gus + both live War cards straight-on at `0°` — NEVER hijack `"WAR ON KINGS!"`
-      // into a diagonal slash split-screen that stamps a white slash bar, `[VS LIVE DUEL]` over Gus's deck, & a second crest!
       if (primaryFocus && isDistinctNonHumanRivalId(primaryFocus) && !isNonDealerBjStatement && gId !== 'classic_war') {
         this.lastDiagonalTriggerSeq = incomingStmt.seq;
         const primaryComesFromTarget = !stmtActor && Boolean(stmtTarget && primaryFocus === stmtTarget);
@@ -16475,43 +13387,9 @@ export class BroadcastDirector {
           : stmtActor
             ? incomingStmt.actorName || primaryMeta.name
             : primaryMeta.name;
-        // [C7 Broadcast Craft Leap — Live Auto-Wired 3-Pane WebGL2 TV Triptych]:
-        // Whenever two distinct rivals collide head-to-head on a P0 multi-rival climax in `WSOP` or `Showtime`,
-        // promote cleanly to Graphics #1's 0.0px-locked 3-Pane TV Triptych (Top-Left Rival A 0° | Top-Right Rival B 0° |
-        // Bottom Full-Width Overhead Felt) framed by BroadcastChrome's forged-gold T-bar!
-        const shouldPromoteToLiveTriptych = Boolean(
-          hasTwoRivals &&
-            stmtActor &&
-            stmtTarget &&
-            (this.activeTelevisedStyle === 'championship_wsop' || this.activeTelevisedStyle === 'studio_showtime') &&
-            (inferredReason === 'poker_reraise_clash' ||
-              inferredReason === 'hearts_qspade_faceoff' ||
-              inferredReason === 'crazy_wild8_reversal'),
-        );
-        if (shouldPromoteToLiveTriptych && stmtActor && stmtTarget) {
-          return this.requestTriptychShowdown(
-            {
-              gameId: gId,
-              reason: inferredReason,
-              triptychSeatIds: [stmtActor, stmtTarget],
-              primaryMascotId:
-                primaryMeta.mascotId ??
-                (primaryComesFromTarget ? incomingStmt.targetMascotId : incomingStmt.actorMascotId) ??
-                null,
-              secondaryMascotId: secondaryMeta?.mascotId ?? incomingStmt.targetMascotId ?? null,
-              primaryName: resolvedPrimaryName,
-              secondaryName: incomingStmt.targetName || secondaryMeta?.name || stmtTarget,
-              primaryBpm: primaryMeta.heartRateBpm ?? undefined,
-              secondaryBpm: secondaryMeta?.heartRateBpm ?? undefined,
-              headline: incomingStmt.headline,
-              subHeadline: incomingStmt.responseHeadline ?? undefined,
-              activeRivalCount: opts?.activeRivalCount ?? this.lastKnownActiveRivalCount,
-              priority: 'P0',
-              durationMs: Math.max(2400, incomingStmt.durationMs || 2400),
-              forcePreemptProtected: true,
-            },
-            nowMs,
-          );
+        if (gId === 'poker_holdem') {
+          // Stage 8 `[S8-BASE-07]`: Never fire diagonal splits on routine Hold'em raises/actions!
+          return null;
         }
         return this.requestDiagonalSplit(
           {
@@ -16541,9 +13419,6 @@ export class BroadcastDirector {
       }
     }
 
-    // 4. Phase-2 4-Beat Straight-On `0°` Multi-Camera Control Room (`recommendedCameraBeat` across ALL 8 games):
-    // Respect player manual seat cue overrides (`manualFocusSeat`) AND Old Maid Hero donor-pluck flow
-    // (owned by Section 9 `eyes_over_cards` with manual-cue guard — `[BUG-032]` Test 13!).
     const recBeat = telemetry.recommendedCameraBeat;
     const isOldMaidOpeningPairsPhase = Boolean(
       opts?.gameId === 'old_maid' && /pair|initial|opening|deal/i.test(String(opts?.phase ?? '')),
@@ -16554,10 +13429,6 @@ export class BroadcastDirector {
         !isOldMaidOpeningPairsPhase &&
         opts?.isHumanTurn === true &&
         recBeat?.kind === 'iso_actor_0deg');
-    // [Gameplay + Exec Driver C4 `09_oldmaid` 3P/4P Empty-Felt Pluck Fix + `[BUG-032]` Preservation]:
-    // When Hero must pluck 1 card from a seated rival's 3D fan (`Shelldon`), immediately retire opening Pair-Lay
-    // `dualMonitors` (`studio_strip`) and yield cleanly so `main.ts` Section 9 (`eyes_over_cards`) frames Shelldon's
-    // clickable 3D fan dead-center `0°` without double-firing `setShot`!
     if (
       isOldMaidHeroDonorBeat &&
       !opts?.manualFocusSeat &&
@@ -16568,10 +13439,6 @@ export class BroadcastDirector {
       this.dualMonitors = null;
       return null;
     }
-    // [Auditor `BUG-S4-C5-19` P0 — `p03_landscape_bj_4p_l998.png`]:
-    // When Hero's live Blackjack decision turn (`Hit / Stand / Double / Surrender`) is active, ALWAYS immediately
-    // retire any lingering `split_screen_duel` AND emit a fresh non-split `shotRequest` on Frame 0 so `TableStage.ts`
-    // IMMEDIATELY exits WebGL2 `split_screen_duel` (zero diagonal white slash over `BLACKJACK · $975`, zero clipped `10♥`, zero `[SKIP ▸]`!)
     if (
       opts?.gameId === 'blackjack' &&
       opts?.isHumanTurn === true &&
@@ -16586,16 +13453,7 @@ export class BroadcastDirector {
         tcBjNow.orientation === 'landscape' ||
         (tcBjNow.viewportWidth >= 900 && tcBjNow.viewportWidth > tcBjNow.viewportHeight);
       const bjExitShot: BroadcastDirectorShotRequest = isWideBjNow
-        ? {
-            preset: 'overhead_felt_action',
-            yawOffsetRad: 0,
-            cameraLanguage: 'tv_control_room_cut',
-            steepTableOnlyOverhead: true,
-            shallowDofBokeh: false,
-            bokehStrength01: 0,
-            blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
-            holdMs: 0,
-          }
+        ? this.makeTvShot('overhead_felt_action', { steepTableOnlyOverhead: true })
         : {
             preset: 'iso_actor_0deg',
             focusSeatOrId: 'north',
@@ -16606,31 +13464,9 @@ export class BroadcastDirector {
             blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
             holdMs: 0,
           };
-      this.camera = {
-        ...this.camera,
-        tier: 1,
-        cutawayKind: isWideBjNow ? 'overhead_felt_action' : 'iso_actor_0deg',
-        directorOwned: true,
-        focusSeatOrId: isWideBjNow ? null : 'north',
-        leanDeg: 0,
-        activeUntilMs: 0,
-        shotRequest: bjExitShot,
-      };
-      return {
-        accepted: true,
-        reason: 'applied',
-        tier: 1,
-        cutawayKind: this.camera.cutawayKind,
-        directorOwned: true,
-        shotRequest: bjExitShot,
-        leanDeg: 0,
-        cooldownRemainingMs: 0,
-      };
+      this.camera = { ...this.camera, tier: 1, cutawayKind: isWideBjNow ? 'overhead_felt_action' : 'iso_actor_0deg', directorOwned: true, focusSeatOrId: isWideBjNow ? null : 'north', leanDeg: 0, activeUntilMs: 0, shotRequest: bjExitShot };
+      return this.makeAcceptedCameraDecision(1, this.camera.cutawayKind, bjExitShot);
     }
-    // [Auditor `BUG-S4-C6-08` P0 — `b03_camera_cycle_overhead_p448.png`]:
-    // On Hold'em Hero decision turns (`isHumanTurn === true` — `[Fold / Call / Raise]` live!), NEVER leave the
-    // camera parked on a side-seat rival (`west`/`east`/`cpu-1`/`cpu-3` / `close_up_rival`), which hides 100% of
-    // Hero's peelable hole cards on Portrait! Immediately cut to Steep Overhead Felt + Studio Monitors (or North Iso for 1v1)!
     const isPokerHeroStuckSideSeat = Boolean(
       opts?.gameId === 'poker_holdem' &&
         opts?.isHumanTurn === true &&
@@ -16646,20 +13482,11 @@ export class BroadcastDirector {
     if (isPokerHeroStuckSideSeat) {
       const rivalCntPoker = opts?.activeRivalCount ?? this.lastKnownActiveRivalCount;
       const useOverheadPoker = rivalCntPoker >= 2;
-      if (useOverheadPoker && !this.shouldUseSinglePipOverStudioWall('poker_holdem', rivalCntPoker)) {
+      if (useOverheadPoker) {
         this.activateStudioMonitorsForMatch({ gameId: 'poker_holdem', emitLowerThird: false }, nowMs);
       }
       const pokerHeroShot: BroadcastDirectorShotRequest = useOverheadPoker
-        ? {
-            preset: 'overhead_felt_action',
-            yawOffsetRad: 0,
-            cameraLanguage: 'tv_control_room_cut',
-            steepTableOnlyOverhead: true,
-            shallowDofBokeh: false,
-            bokehStrength01: 0,
-            blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
-            holdMs: 0,
-          }
+        ? this.makeTvShot('overhead_felt_action', { steepTableOnlyOverhead: true })
         : {
             preset: 'iso_actor_0deg',
             focusSeatOrId: 'north',
@@ -16671,26 +13498,8 @@ export class BroadcastDirector {
             holdMs: 0,
           };
       this.protectedShotUntilMs = 0;
-      this.camera = {
-        ...this.camera,
-        tier: 1,
-        cutawayKind: useOverheadPoker ? 'overhead_felt_action' : 'iso_actor_0deg',
-        directorOwned: true,
-        focusSeatOrId: useOverheadPoker ? null : 'north',
-        leanDeg: 0,
-        activeUntilMs: 0,
-        shotRequest: pokerHeroShot,
-      };
-      return {
-        accepted: true,
-        reason: 'applied',
-        tier: 1,
-        cutawayKind: this.camera.cutawayKind,
-        directorOwned: true,
-        shotRequest: pokerHeroShot,
-        leanDeg: 0,
-        cooldownRemainingMs: 0,
-      };
+      this.camera = { ...this.camera, tier: 1, cutawayKind: useOverheadPoker ? 'overhead_felt_action' : 'iso_actor_0deg', directorOwned: true, focusSeatOrId: useOverheadPoker ? null : 'north', leanDeg: 0, activeUntilMs: 0, shotRequest: pokerHeroShot };
+      return this.makeAcceptedCameraDecision(1, this.camera.cutawayKind, pokerHeroShot);
     }
     const canPreemptReraiseSplitForHero = Boolean(
       opts?.isHumanTurn === true &&
@@ -16706,7 +13515,6 @@ export class BroadcastDirector {
       this.dualMonitors?.mode !== 'interactive_target'
     ) {
       const biometrics = telemetry.rivalBiometrics ?? [];
-      // [CAND1-P0-03A] Filter busted/vacated/eliminated seats out of PiP candidates so we NEVER open PiP on an empty chair!
       const isBioEliminated = (b: unknown): boolean => {
         if (!b || typeof b !== 'object') return false;
         const rec = b as Record<string, unknown>;
@@ -16761,7 +13569,6 @@ export class BroadcastDirector {
             : undefined) ?? seatedBiometrics[0];
         if (preferredContender && isDistinctNonHumanRivalId(preferredContender.seatId)) {
           this.lastActiveContenderSeatId = preferredContender.seatId.trim();
-          this.lastActiveContenderMascotId = preferredContender.mascotId;
         }
       }
       const actorBio = recBeat.actorSeatId
@@ -16780,11 +13587,6 @@ export class BroadcastDirector {
       );
       const explicitReactionSeatId = explicitReactionEliminated ? null : rawExplicitReactionSeatId;
       const reactionBio = explicitReactionSeatId ? rawReactionBio : undefined;
-      // [BUG-P2-S21-01 & BUG-P2-G1-01 Root-Cause Fix]
-      // 1. NEVER pair a fallback `inferredReactionBio.seatId` (e.g. Gus) with an unverified `recBeat.reactionName` (e.g. Sunny)!
-      // 2. On Wide/Landscape/3P Hero Turns, downgrade CPU `iso_actor_0deg` -> `overhead_felt` so Hero's cards stay playable;
-      //    on Portrait Hero Turns with a North seat (`!isWide && activeRivals !== 2`), `requestControlRoomBeat`'s
-      //    `usePortrait02bHeroTurn` branch routes cleanly to `iso_actor_0deg` (`focusSeatOrId: 'north'`) matching `02b_TARGET`!
       const syncRivalCount = opts?.activeRivalCount ?? this.lastKnownActiveRivalCount;
       const syncTc = this.tableCam.getSnapshot();
       const syncIsWide =
@@ -16812,10 +13614,6 @@ export class BroadcastDirector {
         syncBudget.totalTrackedMs >= 4500 &&
         syncBudget.camBOverheadPct > 26;
       const isBjHumanDecisionBlockSplit = opts?.gameId === 'blackjack' && opts?.isHumanTurn === true;
-      // [Stage 5 #7 + Auditor P0 `[BUG-S5-C1-05]` Calm Clockwise Active-Play Guard]:
-      // NEVER let a routine mid-hand `recommendedCameraBeat` (`split_duel` / `diagonal_split`, e.g. `YOU CHECK / THE RIVER`)
-      // hijack an active Hero hand (`!isHeroSpectatingNow`) into `diagonal_vs_slash`! Step down to calm clockwise
-      // `overhead_felt` (3P–6P Studio Monitors) or steady `iso_actor_0deg` (2P), preserving ONLY true physical duel exceptions!
       const recReasonLower = String(recBeat.reason ?? '').toLowerCase();
       const isRecBeatPhysicalDuelException = Boolean(
         telemetry.pokerAllInSplit?.active ||
@@ -16855,10 +13653,6 @@ export class BroadcastDirector {
                 ? 'overhead_felt'
                 : recBeat.kind;
       const calmGuardedRecKind: BroadcastControlRoomBeatKind = effectiveRecKind;
-      // 2) [Stage 6 Law 1 — STICKY STAGE / ZERO-PING-PONG CAMERA LAW]:
-      //    Honor Gameplay's `stickyHoldMs` / `allowCameraCut === false` AND hold multi-rival Studio Monitors
-      //    (`2-Up/3-Up/5-Up` + Overhead Felt) OR 2P/Dealer straight-on `0°` (`iso_actor_0deg`) 100% LOCKED across ALL
-      //    routine turns (`6,000–10,000ms` floor, ZERO beat cap!) — ONLY cutting on true Stage 6 climaxes!
       const recBeatStage6 = recBeat as unknown as { stickyHoldMs?: number; allowCameraCut?: boolean };
       if (typeof recBeatStage6.stickyHoldMs === 'number' && recBeatStage6.stickyHoldMs >= 4000 && nowMs > 0) {
         this.stickyStageLockedUntilMs = Math.max(this.stickyStageLockedUntilMs, nowMs + recBeatStage6.stickyHoldMs);
@@ -16881,9 +13675,6 @@ export class BroadcastDirector {
         }
         this.calmMonitorConsecutiveBeats += 1;
         if (opts?.gameId && isDistinctNonHumanRivalId(recBeat.actorSeatId)) {
-          // [Lead C1 Catch (`02_holdem`/`05_oldmaid`) + Auditor `BUG-S6-C1-03B` `ON AIR` Sync]:
-          // During the `1,850ms` comprehension hold of an active rival's Hero Action Plaque (`GUS CALLS $25` /
-          // `CAMILLE PLAYS Q♠`), keep `[ON AIR]` locked on THAT plaque's actor rather than jumping ahead to next-seat `recBeat`!
           const activeStmtForOnAir =
             this.activeActionStatement?.active &&
             isDistinctNonHumanRivalId(this.activeActionStatement.actorSeatId) &&
@@ -16937,83 +13728,6 @@ export class BroadcastDirector {
         this.lastActivePlayLayoutSwitchAtMs = nowMs;
       }
       const splitCtx = recBeat.splitDuelContext ?? null;
-      // [Final-Hour Do-Or-Die Leap — Organic Gameplay `triptychSeatIds` Consumption across ALL 8 Games]:
-      // Stage 5 `#7`: Fire 3-Pane TV Triptych ONLY when Hero is SPECTATING (never disrupting calm Hero active play)!
-      const incomingTriptychRaw =
-        recBeat.triptychSeatIds ??
-        (tvDir?.cameraShotVariant === 'triptych_3pane' ? tvDir.triptychSeatIds : null) ??
-        null;
-      // [Stage 5 C3 `[BUG-C2-14]`]: When Hero is SPECTATING (`spectating_folded` / `spectating_allin`) on a 3P+ table,
-      // organically promote alternating 2-rival clashes into 3-Pane `0°` TV Triptychs even if `tvDir` didn't explicitly
-      // request `triptych_3pane` AND across all 4 TV styles!
-      const activeNonEliminatedRivalsForTrip = seatedBiometrics
-        .filter((b) => !isBioEliminated(b) && isDistinctNonHumanRivalId(b.seatId))
-        .map((b) => b.seatId.trim());
-      const autoSpectateTriptychSeats =
-        isHeroSpectatingNow &&
-        !incomingTriptychRaw &&
-        activeNonEliminatedRivalsForTrip.length >= 2 &&
-        (recBeat.kind === 'split_duel' || recBeat.kind === 'diagonal_split' || recBeat.triggerDiagonalSplit) &&
-        this.spectateTriptychToggle++ % 2 === 1
-          ? activeNonEliminatedRivalsForTrip.slice(0, 2)
-          : null;
-      const resolvedTriptychRaw = incomingTriptychRaw ?? autoSpectateTriptychSeats;
-      if (
-        !isBjHumanDecisionBlockSplit &&
-        !this.showdown?.active &&
-        !opts?.isHumanTurn &&
-        isHeroSpectatingNow &&
-        Array.isArray(resolvedTriptychRaw) &&
-        resolvedTriptychRaw.length >= 2 &&
-        this.getSplitScreenCooldownRemainingMs(nowMs) === 0
-      ) {
-        const distinctRivals: string[] = [];
-        for (const rawId of resolvedTriptychRaw) {
-          if (!isDistinctNonHumanRivalId(rawId)) continue;
-          const trimmed = rawId.trim();
-          if (!distinctRivals.some((s) => s.toLowerCase() === trimmed.toLowerCase())) {
-            distinctRivals.push(trimmed);
-          }
-          if (distinctRivals.length === 2) break;
-        }
-        if (distinctRivals.length === 2) {
-          const leftMeta = this.resolveContenderTelemetryMeta(distinctRivals[0], null);
-          const rightMeta = this.resolveContenderTelemetryMeta(distinctRivals[1], null);
-          const tripHeadline =
-            splitCtx?.headline ||
-            incomingStmt?.headline ||
-            `${leftMeta.name.toUpperCase()} VS ${rightMeta.name.toUpperCase()}`;
-          return this.requestTriptychShowdown(
-            {
-              gameId: opts?.gameId,
-              reason:
-                opts?.gameId === 'hearts'
-                  ? 'hearts_qspade_faceoff'
-                  : opts?.gameId === 'crazy_eights'
-                    ? 'crazy_wild8_reversal'
-                    : opts?.gameId === 'old_maid'
-                      ? 'old_maid_final_two'
-                      : opts?.gameId === 'go_fish'
-                        ? 'rival_vs_rival_ask'
-                        : 'poker_reraise_clash',
-              triptychSeatIds: [distinctRivals[0], distinctRivals[1]],
-              primaryMascotId: leftMeta.mascotId ?? null,
-              secondaryMascotId: rightMeta.mascotId ?? null,
-              primaryName: leftMeta.name,
-              secondaryName: rightMeta.name,
-              primaryBpm: leftMeta.heartRateBpm ?? undefined,
-              secondaryBpm: rightMeta.heartRateBpm ?? undefined,
-              headline: tripHeadline,
-              subHeadline: splitCtx?.badgeText || incomingStmt?.responseHeadline || '3-CAM LIVE TRIPTYCH',
-              activeRivalCount: opts?.activeRivalCount ?? this.lastKnownActiveRivalCount,
-              priority: 'P0',
-              durationMs: Math.max(2400, recBeat.postActionHoldMs ?? 2500),
-              forcePreemptProtected: true,
-            },
-            nowMs,
-          );
-        }
-      }
       const mappedSplitReason: SplitScreenDuelReason | undefined = (() => {
         const rawKey = String(splitCtx?.triggerKind ?? recBeat.reason ?? '').trim().toLowerCase();
         if (!rawKey) return undefined;
@@ -17096,7 +13810,6 @@ export class BroadcastDirector {
           splitReason: mappedSplitReason,
           splitLayout: allowRecBeatDiag ? 'diagonal' : undefined,
           triggerDiagonalSplit: allowRecBeatDiag,
-          // Keep punchy drama title (`RE-RAISE WAR` / `BIG RAISE`) on top & `POT $... · HEAD-TO-HEAD` as subtitle!
           splitHeadline:
             splitCtx?.headline && /^POT\s+\$/i.test(splitCtx.headline.trim()) && splitCtx.badgeText?.trim()
               ? splitCtx.badgeText.trim()
@@ -17119,11 +13832,6 @@ export class BroadcastDirector {
         nowMs,
       );
     }
-    // Stage 4 + Emergency Producer Red Alert Studio Monitor Deck & 0% Wide Cardboard Guarantee:
-    // - On 5P/6-Max Hold'em (and ALL multi-rival Hold'em/Hearts/Crazy 8s/Old Maid in `tv_broadcast` mode),
-    //   NEVER linger on wide `master_establishing` / `seated` / `null` with `monitorCount === 0`!
-    // - Immediately promote wide/unset camera to Steep Overhead Felt AND mount 5-Up/3-Up Studio Monitors
-    //   (or Single Styled Corner `0°` PiP for `grand_slam_invitational` / `late_night_cinema` on `<= 3` rivals!).
     const fallbackRivalTotal = opts?.activeRivalCount ?? allTelemetryBiometrics.length;
     const isUnsafeWideMultiSeatCamera =
       this.camera.cutawayKind === null ||
@@ -17146,42 +13854,11 @@ export class BroadcastDirector {
     ) {
       let forcedOverheadShotToReturn: BroadcastDirectorShotRequest | null = null;
       if (isUnsafeWideMultiSeatCamera) {
-        const forceOverheadShot: BroadcastDirectorShotRequest = {
-          preset: 'overhead_felt_action',
-          yawOffsetRad: 0,
-          cameraLanguage: 'tv_control_room_cut',
-          steepTableOnlyOverhead: true,
-          shallowDofBokeh: false,
-          bokehStrength01: 0,
-          blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
-          holdMs: 0,
-        };
+        const forceOverheadShot: BroadcastDirectorShotRequest = this.makeTvShot('overhead_felt_action', { steepTableOnlyOverhead: true });
         forcedOverheadShotToReturn = forceOverheadShot;
-        this.camera = {
-          ...this.camera,
-          tier: 1,
-          cutawayKind: 'overhead_felt_action',
-          directorOwned: true,
-          focusSeatOrId: null,
-          leanDeg: 0,
-          activeUntilMs: 0,
-          shotRequest: forceOverheadShot,
-        };
+        this.camera = { ...this.camera, tier: 1, cutawayKind: 'overhead_felt_action', directorOwned: true, focusSeatOrId: null, leanDeg: 0, activeUntilMs: 0, shotRequest: forceOverheadShot };
       }
-      // [Graphics #1 `[P0-C1-OM-EMPTY]` `live_s6_09_oldmaid_3p_p448.png`]: Always mount 2-Up/3-Up Studio Monitors
-      // on multi-rival Old Maid `overhead_felt_action` (including `"Lay 5 matching pairs first"`!) so the top band is NEVER empty!
-      if (opts.gameId !== 'old_maid' && this.shouldUseSinglePipOverStudioWall(opts.gameId, fallbackRivalTotal)) {
-        if (this.dualMonitors?.mode === 'studio_strip' || this.dualMonitors?.mode === 'reaction_strip') {
-          this.dualMonitors = null;
-        }
-        if (!this.pipFeed?.active) {
-          this.mountStyleAwareSingleCornerPip(
-            opts.gameId,
-            fallbackRivalTotal,
-            opts.isHumanTurn ? null : (this.camera.focusSeatOrId ?? null),
-          );
-        }
-      } else if (!this.dualMonitors?.active) {
+      if (!this.dualMonitors?.active) {
         const studioMounted = this.activateStudioMonitorsForMatch(
           {
             gameId: opts.gameId,
@@ -17194,32 +13871,13 @@ export class BroadcastDirector {
           this.pipFeed = null;
         }
       }
-      // [Exec Driver P0 `GM_15_poker_allin_park_l998.png`]: Return `forcedOverheadShotToReturn` so `main.ts` ACTUALLY
-      // invokes `director.setShot(overhead_felt_action)` instead of leaving 5 hollow monitor bezels over wide 6-Max!
       if (forcedOverheadShotToReturn) {
-        return {
-          accepted: true,
-          reason: 'applied',
-          tier: 1,
-          cutawayKind: 'overhead_felt_action',
-          directorOwned: true,
-          shotRequest: forcedOverheadShotToReturn,
-          leanDeg: 0,
-          cooldownRemainingMs: 0,
-        };
+        return this.makeAcceptedCameraDecision(1, 'overhead_felt_action', forcedOverheadShotToReturn);
       }
     }
     return null;
   }
 
-  /**
-   * Universal Hand-Winner Ceremony Camera Cut (`requestHandWinnerCeremonyShot` — ALL 8 GAMES):
-   * Guarantees the camera NEVER stays parked on a random losing rival (e.g. staring at Sunny while
-   * off-screen Glimmer wins $375!).
-   * - Rival won: crisp `0ms` TV Control-Room Cut onto the ACTUAL winning seat (`rival_pan_iso`, `yawOffsetRad: 0`,
-   *   `shallowDofBokeh: true`) — or symmetrical `05` Split-Screen if head-to-head with a distinct runner-up rival!
-   * - Hero won / Push / Split Pot: dead-level `x = 0` `overhead_set_showcase` framing Hero's winning cards & pot!
-   */
   public requestHandWinnerCeremonyShot(
     req: {
       gameId: GameId;
@@ -17245,32 +13903,10 @@ export class BroadcastDirector {
     this.activeControlRoomThinkUntilMs = 0;
     this.activeControlRoomThinkSeatId = null;
     this.lastPortraitCutAtMs = -Infinity;
-    if (this.activeViewMode === 'head_turn_pov') {
-      const winnerTarget: HeadTurnPovTargetKind =
-        !req.isHeroWinner && !req.isPushOrSplit && req.winnerCompass && req.winnerCompass !== 'south'
-          ? req.winnerCompass
-          : 'felt_center';
-      return this.requestHeadTurnPovGlance(winnerTarget, nowMs, {
-        focusSeatOrId: isDistinctNonHumanRivalId(req.winnerSeatOrId) ? req.winnerSeatOrId!.trim() : null,
-      });
-    }
     if (this.prefs.cameraIntensity === 'steady') {
-      return {
-        accepted: false,
-        reason: 'steady_mode_suppressed',
-        tier: 0,
-        cutawayKind: null,
-        directorOwned: false,
-        shotRequest: null,
-        leanDeg: 0,
-        cooldownRemainingMs: 0,
-      };
+      return { accepted: false, reason: 'steady_mode_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: 0 };
     }
 
-    // Cam 8 Multi-Beat Championship Showdown Package:
-    // - Rival Win w/ `includePreRevealMacro`: Beat 1 (`1,050ms` `macro_card_reveal_cam` decisive board) -> auto-advances
-    //   via `getCameraState(nowMs)` + `main.ts:4920` directly to Beat 2 (`iso_actor_0deg` Winner Front `0°` Reaction)!
-    // - Rival Win (default): Hold winning rival's Straight-On `0°` Iso (`holdMs: 0`) for the entire Showdown!
     const winnerIsEliminated = Boolean(
       req.winnerSeatOrId &&
         this.eliminatedSeatIds.some(
@@ -17303,29 +13939,11 @@ export class BroadcastDirector {
           winnerSeatId: winnerId,
           gameId: req.gameId,
         };
-        this.camera = {
-          ...this.camera,
-          tier: 2,
-          cutawayKind: 'macro_card_reveal_cam',
-          directorOwned: true,
-          focusSeatOrId: macroFocus,
-          leanDeg: 0,
-          activeUntilMs: 0,
-          shotRequest: beat1Shot,
-        };
+        this.camera = { ...this.camera, tier: 2, cutawayKind: 'macro_card_reveal_cam', directorOwned: true, focusSeatOrId: macroFocus, leanDeg: 0, activeUntilMs: 0, shotRequest: beat1Shot };
         this.recordContinuityCut('macro_card_reveal_cam', TV_PROGRAM_BUS_HARD_CUT_MS, nowMs);
         this.budgetDistinctEightCams.add('cam_6_macro_card_reveal');
         this.accumulateCameraBudget(nowMs);
-        return {
-          accepted: true,
-          reason: 'applied',
-          tier: 2,
-          cutawayKind: 'macro_card_reveal_cam',
-          directorOwned: true,
-          shotRequest: beat1Shot,
-          leanDeg: 0,
-          cooldownRemainingMs: 0,
-        };
+        return this.makeAcceptedCameraDecision(2, 'macro_card_reveal_cam', beat1Shot);
       }
       const shotRequest: BroadcastDirectorShotRequest = {
         preset: 'iso_actor_0deg',
@@ -17339,70 +13957,21 @@ export class BroadcastDirector {
       };
       this.lastPortraitCutAtMs = nowMs;
       this.lastPortraitFocusSeatId = winnerId;
-      this.camera = {
-        ...this.camera,
-        tier: 2,
-        cutawayKind: 'iso_actor_0deg',
-        directorOwned: true,
-        focusSeatOrId: winnerId,
-        leanDeg: 0,
-        activeUntilMs: 0,
-        shotRequest,
-      };
+      this.camera = { ...this.camera, tier: 2, cutawayKind: 'iso_actor_0deg', directorOwned: true, focusSeatOrId: winnerId, leanDeg: 0, activeUntilMs: 0, shotRequest: shotRequest };
       this.recordContinuityCut('iso_actor_0deg', TV_PROGRAM_BUS_HARD_CUT_MS, nowMs);
       this.accumulateCameraBudget(nowMs);
-      return {
-        accepted: true,
-        reason: 'applied',
-        tier: 2,
-        cutawayKind: 'iso_actor_0deg',
-        directorOwned: true,
-        shotRequest,
-        leanDeg: 0,
-        cooldownRemainingMs: 0,
-      };
+      return this.makeAcceptedCameraDecision(2, 'iso_actor_0deg', shotRequest);
     }
 
-    // [Gameplay C4 P0 `c4_03b_velvet_bj_settle_p448.png` + Auditor `BUG-S4-C4-16`]:
-    // On Blackjack settlement AND Hero-Win / Bust-Out Poker Final Showdowns, NEVER frame an empty busted chair
-    // slat or crop Hero's cards — frame FULL Steep Overhead Felt showing the board, winning cards & chip pot!
     if (req.gameId === 'blackjack' || (req.gameId === 'poker_holdem' && (req.isHeroWinner || winnerIsEliminated))) {
-      const bjSettleShot: BroadcastDirectorShotRequest = {
-        preset: 'overhead_felt_action',
-        yawOffsetRad: 0,
-        cameraLanguage: 'tv_control_room_cut',
-        steepTableOnlyOverhead: true,
-        shallowDofBokeh: false,
-        bokehStrength01: 0,
-        blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
-        holdMs: 0,
-      };
-      this.camera = {
-        ...this.camera,
-        tier: 2,
-        cutawayKind: 'overhead_felt_action',
-        directorOwned: true,
-        focusSeatOrId: null,
-        leanDeg: 0,
-        activeUntilMs: 0,
-        shotRequest: bjSettleShot,
-      };
+      const bjSettleShot: BroadcastDirectorShotRequest = this.makeTvShot('overhead_felt_action', { steepTableOnlyOverhead: true });
+      this.camera = { ...this.camera, tier: 2, cutawayKind: 'overhead_felt_action', directorOwned: true, focusSeatOrId: null, leanDeg: 0, activeUntilMs: 0, shotRequest: bjSettleShot };
       this.budgetDistinctEightCams.add('cam_8_showdown_package');
       this.recordContinuityCut('overhead_felt_action', TV_PROGRAM_BUS_HARD_CUT_MS, nowMs);
       this.accumulateCameraBudget(nowMs);
-      return {
-        accepted: true,
-        reason: 'applied',
-        tier: 2,
-        cutawayKind: 'overhead_felt_action',
-        directorOwned: true,
-        shotRequest: bjSettleShot,
-        leanDeg: 0,
-        cooldownRemainingMs: 0,
-      };
+      return this.makeAcceptedCameraDecision(2, 'overhead_felt_action', bjSettleShot);
     }
 
-    // Hero Win / Push / Table Showcase -> Cam 6/8 Tight Macro Card-Reveal framing Hero's winning cards & pot!
     const macroShowcaseFocus =
       req.gameId === 'classic_war'
         ? 'war'
@@ -17421,30 +13990,12 @@ export class BroadcastDirector {
       blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
       holdMs: 0,
     };
-    this.camera = {
-      ...this.camera,
-      tier: 2,
-      cutawayKind: 'macro_card_reveal_cam',
-      directorOwned: true,
-      focusSeatOrId: showcaseShot.focusSeatOrId ?? null,
-      leanDeg: 0,
-      activeUntilMs: 0,
-      shotRequest: showcaseShot,
-    };
+    this.camera = { ...this.camera, tier: 2, cutawayKind: 'macro_card_reveal_cam', directorOwned: true, focusSeatOrId: showcaseShot.focusSeatOrId ?? null, leanDeg: 0, activeUntilMs: 0, shotRequest: showcaseShot };
     this.budgetDistinctEightCams.add('cam_8_showdown_package');
     this.budgetDistinctEightCams.add('cam_6_macro_card_reveal');
     this.recordContinuityCut('macro_card_reveal_cam', TV_PROGRAM_BUS_HARD_CUT_MS, nowMs);
     this.accumulateCameraBudget(nowMs);
-    return {
-      accepted: true,
-      reason: 'applied',
-      tier: 2,
-      cutawayKind: 'macro_card_reveal_cam',
-      directorOwned: true,
-      shotRequest: showcaseShot,
-      leanDeg: 0,
-      cooldownRemainingMs: 0,
-    };
+    return this.makeAcceptedCameraDecision(2, 'macro_card_reveal_cam', showcaseShot);
   }
 
   public getRenderState(nowMs: number): BroadcastChromeState {

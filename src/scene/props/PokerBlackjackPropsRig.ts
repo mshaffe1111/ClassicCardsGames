@@ -1628,14 +1628,6 @@ export class PokerBlackjackPropsRig {
     ];
   }
 
-  public getBlackjackDiscardMouthWorldPos(): [number, number, number] {
-    return [
-      BLACKJACK_DISCARD_MOUTH_WORLD[0],
-      BLACKJACK_DISCARD_MOUTH_WORLD[1],
-      BLACKJACK_DISCARD_MOUTH_WORLD[2],
-    ];
-  }
-
   public getSouthChipStackWorldPos(): [number, number, number] {
     return this.resolveSeatStackOrBetPos('south', 'stack');
   }
@@ -1832,16 +1824,16 @@ export class PokerBlackjackPropsRig {
       }
     > = {
       bet_slide: {
-        maxChips: 6,
-        durationSec: 0.165,
-        staggerSec: 0.018,
-        arcBase: 0.008 + sloppiness * 0.012,
-        arcJitter: 0.003 + sloppiness * 0.008,
-        maxTilt: 0.04 + sloppiness * 0.14,
-        scatterX: 0.003 + sloppiness * 0.022,
-        scatterZ: 0.003 + sloppiness * 0.016,
-        curveBow: 0.008,
-        spinScale: 2.4 + sloppiness * 4.2,
+        maxChips: 7,
+        durationSec: 0.215,
+        staggerSec: 0.022,
+        arcBase: 0.011 + sloppiness * 0.014,
+        arcJitter: 0.004 + sloppiness * 0.008,
+        maxTilt: 0.05 + sloppiness * 0.14,
+        scatterX: 0.004 + sloppiness * 0.022,
+        scatterZ: 0.004 + sloppiness * 0.016,
+        curveBow: 0.012,
+        spinScale: 2.8 + sloppiness * 4.2,
       },
       bj_wager: {
         maxChips: 6,
@@ -1868,40 +1860,40 @@ export class PokerBlackjackPropsRig {
         spinScale: 3.4,
       },
       all_in_splash: {
-        maxChips: 10,
-        durationSec: 0.22,
-        staggerSec: 0.016,
-        arcBase: 0.018 + sloppiness * 0.014,
-        arcJitter: 0.010 + sloppiness * 0.010,
-        maxTilt: 0.18 + sloppiness * 0.10,
-        scatterX: 0.016 + sloppiness * 0.022,
-        scatterZ: 0.014 + sloppiness * 0.016,
-        curveBow: 0.020,
-        spinScale: 6.4 + sloppiness * 2.8,
+        maxChips: 12,
+        durationSec: 0.27,
+        staggerSec: 0.020,
+        arcBase: 0.024 + sloppiness * 0.015,
+        arcJitter: 0.012 + sloppiness * 0.010,
+        maxTilt: 0.20 + sloppiness * 0.10,
+        scatterX: 0.018 + sloppiness * 0.022,
+        scatterZ: 0.015 + sloppiness * 0.016,
+        curveBow: 0.024,
+        spinScale: 6.8 + sloppiness * 2.8,
       },
       pot_collect: {
         maxChips: 8,
-        durationSec: 0.19,
-        staggerSec: 0.016,
-        arcBase: 0.024,
+        durationSec: 0.22,
+        staggerSec: 0.018,
+        arcBase: 0.026,
         arcJitter: 0.009,
         maxTilt: 0.16,
         scatterX: 0.014,
         scatterZ: 0.012,
-        curveBow: 0.016,
+        curveBow: 0.018,
         spinScale: 5.2,
       },
       pot_sweep: {
-        maxChips: 14,
-        durationSec: 0.29,
-        staggerSec: 0.016,
-        arcBase: 0.014,
-        arcJitter: 0.007,
-        maxTilt: 0.08,
-        scatterX: 0.016,
-        scatterZ: 0.014,
-        curveBow: 0.052,
-        spinScale: 4.0,
+        maxChips: 16,
+        durationSec: 0.36,
+        staggerSec: 0.020,
+        arcBase: 0.019,
+        arcJitter: 0.008,
+        maxTilt: 0.10,
+        scatterX: 0.018,
+        scatterZ: 0.015,
+        curveBow: 0.060,
+        spinScale: 4.5,
       },
       double_down: {
         maxChips: 8,
@@ -2943,7 +2935,8 @@ export class PokerBlackjackPropsRig {
         // STRICTLY ABOVE puck-on-puck (7200) & chip overlap (3800) so pucks NEVER jump into the 5-card Community Board!
         penalty += 7600;
       }
-      const heroHalfW = (isPortraitPuck ? 0.136 : 0.262) + puckRadiusM;
+      // Stage 8 [S8-BASE-06]: Landscape 6-Max 1.28x Hero hole cards span |x| <= 0.252m; pad heroHalfW cleanly per table geometry!
+      const heroHalfW = (isPortraitPuck ? 0.136 : isRoundTable ? 0.252 : 0.274) + puckRadiusM;
       if (Math.abs(cx) < heroHalfW && cz > 0.072 - puckRadiusM && cz < 0.345 + puckRadiusM) {
         // STRICTLY ABOVE puck-on-puck (7200) & chip overlap (3800) so South BB/SB/D NEVER lands on Hero's hole cards!
         penalty += 7800;
@@ -2990,18 +2983,21 @@ export class PokerBlackjackPropsRig {
       let rawPx = basePos[0] + offsetX;
       let rawPz = basePos[2] + offsetZ;
       if (canonicalSeat === 'south') {
-        // Stage 5 C4 (Lead C3 `06`/`07` `[D]` puck right-edge shave FIX): Keep Portrait South [D]/[SB] cleanly inside |x| <= 0.174m!
+        // Stage 5 C4 + Stage 8 [S8-BASE-06]: Keep Portrait South [D]/[SB] inside |x| <= 0.174m, Round Landscape at (±0.286, 0.146),
+        // and Rectangular 6-Max Landscape cleanly outboard at (±0.314, 0.178) well clear of 10♦!
         rawPx = isPortraitPuck
           ? (offsetX < -0.02 ? -0.174 : 0.174)
-          : (offsetX < -0.02 ? -0.282 : 0.282);
-        rawPz = isPortraitPuck ? 0.176 : 0.128;
+          : isRoundTable
+            ? (offsetX < -0.02 ? -0.286 : 0.286)
+            : (offsetX < -0.02 ? -0.314 : 0.314);
+        rawPz = isPortraitPuck ? 0.176 : isRoundTable ? 0.146 : 0.178;
       } else if (canonicalSeat === 'north') {
         rawPx = offsetX < -0.02 ? -0.174 : offsetX > 0.02 ? -0.074 : -0.174;
         rawPz = offsetX < -0.02 ? -0.234 : offsetX > 0.02 ? -0.258 : -0.234;
       } else if (canonicalSeat === 'west_near' || canonicalSeat === 'east_near') {
         const sideSign = canonicalSeat === 'west_near' ? -1 : 1;
-        rawPx = sideSign * (isPortraitPuck ? 0.174 : 0.292);
-        rawPz = isPortraitPuck ? 0.118 : 0.068;
+        rawPx = sideSign * (isPortraitPuck ? 0.174 : isRoundTable ? 0.225 : 0.388);
+        rawPz = isPortraitPuck ? 0.118 : isRoundTable ? -0.215 : 0.056;
       } else if (canonicalSeat === 'west_far' || canonicalSeat === 'east_far') {
         const sideSign = canonicalSeat === 'west_far' ? -1 : 1;
         rawPx = sideSign * (isPortraitPuck ? 0.174 : 0.228);
@@ -3051,6 +3047,12 @@ export class PokerBlackjackPropsRig {
               [-0.218 - anchorPx, -0.226 - anchorPz],
             ] as ReadonlyArray<[number, number]>)
           : ([] as ReadonlyArray<[number, number]>)),
+        [0.320 - anchorPx, 0.182 - anchorPz],
+        [-0.320 - anchorPx, 0.182 - anchorPz],
+        [0.328 - anchorPx, 0.155 - anchorPz],
+        [-0.328 - anchorPx, 0.155 - anchorPz],
+        [0.342 - anchorPx, 0.125 - anchorPz],
+        [-0.342 - anchorPx, 0.125 - anchorPz],
         [0.294 - anchorPx, 0.128 - anchorPz],
         [-0.294 - anchorPx, 0.128 - anchorPz],
         [0.392 - anchorPx, -0.198 - anchorPz],

@@ -138,8 +138,46 @@ export interface StartScreenGameBladeSpec {
 }
 
 // Exact 8x7 cell coordinates in public/art/decks_v3/vegas_jumbo_1974/atlas_52.webp (2048x2520, 256x360 per card)
-// Center-balanced cold-boot order: Go Fish sits at center index 2 (2 cards fanned left, 3 right — zero far-left stack!)
+// Stage 8 Spotlight: Texas Hold'em & Go Fish lead the top shelf (all 8 classics remain 1-tap playable!)
 export const START_SCREEN_BLADES: readonly StartScreenGameBladeSpec[] = [
+  {
+    id: 'poker_holdem',
+    title: 'Texas Hold’em',
+    spineLabel: 'Poker',
+    seatLabel: '2–6P',
+    cornerSuit: '♠',
+    suitTone: 'ink',
+    accentHex: '#1D4F91',
+    enamelTop: '#173f78',
+    enamelMid: '#0c2448',
+    enamelDeep: '#061329',
+    foilHex: '#f7dc8e',
+    fanTiltDeg: -9.5,
+    fanLiftPx: 14,
+    atlasSlices: [
+      { code: 'A♠', col: 4, row: 1, rotDeg: -10, txPx: -12, tyPx: 2 },
+      { code: 'A♥', col: 1, row: 3, rotDeg: 11, txPx: 12, tyPx: -2 },
+    ],
+  },
+  {
+    id: 'go_fish',
+    title: 'Go Fish',
+    spineLabel: 'Go Fish',
+    seatLabel: '2–3P',
+    cornerSuit: '♣',
+    suitTone: 'ink',
+    accentHex: '#1F7A8C',
+    enamelTop: '#1a5363',
+    enamelMid: '#103744',
+    enamelDeep: '#081f29',
+    foilHex: '#f4d382',
+    fanTiltDeg: -5.8,
+    fanLiftPx: 5,
+    atlasSlices: [
+      { code: '10♦', col: 2, row: 4, rotDeg: -12, txPx: -12, tyPx: 3 },
+      { code: 'A♣', col: 3, row: 6, rotDeg: 9, txPx: 12, tyPx: -2 },
+    ],
+  },
   {
     id: 'classic_war',
     title: 'Classic War',
@@ -152,8 +190,8 @@ export const START_SCREEN_BLADES: readonly StartScreenGameBladeSpec[] = [
     enamelMid: '#59121a',
     enamelDeep: '#33080d',
     foilHex: '#f7d98e',
-    fanTiltDeg: -9.5,
-    fanLiftPx: 14,
+    fanTiltDeg: -3.2,
+    fanLiftPx: 2,
     atlasSlices: [
       { code: 'K♥', col: 0, row: 3, rotDeg: -12, txPx: -12, tyPx: 2 },
       { code: 'A♠', col: 4, row: 1, rotDeg: 10, txPx: 12, tyPx: -2 },
@@ -171,49 +209,11 @@ export const START_SCREEN_BLADES: readonly StartScreenGameBladeSpec[] = [
     enamelMid: '#58340c',
     enamelDeep: '#311b05',
     foilHex: '#ffe29c',
-    fanTiltDeg: -5.8,
-    fanLiftPx: 5,
-    atlasSlices: [
-      { code: '8♥', col: 3, row: 2, rotDeg: -11, txPx: -12, tyPx: 2 },
-      { code: '8♠', col: 6, row: 0, rotDeg: 10, txPx: 12, tyPx: -2 },
-    ],
-  },
-  {
-    id: 'go_fish',
-    title: 'Go Fish',
-    spineLabel: 'Go Fish',
-    seatLabel: '2–3P',
-    cornerSuit: '♣',
-    suitTone: 'ink',
-    accentHex: '#1F7A8C',
-    enamelTop: '#1a5363',
-    enamelMid: '#103744',
-    enamelDeep: '#081f29',
-    foilHex: '#f4d382',
-    fanTiltDeg: -3.2,
-    fanLiftPx: 2,
-    atlasSlices: [
-      { code: '10♦', col: 2, row: 4, rotDeg: -12, txPx: -12, tyPx: 3 },
-      { code: 'A♣', col: 3, row: 6, rotDeg: 9, txPx: 12, tyPx: -2 },
-    ],
-  },
-  {
-    id: 'poker_holdem',
-    title: 'Texas Hold’em',
-    spineLabel: 'Poker',
-    seatLabel: '2–6P',
-    cornerSuit: '♠',
-    suitTone: 'ink',
-    accentHex: '#1D4F91',
-    enamelTop: '#173f78',
-    enamelMid: '#0c2448',
-    enamelDeep: '#061329',
-    foilHex: '#f7dc8e',
     fanTiltDeg: -1.1,
     fanLiftPx: 0,
     atlasSlices: [
-      { code: 'A♠', col: 4, row: 1, rotDeg: -10, txPx: -12, tyPx: 2 },
-      { code: 'A♥', col: 1, row: 3, rotDeg: 11, txPx: 12, tyPx: -2 },
+      { code: '8♥', col: 3, row: 2, rotDeg: -11, txPx: -12, tyPx: 2 },
+      { code: '8♠', col: 6, row: 0, rotDeg: 10, txPx: 12, tyPx: -2 },
     ],
   },
   {
@@ -807,6 +807,7 @@ export function renderStartScreenHub(
                       aria-hidden="true"
                     />
                     <span class="s4-game-card__scrim" aria-hidden="true"></span>
+                    ${b.id === 'poker_holdem' || b.id === 'go_fish' ? '<span class="s4-game-card__flagship-tag" data-testid="flagship-spotlight-tag" aria-hidden="true">FEATURED</span>' : ''}
                     ${isResumableThisGame ? '<span class="s4-game-card__resume-ribbon" aria-hidden="true">RESUME</span>' : ''}
                     <span class="s4-game-card__selected-pill" aria-hidden="true">★</span>
                     <span class="bookcloth-blade__seats s4-game-card__seats">${esc(b.seatLabel)}</span>

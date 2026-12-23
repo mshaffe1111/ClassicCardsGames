@@ -50,7 +50,7 @@ export function getCardPointValue(rank: Rank): number {
   return rank;
 }
 
-export function getClubTargetScore(mode: GoFishConfig['targetMode']): number {
+function getClubTargetScore(mode: GoFishConfig['targetMode']): number {
   switch (mode) {
     case 'quick':
       return 150;
@@ -74,7 +74,7 @@ export function getClassicTargetBooks(mode: GoFishConfig['targetMode']): number 
   }
 }
 
-export function sortCards(cards: Card[]): Card[] {
+function sortCards(cards: Card[]): Card[] {
   return [...cards].sort((a, b) => {
     if (a.rank !== b.rank) return a.rank - b.rank;
     return SUIT_ORDER[a.suit] - SUIT_ORDER[b.suit];
@@ -87,11 +87,11 @@ export function buildGoFishMascotAskHeadline(
   callHook: boolean,
   _seed = 0,
 ): string {
-  // Stage 4 Zero-Word-Salad Law: crisp, unmistakable Go Fish ask phrasing only!
+  // Stage 8 Concise Table Dialogue: razor-short natural Go Fish ask!
   if (callHook) {
-    return `HOOK ×2! Do you have any ${rankPlural}?`;
+    return `HOOK ×2! Got any ${rankPlural}?`;
   }
-  return `Do you have any ${rankPlural}?`;
+  return `Got any ${rankPlural}?`;
 }
 
 export function createStandardDeck(): Card[] {
@@ -108,7 +108,7 @@ export function createStandardDeck(): Card[] {
   return deck;
 }
 
-export function createEmptyBreakdown(): ScoreBreakdown {
+function createEmptyBreakdown(): ScoreBreakdown {
   return {
     triosOrBooks: 0,
     cap4th: 0,
@@ -118,7 +118,7 @@ export function createEmptyBreakdown(): ScoreBreakdown {
   };
 }
 
-export function reconcilePlayerScore(player: PlayerState): void {
+function reconcilePlayerScore(player: PlayerState): void {
   const b = player.breakdown;
   b.triosOrBooks = Math.max(0, b.triosOrBooks);
   b.cap4th = Math.max(0, b.cap4th);
@@ -182,7 +182,7 @@ export function cloneCard(c: Card): Card {
   return { id: c.id, suit: c.suit, rank: c.rank };
 }
 
-export function cloneMeld(m: Meld): Meld {
+function cloneMeld(m: Meld): Meld {
   return {
     id: m.id,
     ownerId: m.ownerId,
@@ -586,6 +586,14 @@ function finalizeHandTermination(state: GameState): void {
     isClub ? b.score - a.score || b.meldsCount + b.capsCount - (a.meldsCount + a.capsCount) : b.meldsCount - a.meldsCount,
   );
   const leader = sorted[0];
+  const topTiedPlayers = isClub
+    ? sorted.filter(
+        (p) =>
+          p.score === leader.score &&
+          p.meldsCount + p.capsCount === leader.meldsCount + leader.capsCount,
+      )
+    : sorted.filter((p) => p.meldsCount === leader.meldsCount);
+  const isTiedAtTop = topTiedPlayers.length > 1;
 
   if (state.phase === 'match_over') {
     state.bannerTone = 'celebration';
@@ -594,6 +602,14 @@ function finalizeHandTermination(state: GameState): void {
     state.bannerDetail = isClub
       ? `Final: ${leader.score} pts (${state.handNumber} ${state.handNumber === 1 ? 'hand' : 'hands'})`
       : `Finished with ${leader.meldsCount} Books!`;
+  } else if (isTiedAtTop) {
+    const tiedNames = topTiedPlayers.map((p) => p.name).join(' & ');
+    state.bannerTone = 'celebration';
+    state.bannerActor = 'Tiebreaker';
+    state.bannerHeadline = `Hand ${state.handNumber} Tied — Tiebreaker!`;
+    state.bannerDetail = isClub
+      ? `Tied at ${leader.score} pts (${tiedNames}) — Play Tiebreaker!`
+      : `Tied at ${leader.meldsCount} ${leader.meldsCount === 1 ? 'Book' : 'Books'} (${tiedNames}) — Play Tiebreaker!`;
   } else {
     state.bannerTone = 'celebration';
     state.bannerActor = 'Hand Done';

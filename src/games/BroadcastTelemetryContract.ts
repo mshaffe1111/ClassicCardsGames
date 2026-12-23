@@ -1054,6 +1054,8 @@ export interface GoFishBroadcastMonitorTelemetry {
   activeAskBeat?: GoFishActiveAskBeat | null;
   /** Stage 6 Law 2: True while CPU asked Hero and game is paused waiting for Hero's `[Give]`/`[Go Fish!]` tap — Broadcast MUST hold asker lock & NEVER expire back to Dual Monitors! */
   awaitingHumanReply: boolean;
+  /** Stage 8 [S8-BASE-01]: True when Hero missed an ask (or must tap Pond to say "Go Fish!") — Broadcast MUST show "GO FISH! TAP POND TO DRAW" and NEVER "TAP A CARD TO ASK"! */
+  awaitingPondTap?: boolean;
   /** True when Hero MUST legally hand over matching cards to a rival ask (`GIVE 8♣` active, `GO FISH!` disabled). */
   mustGiveMatchingCards: boolean;
   /** Exact Hero hand card IDs to rim-glow in gold during rival asks or Hero rank selection! */
@@ -1261,20 +1263,12 @@ export type TelevisedBroadcastStyleId =
 /** Persisted user preference allowing `'auto'` (anti-repeat hand rotation) or locking any of the 4 televised packages. */
 export type BroadcastStyleId = TelevisedBroadcastStyleId | 'auto';
 
+/** Stage 8 Locked Single Canonical TV Style (`'championship_wsop'`). Legacy IDs auto-normalize to `'championship_wsop'`. */
 export function normalizeBroadcastStyleId(
-  val: unknown,
-  fallback: BroadcastStyleId = 'auto',
+  _val: unknown,
+  _fallback: BroadcastStyleId = 'championship_wsop',
 ): BroadcastStyleId {
-  if (
-    val === 'auto' ||
-    val === 'championship_wsop' ||
-    val === 'grand_slam_invitational' ||
-    val === 'studio_showtime' ||
-    val === 'late_night_cinema'
-  ) {
-    return val;
-  }
-  return fallback;
+  return 'championship_wsop';
 }
 
 /** Wave 4.5 — 5 Non-Repetitive Primetime TV Broadcast Style Packages (rotates cleanly across hands & drama beats). */

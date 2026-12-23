@@ -280,16 +280,25 @@ describe('Stage 2.0 — TableCameraOrchestrator & Compile-Time BroadcastAudioBri
     expect(mainSrc).toContain('getSignatureOpponentsForGame(');
   });
 
-  it('locks Stage 4-6 critical invariants in src/main.ts (0 voices, Sticky Stage zero-ping-pong, Go Fish 2-Beat + deferred Beat-2 audio, organic non-metronome tempo, Showdown bust hold, & Stage 6 Graphics/Audio hooks)', () => {
+  it('locks Stage 4-8 critical invariants in src/main.ts (0 voices, 2-camera mode collapse, unified broadcast style, zero Holdem diagonal_split, Showdown monitor retention, & Stage 6-8 Graphics/Audio hooks)', () => {
     const mainSrc = fs.readFileSync(path.resolve(__dirname, '../../src/main.ts'), 'utf8');
     expect(mainSrc).not.toMatch(/\bplayAnimalVoice\b|\bplaySpokenCall\b/);
-    expect(mainSrc).toContain('[C5-P0-INVISIBLE-RIVALS]');
+    expect(mainSrc).toContain('clearDualMonitorFeeds?.()');
     expect(mainSrc).toContain('isStickyMultiRivalPokerMonitorLock');
     expect(mainSrc).toContain('[BUG-S4-C5-13]');
     expect(mainSrc).toContain('dealerBustVisibleOnFelt');
     expect(mainSrc).toContain('shallowDofBokeh: false');
     expect(mainSrc).toContain('lastGoFishBonusResyncKey');
     expect(mainSrc).toContain('diagReactionSeatId');
+    // Stage 8 Real Surgery & Flagship Hold'em/Go Fish invariants:
+    expect(mainSrc).not.toContain('handleSituationalPlayerChat');
+    expect(mainSrc).not.toContain("from './ui/ParlorBanterEngine'");
+    expect(mainSrc).toContain("broadcastStyle = 'championship_wsop'");
+    expect(mainSrc).toContain("visual.gameId !== 'poker_holdem'");
+    expect(mainSrc).toContain('[S8-BASE-03]');
+    expect(mainSrc).toContain('[S8-BASE-04]');
+    expect(mainSrc).toContain('[S8-BASE-07]');
+    expect(mainSrc).toContain('playPokerBetAction');
     // Stage 5 & 6 invariants: zero wipe audio in main.ts, Sticky Stage calm active play, setActiveGame wired
     expect(mainSrc).not.toContain('audioEngine.playBroadcastWipe');
     expect(mainSrc).toContain('keepCalmStickyAfterTurn');

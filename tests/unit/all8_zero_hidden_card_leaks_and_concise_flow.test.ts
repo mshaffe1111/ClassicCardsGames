@@ -56,9 +56,9 @@ describe('All-8-Games Zero Hidden-Card Leaks, Concise Flow & Single-Cut Go Fish 
     const secretPondCard = c('clubs', 11, 'c-11'); // Jack of Clubs (not 8!)
     gfSt.pond = [secretPondCard, c('spades', 3, 's-3')];
 
-    // Beat 1: Gus asks Camille on 0° Asker cam
+    // Beat 1: Gus asks Camille on 0° Asker cam (Stage 8 concise phrasing)
     const beat1 = ctrl.stepCpuTurn({ splitLiveBeats: true });
-    expect(beat1.actionStatement?.headline).toBe('CAMILLE, DO YOU HAVE ANY 8s?');
+    expect(beat1.actionStatement?.headline).toBe('GUS ▸ CAMILLE: "GOT ANY 8s?"');
     expect(ctrl.isGoFishDirectFollowupStep()).toBe(true);
 
     // Beat 2: Camille answers "Go Fish!" AND Gus draws secret J♣ face-down atomically (no 3rd "DRAWS FROM POND" step!)

@@ -140,35 +140,12 @@ export function setBroadcastStylePref(style: BroadcastStyleId): void {
 }
 
 export function resolveActiveBroadcastStyle(
-  pref: BroadcastStyleId,
-  gameId: GameId,
-  telemetryStyle?: string | null,
+  _pref: BroadcastStyleId,
+  _gameId: GameId,
+  _telemetryStyle?: string | null,
 ): ConcreteBroadcastStyleId {
-  if (pref !== 'auto') return pref;
-  if (
-    telemetryStyle === 'championship_wsop' ||
-    telemetryStyle === 'grand_slam_invitational' ||
-    telemetryStyle === 'studio_showtime' ||
-    telemetryStyle === 'late_night_cinema'
-  ) {
-    return telemetryStyle;
-  }
-  switch (gameId) {
-    case 'poker_holdem':
-    case 'classic_war':
-      return 'championship_wsop';
-    case 'blackjack':
-    case 'gin_rummy':
-      return 'grand_slam_invitational';
-    case 'go_fish':
-    case 'crazy_eights':
-      return 'studio_showtime';
-    case 'old_maid':
-    case 'hearts':
-      return 'late_night_cinema';
-    default:
-      return 'championship_wsop';
-  }
+  // Stage 8 Producer Lock: 1 unified heirloom broadcast look (`championship_wsop`) across all games
+  return 'championship_wsop';
 }
 
 export type SpatialTrayKind =
@@ -3163,10 +3140,8 @@ export function renderParlorFolioModal(
       const ambPct = Math.round(save.audio.ambienceVolume * 100);
       const sfxPct = Math.round(save.audio.sfxVolume * 100);
       const activeCameraView: CameraViewMode = getCameraViewMode(save);
-      const isOverhead = activeCameraView === 'overhead';
-      const isHeadTurnPov = activeCameraView === 'head_turn_pov';
       const isClassicCamera = activeCameraView === 'classic_seated';
-      const isTvBroadcast = activeCameraView === 'tv_broadcast';
+      const isTvBroadcast = !isClassicCamera;
       const activePace: 'relaxed' | 'broadcast' | 'fast' =
         gpOpts.tablePace === 'fast' || gpOpts.gamePace === 'fast' || gpOpts.pacePreset === 'snappy'
           ? 'fast'
@@ -3321,7 +3296,7 @@ export function renderParlorFolioModal(
 
           <div class="settings-console-prefs">
             <div class="settings-section-kicker" aria-hidden="true">Broadcast &amp; Table</div>
-            <!-- Row 2: Camera Mode (TV Cam / POV / Classic / Overhead) -->
+            <!-- Row 2: Camera Mode (Stage 8 Lock: 2 Cameras ONLY — TV Broadcast / Table View) -->
             <div class="hairline-row hairline-row--camera" data-settings-row="2">
               <span class="hairline-row__label">Camera</span>
               <div class="hairline-choices">
@@ -3331,15 +3306,7 @@ export function renderParlorFolioModal(
                   data-pick-camera="tv"
                   data-testid="folio-camera-eye_level"
                   aria-pressed="${isTvBroadcast ? 'true' : 'false'}"
-                >TV Cam</button>
-                <span class="hairline-switch__sep" aria-hidden="true">/</span>
-                <button
-                  type="button"
-                  class="hairline-choice ${isHeadTurnPov ? 'is-selected' : ''}"
-                  data-pick-camera="head_turn_pov"
-                  data-testid="folio-camera-head_turn_pov"
-                  aria-pressed="${isHeadTurnPov ? 'true' : 'false'}"
-                >POV</button>
+                >TV Broadcast</button>
                 <span class="hairline-switch__sep" aria-hidden="true">/</span>
                 <button
                   type="button"
@@ -3347,61 +3314,16 @@ export function renderParlorFolioModal(
                   data-pick-camera="classic"
                   data-testid="folio-camera-classic"
                   aria-pressed="${isClassicCamera ? 'true' : 'false'}"
-                >Classic</button>
-                <span class="hairline-switch__sep" aria-hidden="true">/</span>
-                <button
-                  type="button"
-                  class="hairline-choice ${isOverhead ? 'is-selected' : ''}"
-                  data-pick-camera="topdown"
-                  data-testid="folio-camera-topdown"
-                  aria-pressed="${isOverhead ? 'true' : 'false'}"
-                >Overhead</button>
+                >Table View</button>
               </div>
             </div>
             <p class="hairline-row--camera-note" data-testid="folio-camera-pov-note">
               ${
-                isHeadTurnPov
-                  ? 'Seated human POV — turns your head naturally instead of swinging the camera.'
-                  : isTvBroadcast
-                    ? 'Multi-camera TV switcher — up-close 0° shots, live PiP & above-table felt.'
-                    : isOverhead
-                      ? 'High above-table view focused straight down on the cards and felt.'
-                      : 'Classic fixed seated camera across the table.'
+                isTvBroadcast
+                  ? 'Multi-camera TV switcher — straight-on 0° studio feeds, live PiP & above-table felt.'
+                  : 'Fixed seated Table View across the full table.'
               }
             </p>
-
-            <!-- Row 2b: TV Broadcast Style Package (Auto / WSOP / Grand Slam / Showtime / Noir) -->
-            ${(() => {
-              const activeBroadcastStyle = getBroadcastStylePref(save);
-              const styleOpts: Array<{ id: BroadcastStyleId; label: string }> = [
-                { id: 'auto', label: 'Auto' },
-                { id: 'championship_wsop', label: 'WSOP' },
-                { id: 'grand_slam_invitational', label: 'Grand Slam' },
-                { id: 'studio_showtime', label: 'Showtime' },
-                { id: 'late_night_cinema', label: 'Noir' },
-              ];
-              return `
-                <div class="hairline-row hairline-row--broadcast-style" data-settings-row="2b">
-                  <span class="hairline-row__label">TV Style</span>
-                  <div class="hairline-choices hairline-choices--tv-style" role="group" aria-label="TV Broadcast Style">
-                    ${styleOpts
-                      .map(
-                        (opt) => `
-                          <button
-                            type="button"
-                            class="hairline-choice hairline-choice--tv-style ${activeBroadcastStyle === opt.id ? 'is-selected' : ''}"
-                            data-pick-broadcast-style="${opt.id}"
-                            data-tv-style-opt="${opt.id}"
-                            data-testid="folio-tv-style-${opt.id}"
-                            aria-pressed="${activeBroadcastStyle === opt.id ? 'true' : 'false'}"
-                          ><span class="tv-style-pip tv-style-pip--${opt.id}" aria-hidden="true"></span><span>${opt.label}</span></button>
-                        `,
-                      )
-                      .join('')}
-                  </div>
-                </div>
-              `;
-            })()}
 
             <!-- Row 3: Table Pace (Relaxed / Broadcast [Default] / Fast) -->
             <div class="hairline-row" data-settings-row="3">
@@ -3931,13 +3853,7 @@ export function renderParlorFolioModal(
         void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
         const picked = b.dataset.pickCamera;
         const nextView: CameraViewMode =
-          picked === 'topdown'
-            ? 'overhead'
-            : picked === 'head_turn_pov'
-              ? 'head_turn_pov'
-              : picked === 'classic'
-                ? 'classic_seated'
-                : 'tv_broadcast';
+          picked === 'classic' ? 'classic_seated' : 'tv_broadcast';
         const patch = cameraViewModeToProfilePatch(nextView, gpOpts.cameraIntensity);
         ctx.onUpdateProfile({
           cameraMode: patch.cameraMode,
@@ -3953,25 +3869,6 @@ export function renderParlorFolioModal(
             cameraIntensity: patch.cameraIntensity,
             cameraViewMode: patch.cameraViewMode,
           } as Partial<SaveState['profile']>);
-        }
-        render();
-      });
-    });
-
-    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-broadcast-style]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const picked = (b.dataset.pickBroadcastStyle ?? 'auto') as BroadcastStyleId;
-        setBroadcastStylePref(picked);
-        ctx.onUpdateProfile({ broadcastStyle: picked } as Partial<SaveState['profile']>);
-        const resolved = resolveActiveBroadcastStyle(picked, ctx.getConfig().gameId);
-        ctx.audioEngine.setBroadcastStyle?.(resolved);
-        // [Audio 086ef4f8 Mix Catch] Play ONLY the clean network ident bumper on Settings style pick (no 0ms wipe smear!)
-        void ctx.audioEngine.playBroadcastChannelIdent?.(resolved);
-        if (typeof document !== 'undefined') {
-          document.body.dataset.broadcastStyle = resolved;
-          document
-            .querySelector<HTMLElement>('.parlor-table-chrome')
-            ?.setAttribute('data-broadcast-style', resolved);
         }
         render();
       });

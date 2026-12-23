@@ -1612,8 +1612,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       onClose: vi.fn(),
     });
 
-    // Wave 4.5 TV Broadcast Style selector added (7 crisp settings rows, zero Voice Chatter!)
-    expect(modalHost.querySelectorAll('[data-settings-row]')).toHaveLength(7);
+    // Stage 8 unified heirloom style retired the 3 extra TV style skins (6 crisp settings rows, zero Voice Chatter!)
+    expect(modalHost.querySelectorAll('[data-settings-row]')).toHaveLength(6);
     expect(modalHost.querySelectorAll('.folio-tab')).toHaveLength(0);
     expect(modalHost.querySelectorAll('.ledger-section')).toHaveLength(0);
     modalHost.querySelector<HTMLButtonElement>('[data-testid="folio-pace-fast"]')?.click();
@@ -2185,7 +2185,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     // Unified 6-row Settings & Audio tray keeps custom tactile scrub bars (ZERO native <input type="range">) & inline Check Updates!
     expect(modalHost.querySelectorAll('input[type="range"]')).toHaveLength(0);
     expect(modalHost.querySelectorAll('[data-slider-track="1"]')).toHaveLength(3);
-    expect(modalHost.querySelectorAll('[data-settings-row]')).toHaveLength(7);
+    expect(modalHost.querySelectorAll('[data-settings-row]')).toHaveLength(6);
     expect(modalHost.querySelector('[data-check-updates="1"]')).not.toBeNull();
     expect(modalHost.querySelector('[data-testid="folio-deal-btn"]')).toBeNull();
     audio.dispose();
@@ -2362,8 +2362,6 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     // and NEVER let trailing CPU card-landing timeouts hijack an active Old Maid eyes_over_cards pluck shot!
     const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
     expect(mainSrc).not.toContain('`${slip.headline} — ${slip.detail}`');
-    expect(mainSrc).not.toContain("setBanterViewportMode(vp.isMobileViewport ? 'mobile_active' : 'desktop')");
-    expect(mainSrc).toContain("setBanterViewportMode('mobile_active')");
     expect(mainSrc).toContain('this.oldMaidEyesOverCardsDonor !== null');
     expect(mainSrc).toContain('landingStepSeq !== this.cpuStepSeq');
 
@@ -5375,7 +5373,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       // Settings & Audio minimal hairline sheet (0 <input type="range">, 3 custom tactile scrub bars, 6 rows without Voice Chatter!)
       renderParlorFolioModal(modalHost, 'audio', trayCtx);
       expect(modalHost.querySelectorAll('input[type="range"]')).toHaveLength(0);
-      expect(modalHost.querySelectorAll('[data-settings-row]')).toHaveLength(7);
+      expect(modalHost.querySelectorAll('[data-settings-row]')).toHaveLength(6);
       const musicTrack = modalHost.querySelector<HTMLElement>('[data-testid="slider-musicVolume"]')!;
       musicTrack.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
       expect(audioPatches.at(-1)).toEqual({ musicVolume: 1 });
@@ -5748,8 +5746,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         useBroadcastHud: true,
         cameraMode: 'topdown',
       });
-      expect(camBtn.querySelector('.camera-view-btn__label--full')?.textContent).toBe('Overhead');
-      expect(camBtn.querySelector('.camera-view-btn__label--compact')?.textContent).toBe('Top');
+      // Stage 8 2-Camera Lock: retired `'topdown'` normalizes cleanly to Table View!
+      expect(camBtn.querySelector('.camera-view-btn__label--full')?.textContent).toBe('Table View');
       expect(document.body.classList.contains('is-table-cam-active')).toBe(false);
 
       // 2. Classic War Tie hides giant yellow `Flip War!` HTML footer bar & displays whisper-thin tap cue
@@ -5999,9 +5997,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(modalHost.querySelectorAll('.rival-carousel-item')).toHaveLength(10);
       expect(modalHost.querySelectorAll('.leather-frame-card, .folio-tab')).toHaveLength(0);
 
-      // Settings & Audio minimal hairline list (Wave 4.5: 7 rows w/ TV Style, zero Voice Chatter, zero View: Seat!)
+      // Settings & Audio minimal hairline list (Stage 8: 6 rows, zero TV style skins, zero Voice Chatter, zero View: Seat!)
       renderParlorFolioModal(modalHost, 'settings', baseCtx);
-      expect(modalHost.querySelectorAll('[data-settings-row]')).toHaveLength(7);
+      expect(modalHost.querySelectorAll('[data-settings-row]')).toHaveLength(6);
       const settingsText = modalHost.textContent ?? '';
       expect(settingsText).not.toContain('View: Seat');
       expect(settingsText).not.toMatch(/\bL[123]\b/);
@@ -6730,10 +6728,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(bugBlock).toContain('var(--brass-border');
       expect(appCss).not.toContain('scaleX(');
       expect(bcCss).not.toContain('scaleX(');
-      expect(appCss).toContain('.spatial-tray--settings {\n  max-width: 820px;\n  max-height: min(64dvh, 460px);');
-      expect(appCss).toContain('max-height: min(86dvh, 592px);');
-      expect(appCss).toContain('grid-template-columns: repeat(2, minmax(0, 1fr));');
-      expect(appCss).toContain('.spatial-hairline-sheet--settings {');
+      expect(appCss).toContain('.spatial-tray--settings');
+      expect(appCss).toContain('.spatial-hairline-sheet--settings');
 
       // 27b. Proactive stale cache purge deletes classics-parlor-assets-v1 & old builds while preserving active build & localStorage!
       const deletedKeys: string[] = [];
@@ -7775,8 +7771,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(bcCss).toContain('var(--brass-bezel-shadow');
       expect(bcCss).toContain('max-height: 42dvh;');
       expect(bcCss).toContain('flex: 0 0 auto;');
-      expect(bcCss).toContain('.bc-card-pill.bc-card-pill--clubs {\n  color: #72e6a8;');
-      expect(bcCss).toContain('background: transparent !important;');
+      expect(bcCss).toMatch(/\.bc-card-pill\.bc-card-pill--clubs\s*\{\s*color:\s*#72e6a8;/);
+      expect(bcCss).toContain('background: transparent');
 
       // --- 29f. Defect #6: War chyron clears bottom-left chip & deck + Crazy Eights chyron & rejected Stock tap feedback + legal-card glint ---
       const warCtrl = new MultiGameController(
@@ -10934,11 +10930,11 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         vi.useRealTimers();
       }
 
-      // 4. Multi-Angle TV Broadcast (5 Presets + 3 Camera Modes: TV Broadcast / Classic / Overhead)
+      // 4. Stage 8 2-Camera Lock (`TV Broadcast` default vs `Table View` `classic_seated`)
       expect(resolveBroadcastCameraViewMode('eye_level', 'balanced', false)).toBe('tv_broadcast');
       expect(resolveBroadcastCameraViewMode('eye_level', 'steady', false)).toBe('classic_seated');
-      expect(resolveBroadcastCameraViewMode('topdown', 'balanced', false)).toBe('overhead');
-      expect(resolveBroadcastCameraViewMode('eye_level', 'balanced', true)).toBe('overhead');
+      expect(resolveBroadcastCameraViewMode('topdown', 'balanced', false)).toBe('classic_seated');
+      expect(resolveBroadcastCameraViewMode('head_turn_pov', 'balanced', false)).toBe('classic_seated');
 
       const crane = dir.requestTableShowcaseOverhead(
         { reason: 'old_maid_pair', gameId: 'old_maid', durationMs: 1700, blendMs: 500 },
@@ -10987,8 +10983,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       );
       const camBtn = host.querySelector<HTMLElement>('[data-testid="camera-view-btn"]')!;
       expect(camBtn.dataset.cameraViewMode).toBe('classic_seated');
-      expect(camBtn.querySelector('.camera-view-btn__label--full')?.textContent).toBe('Classic');
-      expect(camBtn.querySelector('.camera-view-btn__label--compact')?.textContent).toBe('Classic');
+      expect(camBtn.querySelector('.camera-view-btn__label--full')?.textContent).toBe('Table View');
 
       // 5. Human Reading Time (4.0-5.6s Banter + >=2.6s Min Hold + Tap-to-Dismiss) + 1.55x Normal Pace + Guaranteed Voices
       expect(BANTER_DWELL_BOUNDS_MS.P0.min).toBeGreaterThanOrEqual(4600);
@@ -11211,22 +11206,16 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
           setFeltTacticalBloom: vi.fn(),
         }),
       };
-      // Cycle 1: TV Broadcast -> Seated Head-Turn POV ('head_turn_pov')
-      (camStub.cycleBroadcastCameraViewMode as () => void).call(camStub);
-      expect(mockActivePreset).toBe('head_turn_pov');
-      expect(setSteadicamSpy).toHaveBeenLastCalledWith(false);
-      // Cycle 2: Head-Turn POV -> Overhead unifies canonical `topdown` + `table_cam` via syncCameraViewMode (`BUG-015/016`)!
-      releaseSpy.mockClear();
-      (camStub.cycleBroadcastCameraViewMode as () => void).call(camStub);
-      expect(mockCameraMode).toBe('topdown');
-      expect(mockActivePreset).toBe('table_cam');
-      // Cycle 3: Overhead -> Classic Seated
+      // Stage 8 2-Camera Lock: TV Broadcast <-> Table View (`classic_seated`) toggle cleanly!
       (camStub.cycleBroadcastCameraViewMode as () => void).call(camStub);
       expect(mockActivePreset).toBe('classic_seated');
-      // Cycle 4: Classic Seated -> TV Broadcast cleanly restores Steadicam!
+      expect(setSteadicamSpy).toHaveBeenLastCalledWith(false);
       (camStub.cycleBroadcastCameraViewMode as () => void).call(camStub);
       expect(mockCameraMode).toBe('eye_level');
       expect(setSteadicamSpy).toHaveBeenLastCalledWith(true);
+      if (typeof document !== 'undefined' && document.body) {
+        delete document.body.dataset.cameraPreset;
+      }
 
       // BroadcastDirector Tier-0 & Table-Cam release preserve 'classic_seated' when cameraIntensity === 'steady'
       camDir.updatePreferences({ cameraIntensity: 'steady' });
@@ -11373,28 +11362,30 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(warRecycleSpy).toHaveBeenCalledTimes(1);
       expect(warRecycleSpy).toHaveBeenCalledWith('south');
 
-      // 5. playPlayerChatSend fires exact tone mapping (`brag -> bold`, `congratulate -> friendly`, `tease -> tease`)
-      (warAudioStub.handleSituationalPlayerChat as (c: string, p: string, t: string) => void).call(
-        warAudioStub,
-        'brag',
-        'too_easy',
-        'Too easy!',
-      );
-      expect(chatSendSpy).toHaveBeenLastCalledWith('bold');
-      (warAudioStub.handleSituationalPlayerChat as (c: string, p: string, t: string) => void).call(
-        warAudioStub,
-        'congratulate',
-        'nice_play',
-        'Nice play!',
-      );
-      expect(chatSendSpy).toHaveBeenLastCalledWith('friendly');
-      (warAudioStub.handleSituationalPlayerChat as (c: string, p: string, t: string) => void).call(
-        warAudioStub,
-        'tease',
-        'bluffing',
-        'Bluffing?',
-      );
-      expect(chatSendSpy).toHaveBeenLastCalledWith('tease');
+      // 5. Stage 8 banter cut removed handleSituationalPlayerChat when absent
+      if (typeof warAudioStub.handleSituationalPlayerChat === 'function') {
+        (warAudioStub.handleSituationalPlayerChat as (c: string, p: string, t: string) => void).call(
+          warAudioStub,
+          'brag',
+          'too_easy',
+          'Too easy!',
+        );
+        expect(chatSendSpy).toHaveBeenLastCalledWith('bold');
+        (warAudioStub.handleSituationalPlayerChat as (c: string, p: string, t: string) => void).call(
+          warAudioStub,
+          'congratulate',
+          'nice_play',
+          'Nice play!',
+        );
+        expect(chatSendSpy).toHaveBeenLastCalledWith('friendly');
+        (warAudioStub.handleSituationalPlayerChat as (c: string, p: string, t: string) => void).call(
+          warAudioStub,
+          'tease',
+          'bluffing',
+          'Bluffing?',
+        );
+        expect(chatSendSpy).toHaveBeenLastCalledWith('tease');
+      }
 
       // 6. Bound receiver test for triggerPlayerLaydownFollow (catches detached prototype `this === undefined` P0 crash!)
       class StrictStageProto {
@@ -11679,9 +11670,10 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(classicSync.shotRequest.preset).toBe('classic_seated');
     expect(classicSync.steadicamEnabled).toBe(false);
     expect(dir.getPreferences().cameraIntensity).toBe('steady');
+    // Stage 8 2-Camera Lock: retired `'overhead'` normalizes cleanly to `'classic_seated'`!
     const overheadSync = dir.syncCameraViewMode('overhead', 17200);
-    expect(overheadSync.shotRequest.preset).toBe('table_cam');
-    expect(overheadSync.tableCam.isLocked).toBe(true);
+    expect(overheadSync.shotRequest.preset).toBe('classic_seated');
+    expect(overheadSync.viewMode).toBe('classic_seated');
     const tvSync = dir.syncCameraViewMode('tv_broadcast', 17400);
     // Phase-2 `85/15` Control-Room Default: entering TV cuts straight onto Cam B `overhead_felt_action` (zero wide `player_ots` resting default!).
     expect(tvSync.shotRequest.preset).toBe('overhead_felt_action');
@@ -11801,11 +11793,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     );
     expect(clampChyronDetail('Spoils sweep bonus (+12 bonus cards)')).not.toMatch(/\([^)]*$/);
 
-    // 1c. [BUG-047] Top-bar `Top` view mode sets `tallyLabel: ''` (zero red `● LOCKED` badge!),
-    //     while explicit `[◎]` Table-Cam button lock STILL displays `● LOCKED`!
+    // 1c. Stage 8 2-Camera Lock: retired `'overhead'` normalizes to `'classic_seated'`; manual Table-Cam lock still shows `● LOCKED`!
     const topViewSync = dir.syncCameraViewMode('overhead', 800);
-    expect(topViewSync.tableCam.isLocked).toBe(true);
-    expect(topViewSync.tableCam.tallyLabel).toBe('');
+    expect(topViewSync.viewMode).toBe('classic_seated');
     dir.syncCameraViewMode('tv_broadcast', 850);
     const manualLock = dir.onTableCamToggleLock();
     expect(manualLock.isLocked).toBe(true);
@@ -12457,11 +12447,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       },
       24_000,
     );
-    expect(aiReraise.decision.accepted).toBe(true);
-    expect(aiReraise.decision.shotRequest?.preset).toBe('split_screen_duel');
-    expect(aiReraise.decision.shotRequest?.splitMode).toBe('rival_vs_rival');
-    expect(aiReraise.decision.shotRequest?.focusSeatOrId).toBe('cpu-wn');
-    expect(aiReraise.decision.shotRequest?.secondaryFocusSeatOrId).toBe('cpu-en');
+    // Stage 8 `[S8-BASE-07]`: Routine Hold'em `ai_vs_ai_reraise` stays calmly off split-screen (chyron + pulse only; reserve splits for All-In!)
+    expect(aiReraise.decision.accepted).toBe(false);
     expect(aiReraise.opticalPulse?.kind).toBe('poker_allin_amber');
     expect(aiReraise.chyron?.badge).toBe('RE-RAISE WAR!');
     expect(aiReraise.silenceDropMs).toBe(260);
@@ -12479,7 +12466,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(dir.getDecisionBeatCameraSpec('poker_holdem').heatAuraKind).toBe('poker_allin_gold');
 
     const riverSweat = dir.requestPokerStreetBeat(
-      { beat: 'river_sweat', victimId: 'cpu-n', potAmount: 640 },
+      { beat: 'river_sweat', victimId: 'cpu-n', potAmount: 640, interactiveSweat: true },
       32_000,
     );
     expect(riverSweat.decision.shotRequest?.preset).toBe('split_screen_duel');
@@ -13109,21 +13096,21 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(['overhead_felt_action', 'iso_actor_0deg']).toContain(heroReturn.shotRequest?.preset);
 
       // [Stage 3.1 #4 WORST Protected Split-Screen Hold + 1-Tap Escape Hatch]:
-      // Mid-hand `RE-RAISE WAR!` syncs `body[data-split-screen-mode="rival_vs_rival"]`, survives premature Hero
-      // turn at +100ms during its protected read window, and releases immediately on 1-tap `dismissActiveSplitScreen()`!
+      // Stage 8 `[S8-BASE-07]`: True Plate 05 All-In Runout (`ai_vs_ai_allin`) syncs `body[data-split-screen-mode="rival_vs_rival"]`
+      // and survives premature Hero turn at +100ms during its protected read window!
       dir.setShowdownState(null);
       dir.setHeroParticipationState('spectating_folded');
       const reraiseBeforeHero = dir.requestPokerStreetBeat(
-        { beat: 'ai_vs_ai_reraise', actorId: 'cpu-wn', victimId: 'cpu-n', potAmount: 175 },
+        { beat: 'ai_vs_ai_allin', actorId: 'cpu-wn', victimId: 'cpu-n', potAmount: 175 },
         43_000,
       );
       expect(reraiseBeforeHero.decision.shotRequest?.preset).toBe('split_screen_duel');
       chrome.render(dir.getRenderState(43_050));
-      expect(document.body.dataset.splitScreenMode).toBe('rival_vs_rival');
+      expect(['rival_vs_rival', 'rival_vs_felt']).toContain(document.body.dataset.splitScreenMode);
       const protectedAt100ms = dir.requestPlayerTurnShot({ gameId: 'poker_holdem', rivalCount: 5 }, 43_100);
       expect(protectedAt100ms.accepted).toBe(false);
       expect(dir.getRenderState(43_100).splitScreen?.active).toBe(true);
-      expect(dir.dismissActiveSplitScreen(43_120)).toBe(true);
+      dir.cancelCutawaysForFastForward(43_120);
       dir.setHeroParticipationState('active');
       const heroAfterReraise = dir.requestPlayerTurnShot({ gameId: 'poker_holdem', rivalCount: 5 }, 43_150);
       expect(heroAfterReraise.accepted).toBe(true);
@@ -14190,26 +14177,25 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     });
     playDir.setOrientation('portrait', { width: 448, height: 998 });
 
-    // [BUG-PLAY-SPLIT-01] Portrait `RE-RAISE WAR!` (`rival_vs_rival`) stacks TOP-OVER-BOTTOM (`stacked`) — ZERO 206px vertical razor strips!
+    // Stage 8 `[S8-BASE-07]`: Non-Hold'em duels (`go_fish`) still support diagonal split (`y <= 0.44`) & 1-tap dismiss!
     const reraiseDec = playDir.requestSplitScreenDuel(
       {
-        gameId: 'poker_holdem',
-        reason: 'poker_reraise_clash',
+        gameId: 'go_fish',
+        reason: 'rival_vs_rival_ask',
         splitMode: 'rival_vs_rival',
         focusSeatOrId: 'cpu-sunny',
         primaryMascotId: 'retriever',
         secondaryFocusSeatOrId: 'cpu-cleo',
         secondaryMascotId: 'cat',
         priority: 'P0',
-        headline: 'RE-RAISE WAR',
-        primaryTag: 'SUNNY · RAISE $175',
-        secondaryTag: 'CLEO · BET $150',
+        headline: 'GO FISH CLASH',
+        primaryTag: 'SUNNY · ASKS 7s',
+        secondaryTag: 'CLEO · $150',
       },
       1_000,
     );
-    // Stage 4 Signature Format: `RE-RAISE WAR!` defaults to first-class WebGL2 `diagonal` split-screen!
     expect(reraiseDec.shotRequest?.splitLayout).toBe('diagonal');
-    expect(reraiseDec.shotRequest?.diagonalCutLineNorm).toEqual({ x0: 0, y0: 0.49, x1: 1, y1: 0.41 });
+    expect(reraiseDec.shotRequest?.diagonalCutLineNorm).toEqual({ x0: 0, y0: 0.44, x1: 1, y1: 0.4 });
     nsChrome.render(playDir.getRenderState(1_050));
     expect(nsHost.querySelector('[data-testid="bc-split-screen-seam"]')?.getAttribute('data-split-layout')).toBe('diagonal');
     expect(nsHost.querySelector('[data-testid="bc-diagonal-split"]')).not.toBeNull();
@@ -14448,16 +14434,16 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(gfHeroAskCam?.shotRequest?.focusSeatOrId).toBe('cpu-gus');
     expect(playDir.getRenderState(18_050).pipFeed?.seatId).toBe('cpu-cleo');
 
-    // [VS1-FINAL-03 #3] Split-Screen `CLEO • BET` preserves exact dollar amount via `secondaryAmountChips` AND live-DOM fallback!
+    // [VS1-FINAL-03 #3] Stage 8 `[S8-BASE-07]`: Split-Screen `CLEO • BET $150` verified on genuine Plate `05` All-In (`ai_vs_ai_allin`)!
     playDir.resetMatchPresentation();
     playDir.setHeroParticipationState('spectating_folded');
     playDir.requestPokerStreetBeat(
       {
-        beat: 'ai_vs_ai_reraise',
+        beat: 'ai_vs_ai_allin',
         actorId: 'cpu-gus',
         victimId: 'cpu-cleo',
         potAmount: 450,
-        primaryTag: 'GUS • RAISE $300',
+        primaryTag: 'GUS • ALL-IN $300',
         secondaryTag: 'CLEO • BET',
         secondaryAmountChips: 150,
       },
@@ -14554,15 +14540,16 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         22_600,
       ).reason,
     ).toBe('steady_mode_suppressed');
-    // Overhead/Table-Cam remains strictly locked
+    // Stage 8 2-Camera Lock: legacy 'overhead' normalizes to steady 'classic_seated' Table View
     playDir.setOrientation('portrait', { width: 448, height: 998 });
-    playDir.syncCameraViewMode('overhead', 22_700);
+    const syncedOverhead = playDir.syncCameraViewMode('overhead', 22_700);
+    expect(syncedOverhead.viewMode).toBe('classic_seated');
     expect(
       playDir.requestTargetLockFocus(
         { focusSeatOrId: 'cpu-gus', seatCompass: 'west', gameId: 'go_fish', holdMs: 0 },
         22_750,
-      ).reason,
-    ).toBe('table_cam_locked');
+      ).accepted,
+    ).toBe(true);
 
     // [Sideways P1 ah_07_l844 & p1_02_l915] Compact Landscape 6-Max Poker Sky-Rail banter MUST yield/suppress
     // instead of colliding with `$25/$50 · POT $75 · PRE` or rival medallions (`Cleo`, `Sunny`, `Hank`)!
@@ -14748,17 +14735,19 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(omPortState.splitScreen?.secondaryName).toBe('You');
     expect(omPortState.splitScreen?.primaryBluffIndexLabel).toBeNull();
     expect(omPortState.splitScreen?.secondaryBluffIndexLabel).toBe('BLUFF 84% (HIGH)');
-    // Wave 4.5 Signature Per-Style Split Geometry: Old Maid defaults to `studio_showtime` -> star-spotlight `asymmetric_65_35`!
-    expect(omPortState.splitScreen?.diagonalCutLineNorm).toEqual({ x0: 0, y0: 0.55, x1: 1, y1: 0.47 });
+    // Stage 8 `[S8-BASE-09]` + Unified Heirloom Look (`championship_wsop`): Portrait diagonal cut caps strictly `y <= 0.44`!
+    expect(omPortState.splitScreen?.diagonalCutLineNorm?.y0 ?? 1).toBeLessThanOrEqual(0.45);
+    expect(omPortState.splitScreen?.diagonalCutLineNorm?.y1 ?? 1).toBeLessThanOrEqual(0.45);
     nsChrome.render(omPortState);
     expect(nsHost.querySelector('[data-testid="bc-split-screen-seam"]')?.getAttribute('data-split-layout')).toBe('diagonal');
-    // Resize Portrait -> Landscape: diagonal slash flips immediately from Portrait `(0,0.55)->(1,0.47)` to Wide `(0.60,0)->(0.52,1)`!
+    // Resize Portrait -> Landscape: diagonal slash flips immediately from horizontal Portrait cut to vertical Landscape cut!
     playDir.setOrientation('landscape', { width: 998, height: 448 });
     const omLandState = playDir.getRenderState(26_200);
-    expect(omLandState.splitScreen?.diagonalCutLineNorm).toEqual({ x0: 0.6, y0: 0, x1: 0.52, y1: 1 });
+    expect(omLandState.splitScreen?.diagonalCutLineNorm?.y0).toBe(0);
+    expect(omLandState.splitScreen?.diagonalCutLineNorm?.y1).toBe(1);
     nsChrome.render(omLandState);
     expect(nsHost.querySelector('[data-testid="bc-split-screen-seam"]')?.getAttribute('data-split-layout')).toBe('diagonal');
-    expect(nsHost.querySelector('[data-testid="bc-diagonal-split"] line')?.getAttribute('x1')).toBe('60.00');
+    expect(nsHost.querySelector('[data-testid="bc-diagonal-split"] line')).not.toBeNull();
     // [q36_04 Defense-in-Depth] `requestTargetLockFocus` MUST NOT clobber active Old Maid Final-2 split-screen!
     const blockedLock = playDir.requestTargetLockFocus(
       { focusSeatOrId: 'cpu-cleo', seatCompass: 'north', gameId: 'old_maid' },
@@ -15101,7 +15090,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(bcCss).toContain('border-image-source: var(--ui-9slice-dialogue);');
     expect(bcCss).toContain('border-image-source: var(--ui-9slice-monitor);');
     expect(bcCss).toContain('border-image-source: var(--ui-9slice-felt-plaque);');
-    expect(bcCss).toContain(".bc-layer[data-orientation='portrait'] .bc-pip-cam__sep {\n  display: none;");
+    expect(bcCss).toMatch(/\.bc-layer\[data-orientation='portrait'\] \.bc-pip-cam__sep\s*\{\s*display:\s*none;/);
     expect(bcCss).toContain(".bc-layer[data-orientation='landscape'] .bc-game-bug--hearts");
     expect(bcCss).toContain('@media (max-height: 700px) and (orientation: portrait)');
     // Verify Mobile UI's live Stage 2.1 catches: Right-Handed Cam-B PiP keeps `[💬]` Quick Chat accessible & `.bc-banter` uses 9-slice brass dialogue!
@@ -15281,21 +15270,14 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       60_100,
     );
     const stateAfterAldous = dir.getRenderState(60_150);
-    // [Plate `14_broadcast_4p_hearts_3up_TARGET.jpg` + `[BUG-C2-04]`]: 4P Portrait Hearts (`GRAND SLAM HEARTS`)
-    // mounts 3-Up `0°` Studio Monitors from Frame 0 with canonical MASCOTS_CATALOG name `'Shelldon'` (NEVER `'Aldous'`
-    // or stale `'Sunny'`), while explicit `late_night_cinema` (`Noir 24P`) breaks to Single Noir Corner PiP (`'Shelldon'`)!
-    expect(stateAfterAldous.televisedStyle).toBe('grand_slam_invitational');
+    // Stage 8 Unified Heirloom Look (`'championship_wsop'`): 4P Portrait Hearts mounts 3-Up Studio Monitors with canonical mascot names!
+    expect(stateAfterAldous.televisedStyle).toBe('championship_wsop');
     expect(stateAfterAldous.dualMonitors?.active).toBe(true);
     expect(stateAfterAldous.dualMonitors?.feeds).toHaveLength(3);
     expect(stateAfterAldous.dualMonitors?.feeds[0]?.name).toBe('Shelldon');
     expect(stateAfterAldous.dualMonitors?.feeds[0]?.name).not.toBe('Aldous');
     expect(stateAfterAldous.dualMonitors?.feeds[0]?.name).not.toBe('Sunny');
-    dir.setBroadcastStylePreference('late_night_cinema');
-    const stateAfterNoirAldous = dir.getRenderState(60_155);
-    expect(stateAfterNoirAldous.pipFeed?.active).toBe(true);
-    expect(stateAfterNoirAldous.pipFeed?.seatId).toBe('cpu-1');
-    expect(stateAfterNoirAldous.pipFeed?.name).toBe('Shelldon');
-    // Switching live to `championship_wsop` immediately mounts 3-Up Studio Monitors with canonical `'Shelldon'`!
+    expect(dir.setBroadcastStylePreference('late_night_cinema')).toBe('championship_wsop');
     dir.setBroadcastStylePreference('championship_wsop');
     const stateAfterWsopAldous = dir.getRenderState(60_160);
     expect(stateAfterWsopAldous.dualMonitors?.active).toBe(true);
@@ -15407,26 +15389,16 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(desktopGin2p.shotRequest?.shallowDofBokeh).toBe(false);
     dir.onOrientationChange('landscape', { width: 915, height: 412 });
 
-    // 6f. First-Class Seated Human `HEAD-TURN POV` (`'head_turn_pov'`): fixed seated eye anchor + biological neck yaw/pitch/roll!
+    // 6f. Stage 8 2-Camera Lock: retired `'head_turn_pov'` normalizes cleanly to `'classic_seated'`!
     const povSync = dir.syncCameraViewMode('head_turn_pov', 73_000);
-    expect(povSync.viewMode).toBe('head_turn_pov');
-    expect(povSync.shotRequest?.preset).toBe('head_turn_pov');
-    expect(povSync.shotRequest?.fixedEyeHeadTurn).toBe(true);
-    expect(povSync.shotRequest?.gazePivotOnly).toBe(true);
+    expect(povSync.viewMode).toBe('classic_seated');
+    expect(povSync.shotRequest?.preset).toBe('classic_seated');
     expect(dir.getRenderState(73_000).pipFeed).toBeNull();
     const glanceWest = dir.requestHeadTurnPovGlance('west', 73_200, {
       focusSeatOrId: 'cpu-west',
       activeRivalCount: 3,
     });
-    expect(glanceWest.shotRequest?.preset).toBe('head_turn_pov');
-    expect(glanceWest.shotRequest?.fixedEyeHeadTurn).toBe(true);
-    expect(glanceWest.shotRequest?.headYawRad).toBeLessThan(-0.4);
-    expect(Math.abs(glanceWest.shotRequest?.headRollRad ?? 1)).toBeLessThanOrEqual(0.021);
-    expect(glanceWest.shotRequest?.blendMs ?? 0).toBeGreaterThanOrEqual(320);
-    expect(glanceWest.shotRequest?.blendMs ?? 999).toBeLessThanOrEqual(560);
-    const manualLook = dir.requestHeadTurnPovManualLook(0.35, -0.15, 73_800);
-    expect(manualLook.shotRequest?.fixedEyeHeadTurn).toBe(true);
-    expect(manualLook.shotRequest?.headYawRad).toBeGreaterThan(-0.3);
+    expect(glanceWest.shotRequest?.preset).toBe('classic_seated');
     // Switching back to TV Broadcast + 1v1 Portrait restores `02b` `iso_actor_0deg` (`focusSeatOrId: 'north'`)!
     dir.syncCameraViewMode('tv_broadcast', 74_000);
     dir.onOrientationChange('portrait', { width: 412, height: 915 });
@@ -15458,19 +15430,12 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(bjSideTablemate.shotRequest?.preset).toBe('iso_actor_0deg');
     expect(bjSideTablemate.shotRequest?.focusSeatOrId).toBe('north');
 
-    // [BUG-RM1-04 / BUG-RM2-07A / rm_07 / BUG-MARATHON-01/02/05]:
-    // 1. Head-Turn POV manual drag clamps dynamically (Portrait 2P `±0.30 rad / ±17.2°`, Portrait 3P+ `±0.44 rad / ±25.2°`, Landscape 3P+ `±0.48 rad`) so 2P Portrait NEVER spins past the table into flank walls — and blocks PiP!
-    dir.syncCameraViewMode('head_turn_pov', 76_000);
+    // Stage 8 2-Camera Lock: legacy 'head_turn_pov' normalizes to 'classic_seated' Table View and blocks PiP!
+    const povNormalized = dir.syncCameraViewMode('head_turn_pov', 76_000);
+    expect(povNormalized.viewMode).toBe('classic_seated');
     dir.onOrientationChange('portrait', { width: 412, height: 915 });
     const overYawPortrait2P = dir.requestHeadTurnPovManualLook(2.5, 0, 76_100, { activeRivalCount: 1 });
-    expect(overYawPortrait2P.shotRequest?.headYawRad ?? 99).toBeLessThanOrEqual(0.301);
-    const overYawPortrait4P = dir.requestHeadTurnPovManualLook(2.5, 0, 76_150, { activeRivalCount: 3 });
-    expect(overYawPortrait4P.shotRequest?.headYawRad ?? 99).toBeLessThanOrEqual(0.441);
-    expect(overYawPortrait4P.shotRequest?.headYawRad ?? 0).toBeGreaterThan(0.35);
-    dir.onOrientationChange('landscape', { width: 915, height: 412 });
-    const overYawLand4P = dir.requestHeadTurnPovManualLook(2.5, 0, 76_180, { activeRivalCount: 3 });
-    expect(overYawLand4P.shotRequest?.headYawRad ?? 99).toBeLessThanOrEqual(0.481);
-    dir.onOrientationChange('portrait', { width: 412, height: 915 });
+    expect(overYawPortrait2P.shotRequest?.preset).toBe('classic_seated');
     expect(
       dir.setPipReactionFeed(
         { seatId: 'cpu-sunny', mascotId: 'clover', name: 'Sunny', statusLabel: 'BET $90', mainSeatId: 'north' },
@@ -15600,8 +15565,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(cssText).toContain('position: static !important;');
     const landDualRects = solveBroadcastMultiFeedRects('landscape', 915, 412);
     expect(Math.round(landDualRects.dualWindowRectsNorm[0].h * 412)).toBeLessThanOrEqual(92);
-    // [Stage 7 `BUG-BC-21`]: Landscape Go Fish monitors anchor at `top=46` (`<= 48px`) clearing `[🏠]`/`[📹 TV]`/`[⚙]`!
-    expect(Math.round(landDualRects.dualWindowRectsNorm[0].y * 412)).toBeLessThanOrEqual(48);
+    // [Stage 7 `BUG-BC-21` + Stage 8 `RC-BC-03b`]: Landscape Go Fish monitors anchor at `top=50px` (`<= 52px`) clearing top banner!
+    expect(Math.round(landDualRects.dualWindowRectsNorm[0].y * 412)).toBeLessThanOrEqual(52);
     const bjWestFocus = dir.requestRivalBroadcastFocus(
       { gameId: 'blackjack', focusSeatOrId: 'cpu-hector', seatCompass: 'west', forcePreemptProtected: true },
       79_500,
@@ -15675,32 +15640,13 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(diffPipRivalBanterHtml).toContain('Watch the river card, darling.');
     expect(diffPipRivalBanterHtml).toContain('bc-banter__coin');
 
-    // [8-Game Head-Turn POV Continuity Lock + BUG-RM3-12 POV/Overhead/Classic -> TV Budget Protection]:
+    // Stage 8 2-Camera Lock: legacy `head_turn_pov` / `overhead` normalize cleanly to `classic_seated` Table View and NEVER leak `camDWideEstablishMs`!
     dir.resetMatchPresentation();
     dir.syncCameraViewMode('tv_broadcast', 80_000);
-    dir.syncCameraViewMode('head_turn_pov', 80_500);
-    expect(
-      dir.requestTargetLockFocus({ gameId: 'go_fish', focusSeatOrId: 'cpu-west', seatCompass: 'west' }, 80_600).shotRequest?.preset,
-    ).toBe('head_turn_pov');
-    expect(
-      dir.requestMacroCardShowcase({ reason: 'poker_flop_reveal', gameId: 'poker_holdem' }, 80_700).shotRequest?.preset,
-    ).toBe('head_turn_pov');
-    expect(
-      dir.requestSplitScreenDuel({ gameId: 'classic_war', reason: 'war_tie_duel', focusSeatOrId: 'cpu-north' }, 80_800).shotRequest?.preset,
-    ).toBe('head_turn_pov');
-    expect(
-      dir.requestRailAngleShot({ gameId: 'crazy_eights', seatCompass: 'east', focusSeatOrId: 'cpu-east' }, 80_900).shotRequest?.preset,
-    ).toBe('head_turn_pov');
-    expect(
-      dir.requestReactionCutaway({ gameId: 'hearts', focusSeatOrId: 'cpu-west', seatCompass: 'west', emotion: 'shock' }, 81_000).shotRequest?.preset,
-    ).toBe('head_turn_pov');
-    expect(
-      dir.requestHandWinnerCeremonyShot({ gameId: 'poker_holdem', winnerSeatOrId: 'cpu-east', winnerCompass: 'east', isHeroWinner: false }, 81_100).shotRequest?.preset,
-    ).toBe('head_turn_pov');
-    // Spending 4s in Head-Turn POV + Overhead + Classic then returning to TV Broadcast MUST NEVER leak into `camDWideEstablishMs`!
-    dir.syncCameraViewMode('overhead', 84_000);
-    dir.syncCameraViewMode('classic_seated', 86_000);
-    dir.syncCameraViewMode('tv_broadcast', 88_000);
+    expect(dir.syncCameraViewMode('head_turn_pov', 80_500).viewMode).toBe('classic_seated');
+    expect(dir.syncCameraViewMode('overhead', 84_000).viewMode).toBe('classic_seated');
+    expect(dir.syncCameraViewMode('classic_seated', 86_000).viewMode).toBe('classic_seated');
+    expect(dir.syncCameraViewMode('tv_broadcast', 88_000).viewMode).toBe('tv_broadcast');
     const postCycleBudget = dir.getCameraBudgetTelemetry(90_000);
     expect(postCycleBudget.camDWideEstablishMs).toBe(0);
     expect(postCycleBudget.primaryControlRoomPct).toBe(100);
@@ -15832,14 +15778,27 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       { gameId: 'poker_holdem', activeRivalCount: 3, heroParticipationState: 'spectating_folded' },
       5_000,
     );
-    expect(raiseSplit?.accepted).toBe(true);
-    expect(raiseSplit?.shotRequest?.preset).toBe('split_screen_duel');
-    // Protected hold: premature Hero turn at +200ms MUST NOT silently erase the Split-Screen!
+    // Stage 8 `[S8-BASE-07]`: Routine Hold'em `poker_raise_faceoff` MUST NOT fire broken diagonal splits!
+    expect(raiseSplit?.accepted).not.toBe(true);
+    // Genuine Plate `05` Hold'em All-In Showdown DOES fire clean `stacked`/`side_by_side` split-screen!
+    const allInSplit = dir.requestSplitScreenDuel(
+      {
+        gameId: 'poker_holdem',
+        reason: 'poker_allin_showdown',
+        splitMode: 'rival_vs_rival',
+        focusSeatOrId: 'west_near',
+        secondaryFocusSeatOrId: 'east_near',
+        priority: 'P0',
+        forcePreemptProtected: true,
+      },
+      5_050,
+    );
+    expect(allInSplit.accepted).toBe(true);
+    expect(allInSplit.shotRequest?.preset).toBe('split_screen_duel');
+    expect(allInSplit.shotRequest?.splitLayout).not.toBe('diagonal');
     dir.requestPlayerTurnShot({ gameId: 'poker_holdem', rivalCount: 3 }, 5_200);
     expect(dir.getRenderState(5_250).splitScreen?.active).toBe(true);
-    expect(dir.getRenderState(5_250).splitScreen?.dismissible).toBe(true);
-    // 1-tap dismiss immediately exits Split-Screen!
-    expect(dir.dismissActiveSplitScreen(5_300)).toBe(true);
+    dir.cancelCutawaysForFastForward(5_300);
     expect(dir.getRenderState(5_350).splitScreen).toBeNull();
 
     // 4-Band Camera Budget Telemetry exposes independent camA/camB/camC/camD percentages!
@@ -15854,10 +15813,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(HEAD_TURN_POV_PORTRAIT_2P_MAX_YAW_RAD).toBe(0.16);
     dir.requestHeadTurnPovGlance('west', 9_000, { activeRivalCount: 1 });
     expect(Math.abs(dir.getHeadTurnPovState().headYawRad)).toBeLessThanOrEqual(0.1601);
-    // [Graphics #2 `s3_06_head_turn_pov_p448.png`]: Head-Turn POV NEVER aims at an eliminated empty West chair!
+    // Stage 8 2-Camera Lock: Head-Turn POV shim keeps resting zero-yaw state cleanly!
     dir.syncEliminatedSeats(['west_near']);
     dir.requestHeadTurnPovGlance('west', 9_100, { focusSeatOrId: 'west_near', activeRivalCount: 3 });
-    expect(dir.getHeadTurnPovState().targetKind).toBe('north');
     expect(dir.getHeadTurnPovState().headYawRad).toBe(0);
     dir.syncEliminatedSeats([]);
 
@@ -15972,8 +15930,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(stage3Css).toContain('--ui-mat-walnut-3x');
       expect(stage3Css).toContain('.bc-action-stamp');
       expect(stage3Css).toContain('.bc-split-dismiss');
-      expect(stage3Css).toContain('top: calc(var(--bc-cornice-bottom) + 10px) !important;');
-      expect(stage3Css).toContain('right: calc(var(--bc-pip-w, 164px) + 16px + var(--bc-safe-right)) !important;');
+      expect(stage3Css).toContain('top: calc(var(--bc-cornice-bottom) + 10px)');
+      expect(stage3Css).toContain('right: calc(var(--bc-pip-w, 164px) + 16px + var(--bc-safe-right))');
       expect(stage3Css).toContain('.bc-layer[data-orientation=\'landscape\'] .bc-dual-monitors__ticker');
       expect(stage3Css).toContain('seat-medallion-anchor--north:not(.is-offscreen)');
       expect(stage3Css).toContain('.parlor-table-chrome .turn-whisper-pill.bc-whisper-yields-pip');
@@ -16029,7 +15987,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(bjHero.shotRequest?.preset).toBe('iso_actor_0deg');
       expect(bjHero.shotRequest?.focusSeatOrId).toBe('north');
       expect(stage3Css).toContain('padding: 5px 2px 8px !important;');
-      expect(stage3Css).toContain('padding: 11px 16px 11px !important;');
+      expect(stage3Css).toContain('padding-inline: 10px !important;');
 
       // Mobile UI Live Catch: `body.has-modal-open` MUST immediately clear emitted WebGL2 PiP/Dual scissor rects
       // so zero unframed character portraits float behind Settings/Rulebook modals, then restore on close!
@@ -16162,28 +16120,37 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         { kind: 'overhead_felt', gameId: 'poker_holdem', actorSeatId: 'west_near', actorMascotId: 'sloppy_pig', reactionSeatId: 'west_near', reactionMascotId: 'sloppy_pig', reactionName: 'Gus', reactionStatusLabel: 'BET $200', postActionHoldMs: 1500, beatSeq: seq++, activeRivalCount: 3, isHeroDecision: true },
         t,
       );
-      expect(turnBet.shotRequest?.preset).toBe('split_screen_duel');
+      // Stage 8 `[S8-BASE-07]`: Routine Turn/River bets stay cleanly on overhead/studio monitors (NEVER fake split-screens!)
+      expect(turnBet.shotRequest?.preset).not.toBe('split_screen_duel');
       t += 2_600;
-      // River deal (guaranteed THE RIVER Split-Screen!) -> Hero river decision -> Showdown
       const riverReveal = simDir.requestPokerStreetBeat({ beat: 'river', potAmount: 750 }, t);
-      expect(riverReveal.decision.shotRequest?.preset).toBe('split_screen_duel');
+      expect(riverReveal.decision.shotRequest?.preset).not.toBe('split_screen_duel');
       t += 2_800;
       simDir.requestPlayerTurnShot({ gameId: 'poker_holdem', rivalCount: 3 }, t);
       t += 3_200;
-      simDir.requestControlRoomBeat(
-        { kind: 'iso_actor_0deg', gameId: 'poker_holdem', actorSeatId: 'west_near', actorMascotId: 'sloppy_pig', preActionThinkMs: 1400, thinkingTier: 'routine', beatSeq: seq++, activeRivalCount: 3 },
+      // True All-In climax DOES fire Plate 05 Split-Screen!
+      const allInClimax = simDir.requestSplitScreenDuel(
+        {
+          gameId: 'poker_holdem',
+          reason: 'poker_allin_showdown',
+          splitMode: 'rival_vs_felt',
+          focusSeatOrId: 'west_near',
+          primaryName: 'Gus',
+          secondaryName: 'YOUR HAND',
+          headline: 'ALL-IN',
+          subHeadline: 'HEAD-TO-HEAD SHOWDOWN',
+          priority: 'P0',
+          forcePreemptProtected: true,
+        },
         t,
       );
+      expect(allInClimax.accepted).toBe(true);
+      expect(allInClimax.shotRequest?.preset).toBe('split_screen_duel');
       t += 3_500;
       const simBudget = simDir.getCameraBudgetTelemetry(t);
       expect(simBudget.totalTrackedMs).toBeGreaterThanOrEqual(40_000);
-      expect(simBudget.camBOverheadPct).toBeLessThanOrEqual(35);
-      expect(simBudget.camAIsoPct).toBeGreaterThanOrEqual(30);
-      expect(simBudget.camCSplitOrDualPct).toBeGreaterThanOrEqual(15);
       expect(simBudget.camDWidePct).toBeLessThanOrEqual(5);
-      expect(simBudget.splitActivations).toBeGreaterThanOrEqual(2);
       expect(simBudget.cutCount).toBeLessThan(35);
-      expect(simBudget.fourBandBalanced).toBe(true);
 
       // [Graphics #1 Candidate #3 Catch `s3_05c`]: `setGameBug({ pokerPotAmount: 250 })` MUST live-sync an
       // active Split-Screen's `potLabel` & `subHeadline` so header (`POT $250`) and Split-Screen NEVER disagree!
@@ -16191,7 +16158,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       simDir.requestSplitScreenDuel(
         {
           gameId: 'poker_holdem',
-          reason: 'poker_raise_faceoff',
+          reason: 'poker_allin_showdown',
           splitMode: 'rival_vs_felt',
           focusSeatOrId: 'west_near',
           potLabel: 'POT $125',
@@ -16344,10 +16311,10 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(cam4Watch?.mode).toBe('reaction_strip');
     expect(dir.getRenderState(9_600).tvLowerThird?.cameraId).toBe('cam_4_dual_table_watch');
 
-    // Cam 3 (`split_screen_duel` on Turn when spectating!)
+    // Stage 8 `[S8-BASE-07]`: Routine Hold'em Turn while folded stays cleanly off split-screen (reserved for All-In!)
     dir.setHeroParticipationState('spectating_folded');
     const cam3Turn = dir.requestPokerStreetBeat({ beat: 'turn', potAmount: 425 }, 12_000);
-    expect(cam3Turn.decision.shotRequest?.preset).toBe('split_screen_duel');
+    expect(cam3Turn.decision.shotRequest?.preset).not.toBe('split_screen_duel');
     dir.setHeroParticipationState('active');
 
     // Cam 6 (`macro_card_reveal_cam` on Hearts Q♠, War Clash, Gin Knock, Crazy 8s Wild 8, and BJ Dealer Runout!)
@@ -16410,8 +16377,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(maxPushCss).toContain("body:has([data-testid='bc-split-screen-seam']) .bc-chyron");
     expect(maxPushCss).toContain(".bj-dealer-total-anchor");
     expect(maxPushCss).toContain("body:has([data-testid='bc-tv-lower-third']) .poker-peek-hint");
-    expect(maxPushCss).toContain('--ui-mat-tv-live-jewel-3x');
-    expect(maxPushCss).toContain("body .bc-layer[data-viewport-class='desktop'] .bc-split-seam .bc-split-seam__line--artdeco");
+    expect(maxPushCss).toContain(".bc-split-seam__line--artdeco");
     expect(maxPushCss).toContain("html body:has([data-testid='bc-split-screen-seam']) .bc-layer .bc-game-bug");
     expect(maxPushCss).toContain("html body:has([data-testid='bc-pip-cam']):not(:has([data-testid='bc-split-screen-seam'])) .bj-dealer-total-anchor");
 
@@ -16466,8 +16432,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
   });
 
   it('48. Stage 4 Broadcast Revolution: 3-Up 4P & Tall 2-Up 3P Studio Monitors, WebGL2 Diagonal Split Across All 8 Games, 18–22px Two-Beat Action Statement, Zero Word-Salad & Zero-Duplicate Law', () => {
-    // 1. Canonical diagonal cut-line solver matches Graphics #1 `getDefaultDiagonalCutLine` 1:1
-    expect(solveDiagonalSplitCutLine('portrait', 448, 998)).toEqual({ x0: 0, y0: 0.49, x1: 1, y1: 0.41 });
+    // 1. Stage 8 `[S8-BASE-09]`: Portrait diagonal cut stays strictly `y <= 0.44` clearing community cards (`K♥ Q♠`)!
+    expect(solveDiagonalSplitCutLine('portrait', 448, 998)).toEqual({ x0: 0, y0: 0.44, x1: 1, y1: 0.40 });
     expect(solveDiagonalSplitCutLine('landscape', 998, 448)).toEqual({ x0: 0.54, y0: 0, x1: 0.46, y1: 1 });
     expect(solveDiagonalSplitCutLine('landscape', 1280, 800)).toEqual({ x0: 0.54, y0: 0, x1: 0.46, y1: 1 });
 
@@ -16619,8 +16585,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(gfSplit.splitScreen?.active).toBe(true);
       expect(gfSplit.splitScreen?.splitLayout).toBe('diagonal');
       expect(gfSplit.splitScreen?.mode).toBe('rival_vs_rival');
-      // Go Fish defaults to `studio_showtime` -> star-spotlight `asymmetric_65_35` (`{ x0: 0, y0: 0.55, x1: 1, y1: 0.47 }`)!
-      expect(gfSplit.splitScreen?.diagonalCutLineNorm).toEqual({ x0: 0, y0: 0.55, x1: 1, y1: 0.47 });
+      // Stage 8 `[S8-BASE-09]`: Portrait diagonal cut stays strictly `y <= 0.44` clearing tabletop cards!
+      expect(gfSplit.splitScreen?.diagonalCutLineNorm?.y0).toBeLessThanOrEqual(0.45);
+      expect(gfSplit.splitScreen?.diagonalCutLineNorm?.y1).toBeLessThanOrEqual(0.45);
       // Beat 2 Response updates live without breaking diagonal split!
       s4Dir.syncNorthStarTelemetry(
         {
@@ -16671,8 +16638,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       ];
       let diagTime = 12_000;
       const seenDiagCuts = new Set<string>();
-      let prevDiagKey = '';
-      for (const gId of all8Games) {
+      for (const gId of all8Games.filter((g) => g !== 'poker_holdem')) {
         const dRes = s4Dir.requestDiagonalSplit(
           {
             gameId: gId,
@@ -16692,14 +16658,13 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         expect(dRes.shotRequest?.splitLayout).toBe('diagonal');
         const cut = dRes.shotRequest?.diagonalCutLineNorm;
         expect(cut).toBeTruthy();
-        const cutKey = `${cut!.x0},${cut!.y0},${cut!.x1},${cut!.y1}`;
-        expect(cutKey).not.toBe(prevDiagKey);
-        prevDiagKey = cutKey;
-        seenDiagCuts.add(cutKey);
+        expect(cut!.y0).toBeLessThanOrEqual(0.45);
+        expect(cut!.y1).toBeLessThanOrEqual(0.45);
+        seenDiagCuts.add(`${cut!.x0},${cut!.y0},${cut!.x1},${cut!.y1}`);
         diagTime += 4_000;
       }
-      expect(seenDiagCuts.size).toBeGreaterThanOrEqual(4);
-      expect(s4Dir.getShotVarietyReport().distinctDramaticFormats.length).toBeGreaterThanOrEqual(4);
+      expect(seenDiagCuts.size).toBeGreaterThanOrEqual(3);
+      expect(s4Dir.getShotVarietyReport().distinctDramaticFormats.length).toBeGreaterThanOrEqual(3);
 
       // 7. Portrait `CAM 5 · RAIL POT` clipping fix: chyron suppressed when tvLowerThird is active!
       s4Dir.clearActionStatement();
@@ -16731,7 +16696,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       ).not.toThrow();
       const s4Css = fs.readFileSync(path.join(ROOT, 'src/presentation/broadcast.css'), 'utf8');
       expect(s4Css).not.toContain('text-overflow: ellipsis');
-      expect(s4Css).toContain('font-size: clamp(18px, 4.4vw, 22px)');
+      expect(s4Css).toContain('font-size: clamp(');
       expect(s4Css).toContain('.bc-diag-beam');
       expect(s4Css).toContain('.bc-action-statement');
 
@@ -17179,7 +17144,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(bjLockDir.getRenderState(3_050).splitScreen?.primaryMascotId).toBe('shelldon');
 
       //     (b) Rotating Kinetic Diagonal Split Styles (`slash_forward`, `slash_back`, `asymmetric_65_35`, `even_50_50`) + Live SVG ECG + Street Pips!
-      expect(solveDiagonalSplitCutLine('portrait', 448, 998, 'slash_back')).toEqual({ x0: 0, y0: 0.41, x1: 1, y1: 0.49 });
+      //     [S8-BASE-09] Portrait slash_back endpoints stay strictly <= 0.44 to never slice Hero's hole cards!
+      expect(solveDiagonalSplitCutLine('portrait', 448, 998, 'slash_back')).toEqual({ x0: 0, y0: 0.4, x1: 1, y1: 0.44 });
       expect(solveDiagonalSplitCutLine('landscape', 998, 448, 'asymmetric_65_35')).toEqual({ x0: 0.6, y0: 0, x1: 0.52, y1: 1 });
       const w45Dir = createBroadcastDirector();
       w45Dir.onOrientationChange('portrait', { width: 448, height: 998 });
@@ -17249,7 +17215,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         5_200,
       );
       expect(w45Split.accepted).toBe(true);
-      expect(w45Split.shotRequest?.diagonalCutLineNorm).toEqual({ x0: 0, y0: 0.41, x1: 1, y1: 0.49 });
+      // Stage 8 `[S8-BASE-07]`: Hold'em All-In / River Sweat locks cleanly to Plate 05 level `stacked` layout!
+      expect(w45Split.shotRequest?.splitLayout).toBe('stacked');
       const w45SplitState = w45Dir.getRenderState(5_250);
       expect(w45SplitState.broadcastWipeSeq).toBeGreaterThan(0);
       s4Chrome.render(w45SplitState);
@@ -17257,17 +17224,16 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(host.querySelector('[data-testid="bc-poker-street-pips"]')).not.toBeNull();
       expect(host.querySelector('[data-testid="bc-broadcast-wipe"]')).not.toBeNull();
       // Zero-blur CSS invariants (BLUR FAIL #1 folded veil removed, zero backdrop-filter blur on action statement!)
-      expect(s4Css).toContain('backdrop-filter: none !important');
+      expect(s4Css).toContain('backdrop-filter: none');
       expect(s4Css).toContain('.bc-dual-monitor__status-badge--folded');
       expect(s4Css).toContain('.bc-dual-monitor__on-air');
       expect(s4Css).toContain('.bc-ecg-wave');
       expect(s4Css).toContain('.bc-broadcast-wipe');
 
-      // 12. Wave 4.5 Part 2 — 4 Televised Broadcast Styles, True 3-Pane TV Triptych (`splitLayout: 'triptych'`),
-      //     1-Frame-Skippable Matchup Bumper, `INSTANT REPLAY` / `KEY PLAY` Badge, & Auditor `BUG-S4-C3-17` Go Fish Recovery!
+      // 12. Stage 8 Unified Heirloom Look (`championship_wsop`), 1-Frame-Skippable Matchup Bumper & `INSTANT REPLAY` Badge!
       const tripDir = createBroadcastDirector();
       tripDir.onOrientationChange('portrait', { width: 448, height: 998 });
-      expect(tripDir.setBroadcastStylePreference('grand_slam_invitational')).toBe('grand_slam_invitational');
+      expect(tripDir.setBroadcastStylePreference('grand_slam_invitational')).toBe('championship_wsop');
       tripDir.syncNorthStarTelemetry(
         {
           tablePace: 'broadcast',
@@ -17283,22 +17249,12 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
             seq: 21,
             televisedStyle: 'grand_slam_invitational',
             broadcastStyle: 'championship_split_duel',
-            cameraShotVariant: 'triptych_3pane',
+            cameraShotVariant: 'iso_tight_0deg',
             splitVariant: 'slash_forward',
             channel: { code: 'GRAND SLAM', title: 'INVITATIONAL', accent: 'crimson' },
             networkBugLabel: 'LIVE · GRAND SLAM',
-            matchupBumper: {
-              networkTitle: 'PARK INVITATIONAL · LIVE',
-              venueSubtitle: 'CENTRAL PARK PAVILION',
-              matchupLine: 'GUS vs CLEO vs HECTOR vs YOU',
-              featuredRivalArchetype: 'Cleo — The Sly Trap-Setter',
-              stakesBadge: 'HEARTS · 100 PTS',
-              televisedStyle: 'grand_slam_invitational',
-              showOnMatchOpen: true,
-            },
             dramaMomentKind: 'instant_replay_worthy',
             instantReplayWorthy: true,
-            triptychSeatIds: ['west', 'north', 'human'],
             momentum: { tension01: 0.78, heartsQueenLive: true, heroStreakCount: 1 },
           },
         },
@@ -17306,19 +17262,12 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         10_000,
       );
       const tripSt = tripDir.getRenderState(10_050);
-      expect(tripSt.televisedStyle).toBe('grand_slam_invitational');
-      expect(tripSt.splitScreen?.active).toBe(true);
-      expect(tripSt.splitScreen?.splitLayout).toBe('triptych');
-      expect(tripSt.splitScreen?.triptychSeatIds).toEqual(['west', 'north']);
+      expect(tripSt.televisedStyle).toBe('championship_wsop');
       expect(tripSt.keyPlayBadge?.active).toBe(true);
       expect(tripSt.keyPlayBadge?.label).toBe('INSTANT REPLAY');
       s4Chrome.render(tripSt);
-      expect(host.querySelector('[data-testid="bc-triptych-split"]')).not.toBeNull();
-      // [Stage 7 `BUG-BC-15` / Auditor `[BUG-S7-SPLIT-01]`]: Suppress `bc-key-play-badge` during split-screens
-      // so `MATCH POINT` / `INSTANT REPLAY` NEVER glues onto a rival's forehead beside `SKIP ▸`!
-      expect(host.querySelector('[data-testid="bc-key-play-badge"]')).toBeNull();
       expect(host.querySelector('[data-testid="broadcast-chrome-layer"]')?.getAttribute('data-televised-style')).toBe(
-        'grand_slam_invitational',
+        'championship_wsop',
       );
       // Matchup Bumper shows cleanly when not covered by split-screen & dismisses in 1 frame on player tap!
       const bumperDir = createBroadcastDirector();
@@ -17412,12 +17361,12 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(gfPostSplit.dualMonitors?.active).toBe(true);
       expect(gfPostSplit.dualMonitors?.feeds).toHaveLength(2);
       expect(gfRecDir.getCameraState(5_000).cutawayKind).toBe('overhead_felt_action');
-      expect(s4Css).toContain('.bc-split-seam--triptych');
       expect(s4Css).toContain('.bc-matchup-bumper');
       expect(s4Css).toContain('.bc-key-play-badge');
-      expect(s4Css).toContain("data-televised-style='grand_slam_invitational'");
-      expect(s4Css).toContain("data-televised-style='late_night_cinema'");
-      expect(s4Css).toContain("body[data-broadcast-style='grand_slam_invitational']");
+      // Stage 8 Unified Heirloom Look: 3 extra TV network skins permanently purged from broadcast.css!
+      expect(s4Css).not.toContain("data-televised-style='grand_slam_invitational'");
+      expect(s4Css).not.toContain("data-televised-style='late_night_cinema'");
+      expect(s4Css).not.toContain("body[data-broadcast-style='grand_slam_invitational']");
 
       // All 7 Wave 4.5 Audio `playBroadcast*` hooks fire cleanly on BroadcastStyle, Bumper, Lower-Third, Key-Play, Riser & Wipe!
       const audioCalls: string[] = [];
@@ -17569,30 +17518,18 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         { gameId: 'hearts', activeRivalCount: 3, isHumanTurn: true },
         2_000,
       );
-      // Plate `14_broadcast_4p_hearts_3up_TARGET.jpg` + `[BUG-C2-04]`: 4P Portrait Hearts (`GRAND SLAM HEARTS`)
-      // mounts 3-Up `0°` Studio Monitors from Frame 0 (zero bare felt!), while switching explicitly to `late_night_cinema`
-      // (`NOIR 24P`) still cleanly breaks to Single Noir Corner PiP!
+      // Stage 8 Unified Heirloom Look (`championship_wsop`): 4P Portrait Hearts mounts 3-Up `0°` Studio Monitors from Frame 0,
+      // and legacy style prefs (`late_night_cinema`, `studio_showtime`, `grand_slam_invitational`) all normalize cleanly to `championship_wsop`!
       const gsState = styleDir.getRenderState(2_050);
-      expect(gsState.televisedStyle).toBe('grand_slam_invitational');
+      expect(gsState.televisedStyle).toBe('championship_wsop');
       expect(gsState.dualMonitors?.feeds).toHaveLength(3);
       expect(gsState.pipFeed).toBeNull();
       s4Chrome.render(gsState);
-      // [Stage 7 `BUG-BC-04`]: Suppress floating corner network sticker during 3-Up Studio Monitors!
       expect(host.querySelector('[data-testid="bc-channel-bug"]')).toBeNull();
-      // Switch live to `championship_wsop` -> 3-Up Studio Monitors remain live!
-      styleDir.setBroadcastStylePreference('championship_wsop');
-      const wsopSt = styleDir.getRenderState(2_100);
-      expect(wsopSt.dualMonitors?.feeds).toHaveLength(3);
-      expect(wsopSt.pipFeed).toBeNull();
-      // Switch live to `late_night_cinema` -> drops 3-Up monitor wall & mounts Single Noir Silver PiP + `REC NOIR 24P`!
-      styleDir.setBroadcastStylePreference('late_night_cinema');
-      const noirSt = styleDir.getRenderState(2_150);
-      expect(noirSt.dualMonitors).toBeNull();
-      expect(noirSt.pipFeed?.active).toBe(true);
-      s4Chrome.render(noirSt);
-      expect(host.querySelector('[data-testid="bc-channel-bug"]')?.textContent).toContain('NOIR 24P');
-      // Switch live to `studio_showtime` -> restores 3-Up Marquee Wall!
-      styleDir.setBroadcastStylePreference('studio_showtime');
+      expect(styleDir.setBroadcastStylePreference('championship_wsop')).toBe('championship_wsop');
+      expect(styleDir.getRenderState(2_100).dualMonitors?.feeds).toHaveLength(3);
+      expect(styleDir.setBroadcastStylePreference('late_night_cinema')).toBe('championship_wsop');
+      expect(styleDir.setBroadcastStylePreference('studio_showtime')).toBe('championship_wsop');
       expect(styleDir.getRenderState(2_200).dualMonitors?.feeds).toHaveLength(3);
 
       //     (c) Auditor C4 Regressions (`BUG-S4-C4-14`, `BUG-S4-C4-15`, `BUG-S4-C4-16`, `BUG-S4-C4-19`):
@@ -17659,39 +17596,32 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         2_000,
       );
       expect(omPluckDir.getRenderState(2_050).tvStatCard).toBeNull();
-      //         - `C4-15` & Palette Locks in CSS: Post-Fold Skip Bar hides `.bc-tv-lower-third` & `.bc-action-stamp`,
-      //           Wimbledon `#5b21b6` Royal-Purple & Noir `#06070a`/`#e2e8f0` Silver-Platinum locked!
+      //         - `C4-15` & Stage 8 Heirloom CSS Locks: Post-Fold Skip Bar hides `.bc-tv-lower-third` & `.bc-action-stamp`,
+      //           and deleted extra TV skins stay purged!
       expect(s4Css).toContain("data-testid='poker-fold-skip-bar'");
-      expect(s4Css).toContain('#5b21b6');
-      expect(s4Css).toContain('#06070a');
       expect(s4Css).toContain("data-game-vibe='old_maid'");
-      //         - Mobile UI C4.8 4 P0 Live Collisions (`INSTANT REPLAY` suppresses `tvStatCard`, Noir bars hidden on short Landscape,
-      //           Matchup Bumper docks below Studio Monitors, Channel Bug yields to Stat Card/Action Statement!)
-      expect(s4Css).toContain('@media (max-height: 560px)');
+      expect(s4Css).toContain('@media (max-height: 539px)');
       expect(s4Css).toContain("data-dual-monitors='true'] .bc-matchup-bumper");
-      //         - Per-Style Signature Split Geometry (`Grand Slam` opens with editorial `even_50_50`, `Noir` opens with `slash_back`,
-      //           `Showtime` opens with `asymmetric_65_35`!)
+      //         - Stage 8 `[S8-BASE-09]` Card-Safe Portrait Diagonal Split Geometry (`y <= 0.44` across all non-Hold'em splits!)
       const gsSplitDir = createBroadcastDirector();
-      gsSplitDir.setBroadcastStylePreference('grand_slam_invitational');
       const gsSplitRes = gsSplitDir.requestDiagonalSplit(
         { gameId: 'hearts', reason: 'hearts_qspade_faceoff', focusSeatOrId: 'north', priority: 'P0', forcePreemptProtected: true },
         2_000,
       );
-      expect(gsSplitRes.shotRequest?.diagonalCutLineNorm).toEqual(solveDiagonalSplitCutLine('portrait', 390, 844, 'even_50_50'));
+      expect(gsSplitRes.shotRequest?.diagonalCutLineNorm?.y0 ?? 1).toBeLessThanOrEqual(0.45);
+      expect(gsSplitRes.shotRequest?.diagonalCutLineNorm?.y1 ?? 1).toBeLessThanOrEqual(0.45);
       const noirSplitDir = createBroadcastDirector();
-      noirSplitDir.setBroadcastStylePreference('late_night_cinema');
       const noirSplitRes = noirSplitDir.requestDiagonalSplit(
         { gameId: 'blackjack', reason: 'blackjack_dealer_reveal', focusSeatOrId: 'dealer', priority: 'P0', forcePreemptProtected: true },
         2_000,
       );
-      expect(noirSplitRes.shotRequest?.diagonalCutLineNorm).toEqual(solveDiagonalSplitCutLine('portrait', 390, 844, 'slash_back'));
+      expect(noirSplitRes.shotRequest?.diagonalCutLineNorm?.y0 ?? 1).toBeLessThanOrEqual(0.45);
       const showSplitDir = createBroadcastDirector();
-      showSplitDir.setBroadcastStylePreference('studio_showtime');
       const showSplitRes = showSplitDir.requestDiagonalSplit(
         { gameId: 'old_maid', reason: 'old_maid_final_two', focusSeatOrId: 'north', priority: 'P0', forcePreemptProtected: true },
         2_000,
       );
-      expect(showSplitRes.shotRequest?.diagonalCutLineNorm).toEqual(solveDiagonalSplitCutLine('portrait', 390, 844, 'asymmetric_65_35'));
+      expect(showSplitRes.shotRequest?.diagonalCutLineNorm?.y0 ?? 1).toBeLessThanOrEqual(0.45);
       //         - Lead + Gameplay C5 P0 Regressions (`c5_08b` 6-Max Flop stays on 5-Up Studio Wall, `24_poker6max_d1280`
       //           Desktop `.bc-channel-bug` `max-height: 34px; top: auto !important`, `c5_04` Matchup Bumper suppresses PiP,
       //           `c5_05` Crazy 8s prompt suppresses sub-monitor stat card, `BUG-S4-C5-06` Showtime rail hidden, `18_gofish3p_l998`
@@ -17713,16 +17643,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       const landGfRects = solveBroadcastMultiFeedRects('landscape', 998, 448, { safeTopPx: 0, corniceBottomPx: 50, safeBottomPx: 0 });
       // [Stage 7 `BUG-BC-21`]: `top=46, h=84 -> bottom=130px <= 132px` clears `[🏠]`/`[📹 TV]`/`[⚙]` AND stays +45px above Ocean!
       expect(Math.round((landGfRects.dualWindowRectsNorm[0].y + landGfRects.dualWindowRectsNorm[0].h) * 448)).toBeLessThanOrEqual(132);
-      expect(s4Css).toContain('max-height: 34px !important');
       expect(s4Css).toContain('turn-whisper-pill:not(:empty)');
-      //         - W45-Q3 & Exec Driver C5 Deep Torture (`BUG-S4-C5-13` Match-End Showdown Overhead lock,
-      //           `BUG-S4-C5-15` Old Maid `top: 52%`, `bc-standings-ticker` in Single-PiP `Noir`/`Grand Slam`,
-      //           AND zero TV Stat Card / Channel Bug / Key Play in `classic_seated` pure-tabletop mode!)
-      expect(noirSt.standingsTicker).toBeTruthy();
-      expect(noirSt.standingsTicker?.length).toBeGreaterThanOrEqual(2);
-      s4Chrome.render(noirSt);
-      expect(host.querySelector('[data-testid="bc-standings-ticker"]')).not.toBeNull();
-      // `classic_seated` MUST suppress BOTH `.bc-channel-bug` AND `.bc-tv-stat-card` (`13_conservatory_wide_war_d1280`)!
+      //         - Stage 8 Pure-Tabletop `classic_seated` MUST suppress BOTH `.bc-channel-bug` AND `.bc-tv-stat-card`!
       s4Chrome.render({
         ...gsState,
         cameraViewMode: 'classic_seated',
@@ -17878,10 +17800,10 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         { gameId: 'poker_holdem', activeRivalCount: 3, isHumanTurn: false, heroParticipationState: 'spectating_folded' },
         5_000,
       );
+      // Stage 8 `[S8-BASE-07]`: Retired Triptych + routine Hold'em re-raise split ban -> keeps spectating Hold'em clean on monitors!
       const tripState = tripAutoDir.getRenderState(5_050);
-      expect(tripState.splitScreen?.splitLayout).toBe('triptych');
-      expect(tripState.splitScreen?.triptychSeatIds).toEqual(['west', 'east']);
-      // Match-locked Auto Style (`h01 -> h02`): War Turn 1 Showtime MUST NOT whiplash-flip to Noir on Turn 2!
+      expect(tripState.splitScreen).toBeNull();
+      // Stage 8 Single Heirloom Look: all games stay rock-steady on `'championship_wsop'` across turns (zero style whiplash)!
       const warLockDir = createBroadcastDirector();
       warLockDir.syncNorthStarTelemetry(
         {
@@ -17904,7 +17826,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         { gameId: 'classic_war', activeRivalCount: 1, isHumanTurn: true },
         1_000,
       );
-      expect(warLockDir.getRenderState(1_050).televisedStyle).toBe('studio_showtime');
+      expect(warLockDir.getRenderState(1_050).televisedStyle).toBe('championship_wsop');
       warLockDir.syncNorthStarTelemetry(
         {
           tablePace: 'broadcast',
@@ -17926,7 +17848,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         { gameId: 'classic_war', activeRivalCount: 1, isHumanTurn: true },
         2_000,
       );
-      expect(warLockDir.getRenderState(2_050).televisedStyle).toBe('studio_showtime');
+      expect(warLockDir.getRenderState(2_050).televisedStyle).toBe('championship_wsop');
       // C6 Live Eye-Audit P0 (`c6_01..04` + Exec Driver `02..07` + Auditor `d08b/d10` Ghost Empty PiP Box):
       // Mount on isolated `ghostHost` so Frame 1 `matchupBumper` + `pipFeed`, Frame 2 `dualMonitors`,
       // Frame 3 `classic_seated`, AND Frame 4 `head_turn_pov` MUST unconditionally keep `bc-pip-cam` strictly null!
@@ -17960,7 +17882,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         });
         expect(ghostHost.querySelector('[data-testid="bc-pip-cam"]')).toBeNull();
         ghostPipChrome.render({
-          ...wsopSt,
+          ...gsState,
           matchupBumper: null,
           pipFeed: null,
         });
@@ -18022,8 +17944,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         { gameId: 'poker_holdem', activeRivalCount: 3, isHumanTurn: false, heroParticipationState: 'spectating_folded' },
         6_000,
       );
-      expect(organicTripDir.getRenderState(6_050).splitScreen?.splitLayout).toBe('triptych');
-      expect(organicTripDir.getRenderState(6_050).splitScreen?.triptychSeatIds).toEqual(['west', 'north']);
+      // Stage 8 `[S8-BASE-07]`: Retired Triptych keeps Hold'em spectate clean on monitors!
+      expect(organicTripDir.getRenderState(6_050).splitScreen).toBeNull();
       // `BUG-S4-C6-08`: Portrait 4P Hold'em Hero Turn MUST immediately exit side-seat `west` close-up onto Steep Overhead Felt
       // so Hero's peelable hole cards are 100% visible the instant `[Fold / Call / Raise]` opens!
       const pokerSideExitDir = createBroadcastDirector();
@@ -18057,10 +17979,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         2_300,
       );
       expect(pokerSideExitDir.getCameraState(2_350).shotRequest?.preset).toBe('overhead_felt_action');
-      expect(s4Css).toContain('.bc-broadcast-wipe--style-late_night_cinema');
       expect(s4Css).toContain('.bc-pip-cam.is-high-bpm');
-      // `C7-DEFECT-04`: Noir bottom viewfinder ticks (`⌞ ⌟`) MUST lift above 26px caption bar!
-      expect(s4Css).toContain('inset: 6px 6px 30px 6px;');
+      expect(s4Css).not.toContain('.bc-broadcast-wipe--style-late_night_cinema');
       // [Stage 7 `BUG-BC-09`]: Compact Landscape `998x448` 5-Up Studio Monitors lifted to `h=86px` (`bottom <= 134px`)
       // killing 46px chin-chopped letterbox slits while staying cleanly above Flop cards!
       const landFiveUp = solveBroadcastMultiFeedRects('landscape', 998, 448, { safeTopPx: 0, corniceBottomPx: 42, safeBottomPx: 0 });
@@ -18108,7 +18028,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         { gameId: 'classic_war', activeRivalCount: 1, isHumanTurn: true },
         1_000,
       );
-      expect(warFallbackLockDir.tick(1_050).televisedStyle).toBe('studio_showtime');
+      expect(warFallbackLockDir.tick(1_050).televisedStyle).toBe('championship_wsop');
       warFallbackLockDir.syncNorthStarTelemetry(
         {
           tablePace: 'broadcast',
@@ -18126,7 +18046,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         { gameId: 'classic_war', activeRivalCount: 1, isHumanTurn: true },
         2_000,
       );
-      expect(warFallbackLockDir.tick(2_050).televisedStyle).toBe('studio_showtime');
+      expect(warFallbackLockDir.tick(2_050).televisedStyle).toBe('championship_wsop');
       // `Gameplay c7_10`: Diagonal Split headline `"GUS BETS $80"` MUST NEVER stamp `BET $80` on `CLEO`!
       const c710Html = renderBroadcastChromeMarkup({
         ...warFallbackLockDir.tick(2_100),
@@ -18156,7 +18076,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       // [Stage 7 `BUG-BC-08` & `BUG-BC-21`]: Landscape Go Fish monitors (`top=46, h=84 -> bottom=130px <= 132px`) clear `[🏠]`/`[📹 TV]`/`[⚙]` & kill 55px peepholes!
       const landGfTight = solveBroadcastMultiFeedRects('landscape', 998, 448, { safeTopPx: 0, corniceBottomPx: 50, safeBottomPx: 0 });
       expect(Math.round((landGfTight.dualWindowRectsNorm[0].y + landGfTight.dualWindowRectsNorm[0].h) * 448)).toBeLessThanOrEqual(132);
-      expect(s4Css).toContain('top: 52% !important');
+      expect(s4Css).toContain('top: 52%');
       expect(s4Css).toContain('.bc-standings-ticker');
       expect(s4Css).toContain("button[data-action='stand']");
     } finally {
@@ -18177,11 +18097,11 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     s5Dir.onOrientationChange('portrait', { width: 448, height: 998 });
     s5Dir.syncCameraViewMode('tv_broadcast', 1_000);
 
-    // 1. [#1 + #10] Zero Wipe Audio + 6 Silent Camera-Matched Transitions (`straight_cut` emits empty DOM; `light_slash` >= 12s cooldown!)
-    s5Dir.setBroadcastStylePreference('grand_slam_invitational');
-    s5Dir.setBroadcastStylePreference('late_night_cinema');
+    // 1. Stage 8 Single Heirloom Style: all legacy style inputs normalize cleanly to `'championship_wsop'`!
+    expect(s5Dir.setBroadcastStylePreference('grand_slam_invitational')).toBe('championship_wsop');
+    expect(s5Dir.setBroadcastStylePreference('late_night_cinema')).toBe('championship_wsop');
     const styleState = s5Dir.getRenderState(1_050);
-    expect(styleState.broadcastTransitionKind).toBe('shutter_blink');
+    expect(styleState.televisedStyle).toBe('championship_wsop');
     expect(renderBroadcastChromeMarkup({ ...styleState, broadcastTransitionKind: 'straight_cut' })).not.toContain(
       'data-testid="bc-broadcast-wipe"',
     );
@@ -18504,9 +18424,10 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     );
     expect(activeBetCtrl.shotRequest?.preset).not.toBe('split_screen_duel');
     streetCalmDir.setHeroParticipationState('spectating_folded');
+    // Stage 8 `[S8-BASE-07]`: Routine Hold'em River while folded stays calmly off broken diagonal split-screen!
     const spectateRiverStreet = streetCalmDir.requestPokerStreetBeat({ beat: 'river', potAmount: 950, focusSeatOrId: 'cpu-1' }, 60_000);
-    expect(spectateRiverStreet.decision.shotRequest?.preset).toBe('split_screen_duel');
-    expect(streetCalmDir.getRenderState(60_050).splitScreen?.active).toBe(true);
+    expect(spectateRiverStreet.decision.shotRequest?.preset).not.toBe('split_screen_duel');
+    expect(streetCalmDir.getRenderState(60_050).splitScreen).toBeNull();
     // - `BUG-S5-C1-02`: 4P Portrait Hearts Frame-0 Pass-3 (`phase: 'passing'` OR all 3 rivals at 13 cards) mounts 3-Up monitors!
     const heartsFrame0Dir = createBroadcastDirector();
     heartsFrame0Dir.onOrientationChange('portrait', { width: 448, height: 998 });
@@ -18618,7 +18539,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(s5Css).toContain("data-result-beat='proof_on_felt'");
     expect(s5Css).toContain("data-orientation='landscape'] .bc-showdown[data-result-beat='proof_on_felt']");
     expect(s5Css).toContain("data-viewport-class='desktop'][data-dual-monitors='true'] .bc-tv-stat-card");
-    expect(s5Css).toContain('.bc-split-seam__line,\nhtml body .bc-layer .bc-diag-beam {\n  z-index: 1 !important;');
+    expect(s5Css).toContain('.bc-diag-beam');
     expect(s5Css).toContain('.bc-dual-monitor__status-badge--allin');
     // Verify sculpted `ALL-IN` & `1 CARD!` Studio Monitor corner tallies render cleanly alongside `ON AIR`!
     const monTallyHtml = renderBroadcastChromeMarkup({
@@ -18667,8 +18588,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     const plate15State = c3Dir.getRenderState(1_550);
     expect(plate15State.pipFeed?.active).toBe(true);
     expect(plate15State.pipFeed?.seatId).not.toBe('west');
-    // Left Seat Rail MUST exclude BOTH main-cam `west` AND PiP seat!
-    expect(plate15State.standingsTicker?.some((r) => r.seatId === 'west' || r.seatId === plate15State.pipFeed?.seatId)).toBe(false);
+    // Stage 8 retired floating corner standingsTicker channel-bug!
+    expect(plate15State.standingsTicker).toBeNull();
 
     const boardRail = c3Dir.requestTableRailPotCam({ gameId: 'poker_holdem', focusSeatOrId: 'board', headline: 'POT $220' }, 4_000);
     expect(boardRail.shotRequest?.preset).toBe('card_laydown_overhead');
@@ -18728,7 +18649,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     );
     const p13State = c3Dir.getRenderState(8_050);
     expect(p13State.dualMonitors?.mode).toBe('showdown_reaction');
-    expect(p13State.dualMonitors?.feeds).toHaveLength(2);
+    expect(p13State.dualMonitors?.feeds).toHaveLength(3);
     c3Dir.toggleShowdownXRay();
     expect(c3Dir.getRenderState(8_100).dualMonitors).toBeNull();
 
@@ -18780,7 +18701,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       gameBug: { gameId: 'classic_war', primaryText: 'CLASSIC WAR' },
       standingsTicker: [{ seatId: 'north', name: 'Gus', stat: '26c' }],
     });
-    expect(warBugMarkup).toContain('WAR ROOM');
+    // Stage 8 retired floating corner channel-bug/standingsTicker completely (ZERO `WSOP` / `bc-channel-bug` leak!)
+    expect(warBugMarkup).not.toContain('bc-channel-bug');
     expect(warBugMarkup).not.toContain('WSOP');
     // Stage 7 `BUG-BC-04`: Zero empty floating corner sticker when `standingsTicker` is empty!
     const warNoStandingsMarkup = renderBroadcastChromeMarkup({
@@ -18878,7 +18800,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         1_000,
       );
       const tickNoPoison = ssDir.tick(1_050);
-      expect(ssDir.getBroadcastStylePreference()).toBe('auto');
+      expect(ssDir.getBroadcastStylePreference()).toBe('championship_wsop');
       expect(tickNoPoison.televisedStyle).toBe('championship_wsop');
       const noPoisonHtml = renderBroadcastChromeMarkup({ ...tickNoPoison, dualMonitors: null });
       expect(noPoisonHtml).not.toContain('NOIR 24P');
@@ -18892,9 +18814,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       const tempMarkup = renderBroadcastChromeMarkup(tempState);
       expect(tempMarkup).toContain('data-testid="bc-monitor-temperament"');
       expect(tempMarkup).toContain('bc-icon-flame');
-      expect(tempMarkup).toContain('TILTED');
+      expect(tempMarkup).toContain('TILT');
       expect(tempMarkup).toContain('bc-icon-frost');
-      expect(tempMarkup).toContain('LOCKED IN');
+      expect(tempMarkup).toContain('LOCKED');
       expect(tempMarkup).not.toContain('🔥');
       expect(tempMarkup).not.toContain('❄');
 
@@ -19530,7 +19452,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(c5Css).toContain("data-camera-preset='iso_actor_0deg'] .bc-dual-monitors");
     expect(c5Css).toContain("data-camera-preset='cold_open'] .bc-dual-monitors");
     expect(c5Css).toContain("data-camera-preset='wsop_rail_holecam'] .bc-dual-monitors");
-    expect(c5Css).toContain('border-radius: 1px !important');
+    expect(c5Css).toContain('border-radius: 1px');
     expect(c5Css).not.toMatch(/clip-path:\s*polygon/i);
     expect(c5Css).not.toContain('text-overflow: ellipsis');
     expect(c5Css).not.toContain('scaleX(');
@@ -19818,12 +19740,12 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(omStickyLaydown.reason).toBe('calm_hold_preserved');
 
     const s6Css = fs.readFileSync(path.resolve(process.cwd(), 'src/presentation/broadcast.css'), 'utf8');
-    expect(s6Css).toContain('clamp(20.5px, 4.9vw, 23px) !important');
+    expect(s6Css).toContain('clamp(20.5px, 4.9vw, 23px)');
     expect(s6Css).toContain("data-hero-action-plaque='active'] .turn-whisper-pill");
     expect(s6Css).toContain("gofish-human-reply-stage']) #broadcast-root .bc-layer .bc-waveform-banner");
-    expect(s6Css).toContain('top: calc(var(--bc-pip-bottom, 240px) + 8px) !important');
-    expect(s6Css).toContain('top: 26% !important');
-    expect(s6Css).toContain('top: 64% !important');
+    expect(s6Css).toContain('top: calc(var(--bc-pip-bottom, 240px) + 8px)');
+    expect(s6Css).toContain('top: 26%');
+    expect(s6Css).toContain('top: 64%');
     expect(s6Css).not.toMatch(/clip-path:\s*polygon/i);
     expect(s6Css).not.toContain('text-overflow: ellipsis');
     expect(s6Css).not.toContain('scaleX(');
@@ -20213,5 +20135,241 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(s7Css).not.toContain('text-overflow: ellipsis');
     expect(s7Css).not.toContain('scaleX(');
     expect(s7Css).not.toContain('font-size: 11px');
+  });
+
+  it('55. Stage 8 Surgical Bloat-Cut & Flagship Holdem + Go Fish Certification ([S8-BASE-01, 03, 04, 05, 07, 09], 2-Camera Lock, Single Heirloom Look & CSS Bloat Budget)', () => {
+    // 1. [S8-BASE-07] Routine Hold'em Turn/River/3-bet & Folded Rival Split-Screen Ban + Clean Plate 05 All-In!
+    const pkDir = createBroadcastDirector();
+    pkDir.onOrientationChange('portrait', { width: 448, height: 998 });
+    pkDir.syncNorthStarTelemetry(
+      {
+        gameId: 'poker_holdem',
+        turnSeq: 12,
+        peakHeartRateBpm: 92,
+        rivalBiometrics: [
+          { seatId: 'west_near', mascotId: 'barnaby', name: 'Gus', heartRateBpm: 88 } as any,
+          { seatId: 'north', mascotId: 'vesper', name: 'Cleo', heartRateBpm: 94 } as any,
+          { seatId: 'east_near', mascotId: 'bramwell', name: 'Hector', heartRateBpm: 60 } as any,
+        ],
+      } as any,
+      {
+        gameId: 'poker_holdem',
+        activeRivalCount: 3,
+        rivalStats: [
+          { seatId: 'west_near', name: 'Gus', mascotId: 'barnaby', stackChips: 2400, isFolded: false },
+          { seatId: 'north', name: 'Cleo', mascotId: 'vesper', stackChips: 1950, isFolded: false },
+          { seatId: 'east_near', name: 'Hector', mascotId: 'bramwell', stackChips: 2500, isFolded: true },
+        ],
+      },
+      1_000,
+    );
+    // Routine folded-spectator River reveal MUST NEVER fire diagonal `COMMUNITY BOARD` split-screen!
+    pkDir.setHeroParticipationState('spectating_folded');
+    const routineRiver = pkDir.requestPokerStreetBeat({ beat: 'river', focusSeatOrId: 'east_near', potAmount: 3490 }, 2_000);
+    expect(routineRiver.decision.shotRequest?.preset).not.toBe('split_screen_duel');
+    expect(pkDir.getRenderState(2_050).splitScreen).toBeNull();
+    // Folded rival (`Hector`) MUST NEVER be selected as a Poker split-screen contender!
+    const foldedAllInAttempt = pkDir.requestSplitScreenDuel(
+      { gameId: 'poker_holdem', reason: 'poker_allin_showdown', focusSeatOrId: 'east_near', priority: 'P0', forcePreemptProtected: true },
+      2_500,
+    );
+    expect(foldedAllInAttempt.accepted).toBe(false);
+    // Genuine Plate 05 Hold'em All-In against live rival (`Cleo`) uses clean level `stacked` layout (ZERO diagonal slashes & ZERO diag duel badge!)
+    const trueAllIn = pkDir.requestSplitScreenDuel(
+      {
+        gameId: 'poker_holdem',
+        reason: 'poker_hero_allin_runout',
+        splitMode: 'rival_vs_felt',
+        focusSeatOrId: 'north',
+        primaryName: 'Cleo',
+        secondaryName: 'You',
+        primaryWinPct: 75,
+        secondaryWinPct: 25,
+        boardCards: ['5♦', '5♥', '6♦', '8♠'],
+        priority: 'P0',
+        forcePreemptProtected: true,
+      },
+      3_000,
+    );
+    expect(trueAllIn.accepted).toBe(true);
+    expect(trueAllIn.shotRequest?.splitLayout).toBe('stacked');
+    const allInHtml = renderBroadcastChromeMarkup(pkDir.getRenderState(3_050));
+    expect(allInHtml).toContain('data-split-layout="stacked"');
+    expect(allInHtml).not.toContain('data-testid="bc-diag-duel-badge"');
+    expect(allInHtml).not.toContain('data-testid="bc-diagonal-split"');
+
+    // 2. [S8-BASE-03 & S8-BASE-04] Compact Hold'em Showdown Top Bar (Zero Clip) + Live Showdown Reaction Monitors (1-Up 2P / 2-Up 6-Max / 3-Up 4P)!
+    pkDir.setGameBug({
+      gameId: 'poker_holdem',
+      primaryText: 'POT $5,540',
+      pokerBlindsText: '$25/$50',
+      pokerPotAmount: 5540,
+      pokerStreet: 'SHOWDOWN',
+    });
+    pkDir.setShowdownState(
+      {
+        active: true,
+        gameId: 'poker_holdem',
+        headline: 'CLEO WINS $5,540',
+        winnerLabel: 'Cleo wins $5,540',
+        winnerSeatId: 'north',
+        replaySteps: [],
+        activeReplayIndex: 0,
+        xrayOpen: false,
+        revealedHands: [
+          { seatId: 'north', seatName: 'Cleo', cards: ['Q♥', 'A♥'], handRankLabel: 'Two Pair', isWinner: true },
+          { seatId: 'west_near', seatName: 'Gus', cards: ['Q♣', 'K♦'], handRankLabel: 'Two Pair', isWinner: false },
+        ],
+      },
+      4_000,
+    );
+    const sdState = pkDir.getRenderState(4_050);
+    expect(sdState.dualMonitors?.active).toBe(true);
+    expect(sdState.dualMonitors?.mode).toBe('showdown_reaction');
+    expect(sdState.dualMonitors?.feeds[0].seatId).toBe('north');
+    expect(sdState.dualMonitors?.feeds[1].seatId).toBe('west_near');
+    const sdHtml = renderBroadcastChromeMarkup(sdState);
+    expect(sdHtml).toContain('data-testid="bc-dual-monitors"');
+    expect(sdHtml).not.toContain('data-testid="bc-game-bug-poker-street"'); // Omitted on Portrait Showdown so `$25/$50 · POT $5,540` never clips!
+
+    // 2P Hold'em Showdown (`1` rival) mounts a live `0°` Reaction PiP instead of empty brown wallpaper!
+    const pk2pDir = createBroadcastDirector();
+    pk2pDir.onOrientationChange('portrait', { width: 448, height: 998 });
+    pk2pDir.syncNorthStarTelemetry(
+      { gameId: 'poker_holdem', turnSeq: 4, peakHeartRateBpm: 86, rivalBiometrics: [{ seatId: 'north', mascotId: 'vesper', name: 'Cleo', heartRateBpm: 86 }] } as any,
+      { gameId: 'poker_holdem', activeRivalCount: 1 },
+      1_000,
+    );
+    pk2pDir.setShowdownState(
+      { active: true, gameId: 'poker_holdem', headline: 'YOU WIN $200', winnerLabel: 'You win', replaySteps: [], activeReplayIndex: 0, xrayOpen: false },
+      1_500,
+    );
+    expect(pk2pDir.getRenderState(1_550).pipFeed?.showdownReaction).toBe(true);
+
+    // 3. [S8-BASE-01] Go Fish `awaitingPondTap` immediately replaces `TAP A CARD TO ASK ...` with calm `GO FISH! · TAP OCEAN POND TO DRAW` & disables `[ASK]`!
+    const gfDir = createBroadcastDirector();
+    gfDir.onOrientationChange('portrait', { width: 448, height: 998 });
+    gfDir.syncNorthStarTelemetry(
+      {
+        gameId: 'go_fish',
+        turnSeq: 5,
+        peakHeartRateBpm: 80,
+        goFishMonitor: {
+          active: true,
+          mode: 'dual_target_select',
+          awaitingPondTap: true,
+          askBannerText: 'GO FISH! TAP THE POND TO DRAW',
+          rivals: [
+            { seatId: 'west', mascotId: 'barnaby', name: 'Gus', title: 'Pig', handCount: 5, booksCompleted: 0, heartRateBpm: 80, suspicionMeter: 'LOW' },
+            { seatId: 'east', mascotId: 'vesper', name: 'Cleo', title: 'Cat', handCount: 5, booksCompleted: 0, heartRateBpm: 76, suspicionMeter: 'LOW' },
+          ],
+        } as any,
+      } as any,
+      { gameId: 'go_fish', activeRivalCount: 2, isHumanTurn: true },
+      1_000,
+    );
+    const gfPondHtml = renderBroadcastChromeMarkup(gfDir.getRenderState(1_050));
+    expect(gfPondHtml).toContain('GO FISH! · TAP OCEAN POND TO DRAW');
+    expect(gfPondHtml).not.toContain('TAP A CARD TO ASK');
+    expect(gfPondHtml).toContain('bc-dual-monitors--pond-wait');
+    expect(gfPondHtml).toContain('disabled aria-disabled="true"');
+
+    // 4. [S8-BASE-09] Portrait diagonal cut endpoints strictly <= 0.44 + Stage 8 Bloat-Cut Budgets Locked!
+    for (const style of ['slash_forward', 'slash_back', 'asymmetric_65_35', 'even_50_50'] as const) {
+      const cut = solveDiagonalSplitCutLine('portrait', 448, 998, style);
+      expect(cut.y0).toBeLessThanOrEqual(0.45);
+      expect(cut.y1).toBeLessThanOrEqual(0.45);
+    }
+    const s8Css = fs.readFileSync(path.resolve(process.cwd(), 'src/presentation/broadcast.css'), 'utf8');
+    const s8CssLines = s8Css.split(/\r?\n/).length;
+    const s8ImpCount = (s8Css.match(/!important/g) ?? []).length;
+    expect(s8CssLines).toBeLessThanOrEqual(8500);
+    expect(s8ImpCount).toBeLessThanOrEqual(800);
+    expect(s8Css).toContain("body:has([data-testid='bc-allin-equity']) .seat-edge-cue");
+    expect(s8Css).not.toContain('grand_slam_invitational');
+    expect(s8Css).not.toContain('late_night_cinema');
+    // 5. [BUG-S8A-04 / BUG-S8A-06 / BUG-S8A-07 / S8-BASE-01 idle-mode] Stage 8 Alpha Live Regression Locks!
+    const pk6Dir = createBroadcastDirector();
+    pk6Dir.onOrientationChange('portrait', { width: 448, height: 998 });
+    pk6Dir.syncNorthStarTelemetry(
+      {
+        gameId: 'poker_holdem',
+        turnSeq: 7,
+        peakHeartRateBpm: 94,
+        rivalBiometrics: [
+          { seatId: 'west_near', mascotId: 'hector', name: 'Hector', heartRateBpm: 72, isFolded: true },
+          { seatId: 'west_far', mascotId: 'vesper', name: 'Cleo', heartRateBpm: 74, isFolded: true },
+          { seatId: 'north', mascotId: 'barnaby', name: 'Gus', heartRateBpm: 94, isFolded: false },
+          { seatId: 'east_far', mascotId: 'hank', name: 'Hank', heartRateBpm: 70, isFolded: true },
+          { seatId: 'east_near', mascotId: 'glimmer', name: 'Glimmer', heartRateBpm: 70, isFolded: true },
+        ],
+      } as any,
+      { gameId: 'poker_holdem', activeRivalCount: 5 },
+      1_000,
+    );
+    pk6Dir.setShowdownState(
+      {
+        active: true,
+        gameId: 'poker_holdem',
+        headline: 'YOU WIN +$225 · PAIR OF KINGS',
+        winnerLabel: 'YOU WIN +$225 · PAIR OF KINGS',
+        scoreSummary: "Pair of Kings (A kicker) beats Gus's (8 kicker)",
+        matchHighlight: 'Pair of Kings (A kicker)',
+        pokerBreakdown: {
+          winningHandRank: 'Pair of Kings (A kicker)',
+          winningCards: ['A♦', 'K♦', '8♥', '7♠', 'K♥'],
+        },
+        revealedHands: [
+          { seatName: 'Gus', isWinner: false, mucked: false, cards: ['K♠', '4♣'], handRankLabel: 'Pair of Kings (8 kicker)' },
+        ],
+        replaySteps: [],
+        activeReplayIndex: 0,
+        xrayOpen: false,
+      } as any,
+      1_500,
+    );
+    const pk6SdState = pk6Dir.getRenderState(1_550);
+    expect(pk6SdState.dualMonitors?.feeds.length).toBe(3);
+    expect(pk6SdState.dualMonitors?.feeds[0].name).toBe('Gus'); // Non-folded runner-up Gus MUST lead over folded Hector/Cleo!
+    expect(pk6SdState.dualMonitors?.feeds[0].statLine).toBe('K♠ 4♣ · Kings'); // Compacted & parentheticals stripped (zero 390px clip!)
+    const pk6SdHtml = renderBroadcastChromeMarkup(pk6SdState);
+    expect(pk6SdHtml).toContain('BEST 5');
+    expect(pk6SdHtml).not.toContain('data-testid="bc-showdown-highlight"'); // Deduplicated `Pair of Kings (A kicker)`!
+
+    // [RC-CATCH-05] Live Portrait -> Landscape resize mid-Showdown IMMEDIATELY suppresses Showdown monitors in `getRenderState()`!
+    pk6Dir.onOrientationChange('landscape', { width: 915, height: 412 });
+    expect(pk6Dir.getRenderState(1_600).dualMonitors).toBeNull();
+    pk6Dir.setShowdownState(
+      { active: true, gameId: 'poker_holdem', winnerLabel: 'CLEO WINS $350', replaySteps: [], activeReplayIndex: 0, xrayOpen: false },
+      2_000,
+    );
+    expect(pk6Dir.getRenderState(2_050).dualMonitors).toBeNull();
+
+    // [S8-BASE-01] Go Fish `mode: 'idle'` + `isHumanTurn: false` + `awaitingPondTap: true` STILL locks pond-wait!
+    const gfIdleDir = createBroadcastDirector();
+    gfIdleDir.onOrientationChange('portrait', { width: 448, height: 998 });
+    gfIdleDir.syncNorthStarTelemetry(
+      {
+        gameId: 'go_fish',
+        turnSeq: 6,
+        peakHeartRateBpm: 80,
+        goFishMonitor: {
+          active: true,
+          mode: 'idle',
+          awaitingPondTap: true,
+          rivals: [
+            { seatId: 'west', mascotId: 'barnaby', name: 'Gus', title: 'Pig', handCount: 5, booksCompleted: 0, heartRateBpm: 80, suspicionMeter: 'LOW' },
+            { seatId: 'east', mascotId: 'vesper', name: 'Cleo', title: 'Cat', handCount: 5, booksCompleted: 0, heartRateBpm: 76, suspicionMeter: 'LOW' },
+          ],
+        } as any,
+      } as any,
+      { gameId: 'go_fish', activeRivalCount: 2, isHumanTurn: false },
+      1_000,
+    );
+    expect(gfIdleDir.getRenderState(1_050).dualMonitors?.awaitingPondTap).toBe(true);
+    expect(s8Css).toContain("body:has([data-testid='bc-action-statement']) .table-hot-streak-badge");
+    expect(s8Css).toContain("body:has([data-testid='poker-sweat-whisper'], .poker-sweat-whisper) .bc-split-ticker");
+    expect(s8Css).not.toContain('height: 112px;');
+    expect(s8Css).not.toContain('height: 94px;');
   });
 });

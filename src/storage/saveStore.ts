@@ -363,7 +363,7 @@ export const DEFAULT_HOUSE_RULES: Readonly<HouseRulesOptions> = {
 export const DEFAULT_BROADCAST_PREFERENCES: Readonly<BroadcastPreferences> = {
   cameraIntensity: 'balanced',
   cameraViewMode: 'tv_broadcast',
-  broadcastStyle: 'auto',
+  broadcastStyle: 'championship_wsop',
   oddsMode: 'broadcast',
   pacePreset: 'broadcast',
   // Stage 4 Zero-Voice Mandate: ALL talking/vocal foley permanently disabled!
@@ -443,8 +443,9 @@ export function normalizeCameraIntensity(
 }
 
 function parseStrictCameraMode(val: unknown): CameraMode | null {
+  // Stage 8 2-Camera Collapse: normalize legacy 'head_turn_pov' | 'topdown' | 'seated' -> 'eye_level'.
   if (val === 'eye_level' || val === 'seated' || val === 'topdown' || val === 'head_turn_pov') {
-    return val;
+    return 'eye_level';
   }
   return null;
 }
@@ -453,17 +454,14 @@ export function normalizeCameraMode(
   val: unknown,
   fallback: CameraMode = 'eye_level',
 ): CameraMode {
-  return parseStrictCameraMode(val) ?? fallback;
+  return parseStrictCameraMode(val) ?? (fallback === 'eye_level' ? 'eye_level' : 'eye_level');
 }
 
 function parseStrictCameraViewMode(val: unknown): CameraViewMode | null {
-  if (
-    val === 'tv_broadcast' ||
-    val === 'head_turn_pov' ||
-    val === 'overhead' ||
-    val === 'classic_seated'
-  ) {
-    return val;
+  // Stage 8 2-Camera Collapse: ONLY 'tv_broadcast' and 'classic_seated' remain active.
+  if (val === 'tv_broadcast') return 'tv_broadcast';
+  if (val === 'classic_seated' || val === 'head_turn_pov' || val === 'overhead' || val === 'topdown' || val === 'seated') {
+    return 'classic_seated';
   }
   return null;
 }
@@ -474,19 +472,22 @@ export function normalizeCameraViewMode(
 ): CameraViewMode {
   const strict = parseStrictCameraViewMode(val);
   if (strict) return strict;
-  if (val === 'topdown') return 'overhead';
-  if (val === 'seated') return 'classic_seated';
-  return fallback;
+  return fallback === 'classic_seated' ? 'classic_seated' : 'tv_broadcast';
 }
 
 export function resolveCameraViewMode(
   cameraMode: string | undefined,
   cameraIntensity: CameraIntensityMode = DEFAULT_BROADCAST_PREFERENCES.cameraIntensity,
-  tableCamActive = false,
+  _tableCamActive = false,
 ): CameraViewMode {
-  if (tableCamActive || cameraMode === 'topdown') return 'overhead';
-  if (cameraMode === 'head_turn_pov') return 'head_turn_pov';
-  if (cameraIntensity === 'steady') return 'classic_seated';
+  if (
+    cameraMode === 'topdown' ||
+    cameraMode === 'head_turn_pov' ||
+    cameraMode === 'seated' ||
+    cameraIntensity === 'steady'
+  ) {
+    return 'classic_seated';
+  }
   return 'tv_broadcast';
 }
 
@@ -499,20 +500,6 @@ export function cameraViewModeToProfilePatch(
   cameraIntensity: CameraIntensityMode;
 } {
   const norm = normalizeCameraViewMode(viewMode);
-  if (norm === 'head_turn_pov') {
-    return {
-      cameraMode: 'head_turn_pov',
-      cameraViewMode: 'head_turn_pov',
-      cameraIntensity: prevIntensity === 'cinema' ? 'cinema' : 'balanced',
-    };
-  }
-  if (norm === 'overhead') {
-    return {
-      cameraMode: 'topdown',
-      cameraViewMode: 'overhead',
-      cameraIntensity: prevIntensity,
-    };
-  }
   if (norm === 'classic_seated') {
     return {
       cameraMode: 'eye_level',
@@ -632,20 +619,21 @@ export function normalizeBroadcastPreferences(rawProfile?: unknown): BroadcastPr
       ? (rawProfile as Record<string, unknown>)
       : {};
   const { pacePreset } = resolveSyncedPacePair(rec.gamePace, rec.pacePreset);
-  const explicitCamMode = parseStrictCameraMode(rec.cameraMode);
+  const rawLegacyCamMode = typeof rec.cameraMode === 'string' ? rec.cameraMode : undefined;
+  const isLegacyClassicCamMode =
+    rawLegacyCamMode === 'head_turn_pov' ||
+    rawLegacyCamMode === 'topdown' ||
+    rawLegacyCamMode === 'seated';
   const explicitViewMode = parseStrictCameraViewMode(rec.cameraViewMode);
   const cameraIntensity = normalizeCameraIntensity(
     rec.cameraIntensity,
-    explicitViewMode === 'classic_seated'
+    explicitViewMode === 'classic_seated' || isLegacyClassicCamMode
       ? 'steady'
       : DEFAULT_BROADCAST_PREFERENCES.cameraIntensity,
   );
-  const cameraViewMode: CameraViewMode =
-    explicitCamMode === 'head_turn_pov'
-      ? 'head_turn_pov'
-      : explicitCamMode === 'topdown'
-        ? 'overhead'
-        : explicitViewMode ?? resolveCameraViewMode(explicitCamMode ?? 'eye_level', cameraIntensity);
+  const cameraViewMode: CameraViewMode = isLegacyClassicCamMode
+    ? 'classic_seated'
+    : explicitViewMode ?? resolveCameraViewMode(rawLegacyCamMode ?? 'eye_level', cameraIntensity);
   return {
     cameraIntensity,
     cameraViewMode,
@@ -799,14 +787,7 @@ export function getCameraIntensity(save?: SaveState | null): CameraIntensityMode
   return getBroadcastPreferences(save).cameraIntensity;
 }
 
-export function getCameraMode(save?: SaveState | null): CameraMode {
-  const raw = extractRawProfileRecord(save);
-  const rec = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-  const explicitMode = parseStrictCameraMode(rec.cameraMode);
-  if (explicitMode) return explicitMode;
-  const viewMode = parseStrictCameraViewMode(rec.cameraViewMode);
-  if (viewMode === 'head_turn_pov') return 'head_turn_pov';
-  if (viewMode === 'overhead') return 'topdown';
+export function getCameraMode(_save?: SaveState | null): CameraMode {
   return 'eye_level';
 }
 
@@ -828,10 +809,6 @@ export function getBroadcastStyle(
 
 export function setBroadcastStyle(style: BroadcastStyleId): ExtendedSaveState {
   return updateSaveProfile({ broadcastStyle: normalizeBroadcastStyle(style) });
-}
-
-export function updateBroadcastStyle(style: BroadcastStyleId): ExtendedSaveState {
-  return setBroadcastStyle(style);
 }
 
 export function getOddsMode(save?: SaveState | null): BroadcastOddsMode {
@@ -1131,18 +1108,17 @@ export function migrateSaveState(raw: unknown, todayKey?: string): ExtendedSaveS
     ...rawProfile,
   });
 
-  const explicitMigratedCamMode = parseStrictCameraMode(rawProfile.cameraMode);
-  const migratedCameraMode: CameraMode =
-    explicitMigratedCamMode ??
-    (normalizedOptions.cameraViewMode === 'head_turn_pov'
-      ? 'head_turn_pov'
-      : normalizedOptions.cameraViewMode === 'overhead'
-        ? 'topdown'
-        : 'eye_level');
-  const migratedCameraViewMode: CameraViewMode = resolveCameraViewMode(
-    migratedCameraMode,
-    normalizedOptions.cameraIntensity,
-  );
+  const rawLegacyCam = typeof rawProfile.cameraMode === 'string' ? rawProfile.cameraMode : undefined;
+  const migratedCameraMode: CameraMode = 'eye_level';
+  const migratedCameraViewMode: CameraViewMode =
+    rawLegacyCam === 'head_turn_pov' ||
+    rawLegacyCam === 'topdown' ||
+    rawLegacyCam === 'seated' ||
+    normalizedOptions.cameraViewMode === 'classic_seated'
+      ? 'classic_seated'
+      : 'tv_broadcast';
+  const migratedCameraIntensity: CameraIntensityMode =
+    migratedCameraViewMode === 'classic_seated' ? 'steady' : normalizedOptions.cameraIntensity;
 
   const migrated: ExtendedSaveState = {
     schemaVersion: 1,
@@ -1173,7 +1149,7 @@ export function migrateSaveState(raw: unknown, todayKey?: string): ExtendedSaveS
       preferredSortMode: normalizedOptions.preferredSortMode,
       banterFrequency: normalizedOptions.banterFrequency,
       manualTableReplies: normalizedOptions.manualTableReplies,
-      cameraIntensity: normalizedOptions.cameraIntensity,
+      cameraIntensity: migratedCameraIntensity,
       broadcastStyle: normalizedOptions.broadcastStyle,
       oddsMode: normalizedOptions.oddsMode,
       pacePreset: normalizedOptions.pacePreset,
@@ -1499,16 +1475,20 @@ export function updateSaveProfile(patch: Partial<ExtendedSaveProfile>): Extended
       syncedPatch.cameraIntensity = camPatch.cameraIntensity;
     }
   } else if (patch.cameraMode !== undefined) {
-    const nextCamMode = normalizeCameraMode(patch.cameraMode, current.profile.cameraMode);
-    const nextIntensity =
-      patch.cameraIntensity !== undefined
+    const rawPatchCam = patch.cameraMode;
+    const isLegacySeated =
+      rawPatchCam === 'head_turn_pov' || rawPatchCam === 'topdown' || rawPatchCam === 'seated';
+    const nextCamMode: CameraMode = 'eye_level';
+    const nextIntensity = isLegacySeated
+      ? 'steady'
+      : patch.cameraIntensity !== undefined
         ? normalizeCameraIntensity(patch.cameraIntensity, current.profile.cameraIntensity)
-        : nextCamMode === 'head_turn_pov' && current.profile.cameraIntensity === 'steady'
-          ? 'balanced'
-          : current.profile.cameraIntensity;
+        : current.profile.cameraIntensity;
     syncedPatch.cameraMode = nextCamMode;
     syncedPatch.cameraIntensity = nextIntensity;
-    syncedPatch.cameraViewMode = resolveCameraViewMode(nextCamMode, nextIntensity);
+    syncedPatch.cameraViewMode = isLegacySeated
+      ? 'classic_seated'
+      : resolveCameraViewMode(nextCamMode, nextIntensity);
   } else if (patch.cameraIntensity !== undefined) {
     const nextIntensity = normalizeCameraIntensity(
       patch.cameraIntensity,
@@ -2437,10 +2417,6 @@ export function getCareerSnapshot(
     lastHandCareerDelta: career.lastHandCareerDelta,
     lastHandCareerLabel: career.lastHandCareerLabel,
   };
-}
-
-export function getClubBankroll(save?: SaveState | null): number {
-  return getCareerSnapshot(save).clubBankroll;
 }
 
 export function recordMatchCareerPayout(

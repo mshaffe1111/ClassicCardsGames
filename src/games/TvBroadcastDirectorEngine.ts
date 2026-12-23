@@ -43,9 +43,6 @@ import {
 
 export const TELEVISED_STYLES_ORDER: readonly TelevisedBroadcastStyleId[] = [
   'championship_wsop',
-  'grand_slam_invitational',
-  'studio_showtime',
-  'late_night_cinema',
 ];
 
 export const TV_BROADCAST_STYLES_ORDER: readonly TvBroadcastStyleId[] = [
@@ -87,17 +84,6 @@ const GAME_PREFERRED_STYLE_OFFSET: Readonly<Record<GameId, number>> = {
 
 export const TV_LOWER_THIRD_MAX_CHARS = 34;
 export const TV_MATCHUP_LINE_MAX_CHARS = 44;
-
-const GAME_PREFERRED_TELEVISED_OFFSET: Readonly<Record<GameId, number>> = {
-  poker_holdem: 0, // championship_wsop
-  blackjack: 3,    // late_night_cinema (High-Limit Vegas Lounge — never Poker WSOP on Hand 1!)
-  hearts: 1,       // grand_slam_invitational
-  gin_rummy: 1,    // grand_slam_invitational
-  go_fish: 2,      // studio_showtime
-  crazy_eights: 2, // studio_showtime
-  classic_war: 2,  // studio_showtime
-  old_maid: 2,     // studio_showtime (shifts to late_night_cinema in velvet_club / pullman_express!)
-};
 
 const VENUE_TOURNAMENT_NAMES: Readonly<Record<string, { eventTitle: string; subtitle: string }>> = {
   aquarium_slate: { eventTitle: 'AQUARIUM INVITATIONAL', subtitle: 'AQUARIUM GALLERY' },
@@ -328,7 +314,7 @@ export interface TvBroadcastDirectorInput {
   };
 }
 
-export function selectRotatingTelevisedStyle(input: {
+export function selectRotatingTelevisedStyle(_input: {
   gameId: GameId;
   worldId?: WorldId | string;
   handNumber: number;
@@ -338,47 +324,8 @@ export function selectRotatingTelevisedStyle(input: {
   isTankSpot: boolean;
   isHotStreakOrComeback: boolean;
 }): TelevisedBroadcastStyleId {
-  if (input.preferredBroadcastStyle && input.preferredBroadcastStyle !== 'auto') {
-    return input.preferredBroadcastStyle;
-  }
-  if (input.gameId === 'blackjack') {
-    const bjPool: readonly TelevisedBroadcastStyleId[] = [
-      'late_night_cinema',
-      'grand_slam_invitational',
-      'studio_showtime',
-    ];
-    const bjIdx = Math.max(0, input.handNumber - 1) % bjPool.length;
-    let bjStyle = bjPool[bjIdx];
-    if (input.previousTelevisedStyle && bjStyle === input.previousTelevisedStyle) {
-      bjStyle = bjPool[(bjIdx + 1) % bjPool.length];
-    }
-    if (input.isAllInOrFinalTwo) {
-      return input.handNumber % 2 === 0 ? 'grand_slam_invitational' : 'late_night_cinema';
-    }
-    if (input.isTankSpot) return 'late_night_cinema';
-    if (input.isHotStreakOrComeback) return 'studio_showtime';
-    return bjStyle;
-  }
-  // [Live C4 Sideways Catch — Broadcast `7e20b448`]: Reserve automatic Noir override strictly for Velvet Club
-  // (& Blackjack above) so default starting venue `pullman_express` preserves each game's rich signature TV style
-  // (warm antique-brass `championship_wsop` on Hold'em, ruby/gold `studio_showtime` on War/Go Fish/Crazy 8s/Old Maid,
-  // emerald/gold `grand_slam_invitational` on Hearts/Gin)!
-  const isNoirVenue = input.worldId === 'velvet_club';
-  const offset =
-    isNoirVenue && input.gameId !== 'hearts' && input.gameId !== 'gin_rummy'
-      ? 3 // late_night_cinema
-      : GAME_PREFERRED_TELEVISED_OFFSET[input.gameId] ?? 0;
-  const baseIdx = (offset + Math.max(0, input.handNumber - 1)) % TELEVISED_STYLES_ORDER.length;
-  let style = TELEVISED_STYLES_ORDER[baseIdx];
-  if (input.previousTelevisedStyle && style === input.previousTelevisedStyle) {
-    style = TELEVISED_STYLES_ORDER[(baseIdx + 1) % TELEVISED_STYLES_ORDER.length];
-  }
-  if (input.isAllInOrFinalTwo) {
-    return input.handNumber % 2 === 0 ? 'late_night_cinema' : 'championship_wsop';
-  }
-  if (input.isTankSpot) return 'late_night_cinema';
-  if (input.isHotStreakOrComeback) return 'studio_showtime';
-  return style;
+  // Stage 8 Single Canonical TV Style Lock: heirloom antique-brass & smoked-obsidian Championship look.
+  return 'championship_wsop';
 }
 
 /**

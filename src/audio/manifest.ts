@@ -86,7 +86,7 @@ export interface MusicTrackDef {
  * 100% genuine instrumental studio/concert recordings mastered at 128 kbps LAME -q 0 stereo
  * (zero singing/vocals, zero action-movie trailers, zero distorted rock guitars, zero blaring horns,
  * zero frantic bebop sax, zero MIDI presets!) interleaved so NO TWO adjacent tracks share a genre family:
- * Bossa Lounge -> Smooth R&B -> Acoustic Chill -> Retro Soul -> Grand Piano -> Warm Rhodes
+ * Bossa Lounge -> Smooth R&B -> Acoustic Chill -> Midnight Lounge -> Grand Piano -> Warm Rhodes
  * -> Spanish Guitar -> Vinyl Lounge -> Parkside Chill -> Neo-Soul -> Elevator Lounge -> Velvet Jazz
  * -> Tea-House Soul -> Chamber Quartet.
  *
@@ -94,7 +94,7 @@ export interface MusicTrackDef {
  * - track_01: "Bossa Nova" by looneybits / CleytonKauffman (OpenGameArt, CC0)
  * - track_02: "Something In the Air" by HoliznaCC0 (Free Music Archive, CC0)
  * - track_03: "Feeling Human" by HoliznaCC0 (Free Music Archive, CC0)
- * - track_04: "Night Life" by HoliznaCC0 (Free Music Archive, CC0)
+ * - track_04: "Faded Sunlight" by HoliznaCC0 (Free Music Archive, CC0)
  * - track_05: Debussy "Arabesque No. 1" live concert grand piano (PD/CC)
  * - track_06: "Summer Longer" by HoliznaCC0 (Free Music Archive, CC0)
  * - track_07: Tárrega "Mazurka in G" by Maurizio Oddone (CC0 live classical guitar)
@@ -140,10 +140,10 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
   {
     id: 'track_04',
     title: 'Midnight Rhodes Lounge',
-    subtitle: 'Retro Soul Groove • Warm lounge organ, velvety Rhodes chords & laid-back pocket',
-    genre: 'Retro Soul',
+    subtitle: 'Midnight Lounge • Dreamy felt piano, muted Rhodes chords & velvety vinyl pocket',
+    genre: 'Midnight Lounge',
     url: './audio/music/track_04.mp3',
-    bpm: 96,
+    bpm: 84,
     durationHintSec: 48.0,
     ensemble: 'midnight_lofi',
   },
@@ -437,43 +437,6 @@ export const ANIMAL_VOICE_FOLEY_URLS: Readonly<
   Partial<Record<MascotId, Readonly<Partial<Record<AnimalVocalMood, string>>>>>
 > = Object.freeze({});
 
-/** Stage 4 Permanent Zero-Voice Contract: `0` character voice variants (`0` talking files on disk). */
-export const ANIMAL_VOICE_FOLEY_VARIANTS: Readonly<
-  Partial<Record<MascotId, Readonly<Partial<Record<AnimalVocalMood, readonly string[]>>>>>
-> = Object.freeze({});
-
-export type SpokenActionCallKind =
-  | 'check'
-  | 'call'
-  | 'raise'
-  | 'all_in'
-  | 'fold'
-  | 'hit'
-  | 'stand'
-  | 'bust'
-  | 'gofish_ask'
-  | 'gofish_hit'
-  | 'gofish_fish';
-
-export const SPOKEN_ACTION_CALL_KINDS: readonly SpokenActionCallKind[] = [
-  'check',
-  'call',
-  'raise',
-  'all_in',
-  'fold',
-  'hit',
-  'stand',
-  'bust',
-  'gofish_ask',
-  'gofish_hit',
-  'gofish_fish',
-] as const;
-
-/** Stage 4 Permanent Zero-Voice Contract: `0` spoken action call URLs. */
-export const SPOKEN_ACTION_CALL_URLS: Readonly<
-  Partial<Record<MascotId, Readonly<Partial<Record<SpokenActionCallKind, string>>>>>
-> = Object.freeze({});
-
 export const BROADCAST_MICRO_FOLEY_URLS: Readonly<Record<BroadcastMicroFoleyId, string>> = {
   chair_creak: './audio/sfx/chair_creak.mp3',
   chip_riffle: './audio/sfx/chip_riffle.mp3',
@@ -663,8 +626,6 @@ export const AUDIO_MANIFEST = {
   sfx: SFX_VARIANTS,
   mascotChimes: MASCOT_CHIME_URLS,
   animalVoices: ANIMAL_VOICE_FOLEY_URLS,
-  animalVoiceVariants: ANIMAL_VOICE_FOLEY_VARIANTS,
-  spokenActionCalls: SPOKEN_ACTION_CALL_URLS,
   broadcastMicroFoley: BROADCAST_MICRO_FOLEY_URLS,
   menuUiSfx: MENU_UI_SFX_URLS,
   handScrubTicks: HAND_SCRUB_TICK_URLS,

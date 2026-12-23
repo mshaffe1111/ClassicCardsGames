@@ -458,7 +458,7 @@ describe('Stage 5 Candidate #4 — All 4 Superstar Gameplay Pillars + C3 P0 Regr
         isTankSpot: false,
         isHotStreakOrComeback: false,
       }),
-    ).toBe('studio_showtime');
+    ).toBe('championship_wsop');
     expect(
       selectRotatingTelevisedStyle({
         gameId: 'blackjack',
@@ -468,7 +468,7 @@ describe('Stage 5 Candidate #4 — All 4 Superstar Gameplay Pillars + C3 P0 Regr
         isTankSpot: false,
         isHotStreakOrComeback: false,
       }),
-    ).toBe('late_night_cinema');
+    ).toBe('championship_wsop');
   });
 
   it('6. All-8-Game Cold Settlement TAPE READ Audit: distinct, <= 68-char, zero reasonLine echo, zero raw IDs across every game', () => {

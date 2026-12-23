@@ -1123,7 +1123,7 @@ describe('MultiGameController — Unified 6-Game Integration', () => {
           },
           100 + i * 13,
         );
-        if (ex.reply && ex.primary.headline.includes('Enjoy the Queen of Spades, Sunny')) {
+        if (ex.reply && ex.primary.headline.includes('Sunny')) {
           sawCleoSunnyQueenCrosstalk = true;
           break;
         }

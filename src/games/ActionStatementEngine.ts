@@ -285,20 +285,19 @@ export function buildGoFishAskStatement(params: {
     }
   } else if (params.isAskingHuman) {
     headline = pickFit([
-      `${actorU}: "DO YOU HAVE ANY ${rankFull}?"`,
       `${actorU}: "GOT ANY ${rankFull}?"`,
       `${actorU}: "${rankFull}?"`,
     ]);
   } else if (params.isHumanAsking) {
     headline = pickFit([
-      `${targetU}, DO YOU HAVE ANY ${rankFull}?`,
-      `${targetU}, GOT ANY ${rankFull}?`,
+      `"${targetU}, GOT ANY ${rankFull}?"`,
+      `${targetU}, GOT ANY ${rankShort}?`,
       `YOU ▸ ${targetU}: "${rankShort}?"`,
     ]);
   } else {
     headline = pickFit([
-      `${targetU}, DO YOU HAVE ANY ${rankFull}?`,
-      `${targetU}, GOT ANY ${rankFull}?`,
+      `${actorU} ▸ ${targetU}: "GOT ANY ${rankFull}?"`,
+      `${actorU} ▸ ${targetU}: "${rankFull}?"`,
       `${actorU} ▸ ${targetU}: "${rankShort}?"`,
     ]);
   }
@@ -369,24 +368,22 @@ export function buildGoFishResponseStatement(params: {
       headline = `${respU}: "GO FISH!"`;
     }
   } else if (params.cardsGivenCount === 1) {
-    const verb = respU === 'YOU' ? 'GIVE' : 'GIVES';
     if (params.hookOutcome === 'win') {
-      headline = `HOOK ×2 HIT! ${respU} ${verb} ONE ${rankSing}!`;
+      headline = `HOOK ×2 HIT! ${respU}: "HERE’S ONE ${rankSing}."`;
     } else if (params.isMemorySnipe) {
-      headline = `SNIPED! ${respU} ${verb} ONE ${rankSing}!`;
+      headline = `SNIPED! ${respU}: "HERE’S ONE ${rankSing}."`;
     } else {
-      headline = `${respU} ${verb} ONE ${rankSing}!`;
+      headline = `${respU}: "HERE’S ONE ${rankSing}."`;
     }
   } else {
     const word = (COUNT_WORDS[params.cardsGivenCount] ?? String(params.cardsGivenCount)).toUpperCase();
-    const verb = respU === 'YOU' ? 'GIVE' : 'GIVES';
     const rankShout = formatRankPluralShout(params.rank);
     if (params.hookOutcome === 'win') {
-      headline = `HOOK ×2 HIT! ${respU} ${verb} ${word} ${rankShout}!`;
+      headline = `HOOK ×2 HIT! ${respU}: "HERE’S ${word} ${rankShout}."`;
     } else if (params.isMemorySnipe) {
-      headline = `SNIPED! ${respU} ${verb} ${word} ${rankShout}!`;
+      headline = `SNIPED! ${respU}: "HERE’S ${word} ${rankShout}."`;
     } else {
-      headline = `${respU} ${verb} ${word} ${rankShout}!`;
+      headline = `${respU}: "HERE’S ${word} ${rankShout}."`;
     }
   }
   let responseHeadline: string | undefined;
