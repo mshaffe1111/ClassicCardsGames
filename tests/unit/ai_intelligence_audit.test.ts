@@ -1118,7 +1118,8 @@ describe('8-Game Cold AI-Intelligence & Rule Edge-Case Stress Audit', () => {
     pkSt.potChips = 1900;
     const foldHint = pkCtrl.requestStructuredHint();
     expect(foldHint.recommendedLabel).toBe('Fold');
-    expect(foldHint.reason).toContain('bluff-catcher');
+    expect(foldHint.reason).toContain('rarely wins here');
+    expect(foldHint.reason).not.toContain('bluff-catcher');
 
     pkSt.communityCards = [
       card('spades', 13),

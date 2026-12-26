@@ -192,7 +192,7 @@ const DAILY_FLAVORS: Readonly<Record<GameId, DailyGameFlavor>> = {
       {
         id: 'standard',
         label: 'Standard Gin',
-        twistBadge: 'Classic 10-DW Knock',
+        twistBadge: 'Classic Knock ≤ 10',
         titles: ['Deadwood Sprint', 'Undercut Ambush', 'Ten-Deadwood Showdown'],
       },
     ],
@@ -222,7 +222,7 @@ const DAILY_FLAVORS: Readonly<Record<GameId, DailyGameFlavor>> = {
       {
         id: 'no_limit_club',
         label: 'No-Limit Hold’em',
-        twistBadge: 'Venue Stakes • 50BB',
+        twistBadge: 'Venue Table Stakes',
         titles: ['Main Event Hold’em', 'No-Limit Showdown', 'Club Stakes Hold’em'],
       },
       {
@@ -240,7 +240,7 @@ const DAILY_FLAVORS: Readonly<Record<GameId, DailyGameFlavor>> = {
       {
         id: 'vegas_3_2',
         label: 'Classic 3:2 Vegas',
-        twistBadge: '6-Deck S17 • 3:2',
+        twistBadge: '6-Deck • 3:2',
         titles: ['Vegas 3:2 Shoe', 'High-Roller Twenty-One', 'Six-Deck Strip Table'],
       },
       {

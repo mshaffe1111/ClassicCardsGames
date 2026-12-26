@@ -730,10 +730,10 @@ function createPullmanLivingGeometry(): THREE.BufferGeometry {
     });
   }
 
-  // Portrait-safe curling translucent Russian tea steam wisps rising directly off the crystal tea glass at (-0.264, 0.075, -0.296) (+0 draw calls!)
-  const teaX = -0.264;
+  // Portrait-safe curling translucent Russian tea steam wisps clamped strictly left above teacup (x = -0.34 < -0.25, zero drift over Cleo/Gus head!)
+  const teaX = -0.34;
   const teaY = 0.078;
-  const teaZ = -0.296;
+  const teaZ = -0.282;
   for (let i = 0; i < 2; i += 1) {
     const sw = 0.058 + i * 0.012;
     const sh = 0.145 + i * 0.022;
@@ -1432,15 +1432,9 @@ export class IndoorLivingWorld {
                  float lakeMask = 1.0 - smoothstep(0.18, 0.25, winV);
                  float shimmer = sin(uVista * 36.0 + uIndoorTime * 2.1 + winV * 68.0) * 0.022 * lakeMask;
                  extCol += vec3(0.22, 0.24, 0.36) * max(0.0, shimmer);
-                 // Stage 5 C4 (Lead 09/10_war_living_cast r1c1 TOP_BG lap=17.57 FIX): Crisp windswept alpine snow flurries,
-                 // twilight stars & delicate etched window-glass rain/frost crystal micro-streaks across upper night pane!
-                 float upperSkyZone = smoothstep(0.42, 0.72, winV);
-                 float snowA = pow(max(0.0, sin((uVista * 118.0 + uIndoorTime * 2.4 + winV * 46.0)) * cos((winV * 134.0 - uVista * 52.0 - uIndoorTime * 1.9))), 6.0);
-                 float snowB = pow(max(0.0, sin((uVista * 214.0 - uIndoorTime * 3.1 - winV * 84.0)) * cos((winV * 196.0 + uVista * 91.0))), 8.0);
-                 float frostStreak = sin(uVista * 165.0 + sin(winV * 72.0) * 2.1) * cos(winV * 145.0 - uVista * 38.0);
-                 float frostDetail = smoothstep(0.55, 0.96, frostStreak) * smoothstep(0.54, 0.94, winV) * 0.16;
-                 extCol += vec3(0.42, 0.48, 0.62) * (snowA * 0.22 + snowB * 0.28) * upperSkyZone;
-                 extCol += vec3(0.28, 0.34, 0.46) * frostDetail;
+                 // Stage 10E Phase 1B (Critic step_59_shot_2_hub_915x412.png Pullman diagonal window scratch streaks KILLER):
+                 // Removed procedural sine-grid snowA/snowB/frostStreak diagonal scratch overlays over the alpine sky;
+                 // keep the crisp photographic moving Swiss Alps, glassy lake shimmer, and corner frost filigree 100% pure!
                }
                // Layer 2 (Faster Midground Silhouetted Nocturnal Pine-Treeline gliding smoothly in front of distant Alpine peaks!)
                float pineU = uVista * 7.6 + uIndoorTime * 0.22;
@@ -1936,33 +1930,12 @@ export class IndoorLivingWorld {
             float rainLayer = 0.0;
             float beadSpec = 0.0;
             if (winM > 0.01) {
-              // Staggered diagonal wind-swept glass droplets across two non-commensurate tilted grids
-              // (per-row horizontal phase scramble -> ZERO vertical dashed columns anywhere on the glass!)
+              // Stage 10 Extension (step_48_shot_1 & step_59_shot_2 Pullman diagonal window scratch streaks KILLER):
+              // Zero procedural tilted rain scratch-streaks & diagonal glint over the snowy alpine night window!
               float rainAcc = 0.0;
-              for (int rl = 0; rl < 2; rl++) {
-                float fl = float(rl);
-                float tilt = mix(0.22, 0.28, fl);
-                float scaleX = mix(34.0, 52.0, fl);
-                float scaleY = mix(6.5, 9.5, fl);
-                float fallSpd = mix(0.14, 0.21, fl);
-                float sv = v * scaleY + uTime * fallSpd * scaleY + fl * 3.7;
-                float rowId = floor(sv);
-                float locY = fract(sv);
-                float rowScramble = atmHash(vec2(rowId, 7.1 + fl * 13.3)) * 11.7;
-                float su = (u + v * tilt) * scaleX + rowScramble;
-                float colId = floor(su);
-                float locX = fract(su) - 0.5;
-                float cellRand = atmHash(vec2(colId + fl * 41.0, rowId + fl * 19.0));
-                float activeDrop = smoothstep(0.74, 0.92, cellRand);
-                float xOff = (atmHash(vec2(colId * 1.7, rowId * 2.3 + fl)) - 0.5) * 0.55;
-                float dx = abs(locX - xOff);
-                float streakLen = smoothstep(0.12, 0.34, locY) * (1.0 - smoothstep(0.46, 0.86, locY));
-                float streakW = 1.0 - smoothstep(0.014, 0.055, dx);
-                rainAcc += streakW * streakLen * activeDrop * mix(0.11, 0.075, fl);
-              }
-              float diagonalWindowGlint = sigGlassHit * 0.095 * smoothstep(0.24, 0.72, v);
-              beadSpec = rainAcc * (2.6 + sigGlassHit * 3.0);
-              rainLayer = clamp((rainAcc + diagonalWindowGlint) * (1.0 + sigGlassHit * 0.55) * winM, 0.0, 0.14);
+              float diagonalWindowGlint = 0.0;
+              beadSpec = 0.0;
+              rainLayer = 0.0;
             }
 
             // 2. Stage 10 [S10-CRITIC2-GFX-04] KILLER: Removed orphaned legacy (0.213, 0.577) sconceHalo fog blob & diagonal sconceBeam
@@ -2545,11 +2518,9 @@ export class IndoorLivingWorld {
             float glassMask = livPullmanWindowMask(paneU, paneV) * noFlank;
 
             if (vKind > 32.5 && vKind < 33.5) {
-              float edgeSoft = 1.0 - smoothstep(0.24, 0.48, length((vLocal - 0.5) * vec2(1.0, 1.15)));
-              alpha *= glassMask * edgeSoft * 0.42;
-              if (alpha < 0.015) discard;
-              float luma = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
-              col = mix(vec3(0.26, 0.38, 0.54), vec3(0.72, 0.82, 0.96), clamp(luma, 0.0, 1.0));
+              // Stage 10E Phase 1B (Critic step_50.png white smoke smudge above Cleo head KILLER):
+              // Suppress locomotive window smoke plume quads so zero white smudge drifts over Cleo/Gus head crown!
+              discard;
             } else if (vKind > 33.5 && vKind < 34.5) {
               // Soft feathered curling Russian tea steam ribbon rising off the left corner glass (warm lamp-kissed wisps!)
               float ribbonX = 1.0 - smoothstep(0.08, 0.48, abs(vLocal.x - 0.5 - sin(vLocal.y * 5.6 - uTime * 2.1) * 0.12));
@@ -2695,6 +2666,10 @@ export class IndoorLivingWorld {
 
   private activateWorldImmediate(worldId: IndoorLivingWorldId, seq: number): boolean {
     const cfg = INDOOR_WORLD_CONFIGS[worldId];
+    if (!cfg) {
+      this.deactivate();
+      return false;
+    }
     this.disposeActiveTextures();
     this.activeWorldId = worldId;
     this.livingReady = true;
@@ -2849,6 +2824,10 @@ export class IndoorLivingWorld {
       return true;
     }
     const cfg = INDOOR_WORLD_CONFIGS[worldId];
+    if (!cfg) {
+      this.deactivate();
+      return false;
+    }
     if (isNavigatorOffline()) {
       const hasRam = this.imageCache.has(cfg.vistaUrl) && this.imageCache.has(cfg.atlasUrl);
       if (!hasRam) return null;
@@ -2876,6 +2855,10 @@ export class IndoorLivingWorld {
 
     const seq = ++this.loadSeq;
     const cfg = INDOOR_WORLD_CONFIGS[worldId];
+    if (!cfg) {
+      this.deactivate();
+      return false;
+    }
 
     // Cold-offline guard: verify vista exists first (1 single CacheStorage lookup on cold-offline miss!),
     // then verify atlas and pre-decode cached Blob URLs into imageCache so warm-offline reload mounts real Ultra-HD art on frame 1!

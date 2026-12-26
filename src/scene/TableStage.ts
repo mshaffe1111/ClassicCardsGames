@@ -1578,9 +1578,9 @@ export function solveDirectorPresetOptics(params: {
         : is02bHeroTurnNorth
           ? viewportClass === 'mobile_landscape'
             ? isMobLandBj02b
-              ? 44
+              ? 41.5
               : isMobLandGin02b
-                ? 41
+                ? 38.5
                 : isMobLandClassic02b
                   ? 39
                   : 40
@@ -1602,9 +1602,9 @@ export function solveDirectorPresetOptics(params: {
           ? 0.76
           : is02bHeroTurnNorth
             ? isMobLandBj02b
-              ? 0.92
+              ? 0.84
               : isMobLandGin02b
-                ? 0.72
+                ? 0.66
                 : isMobLandClassic02b
                   ? 0.63
                   : viewportClass === 'mobile_landscape'
@@ -1632,14 +1632,15 @@ export function solveDirectorPresetOptics(params: {
         : isPortraitGin2pCpuTurn
           ? new THREE.Vector3(0.0, 0.76, 1.21)
           : is02bHeroTurnNorth
-            // Stage 10 `[S10-GFX-01/03]`: Landscape 915x412 Blackjack (`0, 0.92, 1.26, fov=44, tgtY=0.045`) uncovers 100% of Bet Circle & Split lanes;
-            // Landscape 915x412 Gin Rummy (`0, 0.66, 0.92, fov=38, tgtY=0.128`) pulls snugly onto emerald baize killing carpet sea!
+            // Stage 10 Extension `[S10E-GFX-06]`: Tighten Landscape 915x412 Blackjack (`0, 0.84, 1.10, fov=41.5, tgtY=0.130`)
+            // killing bottom bowling-pin table legs while keeping full Dealer headroom & Bet Circle clear;
+            // Tighten Landscape 915x412 Gin Rummy (`0, 0.66, 0.92, fov=38.5, tgtY=0.175`) killing 60% empty brown carpet!
             ? new THREE.Vector3(
                 0.0,
                 isMobLandBj02b
-                  ? 0.92
+                  ? 0.84
                   : isMobLandGin02b
-                    ? 0.72
+                    ? 0.66
                     : isMobLandClassic02b
                       ? 0.63
                       : viewportClass === 'mobile_landscape'
@@ -1648,9 +1649,9 @@ export function solveDirectorPresetOptics(params: {
                           ? 0.67
                           : 0.70,
                 isMobLandBj02b
-                  ? 1.26
+                  ? 1.10
                   : isMobLandGin02b
-                    ? 1.08
+                    ? 0.92
                     : isMobLandClassic02b
                       ? 0.95
                       : viewportClass === 'mobile_landscape'
@@ -1681,9 +1682,9 @@ export function solveDirectorPresetOptics(params: {
         ? new THREE.Vector3(
             0.0,
             isMobLandBj02b
-              ? 0.045
+              ? 0.130
               : isMobLandGin02b
-                ? 0.185
+                ? 0.175
                 : isMobLandClassic02b
                   ? 0.155
                   : viewportClass === 'mobile_landscape'
@@ -1691,7 +1692,7 @@ export function solveDirectorPresetOptics(params: {
                     : isDesktopClassic02b
                       ? 0.155
                       : 0.245,
-            isMobLandBj02b ? -0.11 : isMobLandGin02b ? -0.155 : isMobLandClassic02b ? -0.16 : -0.18,
+            isMobLandBj02b ? -0.11 : isMobLandGin02b ? -0.150 : isMobLandClassic02b ? -0.16 : -0.18,
           )
         : new THREE.Vector3(
             anchorX + biasX,
@@ -4572,6 +4573,17 @@ export class ParlorTableStage implements TableStage {
         if (norm) tabledShowdownIds.add(norm);
         const matched = this.resolveAnchorForSeatKey(seatKey, anchorsNow);
         if (matched?.playerId) tabledShowdownIds.add(matched.playerId.toLowerCase());
+      }
+    }
+    // Stage 10 Extension: Also mark Gin Showdown North rival as tabled whenever `showdownCards` or `ginShowdownSequence`
+    // is active so Cleo transitions cleanly to `north_table_rest` with ZERO Layer-3 gripping paws ("4-armed spider-Cleo")!
+    if (
+      this.lastVisualState?.gameId === 'gin_rummy' &&
+      (Boolean(this.lastVisualState.showdownCards) || Boolean(this.lastVisualState.ginShowdownSequence))
+    ) {
+      tabledShowdownIds.add('north');
+      for (const r of this.lastVisualState.rivals ?? []) {
+        if (r.playerId) tabledShowdownIds.add(r.playerId.toLowerCase());
       }
     }
     this.partnerManager?.setTabledShowdownSeatIds(tabledShowdownIds);
@@ -8897,30 +8909,34 @@ export class ParlorTableStage implements TableStage {
         // Stage 10 `[S10-ALPHA-GFX-02]` (`15_bj4p_l915.png` & `alpha_bj4p_04_l998.png` Dealer Top-50% Crop KILLER):
         // On Landscape multi-seat Blackjack with 2-Up..4-Up Studio Monitors, elevate & shift downward (-11..15% h)
         // so 100% of Dealer's cards, Discard Tray, Shoe, separated Tablemates & Hero cards sit cleanly BELOW the top monitor strip!
-        const isFiveUpLandscapePoker =
-          this.activePokerBlackjackMode === 'poker' && this.activeDualMonitorFeeds.length >= 4;
+        const isMultiSeatLandscapePoker = this.activePokerBlackjackMode === 'poker';
         if (this.activePokerBlackjackMode === 'blackjack') {
-          // Stage 10 `[S10-RC1-GFX-02]` (Synced with Broadcast `22.3%` 4-Up bay trim — kills double-comp floor void & keeps Hero cards clear!):
-          basePose.position.set(0.0, 1.06, 0.54);
-          basePose.target.set(0.0, 0.0, 0.025);
-          effFov = 41.5;
-          const bjLandOffFrac = THREE.MathUtils.clamp(maxMonBottomNorm - 0.175, 0.036, 0.056);
-          effectiveViewOffsetPx = -Math.round(bjLandOffFrac * h);
-        } else if (isFiveUpLandscapePoker) {
-          basePose.position.set(0.0, 1.12, 0.56);
-          basePose.target.set(0.0, 0.0, 0.015);
+          // Stage 10E Phase 1B (`16_bj4p_l915.png` & Auditor `[S10E-A-05]` `31_bj4p_active_l915.png`):
+          // Pull gently back (`1.16, 0.58, fov=43.0`) & shift downward (`7.8%..11.2%`) cleanly below the 100px 4-Up bay
+          // so Dealer's full `K♣`/`7♣` + Discard Tray + all tablemates + Hero cards have >= 34px breathing room top & bottom!
+          basePose.position.set(0.0, 1.16, 0.58);
+          basePose.target.set(0.0, 0.0, 0.005);
           effFov = 43.0;
-          effectiveViewOffsetPx = -Math.round(0.105 * h);
+          const bjLandOffFrac = THREE.MathUtils.clamp(maxMonBottomNorm - 0.138, 0.078, 0.112);
+          effectiveViewOffsetPx = -Math.round(bjLandOffFrac * h);
+        } else if (isMultiSeatLandscapePoker) {
+          // Stage 10E Phase 1B (`18_holdem4p_l915.png` & `26_holdem4p_active_l915.png`):
+          // Cover BOTH 4P (3-Up) & 6-Max (5-Up) Hold'em cleanly so Cleo's top blind chips clear the `CLEO` bezel,
+          // bottom pips of Hero's hole cards sit well above the bottom bar, and right chip stacks clear `Fold`!
+          basePose.position.set(0.0, 1.18, 0.58);
+          basePose.target.set(0.0, 0.0, 0.012);
+          effFov = 43.5;
+          const pkLandOffFrac = THREE.MathUtils.clamp(maxMonBottomNorm - 0.140, 0.072, 0.108);
+          effectiveViewOffsetPx = -Math.round(pkLandOffFrac * h);
         } else {
-          basePose.position.set(0.0, 0.96, 0.50);
-          basePose.target.set(0.0, 0.0, 0.075);
-          effFov = 39.5;
-          const targetNorthRailNorm = THREE.MathUtils.clamp(
-            maxMonBottomNorm + (isRoundVenue ? 0.010 : -0.015),
-            0.245,
-            0.300,
-          );
-          effectiveViewOffsetPx = Math.max(-Math.round(0.070 * h), -Math.round((targetNorthRailNorm - 0.195) * h));
+          // Stage 10 Extension [S10E-GFX-03] (`09_gofish3p_l915.png` 65% empty Park/Pullman floor + tiny postage-stamp table KILLER):
+          // Pull Landscape Dual-Monitor Overhead closer & centered over the tabletop so Go Fish 3P / Crazy Eights / Hearts
+          // fill the viewport heroically with crisp large cards right below the 2-Up Studio Monitors!
+          basePose.position.set(0.0, 0.84, 0.40);
+          basePose.target.set(0.0, 0.0, -0.025);
+          effFov = 38.5;
+          const landOffFrac = THREE.MathUtils.clamp(maxMonBottomNorm - 0.165, 0.036, 0.068);
+          effectiveViewOffsetPx = -Math.round(landOffFrac * h);
         }
       } else {
         // Stage 10 `[S10-ALPHA-GFX-02]` (`16_bj4p_d1280.png` Desktop 4-Up Monitors Burying Dealer Cards KILLER):
@@ -11665,11 +11681,16 @@ export class ParlorTableStage implements TableStage {
         // Suppress WebGL2 scissor overlay passes whenever a modal OR `.parlor-popover` (Music/Hint/Log/Pairs) is open,
         // OR when `activeDualMonitorFeeds` HTML frame `.bc-dual-monitors` is absent/hidden in DOM,
         // OR when a non-overhead single-rival/macro/split shot owns the main camera!
+        // Stage 10E Phase 1B (Gameplay P0 `a01b_gofish_hint_p448.png` — Go Fish Hint blanking BOTH 2-Up Studio Monitors KILLER!):
+        // Exempt compact bottom Coach Hint popover (`.parlor-popover--hint` / `[data-testid="coach-hint-popover"]`) to match
+        // `main.ts:4604` (`activePopover !== 'hint'`) so live Gus & Cleo WebGL2 Studio Monitors NEVER go blank while Hint is open!
         const hasDomOverlayCover =
           typeof document !== 'undefined' &&
           Boolean(
             document.body?.classList?.contains('has-modal-open') ||
-              document.querySelector('.parlor-popover, [data-testid="table-music-popover"]'),
+              document.querySelector(
+                '.parlor-popover:not(.parlor-popover--hint):not([data-testid="coach-hint-popover"]), [data-testid="table-music-popover"]',
+              ),
           );
         // Stage 5 C4 (`07_gofish3p` / `13_gofish_dual` C3 P0 Hollow Dual Monitors FIX + `05_table_rail_pot` 29->16 draws + `Plate 19` wsop_rail_holecam):
         // ONLY suppress Dual Monitors on dedicated full-frame Split / Rail / Macro shots — NEVER on `eyes_over_cards` or `iso_actor_0deg`

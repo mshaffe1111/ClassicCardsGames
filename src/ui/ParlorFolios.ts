@@ -2,6 +2,7 @@ import type { AudioEngine } from '../audio';
 import { MUSIC_TRACKS } from '../audio/manifest';
 import {
   ACHIEVEMENTS_CATALOG,
+  BEGINNER_RULEBOOK_CHAPTERS,
   COLLECTOR_UNLOCKS_CATALOG,
   DECKS_CATALOG,
   GAMES_CATALOG,
@@ -355,7 +356,7 @@ function renderRulebookDiagramHtml(gameId: GameId): string {
       break;
     case 'poker_holdem':
       steps = [
-        { caption: '2 Hole Cards', cards: [{ label: 'A♠' }, { label: 'K♠' }], outcome: 'Corner Peek' },
+        { caption: '2 Hole Cards', cards: [{ label: 'A♠' }, { label: 'K♠' }], outcome: 'Your Private Cards' },
         { caption: 'Flop → River', cards: [{ label: 'Q♠' }, { label: 'J♠' }, { label: '10♠' }], outcome: '5 Shared Board' },
         {
           caption: 'Royal Flush',
@@ -417,19 +418,19 @@ function renderTrophyMedalSvg(icon: string): string {
     case 'crown':
       return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 17.5 5 8l4.5 3.5L12 6l2.5 5.5L19 8l1.5 9.5h-17Z"/><path d="M4.5 20h15"/></svg>`;
     case 'compass':
-      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="16.2 7.8 14.1 14.1 7.8 16.2 9.9 9.9 16.2 7.8" fill="currentColor" stroke="none"/></svg>`;
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2.5 21.5 12 12 21.5 2.5 12"/><text x="12" y="15.8" text-anchor="middle" fill="currentColor" stroke="none" font-family="Georgia,serif" font-size="11.5" font-weight="900">8</text></svg>`;
     case 'zap':
       return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13.2 2.5 4.5 13.5 11.5 13.5 10.5 21.5 19.5 10.5 12.5 10.5 13.2 2.5"/></svg>`;
     case 'sparkles':
-      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="M18.5 16.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z"/></svg>`;
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="11" height="15" rx="1.6"/><rect x="10" y="4.5" width="11" height="15" rx="1.6" fill="rgba(20,14,9,0.9)"/><text x="15.5" y="15" text-anchor="middle" fill="currentColor" stroke="none" font-family="Georgia,serif" font-size="9.5" font-weight="900">21</text></svg>`;
     case 'locket':
-      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l-1.2 3h-3.6L9 3Z"/><ellipse cx="12" cy="14" rx="6.5" ry="7.2"/><path d="M12 10.6c1.1-1.3 3.2-.6 3.2 1.1 0 1.8-3.2 3.8-3.2 3.8s-3.2-2-3.2-3.8c0-1.7 2.1-2.4 3.2-1.1Z" fill="currentColor" stroke="none"/></svg>`;
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="2"/><text x="12" y="15.5" text-anchor="middle" fill="currentColor" stroke="none" font-family="Georgia,serif" font-size="11.5" font-weight="900">Q</text></svg>`;
     case 'eye':
       return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.2 12s3.6-6.2 9.8-6.2 9.8 6.2 9.8 6.2-3.6 6.2-9.8 6.2S2.2 12 2.2 12Z"/><circle cx="12" cy="12" r="2.8"/></svg>`;
     case 'gem':
       return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 18 4 21.5 9.5 12 20.5 2.5 9.5"/><path d="M2.5 9.5h19M9 4l-1.5 5.5L12 20.5 16.5 9.5 15 4"/></svg>`;
     case 'clip':
-      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-8.49 8.49a5.5 5.5 0 0 1-7.78-7.78l8.49-8.49a3.5 3.5 0 0 1 4.95 4.95l-8.49 8.48a1.5 1.5 0 0 1-2.12-2.12l7.78-7.78"/></svg>`;
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6.5" width="8.5" height="12.5" rx="1.4" transform="rotate(-12 6.75 12.75)"/><rect x="7.8" y="4.5" width="8.5" height="12.5" rx="1.4" fill="rgba(20,14,9,0.9)"/><rect x="13" y="6.5" width="8.5" height="12.5" rx="1.4" transform="rotate(12 17.25 12.75)" fill="rgba(20,14,9,0.9)"/></svg>`;
     case 'cards':
       return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="10.5" height="14.5" rx="1.8"/><path d="M14.5 7.5 19 8.8a1.8 1.8 0 0 1 1.2 2.2l-2.6 9.2a1.8 1.8 0 0 1-2.2 1.2l-3.8-1.1"/></svg>`;
     case 'trophy':
@@ -495,51 +496,7 @@ function shortDeckRailTitle(name: string): string {
 }
 
 const COMPLETE_RULEBOOK: Readonly<Record<GameId, CompleteRulebookChapter>> = {
-  go_fish: {
-    specs: '2–3 Players · 52 Cards · Classic Books & Club Trios',
-    tagline: 'Read your rivals, remember every ask, and haul complete Books off the felt.',
-    sections: [
-      {
-        num: '01',
-        heading: 'Goal',
-        body: 'Collect complete 4-card Books of the same rank (Traditional Classic) or score the highest points via 3-card Trios, 4th-card Caps, and Hook wagers (Club Variation).',
-      },
-      {
-        num: '02',
-        heading: 'Setup & Deal',
-        body: 'Each player is dealt 7 cards in a 2-player match (or 5 cards in 3-player). Remaining cards fan face-down in the center Pond.',
-      },
-      {
-        num: '03',
-        heading: 'On Your Turn',
-        body: 'You must hold at least one card of any rank you ask for:',
-        items: [
-          'Tap a card in your hand (or tap a rival first in 3-player) to ask that rival for all cards of that rank.',
-          'HIT: The rival hands over every matching card and you keep your turn to ask again!',
-          'GO FISH: If they hold none, tap the center Pond to draw 1 card. Drawing the exact rank you asked for ("Fished Your Wish") earns another turn!',
-        ],
-      },
-      {
-        num: '04',
-        heading: 'Special Rules & Variations',
-        body: 'Choose your ruleset right on the pre-game card plaque:',
-        items: [
-          'Traditional Classic: Complete 4-of-a-kind Books lay down automatically for 1 pt each. Play continues until all 13 Books are claimed.',
-          'Club Trios & Cap 4th: Lay 3-of-a-kind Trios immediately (15 + 3× rank value), steal/Cap any 4th card onto an existing Trio (+15 + rank), and tap the Brass Hook Coin to wager ±20 pts on a bold ask.',
-        ],
-      },
-      {
-        num: '05',
-        heading: 'Scoring & Winning',
-        body: 'In Classic mode, the player with the most of the 13 Books wins. In Club mode, Trios, 4th-card Caps, Clean Outs (+15), and Hooks add up to the match target.',
-      },
-      {
-        num: '06',
-        heading: 'Touch & Table Controls',
-        body: 'Tap any card in your hand to select its rank, then tap Ask (or flick up on the card). Tap a rival seat to switch targets in 3-player, or tap TV / Overhead to inspect laid Books.',
-      },
-    ],
-  },
+  ...BEGINNER_RULEBOOK_CHAPTERS,
   classic_war: {
     specs: '2 Players · 52 Cards · Classic, Blitz 26 & Tactical 3-Card',
     tagline: 'Head-to-head face-down flips where matching ranks ignite a winner-take-all War.',
@@ -670,51 +627,6 @@ const COMPLETE_RULEBOOK: Readonly<Record<GameId, CompleteRulebookChapter>> = {
       },
     ],
   },
-  gin_rummy: {
-    specs: '2 Players · 52 Cards · Standard Gin & Oklahoma',
-    tagline: 'Sculpt 10 cards into Sets and Suited Runs, cut deadwood to ≤ 10, and Knock or cry Gin!',
-    sections: [
-      {
-        num: '01',
-        heading: 'Goal',
-        body: 'Organize your 10 cards into valid Melds — Sets (3–4 of a rank like [7♠][7♥][7♦]) and Suited Runs (3+ consecutive same suit like [10♥][J♥][Q♥]; Ace is low [A♣][2♣][3♣]) — to minimize unmatched Deadwood.',
-      },
-      {
-        num: '02',
-        heading: 'Setup & Turn-1 Upcard Pass',
-        body: 'Each player receives 10 cards and one upcard starts the Discard pile. On Turn 1 only, the non-dealer may Take or Pass the opening upcard; if both pass, the non-dealer draws from Stock.',
-      },
-      {
-        num: '03',
-        heading: 'On Your Turn',
-        body: 'Every turn has two crisp steps:',
-        items: [
-          'DRAW 1 card — either the face-up top Discard card or a blind card from the Stock deck.',
-          'DISCARD 1 card back onto the Discard pile (you may never immediately discard the exact upcard you just picked up).',
-          'KNOCK OR GIN: Whenever your remaining 10 cards have ≤ 10 deadwood pts (0 pts for Gin!), tap Knock or Declare Gin before discarding!',
-        ],
-      },
-      {
-        num: '04',
-        heading: 'Layoffs, Undercuts & Oklahoma',
-        body: 'Know the sharpest tactical swings:',
-        items: [
-          'Defender Layoffs & Undercut: On a regular Knock (not Gin), the defender may lay off deadwood onto the Knocker’s melds. If defender’s deadwood ties or beats the Knocker, defender scores +25 Undercut + the difference!',
-          'Oklahoma Gin: The opening upcard sets the Knock cap (Ace = Gin-only!), and a Spade upcard doubles the entire hand score.',
-        ],
-      },
-      {
-        num: '05',
-        heading: 'Scoring & Winning',
-        body: 'Deadwood values: Ace = 1, 2–9 = face value, 10/[J♠]/[Q♥]/[K♦] = 10. Regular Knock scores the deadwood difference; pure Gin adds +25 bonus (zero layoffs); 11-card Big Gin adds +31!',
-      },
-      {
-        num: '06',
-        heading: 'Touch & Table Controls',
-        body: 'Tap Stock or Discard to draw, tap any card (or flick up) to discard, and watch your live Deadwood counter automatically highlight your optimal meld groups!',
-      },
-    ],
-  },
   hearts: {
     specs: '4 Players · 52 Cards · Classic Pass-3 & Jack of Diamonds',
     tagline: 'Dodge every Heart and the dreaded Queen of Spades — or take all 26 to Shoot the Moon!',
@@ -758,89 +670,6 @@ const COMPLETE_RULEBOOK: Readonly<Record<GameId, CompleteRulebookChapter>> = {
         num: '06',
         heading: 'Touch & Table Controls',
         body: 'During Passing, tap 3 cards and hit Pass 3. During play, illegal cards tuck down subtly; tap a legal card to stage it and tap/flick up to play onto the trick.',
-      },
-    ],
-  },
-  poker_holdem: {
-    specs: '2–6 Players · 52 Cards · No-Limit Hold’em, Turbo Blinds & Heads-Up',
-    tagline: 'Peel your hole cards, read every animal tell, and sweep the clay chip pot.',
-    sections: [
-      {
-        num: '01',
-        heading: 'Goal',
-        body: 'Make the strongest 5-card poker hand using any combination of your 2 private Hole Cards and the 5 shared Community Cards — or force every rival to Fold before Showdown.',
-      },
-      {
-        num: '02',
-        heading: 'Blinds & The Deal',
-        body: 'The brass Dealer Puck (D) rotates clockwise each hand. The two seats left of the Button post the Small Blind and Big Blind, then every player receives 2 face-down Hole Cards.',
-      },
-      {
-        num: '03',
-        heading: 'Four Betting Streets',
-        body: 'Action runs clockwise across four escalating streets:',
-        items: [
-          'Pre-Flop: Act on your 2 Hole Cards (Fold, Call the Big Blind, or Raise).',
-          'Flop (3 Cards): Three shared Community Cards flip face-up in the center.',
-          'Turn (4th) & River (5th): One final shared card flips on each street, followed by betting and Showdown.',
-        ],
-      },
-      {
-        num: '04',
-        heading: 'Hand Rankings (High to Low)',
-        body: 'Royal Flush ([A♠][K♠][Q♠][J♠][10♠]) → Straight Flush → Four of a Kind → Full House → Flush → Straight → Three of a Kind → Two Pair → One Pair → High Card.',
-      },
-      {
-        num: '05',
-        heading: 'All-In & Side Pots',
-        body: 'Going All-In puts your entire remaining chip stack in the middle. Any extra bets between deeper stacks automatically build exact Side Pots so every chip settles fairly.',
-      },
-      {
-        num: '06',
-        heading: 'Touch & Table Controls',
-        body: 'Press and hold your face-down Hole Cards to corner-peel them. Tap Fold, Check/Call, or open Raise ▸ for sculpted Min / ½ Pot / Pot / All-In presets and clay chip denominations.',
-      },
-    ],
-  },
-  blackjack: {
-    specs: '1–4 Players vs. House Dealer · 3:2 Naturals · S17 / H17 Shoes',
-    tagline: 'Beat the House Dealer as close to 21 as you dare without busting.',
-    sections: [
-      {
-        num: '01',
-        heading: 'Goal',
-        body: 'Finish with a higher hand total than the House Dealer without exceeding 21. Number cards count face value, [J♠][Q♥][K♦] count 10, and [A♠] counts as 11 or 1.',
-      },
-      {
-        num: '02',
-        heading: 'Wager & The Deal',
-        body: 'Tap chips ($5, $25, $100, $500) to build your wager (and optionally toggle the 21+3 side bet paying 5:1–100:1), then tap Deal. Every player gets 2 face-up cards; the Dealer gets 1 upcard and 1 face-down Hole Card.',
-      },
-      {
-        num: '03',
-        heading: 'Natural Blackjack (3:2)',
-        body: 'An opening [A♠] plus any 10-value card ([10♥][J♠][Q♦][K♣]) is a Natural Blackjack paying 3:2 immediately (unless the Dealer also flips a Natural for a Push).',
-      },
-      {
-        num: '04',
-        heading: 'Player Decisions',
-        body: 'Act on your hand in turn before the Dealer reveals the Hole Card:',
-        items: [
-          'Hit / Stand: Draw another card or lock in your total.',
-          'Double Down: Double your wager for exactly one final card on strong starting totals.',
-          'Split Pairs: Split matching ranks (e.g. [8♠][8♥]) into separate hands with an equal second wager.',
-          'Insurance & Late Surrender: Insure against a Dealer [A♠] upcard (2:1) or forfeit half your wager on brutal matchups.',
-        ],
-      },
-      {
-        num: '05',
-        heading: 'Dealer Play (S17 vs. H17)',
-        body: 'Once all seats finish, the Dealer flips the Hole Card and draws until reaching 17+. Classic 3:2 Vegas & High-Roller stand on all 17s (S17); Single-Deck Atlantic hits Soft 17 (H17).',
-      },
-      {
-        num: '06',
-        heading: 'Touch & Table Controls',
-        body: 'Tap chips and Deal ▸ to start, then choose Hit, Stand, Double, or Split while your live hand total updates alongside the Dealer total.',
       },
     ],
   },
@@ -1231,9 +1060,9 @@ function renderInlineHouseRulesHtml(
           <div class="hairline-pair-group">
             <span class="hairline-subrow__label">Soft 17</span>
             <div class="hairline-choices">
-              ${opt('blackjackDealerHitsSoft17', 'false', 'S17', !hr.blackjackDealerHitsSoft17)}
+              ${opt('blackjackDealerHitsSoft17', 'false', 'Stand Soft 17', !hr.blackjackDealerHitsSoft17)}
               ${sep}
-              ${opt('blackjackDealerHitsSoft17', 'true', 'H17', Boolean(hr.blackjackDealerHitsSoft17))}
+              ${opt('blackjackDealerHitsSoft17', 'true', 'Hit Soft 17', Boolean(hr.blackjackDealerHitsSoft17))}
             </div>
           </div>
           ${
@@ -1321,10 +1150,10 @@ function getShortVariantHint(gameId: GameId, variantId: string, hr?: HouseRulesO
       return 'Tell-Hunter: Spot rival micro-tells, Mix Hand & score club stakes.';
     case 'gin_rummy:standard':
       return hr?.ginStraightOnly
-        ? 'Straight Gin: Meld Sets/Runs to 0 deadwood for pure +25 Gin (no knocking).'
-        : 'Standard Gin: Meld Sets/Runs, Knock at ≤ 10 deadwood or score +25 Gin.';
+        ? 'Straight Gin: Build Sets & Runs until 0 unmatched Deadwood (DW) for +25 Gin.'
+        : 'Standard Gin: Build Sets & Runs, Knock at ≤ 10 Deadwood (unmatched pts), or score +25 Gin.';
     case 'gin_rummy:oklahoma':
-      return 'Oklahoma: First upcard sets the max Knock value; Spades double score.';
+      return 'Oklahoma: First upcard sets max Knock Deadwood (Ace = Gin only); Spades double points.';
     case 'hearts:classic': {
       const qBreaks = hr?.heartsQueenBreaks ? ' Q♠ also breaks Hearts.' : '';
       return hr?.heartsPassing === 'none'
@@ -1338,21 +1167,23 @@ function getShortVariantHint(gameId: GameId, variantId: string, hr?: HouseRulesO
         : `Jack ♦ (-10): Classic Hearts plus capturing J♦ awards a -10 pt bonus.${qBreaks}`;
     }
     case 'poker_holdem:no_limit_club':
-      return 'No-Limit: Venue stakes ($5/$10 Park · $25/$50 Club · $100/$200 Velvet), 50BB stacks & 2–6 seat play.';
+      return 'No-Limit: Forced Blinds scale by room ($5/$10 Park · $25/$50 Club · $100/$200 Velvet) with deep 50× Big Blind stacks.';
     case 'poker_holdem:turbo_blinds':
-      return 'Turbo Blinds: $15/$30 + $5 antes — blinds rise every 5 hands until one winner remains.';
+      return 'Turbo Blinds: $15/$30 + $5 table antes — blinds climb every 5 hands until one stack remains.';
     case 'poker_holdem:heads_up_duel':
-      return 'Heads-Up: Intense 1-on-1 duel where the Dealer Button posts Small Blind.';
+      return 'Heads-Up: 1-on-1 duel where the Dealer button (D) posts the Small Blind.';
     case 'blackjack:vegas_3_2':
       return hr?.blackjackDealerHitsSoft17
-        ? '3:2 Vegas: 6-deck shoe ($5–$500), Dealer hits Soft 17 (H17), DAS, Late Surrender & optional 21+3.'
-        : '3:2 Vegas: 6-deck shoe ($5–$500), Dealer stands all 17s (S17), DAS, Late Surrender & optional 21+3.';
+        ? '3:2 Vegas: 6-deck shoe ($5–$500), Dealer hits Soft 17 (Ace+6), Double after Split, Surrender & optional 21+3 poker side bet.'
+        : '3:2 Vegas: 6-deck shoe ($5–$500), Dealer stands on all 17s, Double after Split, Surrender & optional 21+3 poker side bet.';
     case 'blackjack:single_deck':
       return hr?.blackjackDealerHitsSoft17
-        ? 'Single-Deck: 1-deck 3:2 ($5–$250), H17, optional 21+3 & House Rules.'
-        : 'Single-Deck: 1-deck 3:2 ($5–$250), S17, optional 21+3 & House Rules.';
+        ? 'Single-Deck: 1-deck 3:2 Naturals ($5–$250), Dealer hits Soft 17 & optional 21+3 side bet.'
+        : 'Single-Deck: 1-deck 3:2 Naturals ($5–$250), Dealer stands on all 17s & optional 21+3 side bet.';
     case 'blackjack:high_roller_6deck':
-      return 'High-Roller: 6-deck VIP limits ($25–$500), S17, 3:2 Naturals, optional 21+3 & $2,500 bankroll.';
+      return hr?.blackjackDealerHitsSoft17
+        ? 'High-Roller: 6-deck VIP limits ($25–$500), Dealer hits Soft 17, 3:2 Naturals, optional 21+3 & $2,500 bankroll.'
+        : 'High-Roller: 6-deck VIP limits ($25–$500), Dealer stands all 17s, 3:2 Naturals, optional 21+3 & $2,500 bankroll.';
     default: {
       const variants = getVariantsForGame(gameId);
       return variants.find((v) => v.id === variantId)?.summary ?? '';
@@ -2056,8 +1887,12 @@ export function readUiCareerSnapshot(save: SaveState): UiCareerSnapshot {
 }
 
 function fmtCareerChips(n: number, signed = false): string {
-  const safe = Number.isFinite(n) ? Math.round(n) : 0;
-  const absStr = `$${Math.abs(safe).toLocaleString('en-US')}`;
+  const safe = Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+  const absVal = Math.abs(safe);
+  const hasCents = Math.abs(absVal - Math.round(absVal)) > 0.001;
+  const absStr = hasCents
+    ? `$${absVal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    : `$${Math.round(absVal).toLocaleString('en-US')}`;
   if (!signed) return safe < 0 ? `-${absStr}` : absStr;
   return safe > 0 ? `+${absStr}` : safe < 0 ? `-${absStr}` : '$0';
 }
@@ -2193,6 +2028,7 @@ function renderSeatSlotsBarHtml(
                     class="setup-seat-slot__avatar"
                     src="${esc(cameoImg.src)}"
                     data-fallback-src="${esc(cameoFallback)}"
+                    style="background:url('${esc(cameoFallback)}') center/cover no-repeat;"
                     ${cameoImg.deferredOfflineUrl ? `data-offline-src="${esc(cameoImg.deferredOfflineUrl)}"` : ''}
                     loading="eager"
                     decoding="sync"
@@ -2430,7 +2266,7 @@ export function renderParlorFolioModal(
       ensureDeckThumbsPreloaded();
       trayVariantCls = 'spatial-tray--open-stage spatial-tray--decks';
       title = 'Decks';
-      subtitle = `${DECKS_CATALOG.length} Editions`;
+      subtitle = `${DECKS_CATALOG.filter((d) => !d.isCustomPhoto).length} Collector Decks + Custom`;
       headerRightExtra = '';
       const unlockedTrims = COLLECTOR_UNLOCKS_CATALOG.filter(
         (u) => u.kind === 'deck_trim' && save.unlockedCollectorIds.includes(u.id),
@@ -2484,11 +2320,15 @@ export function renderParlorFolioModal(
             const backRawUrl =
               customUrl ??
               resolvePublicAssetUrl(
-                d.artPath ??
-                  (d.plateDir ? `${d.plateDir}/back.webp` : './art/decks_v3/vegas_jumbo_1974/back.webp'),
+                d.isCustomPhoto
+                  ? './art/decks_v3/custom_photo/back.webp'
+                  : (d.artPath ??
+                    (d.plateDir ? `${d.plateDir}/back.webp` : './art/decks_v3/vegas_jumbo_1974/back.webp')),
               );
             const tuckRawUrl = resolvePublicAssetUrl(
-              d.plateDir ? `${d.plateDir}/tuck_box.webp` : './art/decks_v3/vegas_jumbo_1974/tuck_box.webp',
+              d.isCustomPhoto
+                ? './art/decks_v3/custom_photo/tuck_box.webp'
+                : (d.plateDir ? `${d.plateDir}/tuck_box.webp` : './art/decks_v3/vegas_jumbo_1974/tuck_box.webp'),
             );
             const faceAtlasUrl = resolvePublicAssetUrl(
               d.plateDir ? `${d.plateDir}/atlas_52_hd.webp` : './art/decks_v3/vegas_jumbo_1974/atlas_52_hd.webp',
@@ -2833,6 +2673,7 @@ export function renderParlorFolioModal(
                     return `<span>♛ ${bossCount}/6 Bosses · ${nextStr}</span>`;
                   })()}
                 </div>
+                <div class="career-tour-boss-hint">Defeat each room’s Boss mascot to earn their crown.</div>
                 <div class="career-tour-bar__track"><div class="career-tour-bar__fill" style="width:${Math.round(careerSnap.tourProgress01 * 100)}%;"></div></div>
                 <div class="career-tour-stops" data-testid="career-tour-stops">
                   ${(() => {
@@ -5165,14 +5006,15 @@ export function renderPregameSetupModal(
               <h2 class="spatial-tray__title">${esc(gameDef.title)}</h2>
               <span class="spatial-tray__sub">${esc(worldShort)} · ${esc(
                 cfg.gameId === 'blackjack'
-                  ? pregameHouseRules.blackjackDealerMascotId
-                    ? `${cfg.playerCount === 1 ? 'Solo' : `${cfg.playerCount}P`} · Dealer: ${
-                        MASCOTS_CATALOG.find((m) => m.id === pregameHouseRules.blackjackDealerMascotId)?.name.split(/\s+/)[0] ??
-                        'Dealer'
-                      }`
-                    : cfg.playerCount === 1
-                      ? 'Solo vs. House Dealer'
-                      : `${cfg.playerCount}P vs. House Dealer`
+                  ? (() => {
+                      const dId =
+                        pregameHouseRules.blackjackDealerMascotId ??
+                        (cfg.opponents.includes('bramwell')
+                          ? MASCOTS_CATALOG.find((m) => !cfg.opponents.includes(m.id))?.id ?? 'bramwell'
+                          : 'bramwell');
+                      const dName = MASCOTS_CATALOG.find((m) => m.id === dId)?.name.split(/\s+/)[0] ?? 'House';
+                      return `${cfg.playerCount === 1 ? 'Solo' : `${cfg.playerCount}P`} · Dealer: ${dName}`;
+                    })()
                   : cfg.gameId === 'poker_holdem'
                     ? (() => {
                         const blindTier =

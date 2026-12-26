@@ -494,8 +494,25 @@ function attachCardInstancedShader(
              vec2 localFaceUv = clamp(vRawCardUv, 0.0, 1.0);
              gCardLocalUv = localFaceUv;
              vec2 faceAtlasUv = vCardUvRect.xy + localFaceUv * vCardUvRect.zw;
-             // Stage 7 [BUG-S7-CARD-01]: Pure native 0.0 optical LOD with 0 ringing halos & 16x aniso -> print-smooth indices & pips!
-             vec4 cCenter = texture2D(map, faceAtlasUv, 0.0);
+             // Stage 10 Extension [S10E-GFX-03] OPERATION RAZOR-SHARP CARDS AT ALL SCALES:
+             // 1) Crisp negative mip-LOD bias (-0.65) keeps mid-distance Landscape & tabletop cards on sharp Mip-0 typography
+             //    instead of mushy trilinear Mip-1/Mip-2 blur!
+             // 2) Ringing-free adaptive 4-tap optical micro-sharpen strictly clamped inside vCardUvRect AND clamped to local
+             //    [minN * 0.90, maxN] so corner indices (2H, 4C, 7S, 10D, QS) snap razor-sharp with ZERO white halo!
+             vec4 cCenter = texture2D(map, faceAtlasUv, -0.65);
+             vec2 uvMinCell = vCardUvRect.xy + vCardUvRect.zw * 0.004;
+             vec2 uvMaxCell = vCardUvRect.xy + vCardUvRect.zw * 0.996;
+             vec2 pxStep = max(fwidth(faceAtlasUv) * 0.42, vCardUvRect.zw * vec2(0.0022, 0.0016));
+             vec3 cN = texture2D(map, clamp(faceAtlasUv + vec2(0.0,  pxStep.y), uvMinCell, uvMaxCell), -0.65).rgb;
+             vec3 cS = texture2D(map, clamp(faceAtlasUv - vec2(0.0,  pxStep.y), uvMinCell, uvMaxCell), -0.65).rgb;
+             vec3 cE = texture2D(map, clamp(faceAtlasUv + vec2(pxStep.x, 0.0),  uvMinCell, uvMaxCell), -0.65).rgb;
+             vec3 cW = texture2D(map, clamp(faceAtlasUv - vec2(pxStep.x, 0.0),  uvMinCell, uvMaxCell), -0.65).rgb;
+             vec3 cBlur = (cN + cS + cE + cW) * 0.25;
+             vec3 cLo = min(cCenter.rgb, min(min(cN, cS), min(cE, cW)));
+             vec3 cHi = max(cCenter.rgb, max(max(cN, cS), max(cE, cW)));
+             float minifyAmt = smoothstep(0.0014, 0.0052, length(fwidth(localFaceUv)));
+             float sharpGain = mix(0.24, 0.44, minifyAmt);
+             cCenter.rgb = clamp(cCenter.rgb + (cCenter.rgb - cBlur) * sharpGain, cLo * 0.90, cHi);
              diffuseColor *= cCenter;
              float edgeDist = -cardRoundedBoxSdf(localFaceUv);
              // Clean stock-matched anti-aliased edge (eliminates dirty brown perimeter speckling along rounded corners!)
@@ -3741,15 +3758,14 @@ export class CardInstancedPool {
     const isWest = compass === 'west' || compass === 'west_near' || compass === 'west_far';
     const isFar = compass === 'west_far' || compass === 'east_far';
     const sideSign = isWest ? -1 : 1;
-    // Stage 10 Phase 1B (`[S10-ALPHA-GFX-01]` — Lead `08_bj4p_active_p448.png` + Gameplay `alpha_bj4p_02_tablemates_p448.png`):
-    // Guarantee >= 16.4cm Z separation between west_far/east_far (-0.092/-0.090) and west_near/east_near (+0.072/+0.078)
-    // at 0.50x Portrait / 0.62x Landscape so ALL 3-4 tablemates AND their south wager chips have wide emerald breathing room
-    // and ZERO overlap with Dealer (-0.188), Discard Tray (-0.192), OR Hero Single/Split!
-    const defaultBaseX = sideSign * (isPortrait ? (isFar ? 0.224 : 0.220) : (isFar ? 0.296 : 0.292));
+    // Stage 10 Extension Phase 1B (`[S10E-GFX-08]` — Lead `step_14_shot_2`, `step_24_shot_4`, `16_bj4p_l915.png`):
+    // Portrait: pull tablemates strictly INBOARD (`±0.160/±0.166`, `z=-0.068/+0.074`, `scale=0.47`) -> 0% edge clip & >= 6cm south of Discard Tray.
+    // Landscape: nudge `west_far`/`east_far` down & inboard (`±0.256, -0.062`, `scale=0.58`) so top-left `3♣ Q♦` stays >= 5cm clear of Discard Tray!
+    const defaultBaseX = sideSign * (isPortrait ? (isFar ? 0.160 : 0.166) : (isFar ? 0.256 : 0.282));
     const baseX = defaultBaseX;
-    const baseZ = isPortrait ? (isFar ? -0.092 : 0.072) : (isFar ? -0.090 : 0.078);
-    const scale = isPortrait ? 0.50 : 0.62;
-    const stepX = isPortrait ? (cardsInHand <= 2 ? 0.022 : 0.017) : (cardsInHand <= 2 ? 0.032 : 0.024);
+    const baseZ = isPortrait ? (isFar ? -0.068 : 0.074) : (isFar ? -0.062 : 0.082);
+    const scale = isPortrait ? 0.47 : (isFar ? 0.58 : 0.60);
+    const stepX = isPortrait ? (cardsInHand <= 2 ? 0.018 : 0.014) : (cardsInHand <= 2 ? 0.028 : 0.022);
     const stepZ = isPortrait ? -0.004 : -0.005;
     const centered = cardIndex - (Math.max(1, cardsInHand) - 1) * 0.45;
     const cx = baseX + centered * stepX * (isWest ? 1 : -1);
@@ -5966,8 +5982,18 @@ export class CardInstancedPool {
         : activeWarClashBeat.cpuCard.id
       : null;
 
+    // Stage 10 Extension `[S10E-GFX-10]` (Lead `step_70_shot_2` + `rc_02_gin2p_p448_after_discard_take.png`):
+    // Never render a card on the Gin Rummy Discard Tray if that exact card.id is already in Hero's live hand!
+    const humanHandIdSet =
+      state.gameId === 'gin_rummy'
+        ? new Set(state.humanHand.map((h) => h.card.id))
+        : null;
+
     for (let ccIdx = 0; !suppressCenterStockAndDiscard && !isWarSpoilsRevealFanActive && ccIdx < state.centerCards.length; ccIdx += 1) {
       const cc = state.centerCards[ccIdx];
+      if (humanHandIdSet && humanHandIdSet.has(cc.card.id)) {
+        continue;
+      }
       const isTopWildEight = isChoosingWildSuit && ccIdx === state.centerCards.length - 1;
       let adjX = cc.offsetX;
       let adjZ = cc.offsetZ;
@@ -8994,11 +9020,22 @@ export class CardInstancedPool {
     }
 
     // 7D. Zero-Draw-Call Felt Ghost Slips (1.4s fading wake cue inside cardMesh pool — 0 extra draw calls, 0 leaks!)
-    //     Stage 5 C3 (Gameplay addendum): skip any ghost slip card already showcased in `activeMicroCenterCardIds` (0% duplicate 5♦/9♥!)
+    //     Stage 5 C3 + Stage 10 Extension `[S10E-GP-P0-01]` (`step_70_shot_2` duplicate 7♥ on Discard Tray KILLER):
+    //     Skip any ghost slip card already showcased in `activeMicroCenterCardIds`, already inside `state.humanHand`,
+    //     or currently mid-flight in `this.activeFlights` so a taken Gin Discard NEVER renders twice simultaneously!
     if (this.feltGhostSlips.length > 0) {
       this.feltGhostSlips = this.feltGhostSlips.filter((g) => now - g.startMs < g.durationMs);
+      const ghostHumanHandIds = new Set(state.humanHand.map((h) => h.card.id));
+      const ghostActiveFlightIds = new Set(this.activeFlights.map((f) => f.card.id));
       for (const g of this.feltGhostSlips) {
-        if (g.card && activeMicroCenterCardIds.has(g.card.id)) continue;
+        if (
+          g.card &&
+          (activeMicroCenterCardIds.has(g.card.id) ||
+            ghostHumanHandIds.has(g.card.id) ||
+            ghostActiveFlightIds.has(g.card.id))
+        ) {
+          continue;
+        }
         const gp = THREE.MathUtils.clamp((now - g.startMs) / g.durationMs, 0, 1);
         const fade = (1.0 - gp) * (1.0 - gp);
         const slipPos = new THREE.Vector3(
@@ -9572,14 +9609,14 @@ export class CardInstancedPool {
           : 0.61
       : isShortLandscape
         ? this.lastVisualState?.gameId === 'gin_rummy' && hand.length >= 9
-          ? 0.51
+          ? 0.68
           : hand.length >= 11
-            ? 0.60
+            ? 0.70
             : this.lastVisualState?.gameId === 'crazy_eights'
-              ? 0.50
+              ? 0.72
               : this.lastVisualState?.gameId === 'go_fish'
-                ? 0.52
-                : 0.66
+                ? 0.78
+                : 0.78
         : isPortrait
           ? hand.length >= 13
             ? 0.545
@@ -9650,14 +9687,13 @@ export class CardInstancedPool {
       const visHalfW = halfVisW * (closestLz / dist);
       const visHalfH = halfVisH * (closestLz / dist);
       const ext = computeCardHalfExtents(cardScale, maxRoll, false);
-      const padLeft = visHalfW * (isPortrait ? (useTwoTier ? 0.006 : n >= 11 ? 0.014 : 0.030) : isShortLandscape ? 0.222 : 0.026);
-      const padRight = visHalfW * (isPortrait ? (useTwoTier ? 0.006 : n >= 11 ? 0.014 : 0.030) : isShortLandscape ? 0.145 : 0.026);
-      // Stage 7.5 [EMERG-P1-C8-04 & EMERG-P1-GF-L915-06]: Tuck Short-Landscape Crazy Eights & Go Fish hands cleanly
-      // above the bottom bar while uncovering Stock, Discard upcard & Go Fish Ocean Pond on the tabletop above!
+      // Stage 10 Extension [S10E-GFX-03]: Larger readable Landscape cards cleanly above the bottom dock while uncovering Stock/Discard/Ocean Pond!
       const isShortLandCrazy8 = isShortLandscape && this.lastVisualState?.gameId === 'crazy_eights';
       const isShortLandGoFish = isShortLandscape && this.lastVisualState?.gameId === 'go_fish';
       const isShortLandGin = isShortLandscape && this.lastVisualState?.gameId === 'gin_rummy';
-      const padY = visHalfH * (isShortLandCrazy8 ? 0.145 : isShortLandGoFish ? 0.125 : isShortLandGin ? 0.102 : isShortLandscape ? 0.185 : isPortrait ? (useTwoTier ? 0.145 : isPortraitGinSingle ? 0.112 : n >= 11 ? 0.142 : 0.148) : isDesktopCenterPileGame ? 0.018 : 0.024);
+      const padLeft = visHalfW * (isPortrait ? (useTwoTier ? 0.006 : n >= 11 ? 0.014 : 0.030) : isShortLandGin ? 0.065 : isShortLandscape ? 0.115 : 0.026);
+      const padRight = visHalfW * (isPortrait ? (useTwoTier ? 0.006 : n >= 11 ? 0.014 : 0.030) : isShortLandGin ? 0.065 : isShortLandscape ? 0.115 : 0.026);
+      const padY = visHalfH * (isShortLandCrazy8 ? 0.118 : isShortLandGoFish ? 0.145 : isShortLandGin ? 0.095 : isShortLandscape ? 0.155 : isPortrait ? (useTwoTier ? 0.145 : isPortraitGinSingle ? 0.112 : n >= 11 ? 0.142 : 0.148) : isDesktopCenterPileGame ? 0.018 : 0.024);
       const viewOffsetCompYSlot = -camViewOffYNorm * (2 * visHalfH);
       const maxDownY = Math.max(0.05, visHalfH - ext.hy - archDrop - padY);
       const centerY = -Math.min(halfVisH * rowYFrac, maxDownY) + viewOffsetCompYSlot;
@@ -9931,14 +9967,13 @@ export class CardInstancedPool {
       const baseVisHalfW = halfVisW * (baseClosestLz / dist);
       const baseVisHalfH = halfVisH * (baseClosestLz / dist);
       const baseExt = computeCardHalfExtents(cardScale, maxRoll, false);
-      const safePadLeft = baseVisHalfW * (isPortrait ? (useTwoTier ? 0.006 : nCards >= 11 ? 0.014 : 0.030) : isShortLandscape ? 0.222 : 0.026);
-      const safePadRight = baseVisHalfW * (isPortrait ? (useTwoTier ? 0.006 : nCards >= 11 ? 0.014 : 0.030) : isShortLandscape ? 0.145 : 0.026);
-      // Stage 7.5 [EMERG-P1-C8-04 & EMERG-P1-GF-L915-06]: Keep Short-Landscape Crazy Eights (0.115) & Go Fish (0.105)
-      // tucked cleanly above the 46px bottom rail so Stock, Discard upcard & Ocean Pond sit wide open above Hero's hand!
       const isShortLandCrazy8Row = isShortLandscape && this.lastVisualState?.gameId === 'crazy_eights';
       const isShortLandGoFishRow = isShortLandscape && this.lastVisualState?.gameId === 'go_fish';
       const isShortLandGinRow = isShortLandscape && this.lastVisualState?.gameId === 'gin_rummy';
-      const safePadY = baseVisHalfH * (isShortLandCrazy8Row ? 0.115 : isShortLandGoFishRow ? 0.105 : isShortLandGinRow ? 0.088 : isShortLandscape ? 0.185 : isPortrait ? (useTwoTier ? 0.172 : isPortraitGinSingle ? 0.118 : nCards >= 11 ? 0.168 : 0.174) : isDesktopCenterPileGame ? 0.008 : 0.024);
+      const safePadLeft = baseVisHalfW * (isPortrait ? (useTwoTier ? 0.006 : nCards >= 11 ? 0.014 : 0.030) : isShortLandGinRow ? 0.065 : isShortLandscape ? 0.115 : 0.026);
+      const safePadRight = baseVisHalfW * (isPortrait ? (useTwoTier ? 0.006 : nCards >= 11 ? 0.014 : 0.030) : isShortLandGinRow ? 0.065 : isShortLandscape ? 0.115 : 0.026);
+      // Stage 10E Phase 1B: Lift Short-Landscape Go Fish `safePadY` (`0.145`) so card bottoms breathe cleanly above bottom rail!
+      const safePadY = baseVisHalfH * (isShortLandCrazy8Row ? 0.118 : isShortLandGoFishRow ? 0.145 : isShortLandGinRow ? 0.095 : isShortLandscape ? 0.185 : isPortrait ? (useTwoTier ? 0.172 : isPortraitGinSingle ? 0.118 : nCards >= 11 ? 0.168 : 0.174) : isDesktopCenterPileGame ? 0.008 : 0.024);
       const viewOffsetCompY = -camViewOffYNorm * (2 * baseVisHalfH);
 
       const maxDownwardCenterY = Math.max(

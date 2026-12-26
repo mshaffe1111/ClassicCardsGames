@@ -8419,7 +8419,7 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
         knockLimit: 0,
       });
       expect(oklahomaSpadeAce?.badge).toBe('2×♠ GIN ONLY');
-      expect(oklahomaSpadeAce?.detail).toContain('0 DW Gin only');
+      expect(oklahomaSpadeAce?.detail).toContain('0 Deadwood');
       expect(oklahomaSpadeAce?.detail).not.toContain('Knock ≤ 0');
       expect(validateBroadcastText(oklahomaSpadeAce!.badge, CHYRON_BADGE_MAX_CHARS).valid).toBe(true);
       expect(validateBroadcastText(oklahomaSpadeAce!.detail!, CHYRON_DETAIL_MAX_CHARS).valid).toBe(true);
@@ -9005,7 +9005,7 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       expect(ginCtrl.getVisualState().scorepad.subtitle).toContain('Gin Only (0 DW) • 2×♠');
       expect(ginCtrl.getVisualState().scorepad.subtitle).not.toContain('Knock ≤ 0');
       const ginHint = ginCtrl.requestStructuredHint();
-      expect(ginHint?.reason).toContain('target: 0 DW Gin only');
+      expect(ginHint?.reason).toContain('need 0 unmatched pts for Gin');
       expect(ginHint?.reason).not.toContain('target ≤ 0');
 
       // B. Hearts Pass phase: scorepad says "Pass Left" (not "Trick 1/13") and "1 more card" (singular!) when 2 selected

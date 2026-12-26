@@ -533,7 +533,7 @@ export function getDefaultTvChannelForGame(gameId: GameId | undefined): TvChanne
     case 'hearts':
       return { code: 'GRAND SLAM', title: 'INVITATIONAL', accent: 'crimson' };
     case 'go_fish':
-      return { code: 'GFTV', title: 'STUDIO LIVE', accent: 'cobalt' };
+      return { code: 'GO FISH', title: 'STUDIO LIVE', accent: 'cobalt' };
     case 'old_maid':
       return { code: 'OMTV', title: 'SUSPENSE LIVE', accent: 'gold' };
     case 'gin_rummy':
@@ -716,7 +716,10 @@ export function solveBroadcastMultiFeedRects(
   const vw = Math.max(320, Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : 448);
   const vh = Math.max(320, Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 998);
   const isDesktop = vw >= 960 && vh >= 600;
-  const isCompactLandscape = orientation === 'landscape' && !isDesktop;
+  // Stage 10 Extension (`824x738` tablet/webview fix): ONLY short phone landscape (`vh < 540`) uses
+  // compact strip monitors; tall `vh >= 540` webviews get spacious full-height monitors (zero footer slice!).
+  const isCompactLandscape = orientation === 'landscape' && vh < 540;
+  const isTabletWebview = !isDesktop && !isCompactLandscape && vw >= 620 && vh >= 540;
 
   const safeTopPx = Math.max(0, Number.isFinite(insets?.safeTopPx) ? Number(insets?.safeTopPx) : 0);
   const safeRightPx = Math.max(0, Number.isFinite(insets?.safeRightPx) ? Number(insets?.safeRightPx) : 0);
@@ -764,17 +767,22 @@ export function solveBroadcastMultiFeedRects(
   let monGap: number;
   let monTop: number;
   if (isDesktop) {
-    monH = Math.max(176, Math.min(192, Math.round(vh * 0.232)));
-    monW = Math.min(Math.round(vw * 0.215), Math.round(monH * 1.24));
+    monH = Math.max(172, Math.min(188, Math.round(vh * 0.228)));
+    monW = Math.min(Math.round(vw * 0.23), Math.round(monH * 1.32));
     monGap = 24;
     monTop = Math.max(54, desktopCorniceBottom + 2);
+  } else if (isTabletWebview) {
+    monGap = 14;
+    monW = Math.min(340, Math.floor((vw - 36 - monGap) / 2));
+    monH = Math.max(176, Math.min(206, Math.round(vh * 0.26)));
+    monTop = Math.max(54, desktopCorniceBottom + 2);
   } else if (isCompactLandscape) {
-    // Stage 9 RC2 [S9-RC-BC-02]: Respect FULL `safeTopPx` on Landscape (never cap at 8px!) so top bar
-    // (`height: 30px + safe-top`) & `[📹 TV]` ALWAYS stay cleanly above monitors at safeTop=0/24/48px!
-    monH = vh <= 420 ? 78 : 82;
-    monW = Math.min(Math.round(vw * 0.27), Math.round(monH * 1.88));
-    monGap = 18;
-    monTop = Math.max(38 + safeTopPx, safeTopPx > 0 ? landscapeCorniceBottom + 4 : 38);
+    // Stage 10 Extension [S10E-BC-P0-02]: Full-head 915x412 2-Up monitors (`h = 100px / 0.243 >= 0.24`,
+    // `w = 264px`) killing peephole slits, name cutoffs, AND Ocean Pond drop!
+    monH = vh <= 420 ? 100 : 108;
+    monGap = 14;
+    monW = Math.min(264, Math.floor((vw - 168 - monGap) / 2));
+    monTop = safeTopPx > 0 ? Math.max(34 + safeTopPx, Math.min(landscapeCorniceBottom + 2, 42 + safeTopPx)) : 32;
   } else {
     monGap = 10;
     const availW = Math.max(280, vw - 22 - safeLeftPx - safeRightPx);
@@ -793,14 +801,20 @@ export function solveBroadcastMultiFeedRects(
   if (isDesktop) {
     triGap = 18;
     triH = Math.max(166, Math.min(188, Math.round(vh * 0.222)));
-    triW = Math.min(Math.round(vw * 0.165), Math.round(triH * 1.18));
+    triW = Math.min(Math.round(vw * 0.19), Math.round(triH * 1.28));
     triTop = Math.max(62, desktopCorniceBottom + 6);
-  } else if (isCompactLandscape) {
-    // Stage 9 RC2 [S9-RC-BC-02 + CRITIC-BC-01]: Respect FULL `safeTopPx` on Landscape (never cap at 8px!)
+  } else if (isTabletWebview) {
     triGap = 12;
-    triH = vh <= 420 ? 68 : 74;
-    triW = Math.min(Math.round(vw * 0.195), Math.round(triH * 2.18));
-    triTop = Math.max(38 + safeTopPx, safeTopPx > 0 ? landscapeCorniceBottom + 4 : 38);
+    triW = Math.min(244, Math.floor((vw - 36 - triGap * 2) / 3));
+    triH = Math.max(166, Math.min(194, Math.round(vh * 0.245)));
+    triTop = Math.max(56, desktopCorniceBottom + 4);
+  } else if (isCompactLandscape) {
+    // Stage 10E [S10E-BC-P0-02 + S10E-A-05]: Full-head `92px` (`0.223`, `72px` pure portrait!) 3-Up monitors
+    // clearing top pot chips (`bot = 123px`) AND `208px` wide clearing `[TV]` & `GLIMMER`!
+    triGap = 10;
+    triH = vh <= 420 ? 92 : 102;
+    triW = Math.min(208, Math.floor((vw - 160 - triGap * 2) / 3));
+    triTop = safeTopPx > 0 ? Math.max(34 + safeTopPx, Math.min(landscapeCorniceBottom + 2, 42 + safeTopPx)) : 31;
   } else {
     triGap = 7;
     const triAvailW = Math.max(288, vw - 18 - safeLeftPx - safeRightPx);
@@ -829,25 +843,27 @@ export function solveBroadcastMultiFeedRects(
       h: round4(cardH / vh),
     }));
   };
-  const quadGap = isDesktop ? 16 : isCompactLandscape ? 10 : 8;
-  // Stage 10 Phase 1B [S10-ALPHA-BC-02]: Keep 4-Up bay <= 22% on Desktop (`1280x800`) and <= 23% on
-  // Landscape (`915x412`) so Dealer's upcard + hole card sit 100% uncovered below the monitors!
+  const quadGap = isDesktop ? 16 : isCompactLandscape ? 6 : 8;
+  // Stage 10E [S10E-BC-P0-02 + Auditor S10E-A-05]: Keep Desktop 4-Up bay <= 22% (`1280x800`) AND balance
+  // `915x412` 4-Up at `84px` (`top=31 -> bot=115px`, `64px` full-head portrait — zero 25px slit AND zero chop on Dealer `K♣`!)
   const quadH = isDesktop
     ? Math.max(112, Math.min(116, Math.round(vh * 0.144)))
     : isCompactLandscape
       ? vh <= 420
-        ? 56
-        : 62
+        ? 84
+        : 94
       : Math.max(96, Math.min(116, Math.round(vh * 0.114)));
   const quadW = isDesktop
     ? Math.min(232, Math.floor((vw - 120 - quadGap * 3) / 4))
     : isCompactLandscape
-      ? Math.min(176, Math.floor((vw - 104 - quadGap * 3) / 4))
+      ? Math.min(162, Math.floor((vw - 178 - quadGap * 3) / 4))
       : Math.floor((Math.max(288, vw - 22 - safeLeftPx - safeRightPx) - quadGap) / 2);
   const quadTop = isDesktop
     ? Math.max(50, desktopCorniceBottom)
     : isCompactLandscape
-      ? Math.max(36 + safeTopPx, safeTopPx > 0 ? landscapeCorniceBottom + 3 : 36)
+      ? safeTopPx > 0
+        ? Math.max(34 + safeTopPx, Math.min(landscapeCorniceBottom + 2, 42 + safeTopPx))
+        : 31
       : triTop;
   const quadRects =
     !isDesktop && !isCompactLandscape
@@ -857,23 +873,25 @@ export function solveBroadcastMultiFeedRects(
         ]
       : buildRowRects(4, quadW, quadH, quadGap, quadTop);
 
-  const quintGap = isDesktop ? 12 : isCompactLandscape ? 8 : 7;
+  const quintGap = isDesktop ? 12 : isCompactLandscape ? 6 : 7;
   const quintH = isDesktop
     ? Math.max(152, Math.min(168, Math.round(vh * 0.205)))
     : isCompactLandscape
       ? vh <= 420
-        ? 70
-        : 76
+        ? 100
+        : 106
       : Math.max(96, Math.min(114, Math.round(vh * 0.114)));
   const quintW = isDesktop
     ? Math.min(216, Math.floor((vw - 108 - quintGap * 4) / 5))
     : isCompactLandscape
-      ? Math.min(156, Math.floor((vw - 116 - quintGap * 4) / 5))
+      ? Math.min(170, Math.floor((vw - 36 - quintGap * 4) / 5))
       : triW;
   const quintTop = isDesktop
     ? Math.max(62, desktopCorniceBottom + 6)
     : isCompactLandscape
-      ? Math.max(38 + safeTopPx, safeTopPx > 0 ? landscapeCorniceBottom + 4 : 38)
+      ? safeTopPx > 0
+        ? Math.max(42 + safeTopPx, Math.min(landscapeCorniceBottom + 4, 48 + safeTopPx))
+        : 42
       : triTop;
   const quintRects =
     !isDesktop && !isCompactLandscape
@@ -4972,7 +4990,7 @@ export class BroadcastDirector {
       potLabel: req.potLabel ?? null,
       networkLabel:
         req.networkLabel ??
-        (req.gameId === 'old_maid' ? 'OMTV' : req.gameId === 'go_fish' ? 'GFTV' : 'CPC TV'),
+        (req.gameId === 'old_maid' ? 'OMTV' : req.gameId === 'go_fish' ? 'GO FISH' : 'CPC TV'),
       ...(safeSpectatorXRay ? { spectatorXRayCards: safeSpectatorXRay } : {}),
       splitLayout: resolvedSplitLayout,
       ...(diagonalCutLineNorm ? { diagonalCutLineNorm, diagonalStyle: resolvedDiagonalStyle } : {}),
@@ -8316,10 +8334,15 @@ export class BroadcastDirector {
     },
     nowMs: number,
   ): BroadcastDualMonitorsState | null {
+    const allowShowdownStudioMount = Boolean(
+      this.showdown?.active &&
+        !this.showdown.xrayOpen &&
+        (req.gameId === 'poker_holdem' || req.gameId === 'blackjack'),
+    );
     if (
       this.prefs.cameraIntensity === 'steady' ||
       this.activeViewMode !== 'tv_broadcast' ||
-      this.showdown?.active ||
+      (this.showdown?.active && !allowShowdownStudioMount) ||
       this.activeSplitScreen?.active
     ) {
       return null;
@@ -8601,8 +8624,14 @@ export class BroadcastDirector {
       const compactNarrowGf = tcGfStudio.orientation === 'portrait' && ((tcGfStudio.viewportWidth || 448) <= 420 || candidates.length >= 3);
       for (const c of candidates) {
         c.isSelected = Boolean(c.isTargetable && c.seatId.trim().toLowerCase() === chosenGfSeatLow);
-        if (compactNarrowGf && c.statLine) {
-          c.statLine = c.statLine.replace(/^(\d+)c\s*·\s*(\d+)\s*books?$/i, '$1c · $2B');
+        if (c.statLine) {
+          c.statLine = c.statLine.replace(
+            /^(\d+)c\s*·\s*(\d+)\s*(?:books?|B)$/i,
+            (_m, cards, bks) =>
+              compactNarrowGf
+                ? `${cards}c · ${bks} ${Number(bks) === 1 ? 'Book' : 'Books'}`
+                : `${cards} ${Number(cards) === 1 ? 'Card' : 'Cards'} · ${bks} ${Number(bks) === 1 ? 'Book' : 'Books'}`,
+          );
         }
       }
       const mountedGf = this.setDualMonitorFeeds({
@@ -8610,7 +8639,7 @@ export class BroadcastDirector {
         mode: 'interactive_target',
         promptTitle: 'CHOOSE YOUR TARGET',
         promptSubtitle: 'GO FISH CHAMPIONSHIP',
-        networkLabel: 'GFTV',
+        networkLabel: 'GO FISH',
         tickerText: this.lastGoFishInteractiveMonitors?.tickerText ?? this.lastEspnTickerLine ?? null,
         feeds: candidates,
       });
@@ -8660,10 +8689,15 @@ export class BroadcastDirector {
     },
     nowMs: number,
   ): BroadcastDualMonitorsState | null {
+    const allowShowdownStudioMount = Boolean(
+      this.showdown?.active &&
+        !this.showdown.xrayOpen &&
+        (req.gameId === 'poker_holdem' || req.gameId === 'blackjack'),
+    );
     if (
       this.prefs.cameraIntensity === 'steady' ||
       this.activeViewMode !== 'tv_broadcast' ||
-      this.showdown?.active ||
+      (this.showdown?.active && !allowShowdownStudioMount) ||
       this.activeSplitScreen?.active
     ) {
       return null;
@@ -11783,10 +11817,15 @@ export class BroadcastDirector {
     },
     nowMs = 0,
   ): BroadcastDualMonitorsState | null {
+    const allowShowdownStudioMount = Boolean(
+      this.showdown?.active &&
+        !this.showdown.xrayOpen &&
+        (req.gameId === 'poker_holdem' || req.gameId === 'blackjack'),
+    );
     if (
       this.prefs.cameraIntensity === 'steady' ||
       this.activeViewMode !== 'tv_broadcast' ||
-      this.showdown?.active ||
+      (this.showdown?.active && !allowShowdownStudioMount) ||
       this.activeSplitScreen?.active
     ) {
       return null;
@@ -12196,7 +12235,13 @@ export class BroadcastDirector {
         sdTableSnap.orientation === 'landscape' &&
         sdTableSnap.viewportHeight > 0 &&
         sdTableSnap.viewportHeight <= 540;
-      if (!state.xrayOpen && this.activeViewMode === 'tv_broadcast' && !isShortCompactLandscapeShowdown) {
+      const allowLandscapeShowdownMonitors =
+        state.gameId === 'poker_holdem' || state.gameId === 'blackjack';
+      if (
+        !state.xrayOpen &&
+        this.activeViewMode === 'tv_broadcast' &&
+        (!isShortCompactLandscapeShowdown || allowLandscapeShowdownMonitors)
+      ) {
         const showdownGameId = state.gameId ?? this.lastKnownGameId;
         const isStage10SoloZeroDegShowdown =
           showdownGameId === 'gin_rummy' ||
@@ -12817,11 +12862,16 @@ export class BroadcastDirector {
         tableCam.orientation === 'landscape' &&
         tableCam.viewportHeight > 0 &&
         tableCam.viewportHeight <= 540;
+      const isHoldemOrBjShowdownMonitors = Boolean(
+        this.dualMonitors &&
+          (this.dualMonitors.gameId === 'poker_holdem' || this.dualMonitors.gameId === 'blackjack') &&
+          (this.dualMonitors.mode === 'showdown_reaction' || this.dualMonitors.mode === 'studio_strip'),
+      );
       const allowShowdownDual = Boolean(
-        !isShortLandscapeNow &&
-          this.showdown?.active &&
+        this.showdown?.active &&
           !this.showdown.xrayOpen &&
-          this.dualMonitors?.mode === 'showdown_reaction',
+          (isHoldemOrBjShowdownMonitors ||
+            (!isShortLandscapeNow && this.dualMonitors?.mode === 'showdown_reaction')),
       );
       const liveCamPreset = this.camera.shotRequest?.preset ?? this.camera.cutawayKind;
       const allowInteractiveGoFishDual = Boolean(
@@ -13110,7 +13160,7 @@ export class BroadcastDirector {
       networkLabel:
         spec.networkLabel ??
         (spec.gameId === 'go_fish'
-          ? 'GFTV'
+          ? 'GO FISH'
           : spec.gameId === 'old_maid'
             ? 'OMTV'
             : spec.gameId === 'poker_holdem'
@@ -14537,12 +14587,12 @@ export class BroadcastDirector {
           gameId: 'go_fish',
           mode: 'interactive_target',
           promptTitle: gfAwaitingPondTapFlag
-            ? 'GO FISH! · TAP OCEAN POND TO DRAW'
+            ? 'TAP OCEAN POND'
             : gfAwaitingHumanReplyFlag && rawAskerId
               ? `${resolveGfName(rawAskerId).toUpperCase()} ASKS FOR ${rankTxtUpper}`
               : gfMon.askBannerText || 'CHOOSE YOUR TARGET',
           promptSubtitle: gfAwaitingPondTapFlag || !isHeroInteractiveSelectNow ? '' : 'GO FISH CHAMPIONSHIP',
-          networkLabel: 'GFTV',
+          networkLabel: 'GO FISH',
           tickerText: gfMon.espnCommentaryTicker || telemetry.espnTickerLine,
           awaitingPondTap: gfAwaitingPondTapFlag,
           awaitingHumanReply: gfAwaitingHumanReplyFlag,

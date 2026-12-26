@@ -19,12 +19,12 @@ export const GAMES_CATALOG: readonly GameCatalogEntry[] = [
     id: 'go_fish',
     numberBadge: '01',
     title: 'Go Fish',
-    tagline: 'Trios, Cap 4th steals & Call the Hook wagers across living card tables',
+    tagline: 'Ask rivals for ranks you hold, collect 4-card Books & remember every table ask',
     status: 'playable',
     playerCounts: '2P / 3P',
     supportedPlayerCounts: [2, 3],
     hookSummary:
-      'Ask a rival for any rank you hold—collect every match or Go Fish from the Pond (draw what you asked for to go again). Score Club 3-card Trios, Cap 4th steals, and double-stakes Hook calls, or switch to Classic 4-card Books.',
+      'Ask a rival for any card rank already in your hand—if they have matches, take them and go again; if not, Go Fish and draw 1 from the Pond. Complete 4-of-a-kind Books in Classic mode, or switch to Club mode for 3-card Trios and bonus wagers.',
     plannedModes: ['Club Rules (Default)', 'Classic Traditional', 'Daily Club Challenge'],
     targetMilestone: 'Now Playing',
     accentColor: '#1F8A9C',
@@ -79,12 +79,12 @@ export const GAMES_CATALOG: readonly GameCatalogEntry[] = [
     id: 'gin_rummy',
     numberBadge: '05',
     title: 'Gin Rummy',
-    tagline: 'Auto-clipped sets & runs, wooden knuckle knocks, layoffs & undercuts',
+    tagline: 'Build Sets & Runs, cut unmatched Deadwood to ≤ 10, then Knock or cry Gin!',
     status: 'playable',
     playerCounts: '2P',
     supportedPlayerCounts: [2],
     hookSummary:
-      'Draw and discard to form 3+ card Sets and Suited Runs while cutting unmatched deadwood to 10 points or less. Knock early, lay off onto rival melds, score +25 for zero-deadwood Gin or Undercuts, and race to 100 points.',
+      'Draw and discard to group your 10 cards into Sets (3–4 of a rank) and Suited Runs (3+ in a row) while cutting unmatched Deadwood points to 10 or less. Knock early, lay off extras onto rival melds, or score +25 for zero-deadwood Gin or Undercuts.',
     plannedModes: ['Standard 100-pt Match', 'Oklahoma Gin'],
     targetMilestone: 'Now Playing',
     accentColor: '#2C7A52',
@@ -109,12 +109,12 @@ export const GAMES_CATALOG: readonly GameCatalogEntry[] = [
     id: 'poker_holdem',
     numberBadge: '07',
     title: 'Texas Hold’em',
-    tagline: '6-Max No-Limit clay chips, corner-peel hole cards, side pots & animal bluffs',
+    tagline: '2–6 seat No-Limit Hold’em with clay chips, exact side pots & animal bluffs',
     status: 'playable',
     playerCounts: '2P–6P',
     supportedPlayerCounts: [2, 3, 4, 5, 6],
     hookSummary:
-      'Combine 2 private hole cards with 5 shared community cards (Flop, Turn, River) to make the best 5-card hand—or bluff rivals off the pot. Full WSOP/TDA No-Limit rules with rotating blinds, exact side pots, and 10 animal betting styles.',
+      'Combine your 2 private Hole Cards (dealt face-up to you) with 5 shared Community Cards (Flop, Turn, River) to make the best 5-card poker hand—or win the pot right away if every rival folds. Rotating blinds, exact side pots, and 10 distinct animal rivals.',
     plannedModes: ['No-Limit Hold’em', 'Turbo Blinds', 'Heads-Up Showdown'],
     targetMilestone: 'Now Playing',
     accentColor: '#1E6B4B',
@@ -124,17 +124,17 @@ export const GAMES_CATALOG: readonly GameCatalogEntry[] = [
       {
         id: 'no_limit_club',
         label: 'No-Limit Hold’em',
-        summary: 'Venue stakes ($5/$10 Park · $25/$50 Club · $100/$200 Velvet), 50BB stacks, and 2–6 seat psychology.',
+        summary: 'Venue blinds ($5/$10 Park · $25/$50 Club · $100/$200 Velvet), deep starting stacks & 2–6 seat play.',
       },
       {
         id: 'turbo_blinds',
         label: 'Turbo Blinds',
-        summary: 'Sit-and-Go escalation starting $15/$30 with $5 antes—blinds rise every 5 hands until one winner remains.',
+        summary: 'Fast tournament starting at $15/$30 blinds with $5 antes—blinds rise every 5 hands until one winner remains.',
       },
       {
         id: 'heads_up_duel',
         label: 'Heads-Up Showdown',
-        summary: 'High-pressure 1-on-1 duel where the Dealer posts Small Blind and every hand is live.',
+        summary: '1-on-1 duel where the Dealer Button posts Small Blind and acts first before the Flop.',
       },
     ],
   },
@@ -142,12 +142,12 @@ export const GAMES_CATALOG: readonly GameCatalogEntry[] = [
     id: 'blackjack',
     numberBadge: '08',
     title: 'Blackjack',
-    tagline: 'Multi-deck Vegas shoe, 3:2 Naturals, Doubles, Splits & rowdy animal tablemates',
+    tagline: 'Beat the House Dealer close to 21 — 3:2 Naturals, Doubles, Splits & live tablemates',
     status: 'playable',
     playerCounts: '1P–4P vs Dealer',
     supportedPlayerCounts: [1, 2, 3, 4],
     hookSummary:
-      'Beat the House Dealer by getting closer to 21 without busting (face cards = 10, Aces = 1 or 11). Includes 3:2 Naturals, Double Down, Split Pairs up to 4 hands, Insurance, Late Surrender, and optional 21+3 side bets (5:1 to 100:1).',
+      'Get closer to 21 than the House Dealer without going over (2–10 = face value, J/Q/K = 10, Ace = 1 or 11). Natural 21 pays 3:2 ($10 wins $15); includes Double Down, Split Pairs, Insurance, Late Surrender, and optional 21+3 poker side bets.',
     plannedModes: ['Classic 3:2 Vegas', 'Single-Deck Atlantic', 'High-Roller 6-Deck'],
     targetMilestone: 'Now Playing',
     accentColor: '#B5892E',
@@ -157,17 +157,17 @@ export const GAMES_CATALOG: readonly GameCatalogEntry[] = [
       {
         id: 'vegas_3_2',
         label: 'Classic 3:2 Vegas',
-        summary: '6-deck shoe ($5–$500 limits), Dealer stands on all 17s (S17), 3:2 Naturals, DAS, Late Surrender & optional 21+3.',
+        summary: '6-deck shoe ($5–$500 bets), 3:2 Natural 21 ($10 wins $15), Double After Split, Late Surrender & optional 21+3 side bet. Dealer Soft-17 follows House Rules.',
       },
       {
         id: 'single_deck',
         label: 'Single-Deck Atlantic',
-        summary: 'Single-deck 3:2 action ($5–$250 limits), sharp cut-card penetration, optional 21+3 side bet & House Rules.',
+        summary: 'Single-deck 3:2 table ($5–$250 bets), Double After Split, optional 21+3 side bet & House Rules for Soft 17.',
       },
       {
         id: 'high_roller_6deck',
         label: 'High-Roller 6-Deck',
-        summary: '6-deck VIP limits ($25–$500), S17, 3:2 Naturals, optional 21+3 side bet, and $2,500 starting bankroll.',
+        summary: 'VIP 6-deck limits ($25–$500 bets), $2,500 starting bankroll, 3:2 Natural 21, Double After Split & optional 21+3 side bet. Dealer Soft-17 follows House Rules.',
       },
     ],
   },
@@ -1300,3 +1300,213 @@ export const GAME_SIGNATURE_LINEUPS: Record<GameId, readonly MascotId[]> = {
 export function getSignatureOpponentsForGame(gameId: GameId): MascotId[] {
   return [...GAME_SIGNATURE_LINEUPS[gameId]];
 }
+
+export interface CanonicalRulebookSection {
+  num: string;
+  heading: string;
+  body: string;
+  items?: string[];
+}
+
+export interface CanonicalRulebookChapter {
+  specs: string;
+  tagline: string;
+  sections: CanonicalRulebookSection[];
+}
+
+/**
+ * Single-source-of-truth beginner-clear, 100%-truthful rulebook chapters for the 4 flagship
+ * redone games (Go Fish, Gin Rummy, Texas Hold'em, Casino Blackjack). Zero unexplained jargon,
+ * zero false "corner-peel" or hardcoded S17/H17 contradictions.
+ */
+export const BEGINNER_RULEBOOK_CHAPTERS: Readonly<
+  Record<'go_fish' | 'gin_rummy' | 'poker_holdem' | 'blackjack', CanonicalRulebookChapter>
+> = {
+  go_fish: {
+    specs: '2–3 Players · 52 Cards · Classic 4-Card Books & Club Mode',
+    tagline: 'Ask rivals for card ranks you hold, collect complete sets, and remember every ask.',
+    sections: [
+      {
+        num: '01',
+        heading: 'Goal',
+        body: 'In Classic Go Fish, win by collecting the most complete 4-of-a-kind Books (all 4 cards of the same rank, like [7♠][7♥][7♦][7♣]) out of 13 total Books. In optional Club Mode, earn the highest score from 3-card Trios and bonus plays.',
+      },
+      {
+        num: '02',
+        heading: 'Setup & Deal',
+        body: 'Each player starts with 7 cards in a 2-player game (or 5 cards in 3-player). All remaining cards sit face-down in the center Pond.',
+      },
+      {
+        num: '03',
+        heading: 'How to Play Your Turn',
+        body: 'You can only ask for a card rank you already hold in your hand:',
+        items: [
+          'Pick a card in your hand (and tap a rival monitor in 3-player to choose who to ask), then tap Ask.',
+          'MATCH (HIT): That rival gives you every card of that rank they hold, and you keep your turn to ask again!',
+          'GO FISH (MISS): If they have none, tap the center Pond to draw 1 card. If you draw the exact rank you just asked for, you earn another turn!',
+        ],
+      },
+      {
+        num: '04',
+        heading: 'Classic Mode vs. Club Mode (Table Setup)',
+        body: 'Choose either ruleset in Table Setup before dealing:',
+        items: [
+          'Traditional Classic: Collect all 4 cards of a rank to lay down a Book automatically (1 point each). Play continues until all 13 Books are claimed.',
+          'Club Mode: Any 3 of a rank lays down right away as a Trio for points; you can add ("Cap") the 4th matching card onto any laid Trio for bonus points; and tapping Call the Hook risks ±20 bonus points on a confident ask.',
+        ],
+      },
+      {
+        num: '05',
+        heading: 'Empty Hand & Winning',
+        body: 'If your hand runs empty while cards remain in the Pond, you draw automatically so play never stalls. Highest Books (Classic) or highest points (Club) wins!',
+      },
+      {
+        num: '06',
+        heading: 'Controls & Tips',
+        body: 'Tap any card in your hand to select its rank, tap a rival monitor in 3-player to pick your target, and watch each rival’s past asks—if Gus asked for Kings, he is holding at least one King!',
+      },
+    ],
+  },
+  gin_rummy: {
+    specs: '2 Players · 52 Cards · Standard Gin & Oklahoma Gin',
+    tagline: 'Group 10 cards into Sets and Runs, shrink unmatched Deadwood to ≤ 10, and Knock or cry Gin!',
+    sections: [
+      {
+        num: '01',
+        heading: 'Goal & Card Values',
+        body: 'Group your 10 cards into Melds so your leftover unmatched cards ("Deadwood") add up to as few points as possible (lower is better!). Card points: Ace = 1, 2–9 = face value, and 10 / [J♠] / [Q♥] / [K♦] = 10.',
+        items: [
+          'Set (Meld): 3 or 4 cards of the same rank (e.g. [7♠][7♥][7♦]).',
+          'Run (Meld): 3 or more consecutive cards of the same suit (e.g. [9♥][10♥][J♥]; Ace is low only: [A♣][2♣][3♣]).',
+          'Deadwood (DW): Any card NOT inside a Set or Run counts against you—your live DW counter always shows your best grouping automatically!',
+        ],
+      },
+      {
+        num: '02',
+        heading: 'Deal & Turn-1 Upcard Option',
+        body: 'Each player gets 10 cards, and 1 card flips face-up to start the Discard tray. On Turn 1 only, the non-dealer may Take or Pass that first upcard; if both players pass, the non-dealer draws blind from the Stock deck.',
+      },
+      {
+        num: '03',
+        heading: 'How to Play Your Turn',
+        body: 'Every turn has two simple steps:',
+        items: [
+          '1. DRAW 1 card — either take the face-up top Discard card or draw a hidden card from the Stock deck.',
+          '2. DISCARD 1 card — tap any card in your hand to toss it onto the Discard tray (you cannot immediately toss back the exact Discard card you just picked up).',
+          '3. KNOCK OR GIN — when discarding leaves your remaining 10 cards at ≤ 10 unmatched Deadwood points (or 0 for pure Gin!), tap Knock or Declare Gin to end the hand!',
+        ],
+      },
+      {
+        num: '04',
+        heading: 'Layoffs, Undercuts & Oklahoma Gin',
+        body: 'Ending a hand early creates huge swings:',
+        items: [
+          'Layoffs & Undercut (+25): On a regular Knock (not pure Gin), the defender may add ("lay off") unmatched cards onto the Knocker’s Melds. If the defender’s remaining Deadwood ties or beats the Knocker, the defender wins an Undercut (+25 bonus + the difference)!',
+          'Oklahoma Gin (Table Setup): The first face-up card sets the Knock limit for that hand (e.g., [8♥] means Knock ≤ 8; an Ace means 0-Deadwood Gin Only!), and a Spade upcard doubles the entire hand score (2×♠).',
+        ],
+      },
+      {
+        num: '05',
+        heading: 'Scoring & Winning',
+        body: 'Regular Knock earns the Deadwood point difference. Pure 10-card Gin (0 Deadwood) blocks all Layoffs and adds a +25 bonus; 11-card Big Gin adds +31! First player to the match target (50 / 100 / 150 pts) wins.',
+      },
+      {
+        num: '06',
+        heading: 'Controls & Tips',
+        body: 'Your grouped Melds automatically lift on the left of your hand. Tap Stock or Take to draw, tap any card once to discard, and check the Cards Out log to see what your rival has picked up.',
+      },
+    ],
+  },
+  poker_holdem: {
+    specs: '2–6 Players · 52 Cards · No-Limit Hold’em, Turbo Blinds & Heads-Up',
+    tagline: 'Combine your 2 private cards with 5 shared board cards to make the strongest 5-card hand.',
+    sections: [
+      {
+        num: '01',
+        heading: 'Goal',
+        body: 'Win the chip pot either by holding the strongest 5-card poker hand at Showdown (using any best 5 cards from your 2 private Hole Cards + the 5 shared Community Cards) OR by betting so every other player Folds.',
+      },
+      {
+        num: '02',
+        heading: 'Dealer Button (D) & Blinds (SB / BB)',
+        body: 'Before each deal, the Dealer Button (D) moves clockwise. To seed the pot, the seat left of D posts the Small Blind (SB) and the next seat posts the Big Blind (BB). Every player then gets 2 private Hole Cards—dealt face-up to you and hidden from rivals.',
+      },
+      {
+        num: '03',
+        heading: 'Four Betting Rounds',
+        body: 'On your turn, Fold (give up the hand), Check (stay in free if no bet is owed), Call (match the current bet), or Bet/Raise:',
+        items: [
+          'Pre-Flop: Bet using only your 2 private Hole Cards.',
+          'Flop (3 Cards): Three shared Community Cards flip face-up in the middle, followed by betting.',
+          'Turn (4th Card) & River (5th Card): One shared card flips on each round, followed by final betting and Showdown.',
+        ],
+      },
+      {
+        num: '04',
+        heading: 'Hand Rankings (Strongest to Weakest)',
+        body: '1. Royal Flush ([A♠][K♠][Q♠][J♠][10♠]) → 2. Straight Flush → 3. Four of a Kind → 4. Full House (3 of a kind + Pair) → 5. Flush (5 same suit) → 6. Straight (5 in a row) → 7. Three of a Kind → 8. Two Pair → 9. One Pair → 10. High Card.',
+      },
+      {
+        num: '05',
+        heading: 'All-In & Side Pots',
+        body: 'Going All-In bets your entire remaining chip stack. You can never be forced out of a pot you matched—any extra bets between deeper stacks automatically settle in a separate Side Pot.',
+      },
+      {
+        num: '06',
+        heading: 'Controls & Tips',
+        body: 'Your live best 5-card hand name appears right beside your stack. Tap Fold, Check/Call, or Raise ▸ to pick ½ Pot, Pot, custom chips, or All-In—and tap Hint anytime for plain-English pot-odds advice.',
+      },
+    ],
+  },
+  blackjack: {
+    specs: '1–4 Players vs. House Dealer · 3:2 Naturals · Customizable Soft-17 Rules',
+    tagline: 'Get closer to 21 than the House Dealer without going over.',
+    sections: [
+      {
+        num: '01',
+        heading: 'Goal & Card Values',
+        body: 'Beat the House Dealer’s total without going over 21 ("Busting"). You play ONLY against the Dealer, never against other seated players:',
+        items: [
+          'Number cards (2–10) count as their printed face value.',
+          'Face cards ([J♠][Q♥][K♦]) all count as 10.',
+          'Aces ([A♠]) count as 11 or 1—whichever helps you most! A hand using an Ace as 11 (like [A♠][6♥] = Soft 17) is called "Soft" because one hit can never bust you.',
+        ],
+      },
+      {
+        num: '02',
+        heading: 'Betting, Payouts & 21+3 Side Bet',
+        body: 'Tap chips ($5, $25, $100, $500) to set your bet, then tap Deal. Standard wins pay 1:1 ($10 bet wins $10 profit); ties ("Push") return your bet:',
+        items: [
+          'Natural Blackjack (3:2): Opening with an Ace + any 10-value card ([A♠][K♦]) pays 3:2 instantly ($10 bet wins $15 profit; $25 wins $37.50) unless the Dealer also has Natural 21 (Push).',
+          'Optional 21+3 Diamond: A bonus side bet using your 2 opening cards + the Dealer’s face-up card to form a 3-card poker hand—Flush pays 5:1, Straight 10:1, Three of a Kind 30:1, Straight Flush 40:1, Suited Trips 100:1.',
+        ],
+      },
+      {
+        num: '03',
+        heading: 'Your Decisions on Each Hand',
+        body: 'Everyone gets 2 face-up cards; the Dealer gets 1 face-up card and 1 hidden Hole Card:',
+        items: [
+          'Hit / Stand: Draw another card (Hit) or keep your current total (Stand).',
+          'Double Down: Double your bet in exchange for exactly 1 final card (also allowed after splitting a pair).',
+          'Split Pairs: Split two equal-value cards (e.g. [8♠][8♥]) into separate hands with a matching second bet.',
+          'Insurance (2:1) & Late Surrender: When the Dealer shows an Ace, Insurance costs half your bet and pays 2:1 if the Dealer has 21. Late Surrender lets you give up a tough opening hand and keep half your bet back.',
+        ],
+      },
+      {
+        num: '04',
+        heading: 'Dealer Play (Stand vs. Hit Soft 17)',
+        body: 'After all seats finish, the Dealer flips the Hole Card and must Hit on 16 or less and Stand on Hard 17+. Whether the Dealer stands on Soft 17 (S17) or hits Soft 17 (H17) matches the active Soft-17 toggle in your Table Setup House Rules.',
+      },
+      {
+        num: '05',
+        heading: 'Busting & Winning',
+        body: 'Going over 21 loses immediately. If you stay at 21 or under, you win whenever the Dealer busts or finishes with a lower total than yours.',
+      },
+      {
+        num: '06',
+        heading: 'Controls & Tips',
+        body: 'Tap Clear to zero your bet before staking a big chip, toggle 21+3 before dealing if you want the side bet, and tap Hint anytime for Vegas Basic Strategy guidance.',
+      },
+    ],
+  },
+};

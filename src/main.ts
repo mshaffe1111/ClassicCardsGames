@@ -253,7 +253,10 @@ type AudioEngineExt = AudioEngine & {
     totalSeats: number,
     opts?: { seatCompass?: AnySeatCompass; isWinner?: boolean },
   ) => Promise<void>;
-  playHoldemHandUpgrade?: (tier: 'pair' | 'two_pair' | 'trips' | 'monster') => Promise<void>;
+  playHoldemHandUpgrade?: (
+    tier: 'pair' | 'two_pair' | 'trips' | 'monster',
+    opts?: { street?: string; isFlopCascade?: boolean },
+  ) => Promise<void>;
   triggerPreClimaxSilenceDrop?: (durationMs?: number) => void;
   playRivalThinkFidget?: (seatCompass?: AnySeatCompass, mascotId?: MascotId, opts?: { isCasino?: boolean; intensity01?: number }) => Promise<void>;
   playGinMeldCountTick?: (stepIndex: number, isComplete?: boolean, seatCompass?: AnySeatCompass) => Promise<void>;
@@ -1426,7 +1429,10 @@ export function buildBroadcastGameBug(
         Math.round(hud?.shoeRemaining ?? snap?.shoe.remainingCards ?? 312),
       );
       const bankroll = Math.max(0, hud?.bankroll ?? snap?.humanBankrollChips ?? 1000);
-      const betAmount = Math.max(0, Math.round(hud?.currentBet ?? 0));
+      const betAmount = Math.max(
+        0,
+        Math.round((hud?.currentBet ?? 0) + (hud?.sideBet21Plus3Chips ?? 0)),
+      );
       const totalHands = Math.max(
         1,
         hud?.playerHandTotals?.length ?? snap?.humanHands?.length ?? 1,
@@ -2189,11 +2195,13 @@ export class ClassicsApp {
               );
             }),
         );
+        const isBlockingPopoverNow = this.activePopover !== null && this.activePopover !== 'hint';
         const overlayCoversBroadcastNow = Boolean(
-          this.activePopover !== null ||
+          isBlockingPopoverNow ||
             this.isFolioOpen ||
             (typeof document !== 'undefined' &&
-              (document.body.classList.contains('has-popover-open') ||
+              ((document.body.classList.contains('has-popover-open') &&
+                this.activePopover !== 'hint') ||
                 document.body.classList.contains('has-modal-open'))),
         );
         if (overlayCoversBroadcastNow) {
@@ -3976,7 +3984,10 @@ export class ClassicsApp {
                   : /two pair/i.test(upLabel)
                     ? 'two_pair'
                     : 'pair';
-            void upgradeAudio.playHoldemHandUpgrade(upTier);
+            void upgradeAudio.playHoldemHandUpgrade(upTier, {
+              street: pHud.street,
+              isFlopCascade: pHud.street === 'flop',
+            });
           } else {
             const glintTier: 1 | 2 | 3 =
               upBadge.tier === 'monster'
@@ -4588,11 +4599,13 @@ export class ClassicsApp {
       activePresetMulti === 'classic_seated' ||
       activePresetMulti === 'master_establishing' ||
       activePresetMulti === 'establishing';
+    const isBlockingPopoverMulti = this.activePopover !== null && this.activePopover !== 'hint';
     const overlayCoversBroadcast = Boolean(
-      this.activePopover !== null ||
+      isBlockingPopoverMulti ||
         this.isFolioOpen ||
         (typeof document !== 'undefined' &&
-          (document.body.classList.contains('has-popover-open') ||
+          ((document.body.classList.contains('has-popover-open') &&
+            this.activePopover !== 'hint') ||
             document.body.classList.contains('has-modal-open'))),
     );
     if (overlayCoversBroadcast) {
@@ -7165,6 +7178,7 @@ export class ClassicsApp {
     if (this.activePopover === 'hint') {
       this.activePopover = null;
       this.renderScreen();
+      this.syncDirectorMultiFeeds();
       return;
     }
     if (this.stagedHandCard) {
@@ -7178,6 +7192,7 @@ export class ClassicsApp {
     this.activePopover = 'hint';
     void this.audioEngine.play('loupe_chime');
     this.renderScreen();
+    this.syncDirectorMultiFeeds();
     this.resumeCpuLoopIfNeeded();
   }
 
@@ -9141,13 +9156,17 @@ export class ClassicsApp {
     }
 
     // 2. Gin Rummy / Go Fish Felt Ghost Slips
+    // Stage 10E `[S10E-GP-P0-01]`: Never paint a duplicate phantom card over empty Gin Discard after
+    // `gin_upcard_take` (real 3D snatch flight already carries the card straight into the player's hand!).
     if (visual.feltGhostSlip && visual.feltGhostSlip.id !== this.lastGhostSlipId) {
       this.lastGhostSlipId = visual.feltGhostSlip.id;
-      director?.triggerFeltGhostSlip?.({
-        card: visual.feltGhostSlip.visibleCards[0],
-        label: visual.feltGhostSlip.label,
-        durationMs: visual.feltGhostSlip.ttlMs,
-      });
+      if (visual.feltGhostSlip.kind !== 'gin_upcard_take') {
+        director?.triggerFeltGhostSlip?.({
+          card: visual.feltGhostSlip.visibleCards[0],
+          label: visual.feltGhostSlip.label,
+          durationMs: visual.feltGhostSlip.ttlMs,
+        });
+      }
     }
 
     // 3. Classic War Spoils Domino Burn-Card Flip + Stolen Royal Chime
@@ -10053,9 +10072,10 @@ export class ClassicsApp {
     //       Plate 07 Go Fish Live PiP Reaction Cam, Plates 08–09 Dual Straight-On Rival TV Monitors & Live BPM Heartbeat)
     if (this.broadcastDirector && !this.activeShowdownSummary) {
       const nsTelemetry = visual.northStarTelemetry ?? null;
-      // Stage 4 3-Up Lock (`COMPARE_05` fix): keep seated non-eliminated rivals counted even when folded in Hold'em
-      // so 4P Poker holds all 3 straight-on 0° Studio Monitors instead of dropping Sunny off-screen!
-      const activeRivalCountNow = visual.rivals.filter(
+      // Stage 4/10 2-Up/3-Up/4-Up Lock: Always normalize Blackjack Dealer + Tablemates FIRST
+      // so 2P Blackjack (`1` tablemate + `1` Dealer = `2` feeds) NEVER drops back to 1v1 Shelldon!
+      const normRivalsForNs = normalizeCasinoVisualState(visual).rivals;
+      const activeRivalCountNow = normRivalsForNs.filter(
         (r) =>
           !r.seatDeparted &&
           !(r as VisualRivalSeat & { isOut?: boolean }).isOut &&
@@ -10063,14 +10083,14 @@ export class ClassicsApp {
       ).length;
       const boardCardsNow = visual.pokerBlackjackState?.communityCards ?? [];
       const selectedTargetSeatIdNow =
-        visual.rivals.find((r) => Boolean((r as VisualRivalSeat & { isSelectedTarget?: boolean }).isSelectedTarget))
+        normRivalsForNs.find((r) => Boolean((r as VisualRivalSeat & { isSelectedTarget?: boolean }).isSelectedTarget))
           ?.playerId ?? null;
       const manualFocusSeatNow = this.tableStage.getCameraFocusState?.()?.manualFocusSeat ?? null;
       const bjSnapBySeatId = new Map(
         (visual.blackjackHud?.seatSnapshots ?? []).map((s) => [s.seatId, s]),
       );
       const ginMoveForStats = visual.gameId === 'gin_rummy' ? visual.ginHud?.lastRivalMove : null;
-      const rivalStatsNow = visual.rivals.map((r) => {
+      const rivalStatsNow = normRivalsForNs.map((r) => {
         const bjSnapSeat =
           visual.gameId === 'blackjack'
             ? bjSnapBySeatId.get(r.playerId) ??
@@ -10110,7 +10130,7 @@ export class ClassicsApp {
         {
           gameId: visual.gameId,
           phase: visual.phase,
-          activeRivalCount: activeRivalCountNow || visual.rivals.length,
+          activeRivalCount: activeRivalCountNow || normRivalsForNs.length,
           boardCards: boardCardsNow,
           selectedTargetSeatId: selectedTargetSeatIdNow,
           manualFocusSeat: manualFocusSeatNow,
@@ -11046,12 +11066,32 @@ export class ClassicsApp {
         (res.actionStatement?.actorSeatId && res.actionStatement.actorSeatId !== 'human') &&
         /\b(DRAWS\s+STOCK|TAKES\b)/i.test(res.actionStatement.headline ?? ''),
     );
+    const ginHumanDrawKind: 'discard_snatch' | 'stock_pull' | null =
+      this.config.gameId === 'gin_rummy' &&
+      (!res.actionStatement?.actorSeatId || res.actionStatement.actorSeatId === 'human')
+        ? res.flight?.from === 'discard' ||
+          /\bYOU\s+TAKE\b/i.test(res.actionStatement?.headline ?? '')
+          ? 'discard_snatch'
+          : res.flight?.from === 'pond' ||
+              /\bYOU\s+DRAW\s+STOCK\b/i.test(res.actionStatement?.headline ?? '')
+            ? 'stock_pull'
+            : null
+        : null;
+    if (ginHumanDrawKind) {
+      const ginHumanAud = this.getAudioExt() as
+        | (ReturnType<typeof this.getAudioExt> & {
+            playGinDrawAction?: (kind: 'discard_snatch' | 'stock_pull', compass?: AnySeatCompass) => void;
+          })
+        | undefined;
+      void ginHumanAud?.playGinDrawAction?.(ginHumanDrawKind, 'south');
+    }
+    const isGinDrawHandledByStage10 = isGinRivalDrawAudioStep || ginHumanDrawKind !== null;
     const hasMeldThump = res.audioEvents.includes('book_thump');
     if (hasMeldThump) {
       void this.audioEngine.playSeatedCardAction('meld', activeSpatialCompass);
     } else if (res.useSurfaceCardSlap) {
       void this.audioEngine.playSeatedCardAction('slap', activeSpatialCompass);
-    } else if (res.useSurfaceCardSlide && !isGinRivalDrawAudioStep) {
+    } else if (res.useSurfaceCardSlide && !isGinDrawHandledByStage10) {
       void this.audioEngine.playSeatedCardAction('slide', activeSpatialCompass);
     }
 
@@ -11146,7 +11186,7 @@ export class ClassicsApp {
       if (ev === 'poker_hole_squeeze' && this.isContinuousCardSqueezeActive) continue;
       if (ev === 'blackjack_dealer_bust' && suppressRawBjDealerBust) continue;
       if (ev === 'blackjack_shoe_slide' && handledBlackjackShoeSlide) continue;
-      if (ev === 'card_slide' && isGinRivalDrawAudioStep) continue;
+      if (ev === 'card_slide' && isGinDrawHandledByStage10) continue;
       // Stage 10 Audio-Visual Sync (`[S10-AUD-ALPHA-02]` Audio `086ef4f8` Catch): Blackjack settlement stings
       // (`playHandOutcomeSting`, `blackjack_dealer_bust.mp3`, `hand_loss_cadence`) own ceramic chip sweeps cleanly —
       // skip raw `res.audioEvents` `chip_pot_sweep` so it NEVER double-fires or fires 2.4s early!
@@ -13837,7 +13877,25 @@ export class ClassicsApp {
           wasDoubled: Boolean(h.doubleDownCardId || h.status === 'doubled'),
         };
       });
-      const totalNet = bjSnap.humanHands.reduce((acc, h) => acc + (h.netPayoutChips ?? 0), 0);
+      const sideBetRes = visual.blackjackHud?.sideBet21Plus3Result ?? null;
+      const sideBetNet = sideBetRes ? (sideBetRes.netPayoutChips ?? 0) : 0;
+      if (sideBetRes && sideBetRes.wagerChips > 0) {
+        bjHands.push({
+          handLabel: '21+3 Side Bet',
+          totalText:
+            sideBetRes.outcome !== 'lose' && sideBetRes.label
+              ? sideBetRes.label
+              : 'Missed',
+          outcome: sideBetNet > 0 ? 'win' : sideBetNet < 0 ? 'lose' : 'push',
+          payoutText: formatSignedCasinoDollar(sideBetNet, 'PUSH'),
+          wasDoubled: false,
+        });
+      }
+      const handsNet = bjSnap.humanHands.reduce((acc, h) => acc + (h.netPayoutChips ?? 0), 0);
+      const totalNet =
+        typeof visual.handOutcome?.heroDeltaValue === 'number'
+          ? visual.handOutcome.heroDeltaValue
+          : handsNet + sideBetNet;
       const dealerTotalText =
         bjSnap.dealerTotal !== null
           ? bjSnap.dealerTotal > 21
@@ -14447,11 +14505,13 @@ export class ClassicsApp {
           this.syncDirectorMultiFeeds();
         },
         onSelectMusicTrack: (idx: number) => {
+          void this.audioEngine.playMenuUiFoley('toggle_snap');
           void Promise.resolve(this.audioEngine.selectTrack?.(idx)).finally(() => {
             if (this.mode === 'table' && this.controller) this.renderTableChromeOnly(this.controller.getVisualState());
           });
         },
         onPrevMusicTrack: () => {
+          void this.audioEngine.playMenuUiFoley('toggle_snap');
           const list = this.getAudioExt()?.getTrackList?.() ?? [];
           const cur = this.audioEngine?.getSnapshot?.()?.currentTrackIndex ?? 0;
           const prevIdx = list.length > 0 ? (cur - 1 + list.length) % list.length : 0;
@@ -14460,6 +14520,7 @@ export class ClassicsApp {
           });
         },
         onNextMusicTrack: () => {
+          void this.audioEngine.playMenuUiFoley('toggle_snap');
           void Promise.resolve(this.audioEngine.nextTrack?.()).finally(() => {
             if (this.mode === 'table' && this.controller) this.renderTableChromeOnly(this.controller.getVisualState());
           });
@@ -14486,6 +14547,7 @@ export class ClassicsApp {
           }
         },
         onClosePopover: () => {
+          void this.audioEngine.playMenuUiFoley('tray_close');
           this.activePopover = null;
           this.renderScreen();
           this.syncDirectorMultiFeeds();

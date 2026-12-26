@@ -944,7 +944,7 @@ export function computePublicBroadcastChyron(
             'gin-oklahoma-spades-0',
             'P1',
             ['2×♠ GIN ONLY', '2× SPADES'],
-            ['Double pts • 0 DW Gin only', 'Double pts • Gin only'],
+            ['Double pts • 0 Deadwood', 'Double pts • Gin only'],
             'gold',
             2400,
           );
@@ -968,11 +968,11 @@ export function computePublicBroadcastChyron(
         return makeChyron(
           `gin-only-${input.mode ?? 'straight'}`,
           'P1',
-          ['GIN ONLY', '0 DW GIN'],
+          ['GIN ONLY', 'ZERO DEADWOOD'],
           [
             input.mode === 'oklahoma'
-              ? 'Ace upcard • 0 DW Gin only'
-              : 'Straight Gin • 0 DW only',
+              ? 'Ace upcard • 0 Deadwood'
+              : 'Straight Gin • 0 Deadwood',
             'Zero deadwood to win',
           ],
           'gold',
@@ -6092,7 +6092,7 @@ export function buildGoFishBroadcastMonitorTelemetry(
   // Build crisp public-memory ESPN commentary ticker (<= 96 chars, zero hidden-card peeking!)
   let espnCommentaryTicker: string;
   if (isAwaitingPondTap && !input.pendingAskForHuman) {
-    espnCommentaryTicker = `GO FISH! TAP THE POND TO DRAW · OCEAN ${input.oceanCount}`;
+    espnCommentaryTicker = `GO FISH! TAP THE POND TO DRAW · POND ${input.oceanCount}`;
   } else if (input.pendingAskForHuman) {
     const rkPlural = formatBroadcastRankPlural(input.pendingAskForHuman.rank);
     const askerU = input.pendingAskForHuman.askerName.toUpperCase();
@@ -6107,19 +6107,19 @@ export function buildGoFishBroadcastMonitorTelemetry(
     if (input.activeAskBeat.outcome === 'gave_cards') {
       const goAgain = isHumanAsker ? 'YOU GO AGAIN' : `${askerUpper} GOES AGAIN`;
       const cardWord = input.activeAskBeat.count === 1 ? 'CARD' : 'CARDS';
-      espnCommentaryTicker = `MATCH FOR ${rkPlural}! +${input.activeAskBeat.count} ${cardWord} · ${goAgain} · OCEAN ${input.oceanCount}`;
+      espnCommentaryTicker = `MATCH FOR ${rkPlural}! +${input.activeAskBeat.count} ${cardWord} · ${goAgain} · POND ${input.oceanCount}`;
     } else if (input.activeAskBeat.outcome === 'go_fish') {
-      const drawNote = isHumanAsker ? `TAP DECK (${input.oceanCount} LEFT)` : `OCEAN ${input.oceanCount}`;
+      const drawNote = isHumanAsker ? `TAP POND (${input.oceanCount} LEFT)` : `POND ${input.oceanCount}`;
       espnCommentaryTicker = `GO FISH FOR ${rkPlural}! ${drawNote}`;
     } else {
-      espnCommentaryTicker = `ASKING ${targetUpper} FOR ${rkPlural} · OCEAN ${input.oceanCount}`;
+      espnCommentaryTicker = `ASKING ${targetUpper} FOR ${rkPlural} · POND ${input.oceanCount}`;
     }
   } else {
     const publicClueRival = rivals.find((r) => r.lastSoughtRank !== undefined);
     if (publicClueRival && publicClueRival.lastSoughtRank !== undefined) {
-      espnCommentaryTicker = `${publicClueRival.name.toUpperCase()} WANTED ${formatBroadcastRankPlural(publicClueRival.lastSoughtRank)} · OCEAN ${input.oceanCount}`;
+      espnCommentaryTicker = `${publicClueRival.name.toUpperCase()} WANTED ${formatBroadcastRankPlural(publicClueRival.lastSoughtRank)} · POND ${input.oceanCount}`;
     } else {
-      espnCommentaryTicker = `GO FISH LIVE · OCEAN ${input.oceanCount} ${input.oceanCount === 1 ? 'CARD' : 'CARDS'}`;
+      espnCommentaryTicker = `GO FISH LIVE · POND ${input.oceanCount} ${input.oceanCount === 1 ? 'CARD' : 'CARDS'}`;
     }
   }
 

@@ -24,6 +24,7 @@ export {
   type GoFishBeatKind,
   type HandOutcomeAudioKind,
   type HandOutcomeStingOptions,
+  type HoldemHandUpgradeOptions,
   type HoldemHandUpgradeTier,
   type MicroWinCelebrationOptions,
   type MusicLoopMode,

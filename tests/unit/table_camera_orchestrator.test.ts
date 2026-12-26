@@ -373,4 +373,26 @@ describe('Stage 2.0 — TableCameraOrchestrator & Compile-Time BroadcastAudioBri
     expect(mainSrc).toContain('careerDeferOffsetMs');
     expect(mainSrc).toContain('ginDockDelayMs');
   });
+
+  it('locks Stage 10 Extension Lead invariants (PWA SW self-heal, Hint monitor preservation, Gin human draw acoustics, Flop cascade opts & Radio foley)', () => {
+    const mainSrc = fs.readFileSync(path.resolve(__dirname, '../../src/main.ts'), 'utf8');
+    const updaterSrc = fs.readFileSync(path.resolve(__dirname, '../../src/pwa/updater.ts'), 'utf8');
+    // 1. Stale SW boot self-heal preserving localStorage/IndexedDB:
+    expect(updaterSrc).toContain('ccg_sw_auto_upd_target');
+    // 2. Hint Coach (`activePopover === "hint"`) never wipes WebGL2 Studio Monitors:
+    expect(mainSrc).toContain("this.activePopover !== null && this.activePopover !== 'hint'");
+    // 3. Human Gin Draw acoustic discrimination + Hold'em Flop cascade opts + Radio foley:
+    expect(mainSrc).toContain('ginHumanDrawKind');
+    expect(mainSrc).toContain("playGinDrawAction?.(ginHumanDrawKind, 'south')");
+    expect(mainSrc).toContain("isFlopCascade: pHud.street === 'flop'");
+    expect(mainSrc).toContain("onClosePopover: () => {\n          void this.audioEngine.playMenuUiFoley('tray_close');");
+    // 4. Blackjack 21+3 Side Bet + Main Hand showdown breakdown net parity (`-$510` vs `-$500` conflict kill):
+    expect(mainSrc).toContain("handLabel: '21+3 Side Bet'");
+    expect(mainSrc).toContain('handsNet + sideBetNet');
+    // 5. Gin Rummy Take Discard never paints a duplicate phantom card over empty Discard (`step_70_shot_2`):
+    expect(mainSrc).toContain("visual.feltGhostSlip.kind !== 'gin_upcard_take'");
+    // 6. BJ top-pill bet includes 21+3 side bet & syncNorthStarTelemetry normalizes 2P BJ Dealer + Tablemates:
+    expect(mainSrc).toContain('(hud?.currentBet ?? 0) + (hud?.sideBet21Plus3Chips ?? 0)');
+    expect(mainSrc).toContain('const normRivalsForNs = normalizeCasinoVisualState(visual).rivals;');
+  });
 });

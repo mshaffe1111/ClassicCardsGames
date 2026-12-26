@@ -68,6 +68,27 @@ export function registerPwaServiceWorker(onUpdateReady?: () => void): void {
   } catch {
     // Ignore restricted history/URL contexts
   }
+  // Stage 10 Extension PWA/HTTP Stale-Cache Self-Heal: If a stale Service Worker OR GitHub Pages
+  // HTTP disk cache serves an older bundle after a new build went live, a tiny 120-byte `no-store`
+  // version.json check immediately flushes stale SW/caches & reloads ONCE (guarded by sessionStorage
+  // so offline/failed swaps never loop, preserving 100% of localStorage & IndexedDB custom photos!).
+  const currentBuild = getCurrentBuildId();
+  if (currentBuild !== 'dev-local') {
+    void checkForAppUpdate('./version.json')
+      .then((res) => {
+        if (res.status !== 'update_available' || !res.remoteBuildId) return;
+        try {
+          const guardKey = 'ccg_sw_auto_upd_target';
+          if (window.sessionStorage?.getItem(guardKey) === res.remoteBuildId) return;
+          window.sessionStorage?.setItem(guardKey, res.remoteBuildId);
+        } catch {
+          // Proceed even in restricted sessionStorage environments
+        }
+        onUpdateReady?.();
+        void applyAppUpdate();
+      })
+      .catch(() => undefined);
+  }
   if (!('serviceWorker' in navigator)) return;
   // [BUG-VS1-09] Defer SW precache registration until first user interaction (or 18s post-load idle)
   // so cold Start-Screen boot NEVER double-downloads hashed JS/CSS chunks during initial paint (< 8 MB boot!).

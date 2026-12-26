@@ -1411,7 +1411,7 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
     const ginLossVis = ginLoss.getVisualState();
     expect(ginLossVis.handOutcome?.heroOutcome).toBe('loss');
     expect(ginLossVis.handOutcome?.reasonLine).not.toMatch(/knock win/i);
-    expect(ginLossVis.handOutcome?.reasonLine).toContain('6 DW beat your 19 DW');
+    expect(ginLossVis.handOutcome?.reasonLine).toContain('6 unmatched pts beat your 19');
 
     // 5) Crazy Eights deadlock tie -> heroOutcome='push', 'DEADLOCK TIE — 0 PTS', never 'emptied first'
     const c8Tie = new MultiGameController({
@@ -1664,7 +1664,7 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
       ],
       publicHistory: [],
     });
-    expect(gfIdle.espnCommentaryTicker).toBe('GO FISH LIVE · OCEAN 37 CARDS');
+    expect(gfIdle.espnCommentaryTicker).toBe('GO FISH LIVE · POND 37 CARDS');
     expect(gfIdle.espnCommentaryTicker.length).toBeLessThanOrEqual(34);
 
     // Q55: Blackjack tablemate self-action banter NEVER targets 'human' (`TO YOU`) and emits spokenCall

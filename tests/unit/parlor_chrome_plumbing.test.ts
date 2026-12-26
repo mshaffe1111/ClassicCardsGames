@@ -13871,8 +13871,11 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     expect(appCss).toContain("body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='blackjack'] .seat-edge-cue");
     expect(appCss).toContain("body #ui-root .parlor-table-chrome[data-game='blackjack']:has([data-testid='bj-vs-dealer-pill']) .bj-dealer-total-anchor");
     expect(appCss).toContain("body #ui-root .parlor-table-chrome[data-game='blackjack'] .casino-dock-anchor.is-bj-hand-over .bj-tablemate-totals-row");
-    expect(appCss).toContain("body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .table-above-hand-stack { top: auto; bottom: calc(50px + var(--safe-bottom, 0px)); }");
+    expect(appCss).toContain("body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .table-above-hand-stack { top: auto; bottom: calc(var(--safe-bottom, 0px) + 5px);");
     expect(appCss).toContain("body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .gin-draw-bar { position: static; gap: 6px; }");
+    expect(appCss).toContain("body:has(.parlor-popover:not(.parlor-popover--hint)) #broadcast-root");
+    expect(foliosSrc).toContain('...BEGINNER_RULEBOOK_CHAPTERS');
+    expect(foliosSrc).not.toContain('m21.44 11.05-8.49 8.49');
     expect(appCss).toContain("body #broadcast-root .bc-showdown[data-game='gin_rummy']:not(.is-xray-open)");
     expect(appCss).toContain("body #ui-root .parlor-table-chrome .parlor-utility-tray .console-tool-btn--top-rail[data-console-pairs='1'] .console-tool-btn__badge");
     expect(foliosSrc).toContain("if (opts?.variantId === 'oklahoma') return '';");
@@ -14028,10 +14031,52 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
       expect(host.querySelector('[data-testid="bj-vs-dealer-pill"]')?.textContent).toContain('DEALER 10 + ?');
       expect(host.querySelector('[data-testid="bj-player-total-0"]')?.textContent).toContain('H1 · Soft 17');
       expect(host.querySelector('[data-testid="bj-player-total-1"]')?.classList.contains('bj-hand-total--inactive-split')).toBe(true);
-      expect(host.querySelector('.parlor-top-cornice__title')?.textContent).toContain('+$5');
+      // [Stage 10E / S10E-GP-P0-02] Cornice reconciles total stake at risk ($25 main + $5 21+3 = BET $30)
+      expect(host.querySelector('.parlor-top-cornice__title')?.textContent).toContain('BET $30');
     } finally {
       resetCasinoChromeTransientState();
       host.remove();
     }
+  });
+
+  it('P36. Stage 10 Extension Anti-Slop Menus, New-Player Clarity, Hint-Monitor Sync & HUD Closures', () => {
+    const appCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+    const foliosSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ParlorFolios.ts'), 'utf8');
+    const chromeSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ParlorTableChrome.ts'), 'utf8');
+
+    // 1. Strict Stage 10E ceilings: ZERO new !important above 3,035, ZERO blurs, balanced braces
+    const importantCount = (appCss.match(/!important/g) ?? []).length;
+    expect(importantCount).toBeLessThanOrEqual(3035);
+    expect(appCss).not.toMatch(/backdrop-filter\s*:\s*blur|filter\s*:\s*blur/i);
+    expect((appCss.match(/\{/g) ?? []).length).toBe((appCss.match(/\}/g) ?? []).length);
+
+    // 2. Sculptural CARD GAMES lettering uses background-image (never `background: ... !important` shorthand)
+    expect(appCss).toContain('.start-hub__club-wordmark');
+    expect(appCss).not.toMatch(/\.start-hub__club-wordmark\s*\{[^}]*\bbackground\s*:\s*linear-gradient/s);
+
+    // 3. Anti-slop menus: single-row Landscape Rivals & Decks, bespoke custom_photo tuck/back, zero office paperclip/compass
+    expect(foliosSrc).toContain('...BEGINNER_RULEBOOK_CHAPTERS');
+    expect(foliosSrc).toContain('./art/decks_v3/custom_photo/tuck_box.webp');
+    expect(foliosSrc).toContain('./art/decks_v3/custom_photo/back.webp');
+    expect(foliosSrc).toContain('Collector Decks + Custom');
+    expect(foliosSrc).toContain('Stand Soft 17');
+    expect(foliosSrc).not.toContain('M21.44 11.05l-9.19'); // old office paperclip SVG path
+
+    // 4. [S10E-BC-P0-01 + S10E-A-04] Hint-Monitor sync + ceremony/skip-bar z-index 30 + transparent cornice + instant-rebet cap
+    expect(appCss).toContain('body:has(.parlor-popover--hint, .hand-outcome-ceremony, .poker-fold-skip-bar) #ui-root');
+    expect(appCss).toContain('body:has(.parlor-popover--hint) #ui-root .parlor-top-cornice');
+    expect(appCss).toContain(':not(.parlor-popover--hint)');
+    expect(chromeSrc).toContain("activePopover !== 'hint'");
+
+    // 5. Stage 10E Alpha closures: Rivals horizontal 915x412 shelf, Your 2 Cards, Gin Take/Pass guard, Go Fish 3P ticker lift, BJ $500 chip
+    expect(appCss).toContain('#modal-root .spatial-tray--rivals-slots .spatial-filmstrip--rivals');
+    expect(appCss).toContain(":has(.parlor-thumb-console__tactical button:not([hidden])) .table-above-hand-stack");
+    expect(appCss).toContain("body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='go_fish'] .human-ledger-pill");
+    expect(foliosSrc).toContain("outcome: 'Your Private Cards'");
+    expect(foliosSrc).not.toContain("outcome: 'Corner Peek'");
+    expect(chromeSrc).toContain("return `GO FISH · POND ${gfPondCount}`");
+    expect(chromeSrc).toContain("state.handedness === 'left'");
+    expect(chromeSrc).toContain('isTableMaxSnapChip');
+    expect(chromeSrc).toContain('21+3');
   });
 });

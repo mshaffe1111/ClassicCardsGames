@@ -860,8 +860,10 @@ function renderGameBugMarkup(
       rawStreetLabel === 'SHOWDOWN'
         ? state.orientation === 'portrait'
           ? ''
-          : 'SD'
-        : rawStreetLabel;
+          : 'SHOWDOWN'
+        : rawStreetLabel === 'PRE'
+          ? 'PRE-FLOP'
+          : rawStreetLabel;
     const streetPart = displayStreetLabel
       ? `<span class="bc-game-bug__street" data-testid="bc-game-bug-poker-street">${esc(displayStreetLabel)}</span>`
       : '';
@@ -951,7 +953,10 @@ function renderGameBugMarkup(
     (bug.gameId === 'classic_war' ? 'CLASSIC WAR' : '');
   const compactGinShowdownBug = (raw: string): string =>
     bug.gameId === 'gin_rummy'
-      ? raw.replace(/\bSCORES?\s+([+-]?\d+)\b/gi, '$1').replace(/\bWINS?\s+([+-]?\d+)\b/gi, '$1')
+      ? raw
+          .replace(/\bSCORES?\s+([+-]?\d+)\b/gi, '$1')
+          .replace(/\bWINS?\s+([+-]?\d+)\b/gi, '$1')
+          .replace(/\bDW\s+(\d+)\b/g, 'DEADWOOD $1')
       : raw;
   const displayPrimaryText =
     bug.gameId === 'crazy_eights' && bug.alertText
@@ -1392,24 +1397,29 @@ function renderShowdownMarkup(
   const rawPayoutLabel = String(showdown.payoutLabel ?? '').trim();
   const payoutLabelClean =
     /^folded$/i.test(rawPayoutLabel) && outcomeTone === 'loss' ? 'YOU FOLDED' : rawPayoutLabel;
+  const fmtUsdPrecise = (val: number): string => {
+    const abs = Math.round(Math.abs(val) * 100) / 100;
+    const hasCents = Math.abs(abs - Math.round(abs)) >= 0.005;
+    return `$${abs.toLocaleString('en-US', hasCents ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : undefined)}`;
+  };
   const careerDeltaNum =
     typeof showdown.lastHandCareerDelta === 'number' && Number.isFinite(showdown.lastHandCareerDelta)
-      ? Math.round(showdown.lastHandCareerDelta)
+      ? Math.round(showdown.lastHandCareerDelta * 100) / 100
       : null;
   const careerBankrollNum =
     typeof showdown.careerBankrollAfter === 'number' && Number.isFinite(showdown.careerBankrollAfter)
-      ? Math.round(showdown.careerBankrollAfter)
+      ? Math.round(showdown.careerBankrollAfter * 100) / 100
       : null;
   const careerTierClean = String(showdown.careerTierLabel ?? '').trim();
   const matchHighlightClean = String(showdown.matchHighlight ?? '').trim();
   const rawCareerDeltaText =
     careerDeltaNum !== null && careerDeltaNum !== 0
-      ? `${careerDeltaNum > 0 ? '+' : '-'}$${Math.abs(careerDeltaNum).toLocaleString('en-US')}`
+      ? `${careerDeltaNum > 0 ? '+' : '-'}${fmtUsdPrecise(careerDeltaNum)}`
       : '';
   const careerDeltaText =
     rawCareerDeltaText && payoutLabelClean.includes(rawCareerDeltaText) ? '' : rawCareerDeltaText;
   const careerBankrollText =
-    careerBankrollNum !== null ? `CLUB $${careerBankrollNum.toLocaleString('en-US')}` : '';
+    careerBankrollNum !== null ? `CLUB ${fmtUsdPrecise(careerBankrollNum)}` : '';
   const hasCareerRow = Boolean(payoutLabelClean || careerDeltaText || careerBankrollText || careerTierClean);
   const careerRowHtml = hasCareerRow
     ? `
@@ -1445,9 +1455,22 @@ function renderShowdownMarkup(
     hotStreakMult > 1
       ? `<span class="bc-showdown__streak" data-testid="bc-showdown-streak">${BC_FLAME_ICON_SVG}<span>${hotStreakMult}× HOT STREAK</span></span>`
       : '';
-  const showdownSparklineHtml =
-    !showdown.xrayOpen && (safeReplaySteps.length >= 2 || Boolean(tp))
-      ? renderResultStageMomentumSparklineSvg(showdown, outcomeTone === 'win')
+  // Stage 10 Extension [Producer / Critic Anti-AI-Slop]: Strip green finance/crypto-chart
+  // `LIVE MOMENTUM SPARKLINE` from default Showdown panels — warm walnut & brass sports-desk verdict only!
+  const showdownSparklineHtml = '';
+  const tabledOwnerEntries =
+    showdown.gameId === 'poker_holdem' && Array.isArray(showdown.revealedHands)
+      ? showdown.revealedHands.filter((h) => h && !h.mucked && Array.isArray(h.cards) && h.cards.length > 0)
+      : [];
+  const tabledOwnersHtml =
+    tabledOwnerEntries.length > 0
+      ? `<div class="bc-showdown__tabled-owners" data-testid="bc-showdown-tabled-owners">${tabledOwnerEntries
+          .slice(0, 4)
+          .map(
+            (h) =>
+              `<span class="bc-showdown__owner-chip${h.isWinner ? ' is-winner' : ''}"><span class="bc-showdown__owner-name">${esc(String(h.seatName || h.seatId || 'Player').trim().toUpperCase())}:</span><span class="bc-showdown__owner-cards">${renderInlineCardChipsHtml(h.cards.slice(0, 2).join(' '))}</span></span>`,
+          )
+          .join('')}</div>`
       : '';
   const tapeReadClean = String(showdown.tapeBreakdownLine ?? '').trim();
   const tapeReadHtml = tapeReadClean
@@ -1491,6 +1514,7 @@ function renderShowdownMarkup(
             </div>
             ${careerRowHtml}
             ${showdownSparklineHtml}
+            ${tabledOwnersHtml}
             ${tapeReadHtml}
             ${matchHighlightHtml}
             ${mainDockWinningCardsHtml}
@@ -1551,62 +1575,6 @@ function renderShowdownMarkup(
         </div>
       </div>
     </section>
-  `;
-}
-
-function renderResultStageMomentumSparklineSvg(
-  showdown: BroadcastShowdownState,
-  isPositiveSwing: boolean,
-): string {
-  const steps = Array.isArray(showdown.replaySteps) ? showdown.replaySteps : [];
-  const tp = showdown.turningPoint;
-  const safePct = (val: unknown, fb: number): number =>
-    typeof val === 'number' && Number.isFinite(val) ? Math.max(0, Math.min(100, Math.round(val))) : fb;
-  const rawPts: number[] =
-    steps.length >= 2
-      ? steps.map((s) => safePct(s.winPct, 50))
-      : tp
-        ? [safePct(tp.beforeWinPct, 35), safePct(tp.afterWinPct, 85)]
-        : [];
-  if (rawPts.length < 2) return '';
-  const W = 280;
-  const H = 44;
-  const padX = 14;
-  const padTop = 10;
-  const padBot = 6;
-  const innerW = W - padX * 2;
-  const innerH = H - padTop - padBot;
-  const coords = rawPts.map((p, i) => ({
-    x: Number((padX + (i / (rawPts.length - 1)) * innerW).toFixed(1)),
-    y: Number((padTop + ((100 - Math.max(2, Math.min(98, p))) / 100) * innerH).toFixed(1)),
-    p,
-  }));
-  const polyPts = coords.map((c) => `${c.x},${c.y}`).join(' ');
-  const areaPts = `${coords[0].x},${H - padBot} ${polyPts} ${coords[coords.length - 1].x},${H - padBot}`;
-  const startNode = coords[0];
-  const midNode = coords.length >= 3 ? coords[Math.floor((coords.length - 1) / 2)] : null;
-  const endNode = coords[coords.length - 1];
-  const nodesToMark = midNode ? [startNode, midNode, endNode] : [startNode, endNode];
-  const swingSuffix = isPositiveSwing && endNode.p >= startNode.p ? 'WIN SWING' : 'ODDS SWING';
-
-  return `
-    <div class="bc-showdown-spark ${isPositiveSwing ? 'is-positive' : 'is-negative'}" data-testid="bc-showdown-sparkline" aria-label="Win probability momentum sparkline">
-      <div class="bc-showdown-spark__head">
-        <span class="bc-showdown-spark__title">LIVE MOMENTUM SPARKLINE</span>
-        <span class="bc-showdown-spark__swing">${startNode.p}% → ${endNode.p}% ${swingSuffix}</span>
-      </div>
-      <svg class="bc-showdown-spark__svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
-        <line class="bc-showdown-spark__grid" x1="${padX}" y1="${(padTop + innerH * 0.5).toFixed(1)}" x2="${W - padX}" y2="${(padTop + innerH * 0.5).toFixed(1)}" />
-        <polygon class="bc-showdown-spark__area" points="${areaPts}" />
-        <polyline class="bc-showdown-spark__line" points="${polyPts}" />
-        ${nodesToMark
-          .map(
-            (n) =>
-              `<rect class="bc-showdown-spark__node" x="${(n.x - 2.6).toFixed(1)}" y="${(n.y - 2.6).toFixed(1)}" width="5.2" height="5.2" />`,
-          )
-          .join('')}
-      </svg>
-    </div>
   `;
 }
 
@@ -2979,7 +2947,11 @@ function renderDualMonitorsMarkup(
 ): string {
   const dual: BroadcastDualMonitorsState | null | undefined = state.dualMonitors;
   const allowShowdownDualMarkup = Boolean(
-    state.showdown?.active && !state.showdown.xrayOpen && dual?.mode === 'showdown_reaction',
+    state.showdown?.active &&
+      !state.showdown.xrayOpen &&
+      (dual?.mode === 'showdown_reaction' ||
+        ((dual?.gameId === 'poker_holdem' || dual?.gameId === 'blackjack') &&
+          dual?.mode === 'studio_strip')),
   );
   if (
     !dual ||
@@ -3026,8 +2998,8 @@ function renderDualMonitorsMarkup(
     dual.mode === 'studio_strip' || isReactionStrip || isShowdownStrip || isCornerLoupes || isRedZoneMosaic;
   const isCompactLandscape =
     (state.orientation === 'landscape' || state.tableCam.orientation === 'landscape') &&
-    !(state.tableCam.viewportWidth >= 960 && state.tableCam.viewportHeight >= 600);
-  const netLabel = String(dual.networkLabel ?? '').trim() || 'GFTV';
+    state.tableCam.viewportHeight > 0 &&
+    state.tableCam.viewportHeight < 540;
   const rawPromptTitle = String(dual.promptTitle ?? '').trim() || 'CHOOSE YOUR TARGET';
   const activeSelectedFeed = !isStudioStrip
     ? visibleFeeds.find((f) => f.isSelected && f.isTargetable)
@@ -3052,7 +3024,7 @@ function renderDualMonitorsMarkup(
     dual.gameId === 'go_fish' && !isShowdownStrip && (dual.awaitingPondTap || isLiveDrawPondCta),
   );
   const promptTitleSafe = isGoFishPondWait
-    ? 'GO FISH! · TAP OCEAN POND TO DRAW'
+    ? 'TAP OCEAN POND'
     : stagedGoFishAskLabel ||
       (dual.gameId === 'go_fish' &&
       activeSelectedFeed &&
@@ -3084,7 +3056,18 @@ function renderDualMonitorsMarkup(
             (dual.gameId === 'go_fish' && !isShowdownStrip && !feed.isFolded && (feed.isTargetable || isStudioStrip))),
       );
       const disabledAttr = canAsk ? '' : 'disabled aria-disabled="true"';
-      const askLabel = String(feed.askButtonLabel ?? '').trim() || `ASK ${feedName.toUpperCase()}`;
+      const askLabelRaw = String(feed.askButtonLabel ?? '').trim() || `ASK ${feedName.toUpperCase()}`;
+      const askLabel = isCompactLandscape && isCpuGoFishLocked
+        ? askLabelRaw
+            .replace(/^DRAWING\.+$/i, 'DRAWING')
+            .replace(/^WATCHING$/i, 'WAITING')
+            .replace(/^ASKING\s*[·•]\s*([A-Z0-9]+)\??$/i, 'ASKS $1')
+            .replace(/^(GAVE|GOT)\s+(\d+×)\s+QUEENS?$/i, '$1 $2 Q')
+            .replace(/^(GAVE|GOT)\s+(\d+×)\s+KINGS?$/i, '$1 $2 K')
+            .replace(/^(GAVE|GOT)\s+(\d+×)\s+JACKS?$/i, '$1 $2 J')
+            .replace(/^(GAVE|GOT)\s+(\d+×)\s+ACES?$/i, '$1 $2 A')
+            .replace(/^MATCH!\s*AGAIN!$/i, 'MATCH!')
+        : askLabelRaw;
       const isActiveSelected = Boolean(
         !isGoFishPondWait &&
           (feed.isThinking || (feed.isSelected && (isStudioStrip || feed.isTargetable || isCpuGoFishLocked))),
@@ -3128,16 +3111,15 @@ function renderDualMonitorsMarkup(
         if (gfStatMatch) {
           const cardsNum = gfStatMatch[1];
           const booksNum = gfStatMatch[2];
+          const bookWord = Number(booksNum) === 1 ? 'Book' : 'Books';
+          const cardWord = Number(cardsNum) === 1 ? 'Card' : 'Cards';
           const vw = state.tableCam?.viewportWidth || 448;
-          // Stage 9 Phase 1B [Critic Side-by-Side Unit Parity]: compute compactness uniformly across ALL
-          // visible Go Fish monitors so `CAMILLE 5c · 0B` never sits next to `HANK 5c · 0 books`!
-          const anyLongRivalName = visibleFeeds.some((f) => String(f.name ?? '').trim().length >= 7);
-          if (isCompactLandscape) {
-            cleanedStat = `${cardsNum}c·${booksNum}B`;
-          } else if (state.orientation === 'portrait' && (vw <= 420 || feedCount >= 3 || anyLongRivalName)) {
-            cleanedStat = `${cardsNum}c · ${booksNum}B`;
-          } else if (state.orientation === 'portrait') {
-            cleanedStat = `${cardsNum}c · ${booksNum} ${Number(booksNum) === 1 ? 'book' : 'books'}`;
+          // Stage 10 Extension [Zero `0B` Jargon + Zero Name Cutoff]: Plain-English `Books` everywhere
+          // (`5 Cards · 0 Books` on spacious widths, `5c · 0 Books` on narrow 390px/short-Landscape).
+          if (isCompactLandscape || (state.orientation === 'portrait' && (vw <= 420 || feedCount >= 3))) {
+            cleanedStat = `${cardsNum}c · ${booksNum} ${bookWord}`;
+          } else {
+            cleanedStat = `${cardsNum} ${cardWord} · ${booksNum} ${bookWord}`;
           }
         }
       }
@@ -3149,11 +3131,9 @@ function renderDualMonitorsMarkup(
         isBlackjackMonitor && feed.roleBadge === 'DEALER'
           ? rawStreetPillLabel.replace(/^DEALER\s+/i, '').trim() || rawStreetPillLabel
           : rawStreetPillLabel;
-      const compactStreetPillLabel = useCompactPillNotation
+      const compactStreetPillLabel = isUltraCompactFiveUp
         ? dedupedBjPillLabel
             .replace(/^(?:RAISE|BET)\s+(\$[\d,]+)$/i, '+$1')
-            .replace(/^CALL\s+(\$[\d,]+)$/i, 'C $1')
-            .replace(/^STAND\s+(\d+)$/i, 'ST $1')
             .replace(/^DOUBLE$/i, '2×')
         : dedupedBjPillLabel;
       const hasFooterStreetActionPill = Boolean(
@@ -3171,10 +3151,15 @@ function renderDualMonitorsMarkup(
         const stackOnlyMatch = cleanedStat.match(/\$[\d,]+/);
         if (stackOnlyMatch) {
           const numericStack = Number(stackOnlyMatch[0].replace(/[^0-9]/g, ''));
-          cleanedStat =
-            useCompactPillNotation && Number.isFinite(numericStack) && numericStack >= 1000
-              ? `$${Number((numericStack / 1000).toFixed(numericStack % 1000 === 0 ? 0 : 1))}k`
-              : stackOnlyMatch[0];
+          // Stage 10E [Lead 18_holdem4p_l915 bankroll consistency]: Keep full `$2,500` on spacious 208px Landscape 3-Up;
+          // only compact >= $1,000 -> `$9.4k` on narrow 4/5-Up (`isUltraCompactFiveUp`) or >= $10,000!
+          const shouldCompactStack =
+            Number.isFinite(numericStack) &&
+            ((isUltraCompactFiveUp && numericStack >= 1000) ||
+              (useCompactPillNotation && numericStack >= 10_000));
+          cleanedStat = shouldCompactStack
+            ? `$${Number((numericStack / 1000).toFixed(numericStack % 1000 === 0 ? 0 : 1))}k`
+            : stackOnlyMatch[0];
         } else if (isBlackjackMonitor) {
           cleanedStat = '';
         } else {
@@ -3195,9 +3180,7 @@ function renderDualMonitorsMarkup(
         } else if (actionPart) {
           let actStr = actionPart[1].toUpperCase();
           if (isUltraCompactFiveUp) {
-            actStr = actStr
-              .replace(/^(?:RAISE|BET)\s+(\$[\d,]+)$/i, '+$1')
-              .replace(/^CALL\s+(\$[\d,]+)$/i, 'C $1');
+            actStr = actStr.replace(/^(?:RAISE|BET)\s+(\$[\d,]+)$/i, '+$1');
           }
           cleanedStat = actStr;
         } else if (cleanedStat.length > 10) {
@@ -3219,7 +3202,8 @@ function renderDualMonitorsMarkup(
       const shakingCls = feed.isShaking ? ' is-shaking' : '';
       const goldFlashCls = feed.isGoldFlash ? ' is-gold-flash' : '';
       const stareDownCls = feed.isStareDown ? ' is-stare-down' : '';
-      const isNarrowLandscapeActiveDot = Boolean(isCompactLandscape && feedCount >= 4 && isActiveSelected && !feed.isFolded && !feed.isAllIn);
+      // Stage 10 Extension [S10E-BC-P0-02]: NEVER clip Gus's `LIVE` badge into a blank red dot oval!
+      const isNarrowLandscapeActiveDot = false;
       const tempLabelTilted = isNarrowTightTile || feedCount >= 3 ? 'TILT' : (feed.temperamentLabel || 'TILTED');
       const tempLabelIce = isNarrowTightTile || feedCount >= 3 ? 'LOCKED' : (feed.temperamentLabel || 'LOCKED IN');
       const tempBadgeHtml =
@@ -3424,19 +3408,10 @@ function renderDualMonitorsMarkup(
       </svg>`
     : '';
 
-  const compactOceanMatch = dual.tickerText ? dual.tickerText.match(/\bOCEAN\s+\d+/i) : null;
+  const compactOceanMatch = dual.tickerText ? dual.tickerText.match(/\b(?:OCEAN|POND)\s+\d+/i) : null;
   const compactOceanLabel = compactOceanMatch ? compactOceanMatch[0].toUpperCase() : '';
-  const isNarrowPortraitHeader = Boolean(
-    state.orientation === 'portrait' &&
-      state.tableCam.viewportWidth > 0 &&
-      state.tableCam.viewportWidth <= 410,
-  );
   const compactOceanCount = compactOceanLabel.match(/\d+/)?.[0] ?? '';
-  const liveTagMainText = isNarrowPortraitHeader
-    ? compactOceanCount
-      ? `GO FISH · ${compactOceanCount}c`
-      : 'GO FISH'
-    : `LIVE · GO FISH${compactOceanLabel ? '' : ` · ${netLabel}`}`;
+  const liveTagMainText = compactOceanCount ? `GO FISH · ${compactOceanCount} LEFT` : 'GO FISH';
   const hasActiveStatement = Boolean(state.actionStatement?.active);
 
   // Stage 9 Phase 1B [S9-LEAD-BC-01 & S9-LEAD-BC-02]:
@@ -3546,7 +3521,6 @@ function renderDualMonitorsMarkup(
           ? `<div class="bc-dual-monitors__live-tag" data-testid="bc-dual-monitors-header">
         <span class="bc-live-dot" aria-hidden="true"></span>
         <span>${esc(liveTagMainText)}</span>
-        ${compactOceanLabel && !isNarrowPortraitHeader ? `<span class="bc-dual-monitors__live-ocean"> · ${esc(compactOceanLabel)}</span>` : ''}
         <span class="bc-dual-monitors__live-prompt"> · ${esc(formatBroadcastAskText(promptTitleSafe))}</span>
       </div>`
           : isReactionStrip
@@ -3703,7 +3677,7 @@ function renderTvStatCardMarkup(
       classic_war: 'WBN',
       blackjack: 'BLACKJACK',
       hearts: 'HRTS',
-      go_fish: 'GFTV',
+      go_fish: 'GO FISH',
       old_maid: 'OMTV',
       crazy_eights: 'C8TV',
       gin_rummy: 'GIN RUMMY',
@@ -4412,7 +4386,9 @@ export class BroadcastChrome {
     const allowShowdownDualDom = Boolean(
       state.showdown?.active &&
         !state.showdown.xrayOpen &&
-        state.dualMonitors?.mode === 'showdown_reaction',
+        (state.dualMonitors?.mode === 'showdown_reaction' ||
+          ((state.dualMonitors?.gameId === 'poker_holdem' || state.dualMonitors?.gameId === 'blackjack') &&
+            state.dualMonitors?.mode === 'studio_strip')),
     );
     const allowInteractiveTargetDualDom = Boolean(
       state.dualMonitors?.active &&
@@ -5023,27 +4999,45 @@ export class BroadcastChrome {
     const symmetricHalfSpan = Math.min(vw / 2 - homeRight - 8, rightClusterLeft - vw / 2 - 8);
     const symmetricMaxW = Math.floor(symmetricHalfSpan * 2);
     const useSymmetricCenter = vw >= 400 && symmetricMaxW >= 176;
-    const finalCenterX = useSymmetricCenter ? Math.round(vw / 2) : corridor.centerX;
-    const finalMaxW = useSymmetricCenter ? symmetricMaxW : corridor.maxWidth;
+    let finalCenterX = useSymmetricCenter ? Math.round(vw / 2) : corridor.centerX;
+    let finalMaxW = useSymmetricCenter ? symmetricMaxW : corridor.maxWidth;
 
     bugEl.style.setProperty('left', `${finalCenterX}px`, 'important');
     bugEl.style.setProperty('max-width', `${finalMaxW}px`, 'important');
     bugEl.style.removeProperty('font-size');
     bugEl.style.removeProperty('padding');
+    // Stage 10E [ALPHA-BC-P0-04]: If centered symmetric width clips (`$100/$200 · POT $4,400 · FLOP`),
+    // expand into the full collision-free `[Home]..[TV]` corridor (`~258px`) before shrinking font!
+    if (bugEl.scrollWidth > finalMaxW + 1 && useSymmetricCenter && corridor.maxWidth > finalMaxW + 8) {
+      finalCenterX = corridor.centerX;
+      finalMaxW = corridor.maxWidth;
+      bugEl.style.setProperty('left', `${finalCenterX}px`, 'important');
+      bugEl.style.setProperty('max-width', `${finalMaxW}px`, 'important');
+    }
     if (bugEl.scrollWidth > finalMaxW + 1) {
       bugEl.style.setProperty('font-size', '11.5px', 'important');
       bugEl.style.setProperty('padding', '0 6px', 'important');
+      if (bugEl.scrollWidth > finalMaxW + 1) {
+        bugEl.style.setProperty('font-size', '10.5px', 'important');
+        bugEl.style.setProperty('padding', '0 4px', 'important');
+      }
     }
   }
 
   private syncModalScissorSuppression(): void {
+    // Stage 10E [S10E-ALPHA-P0-01]: Rely on live non-hint `.parlor-popover` DOM nodes (NEVER racy
+    // `body.has-popover-open` fired 1 frame before `.parlor-popover--hint` mounts!) so tapping Hint Coach
+    // (`🔍`) NEVER wipes Gus & Cleo out of the WebGL2 Studio Monitors!
+    const hasNonHintPopover =
+      typeof document !== 'undefined' &&
+      Boolean(document.querySelector('.parlor-popover:not(.parlor-popover--hint):not([hidden])'));
     const modalOpen =
       typeof document !== 'undefined' &&
       Boolean(
         document.body?.classList.contains('has-modal-open') ||
-          document.body?.classList.contains('has-popover-open') ||
           document.body?.dataset.folioOpen === 'true' ||
-          document.querySelector('.parlor-popover:not([hidden]), #modal-root.is-open:not(.is-inspecting)'),
+          hasNonHintPopover ||
+          document.querySelector('#modal-root.is-open:not(.is-inspecting)'),
       );
     const effectivePip = modalOpen ? null : this.lastEmittedPipRect;
     const effectiveDual = modalOpen ? [] : this.lastEmittedDualRects;

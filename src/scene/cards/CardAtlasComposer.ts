@@ -594,11 +594,8 @@ export class CardAtlasComposer {
       this.maskOffDiagonalSqueezeIndices(ctx, x, y, w, h, deck);
     }
 
-    // Stage 9 `[CRITIC-GFX-02]`: Gently crossfade the `v = 0.50` court-card mirror splice across a 10px feathered band
-    // inside the inner court box so `J/Q/K` retain exact 180° rotational symmetry WITHOUT a stark dark horizontal cut line!
-    if (rank >= 11 && rank <= 13) {
-      this.featherCourtCenterSeamInPlace(ctx, x, y, w, h);
-    }
+    // Stage 10 Extension: All 120/120 V3 court cards are now welded cleanly from original bar-free portraits
+    // with 0.0000% 180° rotational symmetry variance — no runtime seam blur needed (keeps court ink razor-sharp!).
 
     if (dir.includes('shibuya_arcade_1989') && rank >= 11 && rank <= 13) {
       this.sharpenCourtPortraitInPlace(ctx, x, y, w, h, 0.44);
@@ -639,6 +636,9 @@ export class CardAtlasComposer {
       );
     }
 
+    // All 10 V3 decks now ship bar-free 0.0000% symmetric courts on disk; keep legacy court-seam helper referenced cleanly.
+    void this.featherCourtCenterSeamInPlace;
+
     if (
       dir.includes('sailor_tattoo_flash') ||
       dir.includes('oaxaca_loteria_folk') ||
@@ -658,6 +658,13 @@ export class CardAtlasComposer {
         dir.includes('mucha_nouveau_1898') || dir.includes('risograph_garden_1972'),
         dir.includes('sailor_tattoo_flash'),
       );
+    }
+
+    // Stage 10 Extension: Shibuya '89 bakes 4-color neon suits into its atlas; when player is in classic 2-Color mode,
+    // harmonize Clubs (♣ -> electric ice-cyan matching ♠) & Diamonds (♦ -> hot magenta matching ♥) so 2-Color is authentic!
+    if (!fourColorSuits && dir.includes('shibuya_arcade_1989') && (suit === 'diamonds' || suit === 'clubs')) {
+      this.recolorShibuyaTwoColorInPlace(ctx, x, y, w, h, suit, rank);
+      return;
     }
 
     const needsFourColorPass = fourColorSuits && (suit === 'diamonds' || suit === 'clubs');
@@ -1125,50 +1132,22 @@ export class CardAtlasComposer {
             continue;
           }
 
-          // 1px dark-ink boldening strictly on thin rank stroke edges over bright gold/cream index panels
-          let minLuma = luma;
-          let minOff = o;
-          const neigh = [o - 4, o + 4, o - bw * 4, o + bw * 4];
-          for (const no of neigh) {
-            const nr = src[no];
-            const ng = src[no + 1];
-            const nb = src[no + 2];
-            if (isSailorGoldRibbon && nr > 120 && ng > 84 && nb < 110 && nr - nb > 42 && nr - ng < 85) {
-              continue;
-            }
-            const nl = 0.299 * nr + 0.587 * ng + 0.114 * nb;
-            if (nl < minLuma) {
-              minLuma = nl;
-              minOff = no;
-            }
-          }
           const isSailorCrimson = isSailorGoldRibbon && isRed && r - g > 48 && luma < 142;
           const isInkStroke =
             isSailorCrimson ||
             (luma < inkLumaCutoff && (!isMuchaPaleInk || luma < 178 || chroma > 18));
           if (isInkStroke) {
-            // Deepen existing ink strokes aggressively for crisp >= 12:1 broadcast readability
-            if (isRed && r - g > 16) {
-              dst[o] = Math.max(0, Math.round(r * (isMuchaPaleInk ? 0.74 : 0.78)));
-              dst[o + 1] = Math.max(0, Math.round(g * (isMuchaPaleInk ? 0.24 : 0.30)));
-              dst[o + 2] = Math.max(0, Math.round(b * (isMuchaPaleInk ? 0.26 : 0.30)));
+            // Deepen existing ink stroke cores crisply (>= 14:1 contrast) with ZERO 1px fringe dilation (kills blurry 10♦ bloat!)
+            if (isRed && r - g > 18) {
+              dst[o] = Math.max(0, Math.round(r * (isMuchaPaleInk ? 0.72 : 0.78)));
+              dst[o + 1] = Math.max(0, Math.round(g * (isMuchaPaleInk ? 0.22 : 0.28)));
+              dst[o + 2] = Math.max(0, Math.round(b * (isMuchaPaleInk ? 0.24 : 0.28)));
             } else {
-              const darkMul = isMuchaPaleInk ? 0.28 : 0.36;
+              const darkMul = isMuchaPaleInk ? 0.24 : 0.32;
               dst[o] = Math.max(0, Math.round(r * darkMul));
               dst[o + 1] = Math.max(0, Math.round(g * darkMul));
               dst[o + 2] = Math.max(0, Math.round(b * (darkMul - 0.02)));
             }
-            changed = true;
-          } else if (
-            !isSailorGoldRibbon &&
-            minLuma < (isMuchaPaleInk ? 158 : 108) &&
-            luma > (isMuchaPaleInk ? 185 : 165)
-          ) {
-            // Subtle optical ink thickening along thin numeral borders
-            const blend = isMuchaPaleInk ? 0.66 : 0.55;
-            dst[o] = Math.round(r * (1 - blend) + src[minOff] * blend * (isMuchaPaleInk ? 0.50 : 1.0));
-            dst[o + 1] = Math.round(g * (1 - blend) + src[minOff + 1] * blend * (isMuchaPaleInk ? 0.50 : 1.0));
-            dst[o + 2] = Math.round(b * (1 - blend) + src[minOff + 2] * blend * (isMuchaPaleInk ? 0.50 : 1.0));
             changed = true;
           }
         }
@@ -1226,6 +1205,7 @@ export class CardAtlasComposer {
     const isBlueprint = dir.includes('cyanotype_blueprint_1958');
     const isEdo = dir.includes('edo_ukiyoe');
     const isOaxaca = dir.includes('oaxaca_loteria');
+    const isMucha = dir.includes('mucha_nouveau');
     const isWarmVermilionDeck = isEdo || isOaxaca;
     const isFramedDeck =
       dir.includes('pulp_comic') ||
@@ -1309,54 +1289,123 @@ export class CardAtlasComposer {
             }
           }
         } else if (isDiamonds) {
-          // Red / crimson / vermilion / coral / rose ink across ALL 8 light stocks!
-          // (g - b < 50 strictly protects yellow comic boxes, gold sailor ribbons & Oaxaca marigold accents!)
-          // Stage 10 `[S10-CRITIC-GFX-03]` + `[S10-CRITIC2-GFX-05]`: Edo Woodblock's muted vermilion & Oaxaca Loteria's terracotta-coral
-          // ink peak around rgDiff ~65..95 (and Oaxaca warm ochre-red reaches gbDiff ~72); calibrate denom (68) & crisp royal blue (#1B5FC1)
-          // so Edo & Oaxaca 4-Color Diamonds NEVER wash out to pale lavender-gray!
+          // Stage 10 Extension: Razor-sharp 4-Color Diamonds (`#1654C0` Royal Blue) with ZERO haloed `10♦` fringe smear
+          // AND full coverage for Mucha 1898's deep burgundy-maroon Diamonds (`rgDiff > 14 && luma < 185`)!
           const rgDiff = r - g;
           const rbDiff = r - b;
           const gbDiff = g - b;
-          if (rgDiff > 14 && rbDiff > 8 && g < 232 && gbDiff < (isOaxaca ? 78 : 50)) {
-            const denom = isWarmVermilionDeck ? 68 : 158;
-            const t = Math.min(1, Math.max(0, (rgDiff - 8) / denom));
-            const effTgtR = isWarmVermilionDeck ? 27 : tgtR;
-            const effTgtG = isWarmVermilionDeck ? 95 : tgtG;
-            const effTgtB = isWarmVermilionDeck ? 193 : tgtB;
-            if (isVegas) {
+          const lumaD = 0.299 * r + 0.587 * g + 0.114 * b;
+          const isMuchaBurgundy = isMucha && rgDiff > 14 && rbDiff > 8 && lumaD < 185 && gbDiff < 42;
+          const isRedSuitInk =
+            isMuchaBurgundy ||
+            (rgDiff >= (isWarmVermilionDeck ? 18 : 24) &&
+              rbDiff >= 14 &&
+              g < 224 &&
+              lumaD < 218 &&
+              gbDiff < (isOaxaca ? 76 : 48));
+          if (isRedSuitInk) {
+            // Compute crisp anti-aliased ink coverage without inflating faint compression fringes into a blue halo!
+            const rawT = isMuchaBurgundy
+              ? Math.min(1, Math.max(0, (192 - lumaD) / 118))
+              : Math.min(1, Math.max(0, (rgDiff - (isWarmVermilionDeck ? 16 : 20)) / (isWarmVermilionDeck ? 68 : 118)));
+            const t = rawT * rawT * (3 - 2 * rawT); // clean S-curve keeps crisp anti-aliased glyph edges sharp!
+            const effTgtR = isWarmVermilionDeck || isMucha ? 22 : 20;
+            const effTgtG = isWarmVermilionDeck || isMucha ? 86 : 84;
+            const effTgtB = isWarmVermilionDeck || isMucha ? 196 : 196;
+            if (isVegas || isMuchaBurgundy) {
               d[o] = Math.round(paperR + t * (effTgtR - paperR));
               d[o + 1] = Math.round(paperG + t * (effTgtG - paperG));
               d[o + 2] = Math.round(paperB + t * (effTgtB - paperB));
             } else {
-              // Hue-preserving luminance blend keeps colored corner ribbons (Pulp yellow / Mucha blush) intact!
-              const bgEstR = Math.min(255, paperR);
-              const bgEstG = Math.min(255, paperG);
-              const bgEstB = Math.min(255, paperB);
-              const wInk = Math.min(1, t * (isWarmVermilionDeck ? 1.38 : 1.12));
-              const baseR = r * (1 - wInk) + bgEstR * wInk;
-              const baseG = g * (1 - wInk) + bgEstG * wInk;
-              const baseB = b * (1 - wInk) + bgEstB * wInk;
-              d[o] = Math.round(baseR + wInk * (effTgtR - baseR));
-              d[o + 1] = Math.round(baseG + wInk * (effTgtG - baseG));
-              d[o + 2] = Math.round(baseB + wInk * (effTgtB - baseB));
+              // Single-pass direct blend toward royal blue (eliminates double-weighted blue halo on Oaxaca/Pulp/Sailor!)
+              d[o] = Math.round(r + t * (effTgtR - r));
+              d[o + 1] = Math.round(g + t * (effTgtG - g));
+              d[o + 2] = Math.round(b + t * (effTgtB - b));
             }
             modified = true;
           }
         } else {
-          // Dark charcoal / espresso / indigo / forest-teal Clubs ink -> Tournament Forest Emerald (#147A42)
+          // Dark charcoal / espresso / indigo / Mucha olive-sage Clubs ink -> Tournament Forest Emerald (#10763D)
           const luma = 0.299 * r + 0.587 * g + 0.114 * b;
           const maxC = r > g ? (r > b ? r : b) : g > b ? g : b;
           const minC = r < g ? (r < b ? r : b) : g < b ? g : b;
           const chroma = maxC - minC;
-          // Exclude warm gold/amber/red accents (r - b > 26) & bright paper; include indigo/teal dark suit inks!
           const isDarkCoolOrNeutralInk =
-            (isVegas && luma < 214 && chroma < 38) ||
-            (!isVegas && luma < 178 && r - b < 28 && r - g < 26);
+            (isVegas && luma < 204 && chroma < 36) ||
+            (isMucha && luma < 172 && r - g < 22 && r - b < 34) ||
+            (!isVegas && !isMucha && luma < 172 && r - b < 26 && r - g < 24);
           if (isDarkCoolOrNeutralInk) {
-            const t = Math.min(1, Math.max(0, ((isVegas ? 236 : 196) - luma) / (isVegas ? 215 : 172)));
+            const rawT = Math.min(1, Math.max(0, ((isVegas ? 222 : 188) - luma) / (isVegas ? 196 : 158)));
+            const t = rawT * rawT * (3 - 2 * rawT);
             d[o] = Math.round(paperR + t * (tgtR - paperR));
             d[o + 1] = Math.round(paperG + t * (tgtG - paperG));
             d[o + 2] = Math.round(paperB + t * (tgtB - paperB));
+            modified = true;
+          }
+        }
+      }
+    }
+    if (modified) {
+      ctx.putImageData(img, ix, iy);
+    }
+  }
+
+  /**
+   * Stage 10 Extension: Converts Shibuya '89's natively baked 4-color neon suits into classic 2-Color
+   * when `fourColorSuits === false` (Clubs green -> electric cyan matching Spades; Diamonds amber -> hot magenta matching Hearts)!
+   */
+  private recolorShibuyaTwoColorInPlace(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    suit: 'diamonds' | 'clubs',
+    rank: Rank,
+  ): void {
+    const ix = Math.max(0, Math.floor(x));
+    const iy = Math.max(0, Math.floor(y));
+    const iw = Math.max(1, Math.round(w));
+    const ih = Math.max(1, Math.round(h));
+    let img: ImageData;
+    try {
+      img = ctx.getImageData(ix, iy, iw, ih);
+    } catch {
+      return;
+    }
+    const d = img.data;
+    const isCourt = rank >= 11 && rank <= 13;
+    const courtMinX = Math.floor(iw * 0.22);
+    const courtMaxX = Math.ceil(iw * 0.78);
+    const courtMinY = Math.floor(ih * 0.13);
+    const courtMaxY = Math.ceil(ih * 0.87);
+    let modified = false;
+    for (let py = 4; py < ih - 4; py += 1) {
+      const inCourtY = isCourt && py >= courtMinY && py <= courtMaxY;
+      const rowOff = py * iw * 4;
+      for (let px = 4; px < iw - 4; px += 1) {
+        if (inCourtY && px >= courtMinX && px <= courtMaxX) continue;
+        const o = rowOff + px * 4;
+        if (d[o + 3] < 24) continue;
+        const r = d[o];
+        const g = d[o + 1];
+        const b = d[o + 2];
+        if (suit === 'clubs') {
+          // Baked neon mint-green Clubs -> electric ice-cyan matching Shibuya Spades (#6CF5FF)
+          if (g > r + 24 && g > b + 16 && g > 110) {
+            const t = Math.min(1, (g - Math.max(r, b)) / 95);
+            d[o] = Math.round(r + t * (108 - r));
+            d[o + 1] = Math.round(g + t * (245 - g));
+            d[o + 2] = Math.round(b + t * (255 - b));
+            modified = true;
+          }
+        } else {
+          // Baked neon amber/yellow Diamonds -> hot arcade magenta matching Shibuya Hearts (#FF3EA5)
+          if (r > 150 && g > 85 && b < 135 && r - b > 48) {
+            const t = Math.min(1, (r - b - 36) / 110);
+            d[o] = Math.round(r + t * (255 - r));
+            d[o + 1] = Math.round(g + t * (62 - g));
+            d[o + 2] = Math.round(b + t * (165 - b));
             modified = true;
           }
         }

@@ -1,13 +1,19 @@
 {
   "mode": "PARKED",
-  "wave": "STAGE 10 — ROCK-STEADY 0% SIDE-VIEW CAMERA, PHYSICAL CARD/CHIP STORYTELLING & MISSING SOUL FOR GIN RUMMY + BLACKJACK (GOLD MASTER 20261226-212624-g4 SHIPPED)",
-  "waveName": "STAGE 10 — ROCK-STEADY CAMERA & PHYSICAL STORYTELLING (GIN RUMMY + BLACKJACK)",
-  "startedAtIso": "2026-12-26T20:05:00Z",
-  "deadlineIso": "2026-12-26T21:35:00Z",
-  "targetPriceTier": "$30+ AAA Flagship 2-Game Dial-In (Gin Rummy 2P + Casino Blackjack 1P/2P/3P/4P: Zero Routine Camera Flips, 0% Side-View in TV Broadcast, Physical Card/Chip/Shoe/Meld Storytelling, Unmistakable Computer & Dealer Comprehension)",
-  "goldMasterBuildId": "20261226-212624-g4",
-  "baselineBuildId": "20261226-195324-g4",
+  "wave": "STAGE 10 EXTENSION GOLD MASTER SHIPPED — ANTI-AI-SLOP MENUS, RAZOR-SHARP CARDS, ZERO CUTOFF NAMES & NEW-PLAYER CLARITY (20261226-223459-g4)",
+  "waveName": "STAGE 10 EXTENSION — SHIPPED (20261226-223459-g4)",
+  "startedAtIso": "2026-12-26T21:37:00Z",
+  "deadlineIso": "2026-12-26T22:50:00Z",
+  "targetPriceTier": "$30+ AAA Flagship — Zero AI-Slop Menus/Modals, Razor-Sharp Cards at Every Scale, Zero Cut-Off Rival Names, Crystal-Clear New-Player Onboarding Across All 4 Redone Games (Hold'em, Blackjack, Gin Rummy, Go Fish)",
+  "goldMasterBuildId": "20261226-223459-g4",
+  "baselineBuildId": "20261226-223459-g4",
   "northStarPlates": "docs/north_star_benchmarks/ (01b-09 + Portrait-First 10-22, ZERO CIRCLES)",
-  "frozenPods": [],
-  "notes": "Stage 10 Gold Master 20261226-212624-g4 shipped on time! TSC=0, 48/48 Vitest (814/814 PASS), 176/176 Audio PASS + bit-exact SHA-256 parity (15.00 MB, 0 voices, 0 action music, 0.0000 leak), 4/4 North Star Gate V2 PASS, APP_IMP=3,035 (-97 net!), BC_IMP=364 (-1 net!), NON_AUDIO_MB=34.873, API_LEAKS=0. Studio PARKED cleanly awaiting Producer Stage 11 directive."
+  "frozenPods": [
+    "990a9287-ff38-41c2-b9a4-c7623e5eb914",
+    "b01840e6-ce91-4d7d-b3af-bcc807b39bd4",
+    "e769921b-c8a5-45d8-9fe6-bf331ea7e97f",
+    "7e20b448-5d25-4621-806a-18b01fad072a",
+    "086ef4f8-4f3e-4912-b2af-b061157d9713"
+  ],
+  "notes": "PRODUCER EXTENDED SPRINT (4:36 PM EST — 'Still finding some major issues', HOLD gh-pages deploy!): 4 Non-Negotiable Red-Team Pillars: (1) TEAR DOWN AI-SLOP MENUS — Start Page, Table Setup, Venues, Rivals, Decks, Club/Career/Trophies/Daily, Settings, Rulebooks, & Showdown modals (kill box soup, nested dark rounded SaaS cards, 915x412 Rivals row smash, sliced Decks, clipped Rulebooks, gibberish tuck boxes, bait-and-switch venue thumbnails, off-model portraits, crypto sparklines, generic icons); (2) RAZOR-SHARP CARDS AT ALL SCALES — kill smudgy/blurry corner indices on Go Fish 3P 915x412, Hold'em 4P 915x412, Gin, & Blackjack + kill court-card horizontal center weld bars; (3) ZERO CUT-OFF NAMES / GO FISH ASKING-STATE FIX — kill 'Target lo|ked', 'HA 6c·', 'G 7c', 'GU!', 'łANK', gold button over 3♥, & Hold'em 4P Showdown monitor drop; (4) NEW-PLAYER CLARITY across Hold'em, Blackjack, Gin Rummy, & Go Fish (Rulebooks, onboarding, jargon badges DW/21+3/S17/H17/0B/SB/BB/D, Hint coaches, honest win/loss explanations)."
 }

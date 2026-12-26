@@ -2169,7 +2169,7 @@ export class MultiGameController {
         typeof c.startingBankroll === 'number' &&
         Number.isFinite(c.startingBankroll) &&
         Math.floor(c.startingBankroll) >= minBet
-          ? Math.floor(c.startingBankroll)
+          ? Math.round(c.startingBankroll * 100) / 100
           : defaultBjBankroll;
       const tablemateCount = Math.max(0, Math.min(3, c.playerCount - 1));
       const initialOpponents = ensureOpponentCount(c.opponents, tablemateCount);
@@ -10227,12 +10227,14 @@ export class MultiGameController {
       const structured: StructuredCoachHint = {
         title:
           pct >= 85
-            ? `Go Fish Coach • Strong Read (${oddsTag})`
-            : `Go Fish Coach • ${oddsTag} Hit Odds`,
+            ? `Go Fish Coach • High-Odds Ask (${oddsTag})`
+            : pct >= 50
+              ? `Go Fish Coach • Best Ask (${oddsTag} match)`
+              : 'Go Fish Coach • Best Ask',
         recommendedLabel: recRank
           ? `Ask ${targetPlayer?.name ?? 'Rival'} for ${getRankPluralLabel(recRank)}${hookNote}`
-          : 'Select a Rank to Ask',
-        reason: cleanReason,
+          : 'Select a Card Rank to Ask',
+        reason: `${cleanReason} (${st.config.rulePreset === 'club' ? '3 of a rank lay down a Trio; miss = draw 1 from the Pond.' : '4 of a rank make a Book; miss = draw 1 from the Pond.'})`,
         highlightCardId: highlightCard?.id,
         highlightTarget: targetPlayer?.id,
       };
@@ -10418,7 +10420,7 @@ export class MultiGameController {
         structured = {
           title: h.coachTitle ?? 'Gin Rummy Coach • Draw from Stock',
           recommendedLabel: h.recommendedLabel ?? 'Draw from Stock',
-          reason: `${h.reason} (Current deadwood: ${pluralUnit(curSol.deadwoodPoints, 'pt', 'pts')} across ${pluralUnit(curSol.melds.length, 'meld')}.)`,
+          reason: `${h.reason} (Unmatched Deadwood: ${pluralUnit(curSol.deadwoodPoints, 'pt', 'pts')} · ${pluralUnit(curSol.melds.length, 'Meld')} grouped · Knock target ${st.knockLimit === 0 ? '0 pts Gin Only' : `≤ ${st.knockLimit} pts`}.)`,
           highlightTarget: h.recommendPassUpcard ? 'pass_upcard' : 'pond',
         };
       } else if (h.recommendKnock) {
@@ -10433,12 +10435,12 @@ export class MultiGameController {
             ? 'Gin Rummy Coach • 11-Card Big Gin!'
             : eval11.canGin
               ? 'Gin Rummy Coach • Declare GIN!'
-              : 'Gin Rummy Coach • Knock Opportunity',
+              : 'Gin Rummy Coach • Ready to Knock!',
           recommendedLabel: eval11.canBigGin
             ? 'Declare BIG GIN! (+31 Bonus)'
             : eval11.canGin
               ? 'Declare GIN! (+25 Bonus)'
-              : `Knock (${eval11.bestAfterDiscard.deadwoodPoints} Deadwood)`,
+              : `Knock (${eval11.bestAfterDiscard.deadwoodPoints} Unmatched Pts)`,
           reason: h.reason,
           highlightCardId: h.cardId,
           highlightTarget: 'coin',
@@ -10455,11 +10457,11 @@ export class MultiGameController {
         } else {
           const afterSol = solveOptimalGinMelds(human.hand.filter((c) => c.id !== card.id));
           const targetClause =
-            st.knockLimit === 0 ? 'target: 0 DW Gin only' : `target ≤ ${st.knockLimit}`;
+            st.knockLimit === 0 ? 'need 0 unmatched pts for Gin' : `need ≤ ${st.knockLimit} unmatched pts to Knock`;
           structured = {
-            title: 'Gin Rummy Coach • Deadwood Trim & Defense',
+            title: 'Gin Rummy Coach • Cut Unmatched Points',
             recommendedLabel: `Discard ${formatCardBadge(card)}`,
-            reason: `Discard ${formatCardBadge(card)} (${pluralUnit(ginDeadwoodValue(card.rank), 'pt', 'pts')}) to trim deadwood to ${pluralUnit(afterSol.deadwoodPoints, 'pt', 'pts')} (${targetClause}) while starving ${formatPossessive(st.players[1].name)} public pickups.`,
+            reason: `Toss ${formatCardBadge(card)} (${pluralUnit(ginDeadwoodValue(card.rank), 'pt', 'pts')}) to drop unmatched Deadwood to ${pluralUnit(afterSol.deadwoodPoints, 'pt', 'pts')} (${targetClause}) without feeding ${formatPossessive(st.players[1].name)} hand.`,
             highlightCardId: card.id,
           };
         }
@@ -10631,23 +10633,23 @@ export class MultiGameController {
             const betIsAllIn = !legal.canBet || targetBet >= legal.maxRaiseToChips;
             structured = !betIsAllIn
               ? {
-                  title: `Hold’em Coach • Value Spot (${handLabel})`,
+                  title: `Hold’em Coach • Strong Hand (${handLabel})`,
                   recommendedLabel: `Bet ${formatChipUsd(targetBet)}`,
-                  reason: `You hold ${handLabel} — build the ${formatChipUsd(st.potChips)} pot for value while charging draws.`,
+                  reason: `Your best 5-card hand is ${handLabel} — bet to grow the ${formatChipUsd(st.potChips)} pot and make rivals pay to draw.`,
                 }
               : {
-                  title: `Hold’em Coach • Short-Stack Value (${handLabel})`,
+                  title: `Hold’em Coach • Strong Hand (${handLabel})`,
                   recommendedLabel: 'All-In',
-                  reason: `You hold ${handLabel} — shove the rest of your stack for value into the ${formatChipUsd(st.potChips)} pot!`,
+                  reason: `Your best 5-card hand is ${handLabel} — move All-In for the ${formatChipUsd(st.potChips)} pot!`,
                 };
           } else {
             structured = {
-              title: `Hold’em Coach • Free Card (${handLabel})`,
+              title: `Hold’em Coach • Free Check (${handLabel})`,
               recommendedLabel: 'Check',
               reason:
                 odds.totalOuts > 0
-                  ? `Free check with ${handLabel} and ${odds.totalOuts} live ${odds.totalOuts === 1 ? 'out' : 'outs'} (~${Math.round(nextHitPct)}% next card).`
-                  : `Check free with ${handLabel} to control the ${formatChipUsd(st.potChips)} pot.`,
+                  ? `Check free with ${handLabel} — ${odds.totalOuts} deck ${odds.totalOuts === 1 ? 'card improves' : 'cards improve'} you (~${Math.round(nextHitPct)}% on the next card).`
+                  : `Check free (costs $0) with ${handLabel} to see the next board card safely.`,
             };
           }
         } else {
@@ -10658,13 +10660,13 @@ export class MultiGameController {
             );
             const recommendShove = !legal.canRaise || desiredRaise >= legal.maxRaiseToChips;
             structured = {
-              title: `Hold’em Coach • Value Raise (${handLabel})`,
+              title: `Hold’em Coach • Strong Hand (${handLabel})`,
               recommendedLabel: recommendShove
                 ? 'All-In'
                 : `Raise to ${formatChipUsd(desiredRaise)}`,
               reason: recommendShove
-                ? `Monster spot with ${handLabel} — go All-In to maximize value from the ${formatChipUsd(st.potChips)} pot!`
-                : `Strong value with ${handLabel} — raise to ${formatChipUsd(desiredRaise)} to build the pot and charge chasing draws.`,
+                ? `Big hand (${handLabel}) — go All-In to win the full ${formatChipUsd(st.potChips)} pot!`
+                : `Strong hand (${handLabel}) — raise to ${formatChipUsd(desiredRaise)} to grow the pot while you lead.`,
             };
           } else {
             const isRiverSteepBluffCatcher =
@@ -10689,22 +10691,22 @@ export class MultiGameController {
             if (strongCall || goodOdds) {
               const callIsAllIn = legal.toCallChips >= human.stack;
               structured = {
-                title: `Hold’em Coach • Pot Odds ${Math.round(odds.potOddsPct)}%`,
+                title: `Hold’em Coach • Fair Price (${Math.round(odds.potOddsPct)}% Odds)`,
                 recommendedLabel: callIsAllIn
                   ? `Call All-In (${formatChipUsd(legal.toCallChips)})`
                   : `Call ${formatChipUsd(legal.toCallChips)}`,
                 reason:
                   odds.totalOuts > 0
-                    ? `${handLabel} with ${odds.totalOuts} outs (~${Math.round(nextHitPct)}% hit) vs ${Math.round(odds.potOddsPct)}% pot odds — profitable call.`
-                    : `${handLabel} holds enough strength to call ${formatChipUsd(legal.toCallChips)} into ${formatChipUsd(st.potChips)} (${Math.round(odds.potOddsPct)}% pot odds).`,
+                    ? `${handLabel} has ${odds.totalOuts} improving cards (~${Math.round(nextHitPct)}% next card) — worth calling ${formatChipUsd(legal.toCallChips)} for the ${formatChipUsd(st.potChips)} pot.`
+                    : `${handLabel} is strong enough to match ${formatChipUsd(legal.toCallChips)} into the ${formatChipUsd(st.potChips)} pot (only need to win ${Math.round(odds.potOddsPct)}% of the time).`,
               };
             } else {
               structured = {
-                title: `Hold’em Coach • Steep Price (${Math.round(odds.potOddsPct)}%)`,
+                title: `Hold’em Coach • Too Steep (${Math.round(odds.potOddsPct)}% Needed)`,
                 recommendedLabel: 'Fold',
                 reason: isRiverSteepBluffCatcher
-                  ? `Steep river bet (${Math.round(odds.potOddsPct)}% pot odds) — ${handLabel} is a thin bluff-catcher; folding protects your stack.`
-                  : `Calling ${formatChipUsd(legal.toCallChips)} needs ${Math.round(odds.potOddsPct)}% equity — with ${handLabel} and ${odds.totalOuts} outs, a disciplined fold saves chips.`,
+                  ? `Big final bet (${formatChipUsd(legal.toCallChips)} into ${formatChipUsd(st.potChips)}) — ${handLabel} rarely wins here; fold to save your chips.`
+                  : `Calling ${formatChipUsd(legal.toCallChips)} means needing a ${Math.round(odds.potOddsPct)}% win chance — with ${handLabel} and ${odds.totalOuts} improving cards, folding saves chips.`,
               };
             }
           }
@@ -10722,25 +10724,25 @@ export class MultiGameController {
         const canAfford = Math.floor(st.humanBankrollChips) >= st.config.minBet;
         structured = canAfford
           ? {
-              title: 'Blackjack Coach • Ready to Deal',
+              title: 'Blackjack Coach • Place Your Bet',
               recommendedLabel: `Deal ${formatChipUsd(Math.max(st.config.minBet, st.pendingBetChips))}`,
-              reason: `Set your chip wager (${formatChipUsd(st.config.minBet)}–${formatChipUsd(Math.min(st.config.maxBet, Math.floor(st.humanBankrollChips)))}) and tap Deal.`,
+              reason: `Pick your bet (${formatChipUsd(st.config.minBet)}–${formatChipUsd(Math.min(st.config.maxBet, Math.floor(st.humanBankrollChips)))}) and tap Deal. Optional 21+3 bets on your 2 cards + Dealer’s upcard making a 3-card poker hand (5:1–100:1).`,
             }
           : {
               title: 'Blackjack Coach • Rebuy Needed',
               recommendedLabel: 'Rebuy Chips',
-              reason: 'Your chip stack is below the table minimum — rebuy fresh chips to deal.',
+              reason: 'Your chip stack is below the table minimum — tap Rebuy for fresh chips.',
             };
       } else if (st.phase === 'insurance_offer') {
         const insLegal = getBlackjackLegalActions(st, 'human');
         // Stage 7 [BUG-S7-06]: Gate Even Money strictly on `canTakeEvenMoney` (disabled on 6:5 tables where only Insurance is legal!)
         const isEvenMoneyOffer = insLegal.canTakeEvenMoney;
         structured = {
-          title: 'Blackjack Coach • Vegas Basic Strategy',
+          title: 'Blackjack Coach • Skip Side Insurance',
           recommendedLabel: isEvenMoneyOffer ? 'Decline Even Money' : 'Decline Insurance',
           reason: isEvenMoneyOffer
-            ? 'Basic Strategy declines Even Money on a 3:2 table — 3:2 pays higher long-term value (~1.04×) than 1:1.'
-            : 'Basic Strategy always declines Insurance — the side bet carries a ~7.4% house edge.',
+            ? 'Skip Even Money (1:1) — your Natural Blackjack pays 3:2 ($10 wins $15), which earns more over time than taking 1:1.'
+            : 'Skip Insurance — it costs half your bet (pays 2:1 only if Dealer flips a 10 for 21) and favors the House over time.',
         };
       } else if (st.phase === 'player_turn') {
         const hand = st.humanHands[st.activeSplitIndex];
@@ -10754,27 +10756,30 @@ export class MultiGameController {
             st.config.ruleSet,
             st.config.allowDoubleAfterSplit,
           );
-          const handDesc = `${hand.isSoft ? 'Soft' : 'Hard'} ${hand.total}`;
+          const handDesc = hand.isSoft
+            ? `Soft ${hand.total} (Ace = 11)`
+            : `Hard ${hand.total}`;
           const upLabel = formatCardBadge(upcard);
+          const ruleText = st.config.ruleSet === 'h17' ? 'Dealer Hits Soft 17' : 'Dealer Stands on 17';
           const reasonByAction: Record<typeof rec, string> = {
-            HIT: `Basic Strategy hits ${handDesc} vs Dealer ${upLabel} — standing loses more often against this upcard.`,
+            HIT: `Take another card on ${handDesc} vs Dealer ${upLabel}${hand.isSoft ? ' — one hit cannot bust a Soft hand.' : ' — standing loses more often here.'}`,
             STAND: hand.isSplitAce
-              ? 'Split Aces take one card each and stand automatically.'
+              ? 'Split Aces take 1 card each and stand automatically.'
               : !hand.isSoft && hand.total >= 17
-                ? `Always stand on ${handDesc} — hitting risks busting a strong made total.`
-                : `Basic Strategy stands on ${handDesc} vs Dealer ${upLabel} — let the house take the bust risk.`,
-            DOUBLE: `Prime Vegas Double spot: double your wager on ${handDesc} vs Dealer ${upLabel} to press your edge on one draw.`,
-            SPLIT: `Basic Strategy splits ${
+                ? `Always stand on ${handDesc} — hitting risks going over 21 on a strong total.`
+                : `Stand on ${handDesc} vs Dealer ${upLabel} — let the Dealer risk busting on 16 or less.`,
+            DOUBLE: `Double your bet on ${handDesc} vs Dealer ${upLabel} for 1 final card — you hold the mathematical edge here.`,
+            SPLIT: `Split ${
               hand.cards[0] && hand.cards[1] && hand.cards[0].rank !== hand.cards[1].rank
                 ? `${getRankShortLabel(hand.cards[0].rank)} & ${getRankShortLabel(hand.cards[1].rank)}`
                 : hand.cards[0]
                   ? getRankPluralLabel(hand.cards[0].rank)
                   : 'this pair'
-            } against Dealer ${upLabel} — two starting hands outperform playing them together.`,
-            SURRENDER: `Late Surrender saves half your wager on a tough ${handDesc} vs Dealer ${upLabel}.`,
+            } into two separate hands against Dealer ${upLabel} for better winning odds.`,
+            SURRENDER: `Late Surrender gives up ${handDesc} vs Dealer ${upLabel} and saves half your bet back.`,
           };
           structured = {
-            title: `Blackjack Coach • Vegas ${st.config.ruleSet.toUpperCase()}`,
+            title: `Blackjack Coach • ${ruleText}`,
             recommendedLabel: rec,
             reason: reasonByAction[rec],
           };
@@ -12285,7 +12290,7 @@ export class MultiGameController {
       if (clickKey === this.ginState.justPickedDiscardId) {
         const label = card ? `${formatCardBadge(card)} ` : 'that card ';
         return this.rejectTap(
-          `Cannot discard ${label}on the exact turn you took it from the Discard pile!`,
+          `Cannot discard ${label}on the same turn you took it from Discard — choose a different card!`,
           { cardId: clickKey },
         );
       }
@@ -25467,7 +25472,7 @@ export class MultiGameController {
           indexInGroup: segHit ? segHit.indexInGroup : 0,
           groupSize: segHit ? segHit.groupSize : 1,
           isSelected: false,
-          isPlayable: isHumanTurn && st.phase === 'discarding' && c.id !== st.justPickedDiscardId,
+          isPlayable: isHumanTurn && st.phase === 'discarding',
           isHinted: this.hintedCardIds.has(c.id),
           hasPairMate: Boolean(segHit) || spatialMeldedIds.has(c.id),
         });
@@ -25487,7 +25492,7 @@ export class MultiGameController {
           indexInGroup: 0,
           groupSize: 1,
           isSelected: false,
-          isPlayable: isHumanTurn && st.phase === 'discarding' && c.id !== st.justPickedDiscardId,
+          isPlayable: isHumanTurn && st.phase === 'discarding',
           isHinted: this.hintedCardIds.has(c.id),
           hasPairMate: sol.melds.some((m) => m.cards.some((mc) => mc.id === c.id)),
         });
@@ -25517,7 +25522,7 @@ export class MultiGameController {
             indexInGroup: ix,
             groupSize: cards.length,
             isSelected: false,
-            isPlayable: isHumanTurn && st.phase === 'discarding' && c.id !== st.justPickedDiscardId,
+            isPlayable: isHumanTurn && st.phase === 'discarding',
             isHinted: this.hintedCardIds.has(c.id),
             hasPairMate: sol.melds.some((m) => m.cards.some((mc) => mc.id === c.id)),
           });
@@ -25545,7 +25550,7 @@ export class MultiGameController {
             indexInGroup: ix,
             groupSize: sortedMeld.length,
             isSelected: false,
-            isPlayable: isHumanTurn && st.phase === 'discarding' && c.id !== st.justPickedDiscardId,
+            isPlayable: isHumanTurn && st.phase === 'discarding',
             isHinted: this.hintedCardIds.has(c.id),
             hasPairMate: true,
           });
@@ -25565,7 +25570,7 @@ export class MultiGameController {
           indexInGroup: 0,
           groupSize: 1,
           isSelected: false,
-          isPlayable: isHumanTurn && st.phase === 'discarding' && c.id !== st.justPickedDiscardId,
+          isPlayable: isHumanTurn && st.phase === 'discarding',
           isHinted: this.hintedCardIds.has(c.id),
         });
       });
@@ -25904,7 +25909,7 @@ export class MultiGameController {
                 : 'Draw Stock or Discard'
             : canKnockNow
               ? ginKnockPrompt
-              : `DW ${displayDeadwoodPts} · Discard a card`,
+              : `Deadwood ${displayDeadwoodPts} · Tap a card to discard`,
       },
       coin: {
         visible: true,
@@ -25936,7 +25941,7 @@ export class MultiGameController {
           : isHumanTurn && st.phase === 'discarding'
             ? canKnockNow
               ? ginKnockPrompt
-              : `DW ${displayDeadwoodPts} · Discard a card`
+              : `Deadwood ${displayDeadwoodPts} · Tap a card to discard`
             : undefined,
     };
   }
@@ -27076,8 +27081,23 @@ export class MultiGameController {
       } else if (primaryHand) {
         const primaryMainWon = primaryHand.outcome === 'win' || primaryHand.outcome === 'blackjack';
         const primaryMainPushed = primaryHand.outcome === 'push';
+        const singleSideParts: string[] = [];
+        if (sideBet && sideBetNet < 0) {
+          singleSideParts.push(`21+3 missed (${formatSignedChipUsd(sideBetNet)})`);
+        } else if (sideBet && sideBetNet > 0) {
+          singleSideParts.push(`21+3 ${sideBet.label} (${formatSignedChipUsd(sideBetNet)})`);
+        }
+        if (st.humanInsuranceNetPayoutChips !== 0) {
+          singleSideParts.push(
+            st.humanInsuranceNetPayoutChips < 0
+              ? `Insurance missed (${formatSignedChipUsd(st.humanInsuranceNetPayoutChips)})`
+              : `Insurance (${formatSignedChipUsd(st.humanInsuranceNetPayoutChips)})`,
+          );
+        }
+        const singleSideSuffix =
+          singleSideParts.length > 0 ? ` · ${singleSideParts.join(' · ')}` : '';
         if (hasNaturalBj) {
-          reasonLine = `Natural Blackjack (${st.config.payoutRatio}) beats ${dealerDesc}`;
+          reasonLine = `Natural Blackjack (${st.config.payoutRatio}) beats ${dealerDesc}${singleSideSuffix}`;
         } else if (net > 0 && sideBet && sideBetNet > 0 && !primaryMainWon) {
           reasonLine = `21+3 ${sideBet.label} (+${formatChipUsd(sideBetNet)}) covered main hand vs ${dealerDesc}`;
         } else if (net === 0 && st.humanInsuranceNetPayoutChips > 0 && !primaryMainPushed) {
@@ -27097,17 +27117,17 @@ export class MultiGameController {
         } else if (net < 0 && primaryMainWon) {
           reasonLine = `Your ${primaryHand.total} beat ${dealerDesc} · 21+3 missed (${formatSignedChipUsd(sideBetNet)})`;
         } else if (allHandsBust) {
-          reasonLine = `Your hand busted (${primaryHand.total}) against ${dealerDesc}`;
+          reasonLine = `Your hand busted (${primaryHand.total}) against ${dealerDesc}${singleSideSuffix}`;
         } else if (allHandsSurrender) {
-          reasonLine = `Late surrender returned half your wager`;
+          reasonLine = `Late surrender returned half your wager${singleSideSuffix}`;
         } else if (dealerEval?.isBust && net > 0) {
-          reasonLine = `${dealerDesc} — your ${primaryHand.total} wins`;
+          reasonLine = `${dealerDesc} — your ${primaryHand.total} wins${singleSideSuffix}`;
         } else if (heroOutcome === 'push') {
-          reasonLine = `Push on ${primaryHand.total} vs ${dealerDesc} — bet returned`;
+          reasonLine = `Push on ${primaryHand.total} vs ${dealerDesc} — bet returned${singleSideSuffix}`;
         } else if (heroOutcome === 'win') {
-          reasonLine = `Your ${primaryHand.total} beats ${dealerDesc}`;
+          reasonLine = `Your ${primaryHand.total} beats ${dealerDesc}${singleSideSuffix}`;
         } else {
-          reasonLine = `${dealerDesc} beats your ${primaryHand.total}`;
+          reasonLine = `${dealerDesc} beats your ${primaryHand.total}${singleSideSuffix}`;
         }
       }
     } else if (this.pokerState) {
@@ -27408,10 +27428,10 @@ export class MultiGameController {
                 : `YOU WIN +${heroDeltaValue} PTS`;
         reasonLine = sd
           ? sd.outcome === 'undercut'
-            ? `Undercut (+25 bonus) — your ${sd.defenderNetDeadwoodPts} DW beat ${sd.knockerDeadwoodPts} DW`
+            ? `Undercut (+25 bonus) — your ${sd.defenderNetDeadwoodPts} unmatched pts beat ${sd.knockerDeadwoodPts}`
             : sd.outcome === 'gin' || sd.outcome === 'big_gin'
-              ? `Zero deadwood (+${sd.outcome === 'big_gin' ? 31 : 25} bonus) — ${sd.defenderNetDeadwoodPts} rival DW`
-              : `Your ${sd.knockerDeadwoodPts} DW beat ${sd.defenderNetDeadwoodPts} DW (+${sd.pointsAwarded} pts)`
+              ? `Zero deadwood (+${sd.outcome === 'big_gin' ? 31 : 25} bonus) — ${sd.defenderNetDeadwoodPts} rival unmatched pts`
+              : `Your ${sd.knockerDeadwoodPts} unmatched pts beat ${sd.defenderNetDeadwoodPts} (+${sd.pointsAwarded} pts)`
           : summary.subheadline;
       } else {
         heroOutcome = 'loss';
@@ -27428,10 +27448,10 @@ export class MultiGameController {
                 : `${summary.winnerName.toUpperCase()} SCORES +${sd?.pointsAwarded ?? 0}`;
         reasonLine = sd
           ? sd.outcome === 'undercut'
-            ? `Undercut (+25 bonus) — ${summary.winnerName}’s ${sd.defenderNetDeadwoodPts} DW beat your ${sd.knockerDeadwoodPts} DW`
+            ? `Undercut (+25 bonus) — ${summary.winnerName}’s ${sd.defenderNetDeadwoodPts} unmatched pts beat your ${sd.knockerDeadwoodPts}`
             : sd.outcome === 'gin' || sd.outcome === 'big_gin'
-              ? `${sd.outcome === 'big_gin' ? 'Big Gin' : 'Gin'} (+${sd.outcome === 'big_gin' ? 31 : 25} bonus) — your ${sd.defenderNetDeadwoodPts} DW`
-              : `${summary.winnerName}’s ${sd.knockerDeadwoodPts} DW beat your ${sd.defenderNetDeadwoodPts} DW (+${sd.pointsAwarded} pts)`
+              ? `${sd.outcome === 'big_gin' ? 'Big Gin' : 'Gin'} (+${sd.outcome === 'big_gin' ? 31 : 25} bonus) — your ${sd.defenderNetDeadwoodPts} unmatched pts`
+              : `${summary.winnerName}’s ${sd.knockerDeadwoodPts} unmatched pts beat your ${sd.defenderNetDeadwoodPts} (+${sd.pointsAwarded} pts)`
           : summary.subheadline;
       }
       if (sd) {
@@ -27720,15 +27740,13 @@ export class MultiGameController {
     let payoutChips = 0;
     let payoutLabel: string | undefined;
     if (summary.gameId === 'poker_holdem' || summary.gameId === 'blackjack') {
-      payoutChips = heroDeltaValue;
+      payoutChips = Math.round(heroDeltaValue * 100) / 100;
       payoutLabel =
-        payoutChips > 0
-          ? `+$${payoutChips.toLocaleString()} Chips`
-          : payoutChips < 0
-            ? `-$${Math.abs(payoutChips).toLocaleString()} Chips`
-            : heroOutcome === 'spectator'
-              ? 'Folded · $0'
-              : 'Push · $0';
+        payoutChips !== 0
+          ? `${formatSignedChipUsd(payoutChips)} Chips`
+          : heroOutcome === 'spectator'
+            ? 'Folded · $0'
+            : 'Push · $0';
     } else if (heroOutcome === 'win' || heroOutcome === 'loss') {
       let gfSigChips: number | undefined;
       let gfSigLabel: string | undefined;
@@ -27796,8 +27814,8 @@ export class MultiGameController {
 
     let careerBankrollAfter = careerSnap.clubBankroll;
     if (this.blackjackState) {
-      // Authoritative post-hand settled Blackjack bankroll (kills pre-saveStore stale $1,000 vs $1,025 desync!)
-      careerBankrollAfter = Math.max(0, Math.floor(this.blackjackState.humanBankrollChips));
+      // Authoritative post-hand settled Blackjack bankroll (exact 2-decimal cents parity on $37.50 3:2 Naturals!)
+      careerBankrollAfter = Math.max(0, Math.round(this.blackjackState.humanBankrollChips * 100) / 100);
     } else if (this.pokerState) {
       // Keep `payoutChips` as raw signed Hold'em net so `main.ts` -> `saveStore` NEVER double-multiplies Hot Streak!
       // Project pre-commit Club Bankroll cleanly using the single-pass streak + bounty formula matching `saveStore.ts`!
@@ -27819,11 +27837,11 @@ export class MultiGameController {
           : pokerCombined;
       careerBankrollAfter =
         projectedPokerDelta !== 0 && isPreCommitBankroll
-          ? Math.max(0, Math.floor(this.careerBankrollAtHandStart + projectedPokerDelta))
+          ? Math.max(0, Math.round((this.careerBankrollAtHandStart + projectedPokerDelta) * 100) / 100)
           : careerSnap.clubBankroll;
     } else if (payoutChips !== 0 && isPreCommitBankroll) {
       // Classic game settled before saveStore commits: project post-payout bankroll cleanly with zero double-add once persisted!
-      careerBankrollAfter = Math.max(0, Math.floor(this.careerBankrollAtHandStart + payoutChips));
+      careerBankrollAfter = Math.max(0, Math.round((this.careerBankrollAtHandStart + payoutChips) * 100) / 100);
     }
     const projectedEarnings =
       payoutChips > 0 && isPreCommitBankroll
@@ -30326,8 +30344,18 @@ export class MultiGameController {
       const stakesLabel = this.pokerState
         ? `$${this.pokerState.config.smallBlind}/$${this.pokerState.config.bigBlind} NL HOLD’EM`
         : this.blackjackState
-          ? `${this.blackjackState.config.deckCount}-DECK ${this.blackjackState.config.payoutRatio === '6:5' ? '6:5' : '3:2'} TWENTY-ONE`
-          : undefined;
+          ? `${this.blackjackState.config.deckCount}-DECK ${this.blackjackState.config.payoutRatio === '6:5' ? '6:5' : '3:2'} · ${this.blackjackState.config.ruleSet === 'h17' ? 'HIT SOFT 17' : 'STAND 17'}`
+          : this.ginState
+            ? this.ginState.config.mode === 'oklahoma'
+              ? `OKLAHOMA · ${this.ginState.knockLimit === 0 ? 'GIN ONLY' : `KNOCK ≤ ${this.ginState.knockLimit}`}${this.ginState.scoreMultiplier === 2 ? ' · 2×♠' : ''}`
+              : this.ginState.config.straightGinOnly || this.ginState.knockLimit === 0
+                ? 'STRAIGHT GIN · 0 DW'
+                : `GIN RUMMY · KNOCK ≤ ${this.ginState.knockLimit}`
+            : gfState
+              ? gfState.config.rulePreset === 'club'
+                ? 'CLUB TRIOS · HOOK ×2'
+                : 'CLASSIC · 4-CARD BOOKS'
+              : undefined;
       const gfRecentBooks = gfState
         ? gfState.history
             .slice(-8)

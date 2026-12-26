@@ -140,9 +140,18 @@ export function resolveHotStreakMultiplier(hotStreakCount: number): number {
   return 1;
 }
 
+const roundSaveChips = (val: number): number => Math.round(val * 100) / 100;
+
+const formatSaveUsd = (val: number): string => {
+  const safe = roundSaveChips(Number.isFinite(val) ? Math.abs(val) : 0);
+  return Number.isInteger(safe)
+    ? `$${safe.toLocaleString('en-US')}`
+    : `$${safe.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+};
+
 export function createDefaultCareerState(startingBankroll = DEFAULT_CLUB_BANKROLL): ClubCareerState {
   return {
-    clubBankroll: Math.max(0, Math.floor(startingBankroll)),
+    clubBankroll: Math.max(0, roundSaveChips(startingBankroll)),
     lifetimeEarnings: 0,
     netCareerProfit: 0,
     bestSinglePayday: 0,
@@ -162,9 +171,9 @@ function normalizeCareerState(
 ): ClubCareerState {
   const inferredBankroll =
     typeof stats.pokerBankroll === 'number' && stats.pokerBankrollInitialized
-      ? Math.max(0, Math.floor(stats.pokerBankroll))
+      ? Math.max(0, roundSaveChips(stats.pokerBankroll))
       : typeof stats.blackjackBankroll === 'number' && Number.isFinite(stats.blackjackBankroll)
-        ? Math.max(0, Math.floor(stats.blackjackBankroll))
+        ? Math.max(0, roundSaveChips(stats.blackjackBankroll))
         : DEFAULT_CLUB_BANKROLL;
   const def = createDefaultCareerState(inferredBankroll);
   if (!rawCareer || typeof rawCareer !== 'object') {
@@ -194,31 +203,27 @@ function normalizeCareerState(
   const rec = rawCareer as Record<string, unknown>;
   const clubBankroll =
     typeof rec.clubBankroll === 'number' && Number.isFinite(rec.clubBankroll)
-      ? Math.max(0, Math.floor(rec.clubBankroll))
+      ? Math.max(0, roundSaveChips(rec.clubBankroll))
       : def.clubBankroll;
-  const lifetimeEarnings = nonNegInt(rec.lifetimeEarnings, 0);
+  const lifetimeEarnings =
+    typeof rec.lifetimeEarnings === 'number' && Number.isFinite(rec.lifetimeEarnings)
+      ? Math.max(0, roundSaveChips(rec.lifetimeEarnings))
+      : 0;
   const netCareerProfit =
     typeof rec.netCareerProfit === 'number' && Number.isFinite(rec.netCareerProfit)
-      ? Math.round(rec.netCareerProfit)
+      ? roundSaveChips(rec.netCareerProfit)
       : 0;
-  const bestSinglePayday = nonNegInt(rec.bestSinglePayday, 0);
+  const bestSinglePayday =
+    typeof rec.bestSinglePayday === 'number' && Number.isFinite(rec.bestSinglePayday)
+      ? Math.max(0, roundSaveChips(rec.bestSinglePayday))
+      : 0;
   const biggestPotWon = nonNegInt(rec.biggestPotWon, 0);
-  const careerTierIndex = Math.max(
+  let careerTierIndex = Math.max(
     resolveCareerTierIndex(lifetimeEarnings),
     Math.min(CLUB_TOUR_STOPS.length - 1, nonNegInt(rec.careerTierIndex, 0)),
   );
   const hotStreakCount = nonNegInt(rec.hotStreakCount, 0);
   const hotStreakMultiplier = resolveHotStreakMultiplier(hotStreakCount);
-  const defeatedVenueBosses: CanonicalWorldId[] = Array.isArray(rec.defeatedVenueBosses)
-    ? Array.from(
-        new Set(
-          (rec.defeatedVenueBosses as unknown[])
-            .filter((w): w is string => typeof w === 'string')
-            .map((w) => resolveWorldId(w as WorldId))
-            .filter((w): w is CanonicalWorldId => VALID_CANONICAL_WORLDS_FOR_SAVE.has(w)),
-        ),
-      )
-    : [];
   const rivalRecords: ClubCareerState['rivalRecords'] = {};
   if (rec.rivalRecords && typeof rec.rivalRecords === 'object') {
     for (const [k, v] of Object.entries(rec.rivalRecords as Record<string, unknown>)) {
@@ -234,6 +239,37 @@ function normalizeCareerState(
       };
     }
   }
+  const rawDefeatedVenueBosses: CanonicalWorldId[] = Array.isArray(rec.defeatedVenueBosses)
+    ? Array.from(
+        new Set(
+          (rec.defeatedVenueBosses as unknown[])
+            .filter((w): w is string => typeof w === 'string')
+            .map((w) => resolveWorldId(w as WorldId))
+            .filter((w): w is CanonicalWorldId => VALID_CANONICAL_WORLDS_FOR_SAVE.has(w)),
+        ),
+      )
+    : [];
+  // Stage 10 Extension dirty-save sanitization (`step_53_shot_3`):
+  // 1) If rival history exists, strip pre-fix phantom crowns where the room's named Boss mascot has 0 wins.
+  // 2) Compute contiguous sequential Boss prefix from Stop 0 (`Park`); promote `careerTierIndex` if sequential.
+  // 3) Never allow out-of-order future crowns (`stopIdx > careerTierIndex`) to make Boss count exceed `Tour Stop X/6`!
+  const hasAnyRivalHistory = Object.keys(rivalRecords).length > 0;
+  let defeatedVenueBosses: CanonicalWorldId[] = hasAnyRivalHistory
+    ? rawDefeatedVenueBosses.filter((w) => {
+        const bossMascot = VENUE_BOSS_BY_WORLD[w]?.mascotId;
+        return Boolean(bossMascot && (rivalRecords[bossMascot]?.wins ?? 0) > 0);
+      })
+    : rawDefeatedVenueBosses;
+  const hasStartStopCrown = defeatedVenueBosses.includes(CLUB_TOUR_STOPS[0].worldId);
+  if (!hasStartStopCrown && rawDefeatedVenueBosses.length > careerTierIndex + 1) {
+    defeatedVenueBosses = defeatedVenueBosses.filter((w) => {
+      const stopIdx = CLUB_TOUR_STOPS.findIndex((s) => s.worldId === w);
+      return stopIdx >= 0 && stopIdx <= careerTierIndex;
+    });
+  }
+  if (defeatedVenueBosses.length > careerTierIndex + 1) {
+    careerTierIndex = Math.min(CLUB_TOUR_STOPS.length - 1, defeatedVenueBosses.length - 1);
+  }
   const gameRecords: ClubCareerState['gameRecords'] = {};
   if (rec.gameRecords && typeof rec.gameRecords === 'object') {
     for (const gid of ALL_EIGHT_GAMES) {
@@ -246,9 +282,12 @@ function normalizeCareerState(
         losses: nonNegInt(gRec.losses, 0),
         netChips:
           typeof gRec.netChips === 'number' && Number.isFinite(gRec.netChips)
-            ? Math.round(gRec.netChips)
+            ? roundSaveChips(gRec.netChips)
             : 0,
-        bestPayday: nonNegInt(gRec.bestPayday, 0),
+        bestPayday:
+          typeof gRec.bestPayday === 'number' && Number.isFinite(gRec.bestPayday)
+            ? Math.max(0, roundSaveChips(gRec.bestPayday))
+            : 0,
       };
     }
   }
@@ -266,7 +305,7 @@ function normalizeCareerState(
       ? { lastDailyReloadDateKey: rec.lastDailyReloadDateKey.trim().slice(0, 16) }
       : {}),
     ...(typeof rec.lastHandCareerDelta === 'number' && Number.isFinite(rec.lastHandCareerDelta)
-      ? { lastHandCareerDelta: Math.round(rec.lastHandCareerDelta) }
+      ? { lastHandCareerDelta: roundSaveChips(rec.lastHandCareerDelta) }
       : {}),
     ...(typeof rec.lastHandCareerLabel === 'string' && rec.lastHandCareerLabel.trim()
       ? { lastHandCareerLabel: rec.lastHandCareerLabel.trim().slice(0, 64) }
@@ -1212,7 +1251,7 @@ export function migrateSaveState(raw: unknown, todayKey?: string): ExtendedSaveS
         typeof rawStats.pokerBankroll === 'number' &&
         Number.isFinite(rawStats.pokerBankroll) &&
         (rawStats.pokerBankrollInitialized === true || rawStats.pokerBankroll !== 1000)
-          ? Math.max(0, Math.floor(rawStats.pokerBankroll))
+          ? Math.max(0, roundSaveChips(rawStats.pokerBankroll))
           : undefined,
       pokerBankrollInitialized:
         rawStats.pokerBankrollInitialized === true ||
@@ -1221,7 +1260,7 @@ export function migrateSaveState(raw: unknown, todayKey?: string): ExtendedSaveS
           rawStats.pokerBankroll !== 1000),
       blackjackBankroll:
         typeof rawStats.blackjackBankroll === 'number' && Number.isFinite(rawStats.blackjackBankroll)
-          ? Math.max(0, Math.floor(rawStats.blackjackBankroll))
+          ? Math.max(0, roundSaveChips(rawStats.blackjackBankroll))
           : 1000,
     },
     unlockedAchievementIds: Array.isArray(obj.unlockedAchievementIds)
@@ -2016,14 +2055,14 @@ function applyMilestonesToStats(
     typeof milestones.pokerBankrollAfter === 'number' &&
     Number.isFinite(milestones.pokerBankrollAfter)
   ) {
-    stats.pokerBankroll = Math.max(0, Math.floor(milestones.pokerBankrollAfter));
+    stats.pokerBankroll = Math.max(0, roundSaveChips(milestones.pokerBankrollAfter));
     stats.pokerBankrollInitialized = true;
   }
   if (
     typeof milestones.blackjackBankrollAfter === 'number' &&
     Number.isFinite(milestones.blackjackBankrollAfter)
   ) {
-    stats.blackjackBankroll = Math.max(0, Math.floor(milestones.blackjackBankrollAfter));
+    stats.blackjackBankroll = Math.max(0, roundSaveChips(milestones.blackjackBankrollAfter));
   }
 }
 
@@ -2033,9 +2072,9 @@ export function updateSavedCasinoBankroll(
   options?: { isRebuy?: boolean; preserveCareerStats?: boolean },
 ): ExtendedSaveState {
   const save = loadSaveState();
-  const clamped = Math.max(0, Math.floor(Number.isFinite(chips) ? chips : DEFAULT_CLUB_BANKROLL));
+  const clamped = Math.max(0, roundSaveChips(Number.isFinite(chips) ? chips : DEFAULT_CLUB_BANKROLL));
   const prevBankroll = save.career?.clubBankroll ?? save.stats.blackjackBankroll ?? DEFAULT_CLUB_BANKROLL;
-  const delta = clamped - prevBankroll;
+  const delta = roundSaveChips(clamped - prevBankroll);
   if (gameId === 'poker_holdem') {
     save.stats.pokerBankroll = clamped;
     save.stats.pokerBankrollInitialized = true;
@@ -2089,7 +2128,7 @@ export function computeClassicClubPayout(input: ComputeClassicClubPayoutInput): 
     typeof input.casinoNetChips === 'number' &&
     Number.isFinite(input.casinoNetChips)
   ) {
-    const net = Math.round(input.casinoNetChips);
+    const net = roundSaveChips(input.casinoNetChips);
     const inferredPokerBounty =
       input.gameId === 'poker_holdem' && input.won
         ? inferSignatureBonusFromMilestones(input.milestones)
@@ -2099,18 +2138,18 @@ export function computeClassicClubPayout(input: ComputeClassicClubPayoutInput): 
         ? Math.max(0, Math.round(input.signatureBonusChips ?? inferredPokerBounty.chips))
         : 0;
     const bountyLabel = input.signatureBonusLabel ?? inferredPokerBounty.label;
-    const total = net + bountyChips;
+    const total = roundSaveChips(net + bountyChips);
     const sign = total >= 0 ? '+' : '-';
-    const abs = Math.abs(total).toLocaleString('en-US');
+    const absUsd = formatSaveUsd(total);
     const gameLabel = input.gameId === 'poker_holdem' ? 'Hold’em' : 'Blackjack';
     return {
       payoutChips: total,
       breakdownLabel:
         bountyChips > 0 && bountyLabel
-          ? `${gameLabel} ${sign}$${abs} (incl. ${bountyLabel} +$${bountyChips})`
+          ? `${gameLabel} ${sign}${absUsd} (incl. ${bountyLabel} +$${bountyChips})`
           : total === 0
             ? `${gameLabel} Push ($0)`
-            : `${gameLabel} ${sign}$${abs}`,
+            : `${gameLabel} ${sign}${absUsd}`,
     };
   }
 
@@ -2208,7 +2247,7 @@ function applyCareerPayoutToSave(
       : (input.gameId === 'poker_holdem' || input.gameId === 'blackjack') &&
           typeof input.bankrollAfterOverride === 'number' &&
           Number.isFinite(input.bankrollAfterOverride)
-        ? Math.round(input.bankrollAfterOverride - prevBankroll)
+        ? roundSaveChips(input.bankrollAfterOverride - prevBankroll)
         : undefined;
   const inferredSig = inferSignatureBonusFromMilestones(input.milestones);
   const sigChips = input.signatureBonusChips ?? inferredSig.chips;
@@ -2243,8 +2282,8 @@ function applyCareerPayoutToSave(
     computed.payoutChips > 0 &&
     typeof input.bankrollAfterOverride !== 'number';
   const deltaChips = applyStreakMult
-    ? Math.round(computed.payoutChips * career.hotStreakMultiplier)
-    : computed.payoutChips;
+    ? roundSaveChips(computed.payoutChips * career.hotStreakMultiplier)
+    : roundSaveChips(computed.payoutChips);
   const effectiveBreakdownLabel =
     applyStreakMult
       ? `${computed.breakdownLabel} · ${career.hotStreakMultiplier}× Streak`
@@ -2252,19 +2291,18 @@ function applyCareerPayoutToSave(
   const prevTier = career.careerTierIndex;
 
   if (typeof input.bankrollAfterOverride === 'number' && Number.isFinite(input.bankrollAfterOverride)) {
-    career.clubBankroll = Math.max(0, Math.floor(input.bankrollAfterOverride));
+    career.clubBankroll = Math.max(0, roundSaveChips(input.bankrollAfterOverride));
   } else {
-    career.clubBankroll = Math.max(0, Math.floor(career.clubBankroll + deltaChips));
+    career.clubBankroll = Math.max(0, roundSaveChips(career.clubBankroll + deltaChips));
   }
 
-  // Pillar 3: 6-Venue Reigning Champion Boss Trophies
+  // Stage 10 Extension (`step_24`): A Venue Boss Trophy (`BOSS ✓`) requires genuinely beating
+  // that venue's named Boss mascot (`boss.mascotId` in `opponents`) — NEVER award unearned
+  // out-of-order Boss crowns from random Quick-Play Blackjack or non-boss matches!
   if (input.won && input.worldId) {
     const canonWorld = resolveWorldId(input.worldId);
     const boss = VENUE_BOSS_BY_WORLD[canonWorld];
-    const beatBossSeat =
-      Boolean(boss && input.opponents?.includes(boss.mascotId)) ||
-      input.gameId === 'blackjack' ||
-      input.isMatchOver !== false;
+    const beatBossSeat = Boolean(boss && input.opponents?.includes(boss.mascotId));
     if (
       beatBossSeat &&
       VALID_CANONICAL_WORLDS_FOR_SAVE.has(canonWorld) &&
@@ -2281,9 +2319,9 @@ function applyCareerPayoutToSave(
     save.stats.pokerBankrollInitialized = true;
   }
 
-  career.netCareerProfit += deltaChips;
+  career.netCareerProfit = roundSaveChips(career.netCareerProfit + deltaChips);
   if (deltaChips > 0) {
-    career.lifetimeEarnings += deltaChips;
+    career.lifetimeEarnings = roundSaveChips(career.lifetimeEarnings + deltaChips);
     career.bestSinglePayday = Math.max(career.bestSinglePayday, deltaChips);
   }
   if (typeof input.potWonChips === 'number' && Number.isFinite(input.potWonChips) && input.potWonChips > 0) {
@@ -2309,7 +2347,7 @@ function applyCareerPayoutToSave(
     played: prevGame.played + 1,
     wins: prevGame.wins + (input.won ? 1 : 0),
     losses: prevGame.losses + (input.won || isPush ? 0 : 1),
-    netChips: prevGame.netChips + deltaChips,
+    netChips: roundSaveChips(prevGame.netChips + deltaChips),
     bestPayday: Math.max(prevGame.bestPayday, deltaChips > 0 ? deltaChips : 0),
   };
 
@@ -2347,9 +2385,10 @@ export function getCareerSnapshot(
     ? Math.max(0, Math.min(1, (career.lifetimeEarnings - currentStop.minEarnings) / span))
     : 1;
 
+  const defeatedBossSet = new Set<CanonicalWorldId>(career.defeatedVenueBosses);
   const allTourStops: ClubTourStopStatus[] = CLUB_TOUR_STOPS.map((stop) => ({
     ...stop,
-    unlocked: stop.index <= tierIdx,
+    unlocked: stop.index <= tierIdx || defeatedBossSet.has(stop.worldId),
     isCurrent: stop.index === tierIdx,
   }));
 

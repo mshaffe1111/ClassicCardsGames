@@ -36,14 +36,18 @@ let deckThumbWarmScheduled = false;
 export function warmDeckThumbsInBackground(immediate = false): void {
   if (typeof window === 'undefined' || typeof Image === 'undefined') return;
   const warmOneDeck = (d: (typeof DECKS_CATALOG)[number], idx: number, highPriority: boolean) => {
-    if (d.isCustomPhoto) return;
-    // Stage 4.11: ALWAYS warm the tiny pre-baked 140x196 `queen_thumb.webp` (~6.6 KB/deck, 66.7 KB total!)
-    // instead of pulling 10 multi-MB `atlas_52_hd.webp` sheets into GPU decode memory when Decks opens!
-    const urls = [
-      resolvePublicAssetUrl(d.plateDir ? `${d.plateDir}/queen_thumb.webp` : './art/decks_v3/vegas_jumbo_1974/queen_thumb.webp'),
-      resolvePublicAssetUrl(d.artPath ?? (d.plateDir ? `${d.plateDir}/back.webp` : './art/decks_v3/vegas_jumbo_1974/back.webp')),
-      resolvePublicAssetUrl(d.plateDir ? `${d.plateDir}/tuck_box.webp` : './art/decks_v3/vegas_jumbo_1974/tuck_box.webp'),
-    ];
+    // Stage 4.11 + Stage 10E: ALWAYS warm the tiny pre-baked 140x196 `queen_thumb.webp` (~6.6 KB/deck)
+    // plus bespoke `custom_photo` heirloom tuck/back plates instead of pulling multi-MB atlases into GPU RAM!
+    const urls = d.isCustomPhoto
+      ? [
+          resolvePublicAssetUrl('./art/decks_v3/custom_photo/tuck_box.webp'),
+          resolvePublicAssetUrl('./art/decks_v3/custom_photo/back.webp'),
+        ]
+      : [
+          resolvePublicAssetUrl(d.plateDir ? `${d.plateDir}/queen_thumb.webp` : './art/decks_v3/vegas_jumbo_1974/queen_thumb.webp'),
+          resolvePublicAssetUrl(d.artPath ?? (d.plateDir ? `${d.plateDir}/back.webp` : './art/decks_v3/vegas_jumbo_1974/back.webp')),
+          resolvePublicAssetUrl(d.plateDir ? `${d.plateDir}/tuck_box.webp` : './art/decks_v3/vegas_jumbo_1974/tuck_box.webp'),
+        ];
     for (const u of urls) {
       if (retainedDeckThumbCache.has(u)) continue;
       try {

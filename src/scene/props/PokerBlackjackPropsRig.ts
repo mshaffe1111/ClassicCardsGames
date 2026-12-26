@@ -3005,7 +3005,6 @@ export class PokerBlackjackPropsRig {
         state.revealedRivalHoleCards &&
         Object.values(state.revealedRivalHoleCards).some((cards) => Boolean(cards && cards.length > 0)),
     );
-    const bjSplitCount = state.mode === 'blackjack' ? (state.blackjackSplitHands?.length ?? 1) : 0;
     const seatEntries = Object.entries(state.seatStackChips ?? {}) as Array<[PokerSeatKey, number | undefined]>;
     seatEntries.forEach(([seatKey, stackAmt], idx) => {
       if (!stackAmt || stackAmt <= 0) return;
@@ -3015,10 +3014,9 @@ export class PokerBlackjackPropsRig {
       if (hasShowdownRevealedRivals && canon !== 'south') {
         return;
       }
-      // Stage 4 `[BUG-S4-C2-10]` + Stage 7 `[BUG-S7-R1REG-07]` + Stage 10 Auditor `bj_4p_d1280` KILLER:
-      // Suppress giant side-seat Blackjack BANKROLL towers across ALL viewports (Portrait, Landscape, AND Desktop 1280x800!)
-      // so towering `$500/$100` stacks NEVER stomp onto Hector/Sunny/tablemate cards! (Compact tablemate active wagers render cleanly below.)
-      if (state.mode === 'blackjack' && (isPortraitViewport || canon !== 'south')) {
+      // Stage 10 Extension `[S10E-GFX-07]`: Suppress ALL static Blackjack bankroll towers across Portrait, Landscape, & Desktop
+      // (kills phantom left Solo 1P Landscape chip stack at [-0.255, 0.210]! Active bets gleam inside gold bet circles.)
+      if (state.mode === 'blackjack') {
         return;
       }
       if (isPortraitPoker && canon !== 'south') {
@@ -3030,24 +3028,9 @@ export class PokerBlackjackPropsRig {
         seatMap.south ??
         (Object.values(seatMap)[0] as (typeof seatMap)[keyof typeof seatMap] | undefined);
       const p =
-        state.mode === 'blackjack' && canon === 'south'
-          ? (bjSplitCount >= 3
-              ? ([-0.285, 0.0026, 0.175] as const)
-              : isPortraitViewport
-                // Stage 4 Candidate #2 `[BUG-S4-C1-08A]`: keep dealt Portrait BJ South bankroll stack cleanly on open upper-left felt (0px bottom bar peek!)
-                ? ([-0.182, 0.0026, 0.072] as const)
-                : ([-0.255, 0.0026, 0.210] as const))
-          : state.mode === 'blackjack' && canon === 'west_far'
-            ? (isPortraitViewport ? ([-0.258, 0.0026, 0.214] as const) : ([-0.275, 0.0026, 0.185] as const))
-            : state.mode === 'blackjack' && canon === 'west_near'
-              ? (isPortraitViewport ? ([-0.246, 0.0026, 0.252] as const) : ([-0.248, 0.0026, 0.224] as const))
-              : state.mode === 'blackjack' && canon === 'east_far'
-                ? (isPortraitViewport ? ([0.258, 0.0026, 0.214] as const) : ([0.275, 0.0026, 0.185] as const))
-                : state.mode === 'blackjack' && canon === 'east_near'
-                  ? (isPortraitViewport ? ([0.246, 0.0026, 0.252] as const) : ([0.248, 0.0026, 0.224] as const))
-              : state.mode === 'poker' && canon === 'south'
-                ? (isPortraitPoker ? ([-0.194, 0.0026, 0.206] as const) : ([-0.268, 0.0026, 0.178] as const))
-                : (pose?.stackPos ?? pose?.forearmsPos ?? ([0, 0.0026, -0.18] as const));
+        state.mode === 'poker' && canon === 'south'
+          ? (isPortraitPoker ? ([-0.194, 0.0026, 0.206] as const) : ([-0.268, 0.0026, 0.178] as const))
+          : (pose?.stackPos ?? pose?.forearmsPos ?? ([0, 0.0026, -0.18] as const));
       // Stage 7 [BUG-GFX-04]: Clear Portrait Poker Hero hole-card lane completely — tuck South stack neatly outward
       // (x=-0.194, z=0.206, 1-col) & park west_near/east_near rival stacks cleanly in upper flanks (z=-0.168, 1-col)
       // so Hero hole cards own wide-open unobstructed felt with ZERO edge crowding!
@@ -3140,15 +3123,15 @@ export class PokerBlackjackPropsRig {
       // (>= 6.5cm pure green felt clear of West/East dealt face-up cards at ±0.172/+0.062 Portrait, AND clear of discard tray/shoe)!
       const p =
         state.mode === 'poker' && canon === 'south'
-          ? (isPortraitPoker ? ([0.186, 0.0026, 0.148] as const) : ([0.255, 0.0026, 0.140] as const))
+          ? (isPortraitPoker ? ([0.186, 0.0026, 0.148] as const) : ([0.228, 0.0026, 0.112] as const))
           : state.mode === 'blackjack' && canon === 'west_far'
-            ? (isPortraitViewport ? ([-0.228, 0.0026, -0.024] as const) : ([-0.278, 0.0026, -0.016] as const))
+            ? (isPortraitViewport ? ([-0.160, 0.0026, -0.004] as const) : ([-0.256, 0.0026, 0.008] as const))
             : state.mode === 'blackjack' && canon === 'west_near'
-              ? (isPortraitViewport ? ([-0.205, 0.0026, 0.142] as const) : ([-0.238, 0.0026, 0.148] as const))
+              ? (isPortraitViewport ? ([-0.166, 0.0026, 0.138] as const) : ([-0.238, 0.0026, 0.152] as const))
               : state.mode === 'blackjack' && canon === 'east_far'
-                ? (isPortraitViewport ? ([0.228, 0.0026, -0.024] as const) : ([0.278, 0.0026, -0.016] as const))
+                ? (isPortraitViewport ? ([0.160, 0.0026, -0.004] as const) : ([0.256, 0.0026, 0.008] as const))
                 : state.mode === 'blackjack' && canon === 'east_near'
-                  ? (isPortraitViewport ? ([0.205, 0.0026, 0.142] as const) : ([0.238, 0.0026, 0.148] as const))
+                  ? (isPortraitViewport ? ([0.166, 0.0026, 0.138] as const) : ([0.238, 0.0026, 0.152] as const))
               : (pose?.betZonePos ?? pose?.handAnchorPos ?? ([0, 0.0026, -0.06] as const));
       // Stage 5 C2 [Lead Defect G1 + Auditor BUG-S5-C1-01C FIX]:
       // Keep Portrait Poker side-seat bet chips strictly inside viewport (|betX| <= 0.184m) AND strictly CLEAR of the
@@ -3194,12 +3177,12 @@ export class PokerBlackjackPropsRig {
         usedBjTmChipSlots.add(canon);
         const spot: readonly [number, number] =
           canon === 'west_far'
-            ? (isPortraitViewport ? [-0.228, -0.024] : [-0.278, -0.016])
+            ? (isPortraitViewport ? [-0.160, -0.004] : [-0.256, 0.008])
             : canon === 'west_near'
-              ? (isPortraitViewport ? [-0.205, 0.142] : [-0.238, 0.148])
+              ? (isPortraitViewport ? [-0.166, 0.138] : [-0.238, 0.152])
               : canon === 'east_far'
-                ? (isPortraitViewport ? [0.228, -0.024] : [0.278, -0.016])
-                : (isPortraitViewport ? [0.205, 0.142] : [0.238, 0.148]);
+                ? (isPortraitViewport ? [0.160, -0.004] : [0.256, 0.008])
+                : (isPortraitViewport ? [0.166, 0.138] : [0.238, 0.152]);
         emitChipCluster(spot[0], 0.0026, spot[1], tmBet, 4, 830 + tmIdx * 31, CHIP_RADIUS_M * 2.15, 1);
       });
     }
@@ -3252,13 +3235,17 @@ export class PokerBlackjackPropsRig {
           penalty += 7200 + (minPuckClear - d) * 4000;
         }
       }
-      // DEFECT-LIVE-1802-B FIX: Prevent South pucks from teleporting to North (Gus) or North BB/SB pucks from
-      // dropping south into the Community Board or Hero's hole cards across BOTH Portrait AND Wide!
-      if (isPortraitPuck && ownerSeat === 'south' && cz < 0.04) {
-        penalty += 2200;
+      // Stage 10 Extension `[S10E-GFX-09]` (Lead `step_108_shot_2`, `step_120_shot_2`):
+      // Hard-fence Hero vs Rival lanes (> hero=7800, board=7600, puck=7200, chip=3800) so Rival D/SB/BB pucks
+      // NEVER teleport south beside `You` (cz > 0.045) and South pucks NEVER jump into the rival north rail!
+      if (ownerSeat === 'south' && cz < 0.04) {
+        penalty += 9200;
       }
-      if (ownerSeat === 'north' && cz > -0.175) {
-        penalty += 2200;
+      if (ownerSeat && ownerSeat !== 'south' && cz > 0.045) {
+        penalty += 9200;
+      }
+      if ((ownerSeat === 'north' || (isPortraitPuck && ownerSeat && ownerSeat !== 'south')) && cz > -0.175) {
+        penalty += 2400;
       }
       // BUG-PLAY-02B + [BUG-S3-C5-11] FIX: Widen boardMinZ north exclusion (-0.182 - puckRadiusM) so [BB]/[SB]/[D]
       // NEVER land underneath the top corners of Flop/Turn/River cards (10♠/J♠/K♣) while keeping Landscape/Portrait pockets 0-penalty!
@@ -3332,8 +3319,8 @@ export class PokerBlackjackPropsRig {
         rawPz = offsetX < -0.02 ? -0.234 : offsetX > 0.02 ? -0.258 : -0.234;
       } else if (canonicalSeat === 'west_near' || canonicalSeat === 'east_near') {
         const sideSign = canonicalSeat === 'west_near' ? -1 : 1;
-        rawPx = sideSign * (isPortraitPuck ? 0.174 : isRoundTable ? 0.225 : 0.388);
-        rawPz = isPortraitPuck ? 0.118 : isRoundTable ? -0.215 : 0.056;
+        rawPx = sideSign * (isPortraitPuck ? 0.174 : isRoundTable ? 0.225 : 0.368);
+        rawPz = isPortraitPuck ? -0.222 : isRoundTable ? -0.215 : -0.165;
       } else if (canonicalSeat === 'west_far' || canonicalSeat === 'east_far') {
         const sideSign = canonicalSeat === 'west_far' ? -1 : 1;
         rawPx = sideSign * (isPortraitPuck ? 0.174 : 0.228);
@@ -3357,6 +3344,10 @@ export class PokerBlackjackPropsRig {
         [0.255 - anchorPx, -0.185 - anchorPz],
         [-0.242 - anchorPx, -0.232 - anchorPz],
         [0.242 - anchorPx, -0.232 - anchorPz],
+        [-0.215 - anchorPx, -0.195 - anchorPz],
+        [0.215 - anchorPx, -0.195 - anchorPz],
+        [-0.185 - anchorPx, -0.218 - anchorPz],
+        [0.185 - anchorPx, -0.218 - anchorPz],
         [-0.275 - anchorPx, 0.135 - anchorPz],
         [0.275 - anchorPx, 0.135 - anchorPz],
         // Wide Landscape 6-Max non-touching north & flank perimeter pockets strictly clear of Community Board & sibling pucks!
@@ -3365,6 +3356,12 @@ export class PokerBlackjackPropsRig {
         [0.0 - anchorPx, -0.266 - anchorPz],
         [-0.365 - anchorPx, -0.165 - anchorPz],
         [0.365 - anchorPx, -0.165 - anchorPz],
+        [-0.355 - anchorPx, -0.115 - anchorPz],
+        [0.355 - anchorPx, -0.115 - anchorPz],
+        [-0.360 - anchorPx, -0.040 - anchorPz],
+        [0.360 - anchorPx, -0.040 - anchorPz],
+        [-0.340 - anchorPx, 0.025 - anchorPz],
+        [0.340 - anchorPx, 0.025 - anchorPz],
         ...(isPortraitPuck
           ? ([
               [-0.168 - anchorPx, -0.246 - anchorPz],

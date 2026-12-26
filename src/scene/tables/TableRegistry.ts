@@ -3081,8 +3081,12 @@ export class WorldTableStageController {
 
   public async setWorld(worldId: WorldId): Promise<TableWorldSpec> {
     const seq = ++this.setWorldSeq;
-    const canonical = resolveWorldId(worldId);
-    const spec = TABLE_WORLD_SPECS[canonical];
+    const resolvedRaw = resolveWorldId(worldId);
+    const canonical: CanonicalWorldId =
+      resolvedRaw && Object.prototype.hasOwnProperty.call(TABLE_WORLD_SPECS, resolvedRaw)
+        ? resolvedRaw
+        : 'park_bench';
+    const spec = TABLE_WORLD_SPECS[canonical] ?? TABLE_WORLD_SPECS.park_bench;
     const isPark = canonical === 'park_bench';
     const supportsIndoorLiving = isSupportedIndoorLivingWorld(canonical);
 

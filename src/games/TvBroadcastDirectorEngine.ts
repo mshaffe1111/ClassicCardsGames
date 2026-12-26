@@ -63,7 +63,7 @@ export const TV_SPLIT_VARIANTS_ORDER: readonly TvSplitVariant[] = [
 export const TV_CHANNEL_IDENTITIES: Readonly<Record<GameId, TvChannelIdentity>> = {
   poker_holdem: { code: "HOLD'EM", title: "TEXAS HOLD'EM LIVE", accent: 'gold' },
   blackjack: { code: 'BLACKJACK', title: 'HIGH-LIMIT TWENTY-ONE', accent: 'emerald' },
-  go_fish: { code: 'GFTV', title: 'GO FISH SHOWDOWN', accent: 'cobalt' },
+  go_fish: { code: 'GO FISH', title: 'GO FISH SHOWDOWN', accent: 'cobalt' },
   classic_war: { code: 'WBN', title: 'WAR ROOM LIVE', accent: 'crimson' },
   old_maid: { code: 'OMTV', title: 'OLD MAID PRESSURE', accent: 'crimson' },
   hearts: { code: 'HTV', title: 'HEARTS CHAMPIONSHIP', accent: 'crimson' },
@@ -470,6 +470,16 @@ export function buildMatchupTaleOfTheTapeBumper(
       ? clampTvText(`${shortUpperName(r0.name)} · ${archLabel(r0.mascotId)}`, 36)
       : TV_CHANNEL_IDENTITIES[input.gameId].code;
 
+  const dynamicGinStakes = (() => {
+    const gc = input.ginContext;
+    if (!gc) return 'GIN RUMMY · KNOCK ≤ 10';
+    if (gc.isOklahoma) {
+      const cap = gc.knockLimit === 0 ? 'GIN ONLY' : `KNOCK ≤ ${gc.knockLimit}`;
+      return `OKLAHOMA · ${cap}${gc.isSpadeDouble ? ' · 2×♠' : ''}`;
+    }
+    if (gc.knockLimit === 0) return 'STRAIGHT GIN · 0 DW';
+    return `GIN RUMMY · KNOCK ≤ ${gc.knockLimit}`;
+  })();
   const defaultStakes: Readonly<Record<GameId, string>> = {
     poker_holdem: 'NO-LIMIT HOLD’EM',
     blackjack: 'CASINO 21 · 3:2',
@@ -477,7 +487,7 @@ export function buildMatchupTaleOfTheTapeBumper(
     classic_war: 'WAR ROOM · 26v26',
     old_maid: '51-CARD TELL HUNTER',
     hearts: 'HEARTS · TO 100',
-    gin_rummy: 'GIN · KNOCK ≤ 10',
+    gin_rummy: dynamicGinStakes,
     crazy_eights: 'COUNTDOWN CLUB',
   };
 

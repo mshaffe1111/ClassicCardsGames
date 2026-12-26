@@ -6575,6 +6575,7 @@ export class LivingPartnerRigManager {
           const isNonHoldActionQuad = slot.v3ActiveQuadKey === 'A:1,0';
           const hideStaticGripCap =
             slot.handCount <= 0 ||
+            slot.handPose === 'table_rest' ||
             Boolean(slot.isFolded) ||
             this.isSlotTabledAtShowdown(slot) ||
             this.isSlotDepartedHidden(slot) ||

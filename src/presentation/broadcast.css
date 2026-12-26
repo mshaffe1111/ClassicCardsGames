@@ -65,8 +65,8 @@
   border: 0;
 }
 body.has-modal-open .bc-layer,
-body.has-popover-open .bc-layer,
-body:has(.parlor-popover) .bc-layer,
+body.has-popover-open:not(:has(.parlor-popover--hint)) .bc-layer,
+body:has(.parlor-popover:not(.parlor-popover--hint)) .bc-layer,
 body:has(#modal-root.is-open:not(.is-inspecting)) .bc-layer {
   opacity: 0;
   visibility: hidden;
@@ -114,8 +114,8 @@ body:has([data-testid='bc-split-screen-seam']) .parlor-table-chrome .quick-react
 body[data-broadcast-dual-monitors='1'] .parlor-table-chrome .seat-medallion-anchor,
 body[data-broadcast-dual-monitors='1'] .parlor-table-chrome .seat-edge-cue,
 body[data-broadcast-dual-monitors='1'] .parlor-table-chrome .poker-wing-rail,
-body:has([data-testid='bc-dual-monitors'][data-game='go_fish'][data-mode='interactive_target']:not(.bc-dual-monitors--studio-strip) [data-action='dual-monitor-ask']) .parlor-table-chrome .turn-whisper-pill,
-body[data-broadcast-interactive-gofish='1']:has([data-testid='bc-dual-monitors'][data-game='go_fish'][data-mode='interactive_target']:not(.bc-dual-monitors--studio-strip) [data-action='dual-monitor-ask']) .parlor-table-chrome .gofish-target-strip,
+body:has([data-testid='bc-dual-monitors'][data-game='go_fish']) .parlor-table-chrome .turn-whisper-pill,
+body[data-broadcast-dual-monitors='1']:has([data-testid='bc-dual-monitors'][data-game='go_fish']) .parlor-table-chrome .gofish-target-strip,
 body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .quick-react-toggle,
 body[data-broadcast-dual-monitors='1'] .parlor-table-chrome .quick-react-toggle,
 body[data-broadcast-dual-monitors='1'] .parlor-table-chrome .quick-react-bar,
@@ -124,7 +124,7 @@ body[data-broadcast-dual-monitors='1'] .bc-banter,
 body:has([data-testid='bc-dual-monitors']) .parlor-table-chrome .seat-medallion-anchor,
 body:has([data-testid='bc-dual-monitors']) .parlor-table-chrome .seat-edge-cue,
 body:has([data-testid='bc-dual-monitors']) .parlor-table-chrome .poker-wing-rail,
-body:has([data-testid='bc-dual-monitors'][data-game='go_fish'][data-mode='interactive_target']:not(.bc-dual-monitors--studio-strip) [data-action='dual-monitor-ask']) .parlor-table-chrome .gofish-target-strip,
+body:has([data-testid='bc-dual-monitors'][data-game='go_fish']) .parlor-table-chrome .gofish-target-strip,
 body:has([data-testid='bc-dual-monitors']) #ui-root .parlor-table-chrome .quick-react-toggle,
 body:has([data-testid='bc-dual-monitors']) .parlor-table-chrome .quick-react-toggle,
 body:has([data-testid='bc-dual-monitors']) .parlor-table-chrome .quick-react-bar,
@@ -3083,7 +3083,7 @@ body .bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xra
     left: 50%;
     right: auto;
     transform: translateX(-50%);
-    max-width: 240px;
+    max-width: 360px;
     font-size: 13px;
     gap: 4px;
     padding: 0 2px;
@@ -4172,7 +4172,7 @@ body:has([data-testid='bc-waveform-banner']) .parlor-table-chrome .turn-whisper-
 }
 .bc-layer[data-orientation='landscape'] .bc-dual-monitor__panel {
   height: auto;
-  min-height: 54px;
+  min-height: 0;
   border-width: 5px 10px;
 }
 .bc-layer[data-orientation='landscape'] .bc-dual-monitors__prompt-kicker { display: none; }
@@ -4873,7 +4873,7 @@ html body .bc-layer[data-zero-word-salad='true'] .bc-banter { display: none; }
   top: auto;
   height: auto;
   min-height: 0;
-  max-height: 27%;
+  max-height: 46%;
   margin: 0;
   padding: 5px 7px 5px;
   gap: 3px;
@@ -4959,7 +4959,7 @@ html body .bc-layer .bc-dual-monitors__live-tag,
 }
 .bc-layer .bc-dual-monitors__prompt-kicker { display: none; }
 .bc-layer[data-orientation='landscape'] .bc-dual-monitor__panel {
-  max-height: 32%;
+  max-height: 44%;
   padding: 2px 6px 3px;
   flex-direction: row;
   justify-content: space-between;
@@ -6321,7 +6321,7 @@ html body:has([data-testid='bc-split-screen-seam']) .bc-dual-monitors { display:
 .bc-layer .bc-inline-card--red { color: #b91c1c; }
 html body .bc-layer .bc-action-statement { padding-inline: 18px; }
 .bc-layer .bc-dual-monitors--showdown-reaction { z-index: 4; }
-html body .bc-layer .bc-game-bug--poker_holdem { padding-inline: 16px !important; }
+html body .bc-layer .bc-game-bug--poker_holdem { padding-inline: 8px !important; }
 html body .bc-layer[data-orientation='portrait'] .bc-game-bug { left: 50% !important; transform: translateX(-50%) !important; }
 html body:has(.poker-skip-btn, [data-testid='poker-skip-btn'], [data-action='skip-hand']) .bc-layer .bc-split-ticker { bottom: calc(64px + var(--bc-safe-bottom)) !important; }
 .bc-layer[data-orientation='portrait'] .bc-dual-monitor--showdown .bc-dual-monitor__panel { padding: 4px 6px 5px; max-height: none !important; }
@@ -7100,11 +7100,11 @@ body:has([data-testid='poker-sweat-whisper'], .poker-sweat-whisper) .bc-split-ti
 .bc-split-seam.has-equity-strip .bc-split-seam__emblem {
   display: none;
 }
-.bc-layer .bc-showdown { z-index: 24; }
+.bc-layer .bc-showdown { z-index: 32; }
 .bc-layer[data-orientation='portrait'] .bc-game-bug--poker_holdem {
-  padding-inline: 10px !important;
-  gap: 5px;
-  max-width: calc(100vw - 148px);
+  padding-inline: 6px !important;
+  gap: 4px;
+  max-width: calc(100vw - 134px);
 }
 .bc-layer .bc-dual-monitors--pond-wait .bc-dual-monitor__ask-btn,
 .bc-layer .bc-dual-monitors--pond-wait .bc-dual-monitor__btn {
@@ -7746,4 +7746,125 @@ html body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .table
   top: calc(var(--bc-monitors-bottom, 23%) + 8px);
   right: calc(10px + var(--bc-safe-right, 0px));
   left: auto;
+}
+/* Stage 10 Extension — Zero Name Cutoff (`390/448/824/915/1280`), Zero Portrait Overlay, Compact Desktop Go Fish, Landscape Hold'em 3-Up Showdown & Tabled Owner Strip (ZERO new priority overrides) */
+.bc-layer .bc-dual-monitor__name {
+  flex-shrink: 0;
+  white-space: nowrap;
+  overflow: visible;
+}
+.bc-layer .bc-dual-monitor__meta-row {
+  overflow: visible;
+}
+.bc-layer[data-viewport-class='desktop'] .bc-dual-monitor:not(.is-studio-strip) .bc-dual-monitor__panel {
+  padding: 5px 9px 6px;
+  gap: 4px;
+}
+.bc-layer[data-viewport-class='desktop'] .bc-dual-monitor:not(.is-studio-strip) .bc-dual-monitor__meta-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+html body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .turn-whisper-pill {
+  top: calc(var(--bc-monitors-bottom, 34%) + 8px);
+  bottom: auto;
+}
+.bc-layer[data-orientation='landscape'][data-dual-monitors='true'] .bc-showdown[data-game='poker_holdem']:not(.is-xray-open) {
+  top: auto;
+  margin-inline: auto;
+  max-height: 114px;
+  padding: 4px 10px 5px;
+}
+.bc-layer[data-orientation='landscape'] .bc-showdown:not(.is-xray-open) {
+  top: auto;
+  margin-inline: auto;
+  z-index: 32;
+}
+@media (max-height: 539px) and (orientation: landscape) {
+  .bc-layer[data-orientation='landscape'] .bc-showdown:not(.is-xray-open) {
+    top: auto;
+    margin-inline: auto;
+    max-height: min(116px, calc(100dvh - 148px));
+  }
+  .bc-layer[data-orientation='landscape'][data-dual-monitors='true'] .bc-showdown[data-game='poker_holdem']:not(.is-xray-open) .bc-showdown__standings {
+    display: none;
+  }
+  .bc-layer[data-orientation='landscape'] .bc-dual-monitor .bc-dual-monitor__panel {
+    padding: 2px 6px;
+    max-height: 24px;
+    min-height: 0;
+  }
+  .bc-layer[data-orientation='landscape'] .bc-dual-monitor .bc-dual-monitor__meta-row {
+    flex-wrap: nowrap;
+  }
+  .bc-layer[data-orientation='landscape'] .bc-dual-monitors[data-monitor-count='4'] .bc-dual-monitor__panel {
+    padding: 2px 6px;
+  }
+  .bc-layer[data-orientation='landscape'] .bc-dual-monitors[data-monitor-count='5'] .bc-dual-monitor__panel {
+    padding: 2px 4px;
+  }
+  .bc-layer[data-orientation='landscape'] .bc-dual-monitors[data-monitor-count='4'] .bc-dual-monitor__meta-row,
+  .bc-layer[data-orientation='landscape'] .bc-dual-monitors[data-monitor-count='5'] .bc-dual-monitor__meta-row {
+    gap: 3px;
+  }
+  .bc-layer[data-orientation='landscape'] .bc-dual-monitors[data-monitor-count='4'] .bc-monitor-role-badge,
+  .bc-layer[data-orientation='landscape'] .bc-dual-monitors[data-monitor-count='5'] .bc-monitor-action-pill {
+    padding: 1px 4px;
+  }
+  html body:has(.bc-showdown) #ui-root .parlor-table-chrome .casino-dock-anchor > .poker-fold-skip-bar,
+  html body:has(.bc-showdown) #ui-root .parlor-table-chrome [data-testid='poker-fold-skip-bar'] {
+    top: auto;
+    bottom: calc(122px + var(--bc-safe-bottom, 0px));
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    z-index: 34;
+  }
+}
+@media (min-width: 620px) and (min-height: 540px) {
+  .bc-layer .bc-dual-monitors__live-prompt {
+    display: inline;
+  }
+  .bc-layer .bc-dual-monitors__prompt {
+    display: none;
+  }
+}
+.bc-layer .bc-showdown__tabled-owners {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 2px;
+}
+.bc-layer .bc-showdown__owner-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid rgba(226, 190, 114, 0.42);
+  background: rgba(14, 17, 26, 0.92);
+  font-size: 12px;
+  font-weight: 800;
+  color: #f3ead8;
+  white-space: nowrap;
+}
+.bc-layer .bc-showdown__owner-chip.is-winner {
+  border-color: rgba(250, 204, 21, 0.88);
+  background: rgba(58, 42, 10, 0.94);
+  color: #fef08a;
+}
+.bc-layer .bc-showdown__owner-name {
+  letter-spacing: 0.04em;
+}
+.bc-layer[data-orientation='portrait'] .bc-game-bug--poker_holdem,
+.bc-layer[data-orientation='portrait'] .bc-game-bug--blackjack,
+.bc-layer[data-orientation='portrait'] .bc-game-bug--gin_rummy {
+  max-width: calc(100vw - 134px);
+  padding-inline: 7px;
+  gap: 3px;
+  font-size: clamp(10.5px, 2.75vw, 12px);
+  letter-spacing: 0.01em;
 }

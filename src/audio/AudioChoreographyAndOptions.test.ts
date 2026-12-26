@@ -3502,4 +3502,112 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       vi.useRealTimers();
     }
   });
+
+  it('30. Stage 10 Extension: Flop 3-Card Hand-Upgrade Delay (275ms vs 140ms Turn), Calibrated Card-Club Menu UI Foley & Human South Gin Draw Discrimination', async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = installWebAudioHarness({ sampleRate: 48000 });
+      const fetched: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          fetched.push(String(url));
+          return { ok: true, arrayBuffer: async () => harness.makeDurationBytes(0.9) };
+        }),
+      );
+      const engine = createAudioEngine({
+        musicVolume: 0.58,
+        ambienceVolume: 0.36,
+        sfxVolume: 0.85,
+        ownMusicMode: false,
+      });
+      await engine.unlock();
+
+      // 30A. Hold'em Flop 3-card cascade waits 275ms (clearing Flop Card #3 at 240ms) while Turn stays at 140ms!
+      harness.advanceTime(9.0);
+      const tFlop = harness.getTime();
+      const srcBeforeFlop = harness.sources.length;
+      await engine.playHoldemHandUpgrade('pair', { street: 'flop' });
+      const flopSrc = harness.sources.slice(srcBeforeFlop).filter((s) => !s.loop).at(-1);
+      expect(flopSrc).toBeDefined();
+      expect(flopSrc!.startArgs[0][0]).toBeGreaterThanOrEqual(tFlop + 0.26);
+      expect(flopSrc!.startArgs[0][0]).toBeLessThanOrEqual(tFlop + 0.30);
+
+      vi.advanceTimersByTime(300);
+      harness.advanceTime(2.0);
+      const tTurn = harness.getTime();
+      const srcBeforeTurn = harness.sources.length;
+      await engine.playHoldemHandUpgrade('two_pair', { street: 'turn' });
+      const turnSrc = harness.sources.slice(srcBeforeTurn).filter((s) => !s.loop).at(-1);
+      expect(turnSrc).toBeDefined();
+      expect(turnSrc!.startArgs[0][0]).toBeGreaterThanOrEqual(tTurn + 0.12);
+      expect(turnSrc!.startArgs[0][0]).toBeLessThanOrEqual(tTurn + 0.17);
+
+      // 30B. Calibrated Card-Club Menu UI Foley (tray_open/tray_close pan motion + toggle_snap + chip_splash >= 0.54)
+      fetched.length = 0;
+      const pBeforeMenu = harness.panners.length;
+      const gBeforeMenu = harness.gains.length;
+      await engine.playMenuUiFoley('tray_open');
+      await engine.playMenuUiFoley('tray_close');
+      await engine.playMenuUiFoley('toggle_snap');
+      await engine.playMenuUiFoley('chip_splash');
+      expect(fetched.some((u) => u.includes('ui_tray_open.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('ui_tray_close.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('ui_toggle_snap.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('chip_splash.mp3'))).toBe(true);
+      const menuPanners = harness.panners.slice(pBeforeMenu);
+      expect(menuPanners.some((p) => p.pan.calls.some((c) => c.method === 'setValueAtTime' && Math.abs((c.value ?? 0) - -0.05) < 0.01))).toBe(true);
+      expect(menuPanners.some((p) => p.pan.calls.some((c) => c.method === 'setValueAtTime' && Math.abs((c.value ?? 0) - 0.04) < 0.01))).toBe(true);
+      const menuGains = harness.gains.slice(gBeforeMenu).map((g) => g.gain.value);
+      expect(menuGains.filter((v) => v >= 0.53 && v <= 0.60).length).toBeGreaterThanOrEqual(4);
+
+      // [S10X-AUD-UI-01/02] Mechanical 90ms per-kind anti-stack dedupe kills 2x/3x 0ms menu double-fires
+      // (Venues/Decks/Rivals/Camera/Escape) while allowing crisp deliberate taps >= 100ms apart!
+      vi.advanceTimersByTime(110);
+      const srcBeforeTripleSnap = harness.sources.length;
+      await Promise.all([
+        engine.playMenuUiFoley('toggle_snap'),
+        engine.playMenuUiFoley('toggle_snap'),
+        engine.playMenuUiFoley('toggle_snap'),
+      ]);
+      expect(harness.sources.length - srcBeforeTripleSnap).toBe(1);
+      await Promise.all([
+        engine.playMenuUiFoley('tray_close'),
+        engine.playMenuUiFoley('tray_close'),
+      ]);
+      expect(harness.sources.length - srcBeforeTripleSnap).toBe(2);
+      vi.advanceTimersByTime(100);
+      await engine.playMenuUiFoley('toggle_snap');
+      expect(harness.sources.length - srcBeforeTripleSnap).toBe(3);
+
+      // 30C. Human South Gin Draw Discrimination ('discard_snatch' +0.12->0 + snap vs 'stock_pull' -0.14->0 muted 8.6kHz)
+      const pBeforeHumanGin = harness.panners.length;
+      const srcBeforeHumanGin = harness.sources.length;
+      await engine.playGinDrawAction('discard_snatch', 'south');
+      expect(harness.sources.length - srcBeforeHumanGin).toBe(2);
+      expect(
+        harness.panners.slice(pBeforeHumanGin).some(
+          (p) =>
+            p.pan.calls.some((c) => c.method === 'setValueAtTime' && Math.abs((c.value ?? 0) - 0.12) < 0.01) &&
+            p.pan.calls.some((c) => c.method === 'linearRampToValueAtTime' && Math.abs((c.value ?? 0) - 0) < 0.01),
+        ),
+      ).toBe(true);
+
+      const pBeforeHumanStock = harness.panners.length;
+      const fBeforeHumanStock = harness.filters.length;
+      await engine.playGinDrawAction('stock_pull', 'south');
+      expect(
+        harness.panners.slice(pBeforeHumanStock).some(
+          (p) =>
+            p.pan.calls.some((c) => c.method === 'setValueAtTime' && Math.abs((c.value ?? 0) - -0.14) < 0.01) &&
+            p.pan.calls.some((c) => c.method === 'linearRampToValueAtTime' && Math.abs((c.value ?? 0) - 0) < 0.01),
+        ),
+      ).toBe(true);
+      expect(harness.filters.slice(fBeforeHumanStock).some((f) => f.frequency.value <= 8700)).toBe(true);
+
+      engine.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

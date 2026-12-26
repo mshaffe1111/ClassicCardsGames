@@ -1680,13 +1680,18 @@ function resolveWhisperPillContent(
     tone?: 'error' | 'status';
   } | null,
 ): { text: string; isRejection: boolean; cardId?: string; actionLabel?: string; hookBadgeText?: string } {
+  const isGoFishTargetLockedWhisper = Boolean(
+    ephemeralFeedback &&
+      /^Target locked:/i.test(ephemeralFeedback.reason.trim()) &&
+      (visual.gameId !== 'go_fish' ||
+        (typeof document !== 'undefined' &&
+          (document.body?.dataset.broadcastDualMonitors === '1' ||
+            Boolean(document.querySelector('[data-testid="gofish-target-strip"]:not([hidden])'))))),
+  );
   if (
     ephemeralFeedback &&
     Date.now() - ephemeralFeedback.timestamp < 3600 &&
-    !(
-      visual.gameId !== 'go_fish' &&
-      /^Target locked:/i.test(ephemeralFeedback.reason.trim())
-    )
+    !isGoFishTargetLockedWhisper
   ) {
     const rawRej = ephemeralFeedback.reason;
     const compactRej = visual.gameId === 'gin_rummy' && /cannot discard|just picked|same turn/i.test(rawRej)
@@ -3081,10 +3086,11 @@ export function renderParlorTableChrome(
         <div class="bj-chip-rack" role="group" aria-label="Blackjack Clay Chips">
           ${([5, 25, 100, 500] as const)
             .map((denom) => {
+              const isTableMaxSnapChip = denom === bjHud.maxBet && denom > bjHud.currentBet && denom <= maxAllowed;
               const disabled =
                 !bjHud.canPlaceBet ||
                 bjHud.currentBet >= maxAllowed ||
-                bjHud.currentBet + denom > maxAllowed;
+                (!isTableMaxSnapChip && bjHud.currentBet + denom > maxAllowed);
               return `
                 <button
                   type="button"
@@ -3180,7 +3186,9 @@ export function renderParlorTableChrome(
         const baseCls = resolveBjTotalModifierClasses(rawTot, ht.status, ht.outcome, isSplit && ht.isActive);
         const cls = isSplit && !ht.isActive && bjHud.phase === 'player_turn' ? `${baseCls} bj-hand-total--inactive-split` : baseCls;
         const prefix = isSplit ? `${ht.handBadgeLabel ?? `H${ht.handIndex + 1}`} · ` : '';
-        const payoutSuffix = bjHud.phase === 'hand_over' && typeof ht.netPayoutChips === 'number' ? (Math.abs(ht.netPayoutChips) < 0.004 ? ' · PUSH' : ht.netPayoutChips > 0 ? ` · +${formatCasinoChips(ht.netPayoutChips)}` : ` · -${formatCasinoChips(Math.abs(ht.netPayoutChips))}`) : '';
+        const sbNet = bjHud.phase === 'hand_over' && !isSplit ? bjHud.sideBet21Plus3Result?.netPayoutChips ?? 0 : 0;
+        const sbTag = Math.abs(sbNet) >= 0.004 ? ` (21+3 ${sbNet > 0 ? `+${formatCasinoChips(sbNet)}` : `-${formatCasinoChips(Math.abs(sbNet))}`})` : '';
+        const payoutSuffix = bjHud.phase === 'hand_over' && typeof ht.netPayoutChips === 'number' ? `${Math.abs(ht.netPayoutChips) < 0.004 ? ' · PUSH' : ht.netPayoutChips > 0 ? ` · +${formatCasinoChips(ht.netPayoutChips)}` : ` · -${formatCasinoChips(Math.abs(ht.netPayoutChips))}`}${sbTag}` : '';
         return `<span class="${cls}" data-testid="bj-player-total-${ht.handIndex}" data-hand-index="${ht.handIndex}">${esc(`${prefix}${rawTot}${payoutSuffix}`)}</span>`;
       })
       .join('')}${bjVsDealerHtml}</div>`;
@@ -4476,9 +4484,12 @@ export function renderParlorTableChrome(
   const ginDeadwoodDisplayLabel = (() => {
     if (!ginDeadwood) return '';
     if (!isGinCompactPortraitLedger) return ginDeadwood.badgeLabel;
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 448;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 998;
+    const dwWord = vw >= 420 && vw < 760 && vh >= 540 ? 'Deadwood' : 'DW';
     if (ginDeadwood.status === 'gin') return '· GIN 0 ★';
-    if (ginDeadwood.status === 'knock_ready') return `· DW ${ginDeadwood.points} ★`;
-    return `· DW ${ginDeadwood.points}`;
+    if (ginDeadwood.status === 'knock_ready') return `· ${dwWord} ${ginDeadwood.points} ★`;
+    return `· ${dwWord} ${ginDeadwood.points}`;
   })();
   const warBlitzRoundBadge = resolveWarBlitzRoundBadge(visual);
   const goFishHumanBookPipsHtml = (() => {
@@ -4616,8 +4627,9 @@ export function renderParlorTableChrome(
         const stockCnt = gh?.stockRemaining ?? visual.pond.count ?? 0;
         const dwPts = gh?.humanDeadwoodPts ?? ginDeadwood?.points;
         const dw = typeof dwPts === 'number' ? ` · DW ${dwPts}` : '';
-        const okTag = gh?.mode === 'oklahoma' ? ` · ${gh.knockLimit === 0 ? 'GIN ONLY' : `≤${gh.knockLimit}`}${gh.isSpadeDouble ? ' ♠×2' : ''}` : '';
-        return `GIN · STOCK ${stockCnt}${dw}${okTag}`;
+        const okTag = gh?.mode === 'oklahoma' ? ` · ${gh.knockLimit === 0 ? 'GIN' : `≤${gh.knockLimit}`}${gh.isSpadeDouble ? ' ♠×2' : ''}` : '';
+        const stkLbl = typeof window !== 'undefined' && window.innerWidth < 430 ? `STK ${stockCnt}` : `STOCK ${stockCnt}`;
+        return `GIN · ${stkLbl}${dw}${okTag}`;
       }
       case 'old_maid': {
         const pairCnt = trackerBadgeCount > 0 ? trackerBadgeCount : 0;
@@ -4639,11 +4651,11 @@ export function renderParlorTableChrome(
         const gfPondCount = visual.pond.count ?? 0;
         if (gfPondCount <= 0) return 'GO FISH · POND EMPTY';
         if (gfPondCount <= 8) return `GO FISH · LAST ${gfPondCount} IN POND!`;
-        return `GO FISH · OCEAN ${gfPondCount}`;
+        return `GO FISH · POND ${gfPondCount}`;
       }
       case 'blackjack':
         return visual.blackjackHud
-          ? `BLACKJACK · ${formatCasinoChips(visual.blackjackHud.bankroll)} · BET ${formatCasinoChips(visual.blackjackHud.currentBet)}${visual.blackjackHud.sideBet21Plus3Chips > 0 ? ` +${formatCasinoChips(visual.blackjackHud.sideBet21Plus3Chips)}` : ''}`
+          ? `BLACKJACK · ${formatCasinoChips(visual.blackjackHud.bankroll)} · BET ${formatCasinoChips(visual.blackjackHud.currentBet + visual.blackjackHud.sideBet21Plus3Chips)}`
           : 'BLACKJACK';
       case 'poker_holdem':
         return visual.pokerHud
@@ -4769,7 +4781,7 @@ export function renderParlorTableChrome(
       blackjack: 'BJ21',
       classic_war: 'CLASH',
       hearts: 'HTV',
-      go_fish: 'GFTV',
+      go_fish: 'GO FISH',
       old_maid: 'OMTV',
       gin_rummy: 'GIN RUMMY',
       crazy_eights: 'C8TV',
@@ -5481,7 +5493,7 @@ export function renderParlorTableChrome(
   }
 
   if (typeof document !== 'undefined') {
-    document.body.classList.toggle('has-popover-open', activePopover !== null);
+    document.body.classList.toggle('has-popover-open', activePopover !== null && activePopover !== 'hint');
     document.body.classList.toggle('is-table-cam-active', tableCamActive);
     document.body.classList.toggle('is-hand-hidden-table-cam', hideHandForTableCam);
   }
@@ -11506,8 +11518,8 @@ export function syncLiveCameraProjectionChrome(
           }
           const stHLand = Math.max(24, Math.ceil(aboveStack.getBoundingClientRect().height || 26));
           if (state.visual.gameId === 'gin_rummy') {
-            aboveStack.style.top = 'auto';
-            aboveStack.style.bottom = 'calc(50px + var(--safe-bottom, 0px))';
+            aboveStack.style.top = '';
+            aboveStack.style.bottom = '';
           } else if (maxHandBotLand > vh - 36) {
             if (maxFeltBotLand > 0 && minHandTopLand - maxFeltBotLand >= stHLand + 4) {
               const valleyTop = maxFeltBotLand + 2;
@@ -12743,7 +12755,8 @@ export function syncLiveCameraProjectionChrome(
         const bjActionDockRect = bjActionDockLive && !bjActionDockLive.hidden ? bjActionDockLive.getBoundingClientRect() : null;
         const bjActionDockVisibleLand = Boolean(bjActionDockRect && bjActionDockRect.width > 10 && bjActionDockRect.left > 120);
         const bjCenteredLeftLand = Math.round(vw * 0.5 - bjTotalsWLand * 0.5);
-        const isLeftHandedLand = typeof document !== 'undefined' && document.body?.dataset.handedness === 'left';
+        const isLeftHandedLand =
+          state.handedness === 'left' || Boolean(uiRoot.querySelector('.parlor-table-chrome[data-handed="left"]'));
         const bjTotalsExplicitLeftLand = isBjDealerPeekLand
           ? bjPeekLeftLand
           : bjActionDockVisibleLand

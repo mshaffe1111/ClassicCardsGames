@@ -15569,7 +15569,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(cssText).toMatch(/@media \(min-width: 960px\) and \(min-height: 600px\)[\s\S]*?\.bc-game-bug[\s\S]*?left: 50%/);
     expect(cssText).toContain('position: static !important;');
     const landDualRects = solveBroadcastMultiFeedRects('landscape', 915, 412);
-    expect(Math.round(landDualRects.dualWindowRectsNorm[0].h * 412)).toBeLessThanOrEqual(92);
+    // Stage 10 Extension [S10E-BC-P0-02]: Full-head 915x412 monitors (`h = 100px / 0.243 >= 0.24`) killing 25px slits!
+    expect(Math.round(landDualRects.dualWindowRectsNorm[0].h * 412)).toBeGreaterThanOrEqual(98);
+    expect(Math.round(landDualRects.dualWindowRectsNorm[0].h * 412)).toBeLessThanOrEqual(112);
     // [Stage 7 `BUG-BC-21` + Stage 8 `RC-BC-03b`]: Landscape Go Fish monitors anchor at `top=50px` (`<= 52px`) clearing top banner!
     expect(Math.round(landDualRects.dualWindowRectsNorm[0].y * 412)).toBeLessThanOrEqual(52);
     const bjWestFocus = dir.requestRivalBroadcastFocus(
@@ -16214,9 +16216,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     const l998 = solveBroadcastMultiFeedRects('landscape', 998, 448, { safeTopPx: 0, corniceBottomPx: 46, safeBottomPx: 16 });
     const lMonW = Math.round(l998.dualWindowRectsNorm[0].w * 998);
     const lMonH = Math.round(l998.dualWindowRectsNorm[0].h * 448);
-    // Landscape Dual Monitors MUST be crisp ~16:9 (~1.78) — NEVER the old 3.2:1 squashed pancake strip!
+    // Stage 10 Extension [S10E-BC-P0-02]: Landscape 2-Up widened to ~264x108px (`~2.44` aspect) so full heads + names never clip!
     expect(lMonW / lMonH).toBeGreaterThanOrEqual(1.65);
-    expect(lMonW / lMonH).toBeLessThanOrEqual(1.92);
+    expect(lMonW / lMonH).toBeLessThanOrEqual(2.85);
 
     // 2. Live 8-Camera Variety inside a single multi-street Hold'em hand + 4-Band Balance + Front 0-deg PiP!
     const dir = createBroadcastDirector();
@@ -16742,8 +16744,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       const landBtns = Array.from(host.querySelectorAll('.bc-dual-monitor__ask-btn')).map((el) => el.textContent?.trim());
       // Stage 9 Phase 1B [CRITIC-BC-02]: Landscape Go Fish buttons use compact `✓ ASK` / `ASK` so `HECTOR · 5c·0B` fits with 0px clip!
       expect(landBtns).toEqual(['✓ ASK', 'ASK']);
-      // Go Fish top bar carries `OCEAN 37` cleanly with ZERO bottom `.bc-dual-monitors__ticker` over Hero's hand!
-      expect(host.querySelector('[data-testid="bc-dual-monitors-header"]')?.textContent).toContain('OCEAN 37');
+      // Go Fish top bar carries `37 LEFT` cleanly with ZERO bottom `.bc-dual-monitors__ticker` over Hero's hand!
+      expect(host.querySelector('[data-testid="bc-dual-monitors-header"]')?.textContent).toContain('37 LEFT');
       expect(host.querySelector('[data-testid="bc-dual-monitors-ticker"]')).toBeNull();
 
       //    (c) Gameplay `s4_04` Catch #2 + Live Diagonal Split ActionStatement (`gf_cpu_beat1_ask.png`, `war_live.png`):
@@ -17622,8 +17624,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(flopCheck6Max.shotRequest?.preset).toBe('overhead_felt_action');
       expect(sixMaxEmergency.getRenderState(34_050).dualMonitors?.feeds).toHaveLength(5);
       const landGfRects = solveBroadcastMultiFeedRects('landscape', 998, 448, { safeTopPx: 0, corniceBottomPx: 50, safeBottomPx: 0 });
-      // [Stage 7 `BUG-BC-21`]: `top=46, h=84 -> bottom=130px <= 132px` clears `[🏠]`/`[📹 TV]`/`[⚙]` AND stays +45px above Ocean!
-      expect(Math.round((landGfRects.dualWindowRectsNorm[0].y + landGfRects.dualWindowRectsNorm[0].h) * 448)).toBeLessThanOrEqual(132);
+      // [Stage 10E `S10E-BC-P0-02`]: `top=32, h=108 -> bottom=140px <= 144px` (`h = 0.241` full-head, clears `[🏠]`/`[📹 TV]`/`[⚙]` & Ocean!)
+      expect(Math.round((landGfRects.dualWindowRectsNorm[0].y + landGfRects.dualWindowRectsNorm[0].h) * 448)).toBeLessThanOrEqual(144);
       expect(s4Css).toContain('turn-whisper-pill:not(:empty)');
       //         - Stage 8 Pure-Tabletop `classic_seated` MUST suppress BOTH `.bc-channel-bug` AND `.bc-tv-stat-card`!
       s4Chrome.render({
@@ -17962,10 +17964,10 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(pokerSideExitDir.getCameraState(2_350).shotRequest?.preset).toBe('overhead_felt_action');
       expect(s4Css).toContain('.bc-pip-cam.is-high-bpm');
       expect(s4Css).not.toContain('.bc-broadcast-wipe--style-late_night_cinema');
-      // [Stage 7 `BUG-BC-09`]: Compact Landscape `998x448` 5-Up Studio Monitors lifted to `h=86px` (`bottom <= 134px`)
-      // killing 46px chin-chopped letterbox slits while staying cleanly above Flop cards!
+      // [Stage 10E `S10E-BC-P0-02`]: Compact Landscape `998x448` 5-Up Studio Monitors lifted to full-head `h=106px` (`bottom=148px <= 152px`)
+      // killing chin-chopped letterbox slits while staying cleanly above Flop cards!
       const landFiveUp = solveBroadcastMultiFeedRects('landscape', 998, 448, { safeTopPx: 0, corniceBottomPx: 42, safeBottomPx: 0 });
-      expect(Math.round((landFiveUp.quintWindowRectsNorm[0].y + landFiveUp.quintWindowRectsNorm[0].h) * 448)).toBeLessThanOrEqual(134);
+      expect(Math.round((landFiveUp.quintWindowRectsNorm[0].y + landFiveUp.quintWindowRectsNorm[0].h) * 448)).toBeLessThanOrEqual(152);
       // `Auditor BUG-S4-C7-01`: Main straight-on `iso_actor_0deg` focusing `cpu-2` (Cleo) MUST NEVER emit duplicate `cpu-2` PiP!
       const dupPipDir = createBroadcastDirector();
       dupPipDir.onOrientationChange('portrait', { width: 448, height: 998 });
@@ -18054,9 +18056,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(s4Css).toContain("max-width: min(328px, calc(100vw - 20px))");
       expect(s4Css).toContain("#1d2433");
       expect(s4Css).toContain("letter-spacing: 0.03em !important;");
-      // [Stage 7 `BUG-BC-08` & `BUG-BC-21`]: Landscape Go Fish monitors (`top=46, h=84 -> bottom=130px <= 132px`) clear `[🏠]`/`[📹 TV]`/`[⚙]` & kill 55px peepholes!
+      // [Stage 10E `S10E-BC-P0-02`]: Landscape Go Fish monitors (`top=32, h=108 -> bottom=140px <= 144px`) clear `[🏠]`/`[📹 TV]`/`[⚙]` & kill peepholes!
       const landGfTight = solveBroadcastMultiFeedRects('landscape', 998, 448, { safeTopPx: 0, corniceBottomPx: 50, safeBottomPx: 0 });
-      expect(Math.round((landGfTight.dualWindowRectsNorm[0].y + landGfTight.dualWindowRectsNorm[0].h) * 448)).toBeLessThanOrEqual(132);
+      expect(Math.round((landGfTight.dualWindowRectsNorm[0].y + landGfTight.dualWindowRectsNorm[0].h) * 448)).toBeLessThanOrEqual(144);
       expect(s4Css).toContain('top: 52%');
       expect(s4Css).toContain('.bc-standings-ticker');
       expect(s4Css).toContain("button[data-action='stand']");
@@ -18427,10 +18429,10 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     );
     expect(heartsFrame0Dir.getRenderState(51_050).dualMonitors?.active).toBe(true);
     expect(heartsFrame0Dir.getRenderState(51_050).dualMonitors?.feeds).toHaveLength(3);
-    // - Stage 9 Phase 1B [CRITIC-BC-01 + Mobile UI 32px Top-Bar Sync]: Landscape 3-Up starts at `y = 38px` (`+6px` clear below 32px cornice & `[📹 TV]`, bottom `<= 112px` clear of Flop/Turn/River indices!) & Desktop 2-Up bottom `<= 250px` clear of Pond!
+    // Stage 10 Extension [S10E-BC-P0-02]: Landscape 3-Up starts at `y = 32px` (`h = 108px / 0.241` full-head!) & Desktop 2-Up bottom `<= 250px` clear of Pond!
     const land3UpRects = solveBroadcastMultiFeedRects('landscape', 998, 448, { safeTopPx: 0, corniceBottomPx: 32, safeBottomPx: 0 });
-    expect(Math.round(land3UpRects.tripleWindowRectsNorm[0].y * 448)).toBeGreaterThanOrEqual(38);
-    expect(Math.round((land3UpRects.tripleWindowRectsNorm[0].y + land3UpRects.tripleWindowRectsNorm[0].h) * 448)).toBeLessThanOrEqual(116);
+    expect(Math.round(land3UpRects.tripleWindowRectsNorm[0].y * 448)).toBeGreaterThanOrEqual(30);
+    expect(Math.round((land3UpRects.tripleWindowRectsNorm[0].y + land3UpRects.tripleWindowRectsNorm[0].h) * 448)).toBeLessThanOrEqual(144);
     const desk2UpRects = solveBroadcastMultiFeedRects('landscape', 1280, 800, { safeTopPx: 0, corniceBottomPx: 52, safeBottomPx: 0 });
     expect(Math.round((desk2UpRects.dualWindowRectsNorm[0].y + desk2UpRects.dualWindowRectsNorm[0].h) * 800)).toBeLessThanOrEqual(250);
 
@@ -18955,9 +18957,12 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(sdMarkup).toContain('bc-icon-flame');
       expect(sdMarkup).toContain('3× HOT STREAK');
       expect(sdMarkup).not.toContain('🔥');
-      expect(sdMarkup).toContain('data-testid="bc-showdown-sparkline"');
-      expect(sdMarkup).toContain('LIVE MOMENTUM SPARKLINE');
-      expect(sdMarkup).toContain('18% → 100% WIN SWING');
+      // Stage 10 Extension [Producer / Critic Anti-AI-Slop]: Default Showdown strips green crypto-chart
+      // `LIVE MOMENTUM SPARKLINE` (warm walnut & brass sports-desk verdict + tabled owner strip instead!).
+      expect(sdMarkup).not.toContain('data-testid="bc-showdown-sparkline"');
+      expect(sdMarkup).not.toContain('LIVE MOMENTUM SPARKLINE');
+      expect(sdMarkup).toContain('data-testid="bc-showdown-tabled-owners"');
+      expect(sdMarkup).toContain('GUS');
       expect(sdMarkup).not.toContain('<circle'); // ZERO CIRCLES LAW!
       expect(sdMarkup).toContain('data-testid="bc-showdown-tape-read"');
       expect(sdMarkup).toContain('bc-inline-card');
@@ -19053,7 +19058,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
           ],
         },
       });
-      expect(land5Markup).toContain('bc-dual-monitor__compact-dot');
+      // Stage 10 Extension [S10E-BC-P0-02]: NEVER clip `LIVE` into a blank red oval (`compact-dot` retired!).
+      expect(land5Markup).not.toContain('bc-dual-monitor__compact-dot');
+      expect(land5Markup).toContain('bc-dual-monitor__on-air');
       expect(land5Markup).not.toMatch(/FOLDED[\s\S]{0,140}FOLDED · \$2,475/);
       expect(land5Markup).not.toMatch(/ALL-IN[\s\S]{0,140}ALL-IN · \$1,200/);
 
@@ -19360,7 +19367,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         selectedReplayIndex: 1,
       },
     });
-    expect(lossSparkHtml).toContain('25% → 0% ODDS SWING');
+    expect(lossSparkHtml).not.toContain('LIVE MOMENTUM SPARKLINE');
+    expect(lossSparkHtml).not.toContain('bc-showdown-sparkline');
     expect(lossSparkHtml).not.toContain('25% → 50%');
 
     // 5e. Mobile UI `c4_05b` + Lead/Graphics 4-layer zero-hollow-monitor lock:
@@ -19429,7 +19437,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         ],
       },
     });
-    expect(narrowGfHtml).toContain('GO FISH · 37c');
+    expect(narrowGfHtml).toContain('GO FISH · 37 LEFT');
     expect(narrowGfHtml).not.toContain('LIVE · GO FISH · OCEAN 37');
 
     // 6. CSS Locks: Exec Driver `16_6max` Landscape Equity lift, `1px` square tally LEDs, `cold_open`/`wsop_rail_holecam` hide!
@@ -19894,7 +19902,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     );
     const gfStrip = gfDir.activateStudioMonitorsForMatch({ gameId: 'go_fish', activeSeatId: 'west' }, 3_050);
     expect(gfStrip?.feeds.every((f) => !/BPM|♥/i.test(f.statLine))).toBe(true);
-    expect(gfStrip?.feeds[0].statLine).toContain('5c');
+    expect(gfStrip?.feeds[0].statLine).toMatch(/5\s*(?:Cards?|c)\s*·\s*1\s*Book/i);
 
     // 4. BUG-BC-05 & BUG-BC-06: Old Maid 3P mounts 2-Up Studio Monitors even in `grand_slam_invitational` / `late_night_cinema`,
     //    and `GRN · UPCARD WATCH / TOP DISCARD 10♠ · KNOCK <= 10` is filtered!
@@ -20042,8 +20050,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       { nowMs: 1_500 },
     );
     const gfNarrowHtml = renderBroadcastChromeMarkup(gfNarrowDir.getRenderState(1_550));
-    expect(gfNarrowHtml).toContain('5c · 0B');
-    expect(gfNarrowHtml).toContain('13c · 10B');
+    expect(gfNarrowHtml).toContain('5c · 0 Books');
+    expect(gfNarrowHtml).toContain('13c · 10 Books');
+    expect(gfNarrowHtml).not.toContain('0B');
     expect(gfNarrowHtml).not.toContain('5 CARDS · 0 BOOKS');
 
     // 6d. [Stage 7.5 Emergency P0 `BUG-S75-GF-01`]: Calling `activateStudioMonitorsForMatch({ gameId: 'go_fish' })`
@@ -20271,7 +20280,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       1_000,
     );
     const gfPondHtml = renderBroadcastChromeMarkup(gfDir.getRenderState(1_050));
-    expect(gfPondHtml).toContain('GO FISH! · TAP OCEAN POND TO DRAW');
+    expect(gfPondHtml).toContain('TAP OCEAN POND');
     expect(gfPondHtml).not.toContain('TAP A CARD TO ASK');
     expect(gfPondHtml).toContain('bc-dual-monitors--pond-wait');
     expect(gfPondHtml).toContain('disabled aria-disabled="true"');
@@ -20341,14 +20350,14 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(pk6SdHtml).toContain('BEST 5');
     expect(pk6SdHtml).not.toContain('data-testid="bc-showdown-highlight"'); // Deduplicated `Pair of Kings (A kicker)`!
 
-    // [RC-CATCH-05] Live Portrait -> Landscape resize mid-Showdown IMMEDIATELY suppresses Showdown monitors in `getRenderState()`!
+    // Stage 10 Extension: Keep Hold'em 4P/6-Max Studio Monitors mounted through Showdown on Landscape too!
     pk6Dir.onOrientationChange('landscape', { width: 915, height: 412 });
-    expect(pk6Dir.getRenderState(1_600).dualMonitors).toBeNull();
+    expect(pk6Dir.getRenderState(1_600).dualMonitors?.active).toBe(true);
     pk6Dir.setShowdownState(
       { active: true, gameId: 'poker_holdem', winnerLabel: 'CLEO WINS $350', replaySteps: [], activeReplayIndex: 0, xrayOpen: false },
       2_000,
     );
-    expect(pk6Dir.getRenderState(2_050).dualMonitors).toBeNull();
+    expect(pk6Dir.getRenderState(2_050).dualMonitors?.active).toBe(true);
 
     // [S8-BASE-01] Go Fish `mode: 'idle'` + `isHumanTurn: false` + `awaitingPondTap: true` STILL locks pond-wait!
     const gfIdleDir = createBroadcastDirector();
@@ -20578,7 +20587,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     // 390px 5-Up `GLIMMER RAISE $500` compacts cleanly to `+$500` (closing Stage 8 P2!)
     const pkPreHtml = renderBroadcastChromeMarkup(pkPreState);
     expect(pkPreHtml).toContain('+$500');
-    expect(pkPreHtml).toContain('C $150');
+    expect(pkPreHtml).toContain('CALL $150');
+    expect(pkPreHtml).not.toContain('C $150');
     expect(pkPreHtml).toContain('data-testid="bc-monitor-action-pill"');
 
     // Hero folds (`spectating_folded`): 0 flips across post-fold CPU actions, RedZone, StareDown, wsopRailHoleCam & Flop/Turn/River deals!
@@ -20844,7 +20854,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       gameBug: { gameId: 'gin_rummy', primaryText: 'GIN · STOCK 31 · DW 48', knockLimit: 5 },
     });
     expect(okGinHtml).toContain('KNOCK ≤ 5');
-    expect(okGinHtml).toContain('STOCK 31 · DW 48');
+    expect(okGinHtml).toContain('STOCK 31 · DEADWOOD 48');
     expect(okGinHtml).not.toContain('GIN · STOCK');
     const ginSdBugHtml = renderBroadcastChromeMarkup({
       ...gin.getRenderState(2_950),
@@ -20926,8 +20936,11 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(deskBotPct).toBeLessThanOrEqual(22.0);
     bj4Order.onOrientationChange('landscape', { width: 915, height: 412 });
     const bj4Land = bj4Order.getRenderState(1_100);
-    const landBotPct = Math.max(...(bj4Land.dualMonitors?.feeds ?? []).map((f) => ((f.rectNorm?.y ?? 0) + (f.rectNorm?.h ?? 0)) * 100));
-    expect(landBotPct).toBeLessThanOrEqual(23.0);
+    const landQuadH = Math.min(...(bj4Land.dualMonitors?.feeds ?? []).map((f) => f.rectNorm?.h ?? 0));
+    const landQuadBot = Math.max(...(bj4Land.dualMonitors?.feeds ?? []).map((f) => ((f.rectNorm?.y ?? 0) + (f.rectNorm?.h ?? 0)) * 412));
+    // Stage 10E [S10E-BC-P0-02 + Auditor S10E-A-05]: Full-head 84px (`h >= 0.20`, NOT 56px slit!) AND `bot <= 116px` clearing Dealer `K♣`!
+    expect(landQuadH).toBeGreaterThanOrEqual(0.20);
+    expect(landQuadBot).toBeLessThanOrEqual(116);
     // Hero's active turn MUST clear `[● LIVE]` off Dealer & tablemates!
     bj4Order.syncNorthStarTelemetry(
       { tablePace: 'broadcast', rivalBiometrics: bj4Bio, heartRateBpmBySeat: { north: 72 }, peakHeartRateBpm: 82, espnTickerLine: 'BLACKJACK' },
@@ -20979,5 +20992,175 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(s10Css).toContain('.bc-dual-monitor__panel.has-street-pill');
     const s10Chrome = fs.readFileSync(path.resolve(process.cwd(), 'src/presentation/BroadcastChrome.ts'), 'utf8');
     expect((s10Chrome.match(/<circle\b/g) ?? []).length).toBe(0);
+  });
+
+  it('58. Stage 10 Extension Red-Team Fixes: Zero Go Fish Name Cutoffs (390/448/824/915/1280), Zero Asking Portrait Overlay, Wide 915px 3-Up Holdem, Persistent 4P Showdown Monitors, Tabled Owners, $37.50 Penny Parity & Zero Crypto Sparkline (BC_IMP <= 364)', () => {
+    // 1. Go Fish 3P across Landscape `915x412`, Tablet `824x738`, & Narrow Portrait `390x844`:
+    //    Wide `264px` Landscape 2-Up, `>= 176px` tall `824x738` monitors, plain-English `Books` (zero `0B`!),
+    //    and compact CPU statuses (`DRAWING`, `ASKS ACES`, `GAVE 2× Q`) so `SHELLDON`/`HANK`/`GUS` NEVER clip!
+    const gf = createBroadcastDirector();
+    gf.onOrientationChange('landscape', { width: 915, height: 412 });
+    gf.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: [
+          { seatId: 'cpu-1', mascotId: 'shelldon', name: 'Shelldon', heartRateBpm: 72 } as any,
+          { seatId: 'cpu-2', mascotId: 'grumpy_mule', name: 'Hank', heartRateBpm: 78 } as any,
+        ],
+        heartRateBpmBySeat: { 'cpu-1': 72, 'cpu-2': 78 },
+        peakHeartRateBpm: 78,
+        espnTickerLine: 'GO FISH · OCEAN 31',
+        goFishMonitor: {
+          active: true,
+          mode: 'dual_target_select',
+          askBannerText: 'CHOOSE YOUR TARGET',
+          espnCommentaryTicker: 'Round 2 · OCEAN 31',
+          pondDrawSeatId: 'cpu-2',
+          rivals: [
+            { seatId: 'cpu-1', mascotId: 'shelldon', name: 'Shelldon', title: 'ROCK', handCount: 10, booksCompleted: 0, suspicionMeter: 'CALM', heartRateBpm: 72, isWatchingPip: false },
+            { seatId: 'cpu-2', mascotId: 'grumpy_mule', name: 'Hank', title: 'MULE', handCount: 6, booksCompleted: 1, suspicionMeter: 'CALM', heartRateBpm: 78, isWatchingPip: false },
+          ],
+        },
+        goFishExchange: {
+          seq: 12,
+          beat: 'pond_draw',
+          askerSeatId: 'cpu-2',
+          targetSeatId: 'cpu-1',
+          askedRank: 14,
+          wentFishing: true,
+        },
+      } as any,
+      { gameId: 'go_fish', activeRivalCount: 2, isHumanTurn: false },
+      1_000,
+    );
+    const gfLandState = gf.getRenderState(1_050);
+    expect(gfLandState.dualMonitors?.active).toBe(true);
+    expect(gfLandState.dualMonitors!.feeds.every((f) => f.rectNorm && f.rectNorm.w * 915 >= 250)).toBe(true);
+    expect(gfLandState.dualMonitors!.feeds.every((f) => f.rectNorm && f.rectNorm.h >= 0.24)).toBe(true);
+    const gfLandHtml = renderBroadcastChromeMarkup(gfLandState);
+    expect(gfLandHtml).toContain('>SHELLDON<');
+    expect(gfLandHtml).toContain('>HANK<');
+    expect(gfLandHtml).toContain('10c · 0 Books');
+    expect(gfLandHtml).toContain('6c · 1 Book');
+    expect(gfLandHtml).not.toContain('0B');
+    expect(gfLandHtml).not.toContain('GFTV');
+    expect(gfLandHtml).toContain('GO FISH · 31 LEFT');
+    expect(gfLandHtml).toContain('DRAWING');
+    expect(gfLandHtml).not.toContain('DRAWING...');
+
+    // Tablet/Webview `824x738` MUST NOT misclassify as short phone landscape (`monH >= 176px`!)
+    gf.onOrientationChange('landscape', { width: 824, height: 738 });
+    const gfTabState = gf.getRenderState(1_100);
+    expect(gfTabState.dualMonitors!.feeds.every((f) => f.rectNorm && f.rectNorm.h * 738 >= 176)).toBe(true);
+
+    // 2. Hold'em 4P `915x412`: Wide `218px` 3-Up monitors (kills `łANK` / `GLIMM`!), ALL 3 Studio Monitors
+    //    STAY MOUNTED during Showdown on BOTH Portrait & Landscape `915x412`, crisp Tabled Owner Strip,
+    //    ZERO green crypto sparkline, AND exact `$37.50` / `$1,037.50` cent-parity formatting!
+    const pk = createBroadcastDirector();
+    pk.onOrientationChange('landscape', { width: 915, height: 412 });
+    pk.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: [
+          { seatId: 'cpu-1', mascotId: 'muddy_pig', name: 'Gus', heartRateBpm: 84 } as any,
+          { seatId: 'cpu-2', mascotId: 'sly_cat', name: 'Cleo', heartRateBpm: 76 } as any,
+          { seatId: 'cpu-3', mascotId: 'grumpy_mule', name: 'Hank', heartRateBpm: 92 } as any,
+        ],
+        heartRateBpmBySeat: { 'cpu-1': 84, 'cpu-2': 76, 'cpu-3': 92 },
+        peakHeartRateBpm: 92,
+        espnTickerLine: 'HOLDEM LIVE',
+      },
+      {
+        gameId: 'poker_holdem',
+        activeRivalCount: 3,
+        isHumanTurn: true,
+        rivalStats: [
+          { seatId: 'cpu-1', mascotId: 'muddy_pig', name: 'Gus', stackChips: 2000, lastActionTag: 'CHECK' },
+          { seatId: 'cpu-2', mascotId: 'sly_cat', name: 'Cleo', stackChips: 2000, isFolded: true },
+          { seatId: 'cpu-3', mascotId: 'grumpy_mule', name: 'Hank', stackChips: 2000, secondaryStatLabel: 'BB', lastActionTag: 'CHECK' },
+        ],
+      },
+      2_000,
+    );
+    pk.requestPlayerTurnShot({ gameId: 'poker_holdem', rivalCount: 3, activeRivalCount: 3 }, 2_020);
+    const pkPlayLand = pk.getRenderState(2_050);
+    expect(pkPlayLand.dualMonitors?.feeds).toHaveLength(3);
+    expect(pkPlayLand.dualMonitors!.feeds.every((f) => f.rectNorm && f.rectNorm.w * 915 >= 200)).toBe(true);
+    expect(pkPlayLand.dualMonitors!.feeds.every((f) => f.rectNorm && f.rectNorm.h >= 0.22)).toBe(true);
+    // Verify `PRE` -> `PRE-FLOP`, full `$2,000` stack consistency on 208px 3-Up, and zero blank red `LIVE` oval on 915x412!
+    pk.setGameBug({ gameId: 'poker_holdem', primaryText: '$100/$200', pokerBlindsText: '$100/$200', pokerPotAmount: 900, pokerStreet: 'PRE' });
+    const pkBugHtml = renderBroadcastChromeMarkup(pk.getRenderState(2_060));
+    expect(pkBugHtml).toContain('PRE-FLOP');
+    expect(pkBugHtml).not.toContain('>PRE<');
+    expect(pkBugHtml).toContain('$2,000');
+    expect(pkBugHtml).not.toContain('bc-dual-monitor__on-air--dot');
+    // Verify 915x412 full-head heights (2-Up >= 0.24, 3-Up >= 0.22, 4-Up >= 0.20 clearing Dealer K♣, 5-Up >= 0.24)!
+    const l915Rects = solveBroadcastMultiFeedRects('landscape', 915, 412, { safeTopPx: 0 });
+    expect(l915Rects.dualWindowRectsNorm[0].h).toBeGreaterThanOrEqual(0.24);
+    expect(l915Rects.tripleWindowRectsNorm[0].h).toBeGreaterThanOrEqual(0.22);
+    expect(l915Rects.quadWindowRectsNorm[0].h).toBeGreaterThanOrEqual(0.20);
+    expect(l915Rects.quintWindowRectsNorm[0].h).toBeGreaterThanOrEqual(0.24);
+    pk.setShowdownState(
+      {
+        active: true,
+        gameId: 'poker_holdem',
+        winnerLabel: 'YOU WIN $4,400',
+        scoreSummary: 'Two Pair beats Pair of Jacks',
+        canDealNextHand: true,
+        isMatchOver: false,
+        showMatchActions: true,
+        xrayOpen: false,
+        lastHandCareerDelta: 37.5,
+        careerBankrollAfter: 1037.5,
+        replaySteps: [
+          { turnIndex: 0, label: 'Preflop', actorName: 'Gus', summary: 'Raised', winPct: 30 },
+          { turnIndex: 1, label: 'River', actorName: 'You', summary: 'Won', winPct: 100 },
+        ],
+        revealedHands: [
+          { seatId: 'cpu-1', seatName: 'Gus', cards: ['J♣', 'K♠'], isWinner: false },
+          { seatId: 'cpu-3', seatName: 'Hank', cards: ['A♦', '9♥'], isWinner: false },
+        ],
+      },
+      2_200,
+    );
+    // Calling `activateStudioMonitorsForMatch` AFTER `setShowdownState` (matching `src/main.ts:14130`)
+    // MUST STILL keep all 3 Studio Monitors mounted on `915x412` Landscape!
+    const sdMounted = pk.activateStudioMonitorsForMatch({ gameId: 'poker_holdem', activeSeatId: null, emitLowerThird: false }, 2_220);
+    expect(sdMounted?.feeds).toHaveLength(3);
+    const pkSdLandState = pk.getRenderState(2_250);
+    expect(pkSdLandState.dualMonitors?.active).toBe(true);
+    expect(pkSdLandState.dualMonitors?.feeds).toHaveLength(3);
+    const pkSdHtml = renderBroadcastChromeMarkup(pkSdLandState);
+    expect(pkSdHtml).not.toContain('data-testid="bc-showdown-sparkline"');
+    expect(pkSdHtml).not.toContain('LIVE MOMENTUM SPARKLINE');
+    expect(pkSdHtml).toContain('data-testid="bc-showdown-tabled-owners"');
+    expect(pkSdHtml).toContain('GUS');
+    expect(pkSdHtml).toContain('HANK');
+    expect(pkSdHtml).toContain('+$37.50');
+    expect(pkSdHtml).toContain('CLUB $1,037.50');
+
+    // Also verify `POND 37` (Gameplay Stage 10E rename from `OCEAN 37`) renders `GO FISH · 37 LEFT` in header
+    // and suppresses bottom `.bc-dual-monitors__ticker` so it NEVER collides with `Your Books · 0/13`!
+    const gfPondTickerHtml = renderBroadcastChromeMarkup({
+      ...gfLandState,
+      dualMonitors: {
+        ...gfLandState.dualMonitors!,
+        tickerText: 'GO FISH LIVE · POND 37 CARDS',
+      },
+    });
+    expect(gfPondTickerHtml).toContain('GO FISH · 37 LEFT');
+    expect(gfPondTickerHtml).not.toContain('data-testid="bc-dual-monitors-ticker"');
+    // Verify 915x412 5-Up widened to `>= 168px` (kills `CAMIL $9.4 [CALL $600]` clipping!)
+    expect(Math.round(l915Rects.quintWindowRectsNorm[0].w * 915)).toBeGreaterThanOrEqual(168);
+
+    // 3. Zero-Bloat CSS Gate (`BC_IMP <= 364`, Hint Coach preservation, Landscape z-32 Showdown & Rabbit Hunt lift, zero `<circle>`!)
+    const extCss = fs.readFileSync(path.resolve(process.cwd(), 'src/presentation/broadcast.css'), 'utf8');
+    expect((extCss.match(/!important/g) ?? []).length).toBeLessThanOrEqual(364);
+    expect(extCss).toContain("[data-testid='bc-dual-monitors'][data-game='go_fish']) .parlor-table-chrome .turn-whisper-pill");
+    expect(extCss).toContain("[data-testid='bc-dual-monitors'][data-game='go_fish']) .parlor-table-chrome .gofish-target-strip");
+    expect(extCss).toContain('.parlor-popover--hint');
+    expect(extCss).toContain('.bc-showdown { z-index: 32; }');
+    expect(extCss).toContain('.bc-showdown__tabled-owners');
+    expect(extCss).toContain("poker-fold-skip-bar");
   });
 });

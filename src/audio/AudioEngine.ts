@@ -48,6 +48,10 @@ export type PokerBetActionKind = 'check' | 'call' | 'bet' | 'raise' | 'all_in' |
 export interface PokerBetActionOptions { betRatioPot?: number; }
 export interface ShowdownCardFlipOptions { seatCompass?: AnySeatCompass; isWinner?: boolean; }
 export type HoldemHandUpgradeTier = 'pair' | 'two_pair' | 'trips' | 'monster';
+export interface HoldemHandUpgradeOptions {
+  isFlopCascade?: boolean;
+  street?: 'preflop' | 'flop' | 'turn' | 'river';
+}
 export type GinDrawActionKind = 'discard_snatch' | 'stock_pull';
 export type GinMeldCompleteTier = 'meld' | 'knock_ready' | 'gin_ready';
 export type BlackjackDealerPeekStage = 'peek_lift' | 'no_bj_settle' | 'hole_flip';
@@ -239,7 +243,7 @@ const DEFAULT_SETTINGS: AudioSettings = {
 };
 
 const ORGANIC_PITCH_EVENTS = new Set<ExtendedAudioEventId>([
-  'card_slide', 'card_snap', 'card_riffle', 'felt_tap', 'chip_clink', 'pond_splash',
+  'ui_click', 'card_slide', 'card_snap', 'card_riffle', 'felt_tap', 'chip_clink', 'pond_splash',
   'chip_bet_single', 'chip_stack_push', 'chip_all_in_shove', 'chip_pot_sweep',
   'poker_check_tap', 'poker_hole_squeeze', 'poker_muck_fold', 'blackjack_shoe_slide',
   'blackjack_dealer_bust', 'brass_coin', 'chip_riffle', 'book_thump', 'hoof_tap', 'tail_thump',
@@ -412,6 +416,7 @@ export class AudioEngine {
   private allInDropTimers = new Set<ReturnType<typeof setTimeout>>();
   private lastBlackjackDealerBustAtMs = -Infinity;
   private lastBlackjackCutCardFlickAtMs = -Infinity;
+  private readonly lastMenuUiFoleyAtMs = new Map<MenuUiFoleyKind, number>();
 
   private readonly bufferCache = new Map<string, AudioBuffer>();
   private readonly pendingLoads = new Map<string, Promise<AudioBuffer | null>>();
@@ -2086,11 +2091,16 @@ export class AudioEngine {
   }
 
   /**
-   * Stage 9 Balatro-Grade Hold'em Hero Hand-Upgrade Acoustic Glint:
+   * Stage 9 + Stage 10 Extension Balatro-Grade Hold'em Hero Hand-Upgrade Acoustic Glint:
    * Subtle, cozy live solo-piano harmonic breath (`poker_hand_upgrade.mp3`) when Flop/Turn/River
    * upgrades Hero's best 5-card hand (strictly zero synth, zero brass, zero action music, 0.0000 Own Music leak).
+   * On 3-card Flop cascades (cards snapping at 0 / 120 / 240ms), waits 275ms so Flop Card #3 finishes
+   * landing before Debussy's solo piano blooms cleanly; Turn/River single-card drops stay tight at 140ms.
    */
-  public async playHoldemHandUpgrade(tier: HoldemHandUpgradeTier = 'pair'): Promise<void> {
+  public async playHoldemHandUpgrade(
+    tier: HoldemHandUpgradeTier = 'pair',
+    opts?: HoldemHandUpgradeOptions,
+  ): Promise<void> {
     if (this.disposed || this.settings.sfxVolume <= 0.001) return;
     const nowMs = nowPerfMs();
     if (nowMs - this.lastHandUpgradeAtMs < 240) return;
@@ -2108,11 +2118,13 @@ export class AudioEngine {
       monster: { gain: 0.76, rate: 1.08, duck: [0.84, 0.64, 0, 0.54, 0.32] },
     };
     const c = cfg[tier] ?? cfg.pair;
+    const isFlopCascade = Boolean(opts?.isFlopCascade || opts?.street === 'flop');
+    const delaySec = isFlopCascade ? 0.275 : 0.14;
     await this.playLayers([
       {
         url: STAGE9_STORYTELLING_SFX_URLS.pokerHandUpgrade,
         fallbackUrl: MICRO_WIN_SFX_VARIANTS.gin_meld_lock?.[0],
-        delaySec: 0.14,
+        delaySec,
         gain: c.gain,
         playbackRate: c.rate,
         maxDurationSec: c.maxDur,
@@ -2447,14 +2459,34 @@ export class AudioEngine {
 
   public async playMenuUiFoley(kind: MenuUiFoleyKind): Promise<void> {
     if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    // Stage 10 Extension (`[S10X-AUD-UI-01/02]`): Mechanical 90ms per-kind anti-stack dedupe prevents
+    // ParlorFolios.ts + main.ts dual-calling `toggle_snap` (2x-3x at 0ms on Venues/Decks/Rivals/Camera/Pace)
+    // or `tray_close` (2x at 0ms on Escape) from phase-doubling (+6 dB comb-filter thump)!
+    const nowMs = nowPerfMs();
+    if (nowMs - (this.lastMenuUiFoleyAtMs.get(kind) ?? -Infinity) < 90) return;
+    this.lastMenuUiFoleyAtMs.set(kind, nowMs);
     const url = MENU_UI_SFX_URLS[kind];
     if (!url) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const profile: Record<MenuUiFoleyKind, { gain: number; pan: number; panEnd?: number; panRampSec?: number }> = {
+      tray_open: { gain: 0.56, pan: -0.05, panEnd: 0, panRampSec: 0.18 },
+      tray_close: { gain: 0.54, pan: 0.04, panEnd: 0, panRampSec: 0.14 },
+      toggle_snap: { gain: 0.54, pan: 0 },
+      chip_splash: { gain: 0.58, pan: 0 },
+    };
+    const p = profile[kind] ?? profile.toggle_snap;
     const fire = (buffer: AudioBuffer) => {
       if (this.disposed || !this.sfxGain || this.settings.sfxVolume <= 0.001) return;
       this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
-        buffer, gain: kind === 'chip_splash' ? 0.54 : 0.38, playbackRate: 1.0 + (Math.random() * 2 - 1) * 0.02, lowpassHz: 13500,
+        buffer,
+        gain: p.gain,
+        playbackRate: 1.0 + (Math.random() * 2 - 1) * 0.022,
+        pan: p.pan,
+        panEnd: p.panEnd,
+        panRampSec: p.panRampSec,
+        alwaysCreatePanner: p.panEnd !== undefined,
+        lowpassHz: 13500,
       });
     };
     const hotBuf = ctx.state === 'running' ? this.bufferCache.get(this.resolveOfflineSafeUrl(url)) ?? null : null;
