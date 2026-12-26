@@ -1008,12 +1008,15 @@ export class IndoorLivingWorld {
            // Monotonic soft-knee horizontal mapping: 1:1 undistorted across center span, smooth edge compression on +-0.52 rad orbits!
            float isAqMode = step(abs(uIndoorMode - 2.0), 0.4);
            float isPortVista = step(0.5, uPortraitVista);
-           // Stage 4 Non-Cloned Studio Monitor Parallax: shift horizontal sightline per seated rival so West/North/East
-           // monitors frame distinct crisp corners of the room instead of identical cloned wallpaper!
-           float shiftedWx = vIndoorWorld.x + uMonitorBackdropShift;
+           float isPullmanPort = step(abs(uIndoorMode - 4.0), 0.4) * isPortVista;
+           // Stage 9 CRITIC-GFX-03 Pullman Vertical Window Splice Seam KILLER:
+           // On Portrait Pullman (uIndoorMode == 4.0) monitors, damp horizontal shift (0.42x) so absWx stays strictly inside the seamless
+           // Pullman carriage window span (NEVER crossing the flankBlend edge behind Gus/Cleo/Hank while keeping distinct views!).
+           float effMonitorShift = uMonitorBackdropShift * mix(1.0, 0.42, isPullmanPort);
+           float shiftedWx = vIndoorWorld.x + effMonitorShift;
            float absWx = abs(shiftedWx);
            float signWx = shiftedWx >= 0.0 ? 1.0 : -1.0;
-           float kneeStartX = mix(mix(2.32, 1.44, isAqMode), 1.18, isPortVista);
+           float kneeStartX = mix(mix(2.32, 1.44, isAqMode), mix(1.18, 1.32, isPullmanPort), isPortVista);
            float excessX = max(0.0, absWx - kneeStartX);
            float exK = exp(-2.0 * excessX / mix(1.45, 0.88, max(isAqMode, isPortVista)));
            float softKnee = (1.0 - exK) / (1.0 + exK);
@@ -1042,7 +1045,7 @@ export class IndoorLivingWorld {
            float flankBlend = clamp(max(
              mix(
                mix(smoothstep(2.04, 2.36, absWx), smoothstep(1.30, 1.44, absWx), isAqMode),
-               smoothstep(1.18, 1.38, absWx),
+               mix(smoothstep(1.18, 1.38, absWx), smoothstep(1.28, 1.56, absWx), isPullmanPort),
                isPortVista
              ),
              uEdgeClampBlend
@@ -1599,23 +1602,29 @@ export class IndoorLivingWorld {
                : clamp((vIndoorWorld.y + 1.18) / 1.96, 0.008, 0.992);
              float vFlank = mix(defaultFlankV, kitchenFlankV, isKitchenFlank);
              float isWideAqFlank = isAqMode * (1.0 - isPortVista);
+             float isWideConsFlank = step(abs(uIndoorMode - 3.0), 0.4) * (1.0 - isPortVista);
              float isWidePullmanFlank = step(abs(uIndoorMode - 4.0), 0.4) * (1.0 - isPortVista);
              float isWideKitchenFlank = isKitchenFlank * (1.0 - isPortVista);
              // [BUG-S4-C4-09 / BUG-S4-C5-01 / C7-KITCHEN-FLANK-GHOST / Stage 5 C5 Kitchen 3-Up Corner Blotch FIX]:
              // Inside Kitchen Studio Monitors (uStudioMonitorBackdrop > 0.5), snap flank transition cleanly at 0.14..0.18
              // so Center stays 100% vista, Left stays 100% crisp stove alcove & Right stays 100% crisp china hutch (0% corner crossfade smudge!)
+             // Stage 9 Conservatory Wide Flank Fireplace Dedup: delay left flank blend to az=0.64..0.76 AND clamp uL <= 0.66
+             // so Conservatory Landscape 915x412 NEVER shows flank_left.webp's right-edge second fireplace beside vista_full's hearth!
              float isKitchenMonFlank = isKitchenFlank * step(0.5, uStudioMonitorBackdrop);
-             float fStartL = isKitchenMonFlank > 0.5 ? 0.14 : (isWideAqFlank > 0.5 ? 0.65 : (isWidePullmanFlank > 0.5 ? 0.68 : (isWideKitchenFlank > 0.5 ? 0.60 : (isKitchenFlank > 0.5 ? 0.31 : mix(0.45, 0.32, isPortVista)))));
-             float fEndL = isKitchenMonFlank > 0.5 ? 0.18 : (isWideAqFlank > 0.5 ? 0.76 : (isWidePullmanFlank > 0.5 ? 0.78 : (isWideKitchenFlank > 0.5 ? 0.72 : (isKitchenFlank > 0.5 ? 0.45 : mix(0.53, 0.44, isPortVista)))));
-             float fStartR = isKitchenMonFlank > 0.5 ? 0.14 : (isWideAqFlank > 0.5 ? 0.56 : (isWidePullmanFlank > 0.5 ? 0.74 : (isWideKitchenFlank > 0.5 ? 0.70 : fStartL)));
-             float fEndR = isKitchenMonFlank > 0.5 ? 0.18 : (isWideAqFlank > 0.5 ? 0.67 : (isWidePullmanFlank > 0.5 ? 0.84 : (isWideKitchenFlank > 0.5 ? 0.82 : fEndL)));
+             float fStartL = isKitchenMonFlank > 0.5 ? 0.14 : (isWideAqFlank > 0.5 ? 0.65 : (isWidePullmanFlank > 0.5 ? 0.68 : (isWideConsFlank > 0.5 ? 0.64 : (isWideKitchenFlank > 0.5 ? 0.60 : (isKitchenFlank > 0.5 ? 0.31 : mix(0.45, 0.32, isPortVista))))));
+             float fEndL = isKitchenMonFlank > 0.5 ? 0.18 : (isWideAqFlank > 0.5 ? 0.76 : (isWidePullmanFlank > 0.5 ? 0.78 : (isWideConsFlank > 0.5 ? 0.76 : (isWideKitchenFlank > 0.5 ? 0.72 : (isKitchenFlank > 0.5 ? 0.45 : mix(0.53, 0.44, isPortVista))))));
+             float fStartR = isKitchenMonFlank > 0.5 ? 0.14 : (isWideAqFlank > 0.5 ? 0.56 : (isWidePullmanFlank > 0.5 ? 0.74 : (isWideConsFlank > 0.5 ? 0.66 : (isWideKitchenFlank > 0.5 ? 0.70 : fStartL))));
+             float fEndR = isKitchenMonFlank > 0.5 ? 0.18 : (isWideAqFlank > 0.5 ? 0.67 : (isWidePullmanFlank > 0.5 ? 0.84 : (isWideConsFlank > 0.5 ? 0.78 : (isWideKitchenFlank > 0.5 ? 0.82 : fEndL))));
              vec2 fDuv = vec2(1.0 / 1280.0, 1.0 / 1024.0);
              if (uFlankLeftReady > 0.5 && (az < -fStartL || (shiftedWx < 0.0 && uEdgeClampBlend > 0.01))) {
                float wL = clamp(max(1.0 - smoothstep(-fEndL, -fStartL, az), uEdgeClampBlend), 0.0, 1.0);
                // On Wide Pullman left flank, start cleanly at the dark emerald drape border (u=0.76) -> avoids double sconce on Desktop Start!
+               // On Wide Conservatory left flank, start cleanly at the stone pilaster/sconce (u=0.66) -> avoids duplicate hearth fireplace!
                float uL = isWidePullmanFlank > 0.5
                  ? clamp(0.76 - max(0.0, -az - fStartL) * 0.52, 0.006, 0.76)
-                 : clamp((az + 1.96) / 1.64, 0.006, 0.994);
+                 : (isWideConsFlank > 0.5
+                   ? clamp(0.66 - max(0.0, -az - fStartL) * 0.52, 0.006, 0.66)
+                   : clamp((az + 1.96) / 1.64, 0.006, 0.994));
                vec2 flUv = vec2(uL, vFlank);
                vec3 fL = texture2D(uFlankLeftMap, flUv, 0.0).rgb;
                vec3 fLAvg = 0.25 * (

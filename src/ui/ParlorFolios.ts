@@ -5109,12 +5109,12 @@ export function renderPregameSetupModal(
         <div class="setup-deck-strip" data-tray-scroll-x="1" data-testid="setup-deck-strip">
           ${DECKS_CATALOG.filter((d) => !d.isCustomPhoto).map((d) => {
             const isSel = d.id === canonicalDeck;
-            const queenRaw = resolvePublicAssetUrl(
+            const queenRaw = withAssetVersion(resolvePublicAssetUrl(
               d.plateDir ? `${d.plateDir}/queen_thumb.webp` : './art/decks_v3/vegas_jumbo_1974/queen_thumb.webp',
-            );
-            const backRaw = resolvePublicAssetUrl(
+            ));
+            const backRaw = withAssetVersion(resolvePublicAssetUrl(
               d.artPath ?? (d.plateDir ? `${d.plateDir}/back.webp` : './art/decks_v3/vegas_jumbo_1974/back.webp'),
-            );
+            ));
             const faceFallback = getDeckFaceFallbackDataUri(d.primaryColor, d.trimColor);
             const backFallback = getDeckThumbFallbackDataUri(d.primaryColor, d.trimColor, 'back');
             const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
@@ -5129,8 +5129,8 @@ export function renderPregameSetupModal(
                 aria-pressed="${isSel ? 'true' : 'false'}"
               >
                 <span class="setup-deck-chip__fan" aria-hidden="true">
-                  <img class="setup-deck-chip__back" src="${esc(backSrc)}" data-fallback-src="${esc(backFallback)}" loading="eager" decoding="sync" alt="" />
-                  <img class="setup-deck-chip__face" src="${esc(queenSrc)}" data-fallback-src="${esc(faceFallback)}" loading="eager" decoding="sync" alt="" />
+                  <img class="setup-deck-chip__back" src="${esc(backSrc)}" data-fallback-src="${esc(backFallback)}" style="background:url('${esc(backFallback)}') center/cover no-repeat;" loading="eager" decoding="async" alt="" />
+                  <img class="setup-deck-chip__face" src="${esc(queenSrc)}" data-fallback-src="${esc(faceFallback)}" style="background:url('${esc(faceFallback)}') center/cover no-repeat;" loading="eager" decoding="async" alt="" />
                   ${isSel ? '<span class="setup-deck-chip__check">✓</span>' : ''}
                 </span>
                 <span class="setup-deck-chip__name">${esc(shortSetupDeckChipLabel(d.name))}</span>

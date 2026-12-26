@@ -352,6 +352,8 @@ export function buildGoFishResponseStatement(params: {
   hookDeltaPts?: number;
   /** True when the asker successfully sniped a rank the responder publicly asked for earlier in the match (zero peeking). */
   isMemorySnipe?: boolean;
+  /** Stage 9: True when the asker missed (`Go Fish!`) and immediately fished their asked rank out of the Pond ("MATCH! <ASKER> GOES AGAIN!"). */
+  fishedWish?: boolean;
 }): ActionStatementSpec {
   const rankFull = RANK_PLURAL_FULL[params.rank];
   const rankSing = RANK_SHORT[params.rank];
@@ -401,6 +403,9 @@ export function buildGoFishResponseStatement(params: {
   } else if (params.meldFormedKind === 'cap_fourth') {
     const mr = formatRankPluralShout(params.meldRank ?? params.rank);
     responseHeadline = `CAPPED! FOUR ${mr}!`;
+  } else if (isMiss && params.fishedWish) {
+    const askerU = cleanSpeakerUpper(params.askerName, 9);
+    responseHeadline = askerU === 'YOU' ? 'MATCH! YOU GO AGAIN!' : `MATCH! ${askerU} GOES AGAIN!`;
   } else if (!isMiss && params.isMemorySnipe) {
     responseHeadline = 'MEMORY SNIPE!';
   }
@@ -431,16 +436,21 @@ export function buildGoFishResponseStatement(params: {
     outcomeKind:
       params.hookOutcome === 'loss'
         ? 'loss'
-        : params.hookOutcome === 'win' || params.meldFormedKind || (!isMiss && params.isMemorySnipe)
+        : params.hookOutcome === 'win' ||
+            params.meldFormedKind ||
+            (isMiss && params.fishedWish) ||
+            (!isMiss && params.isMemorySnipe)
           ? 'special'
           : 'response',
     phase: 'response',
     tone:
       params.hookOutcome === 'loss'
         ? 'crimson'
-        : isMiss
-          ? 'cobalt'
-          : 'emerald',
+        : isMiss && params.fishedWish
+          ? 'gold'
+          : isMiss
+            ? 'cobalt'
+            : 'emerald',
     // Stage 6 Law 1 & Law 2: Beat 2 makes ONE clean straight-on cut to Responder (ZERO diagonal split unless Hook ×2)!
     triggerDiagonalSplit: Boolean(params.hookOutcome),
     durationMs: responseHeadline ? 2350 : 2000,

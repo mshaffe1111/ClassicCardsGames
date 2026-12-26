@@ -1015,7 +1015,9 @@ function finishPondDraw(
       cardsCount: 1,
       cardsMoved: [drawn],
       pointsDelta: 0,
-      message: `Fished Your Wish! ${actor.name} drew ${getRankWithArticle(drawn.rank)} and ${isSecondPersonSubject(actor.name) ? 'keep' : 'keeps'} the turn!`,
+      message: actor.isHuman
+        ? `Fished Your Wish! You drew ${getRankWithArticle(drawn.rank)} and keep the turn!`
+        : `Lucky Catch! ${actor.name} drew ${getRankWithArticle(drawn.rank)} and keeps the turn!`,
     });
   }
 

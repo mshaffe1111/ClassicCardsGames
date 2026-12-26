@@ -3528,11 +3528,19 @@ export class LivingPartnerRigManager {
   }
 
   /**
-   * Stage 8 #1 Priority: Distinct Poker & Go Fish micro-reactions (Hit vs. Denial, All-In, Flop Hit, Fold).
+   * Stage 8 #1 Priority + Stage 9 Check Tap: Distinct Poker & Go Fish micro-reactions
+   * (Hit vs. Denial, All-In, Flop Hit, Fold, Check Double-Nod).
    */
   public triggerSeatMicroReaction(
     seatOrId: string,
-    kind: 'gofish_hit_donor' | 'gofish_hit_taker' | 'gofish_deny' | 'poker_all_in' | 'poker_flop_hit' | 'poker_fold',
+    kind:
+      | 'gofish_hit_donor'
+      | 'gofish_hit_taker'
+      | 'gofish_deny'
+      | 'poker_all_in'
+      | 'poker_flop_hit'
+      | 'poker_fold'
+      | 'poker_check_tap',
   ): boolean {
     const slot = this.findSlotBySeatOrId(seatOrId);
     if (!slot || this.isSlotDepartedHidden(slot)) return false;
@@ -3576,6 +3584,16 @@ export class LivingPartnerRigManager {
       slot.focalWatchStartSec = nowSec;
       slot.focalWatchUntilSec = nowSec + 0.85;
       slot.focalWatchPulseKind = 'fold_drop';
+    } else if (kind === 'poker_check_tap') {
+      // Stage 9: Crisp double-nod + downward glance onto the felt matching two subtle table check taps!
+      slot.impulseKind = 'celebrate_nod';
+      slot.impulseTriggeredAtSec = nowSec;
+      slot.v3SaccadeBlinkUntilSec = Math.max(slot.v3SaccadeBlinkUntilSec, nowSec + 0.12);
+      slot.focalWatchX = slot.basePose.bustPos[0] * 0.15;
+      slot.focalWatchZ = 0.04;
+      slot.focalWatchStartSec = nowSec;
+      slot.focalWatchUntilSec = nowSec + 0.68;
+      slot.focalWatchPulseKind = 'board_reveal';
     }
     return true;
   }

@@ -1007,6 +1007,13 @@ export class PokerBlackjackPropsRig {
   private lastBjPayoutSeq: number | null = null;
   private lastBjInsuranceActive = false;
   private lastBjSplitCount = 1;
+  // Stage 9: Live camera-unprojected Studio Monitor bezel felt anchors + monotonic chip launch dedupe (`+0` draws!)
+  private monitorWorldAnchors = new Map<string, [number, number, number]>();
+  private lastChipLaunchSeq = -1;
+  private seatLastChipLaunchMs = new Map<SeatCompass6Max, number>();
+  private lastHasCommunityBoard = false;
+  private lastHasShowdownRevealed = false;
+  private lastHasHeroHoleCards = true;
   private chipDragPreview: ChipDragPreviewState | null = null;
   private lastPokerAllInLineSig = '';
   private readonly activeChipTosses: Array<{
@@ -1722,18 +1729,124 @@ export class PokerBlackjackPropsRig {
     return [p[0], 0.0026, cz];
   }
 
+  /** Stage 9: Sets live camera-unprojected felt anchors right beneath each active Studio Monitor bezel (`+0` draws). */
+  public setMonitorWorldAnchors(
+    anchors: ReadonlyMap<string, [number, number, number]> | null,
+  ): void {
+    this.monitorWorldAnchors.clear();
+    if (!anchors || anchors.size === 0) return;
+    for (const [key, pos] of anchors.entries()) {
+      this.monitorWorldAnchors.set(key.trim().toLowerCase(), [pos[0], pos[1], pos[2]]);
+    }
+  }
+
+  /** Stage 9: Returns interpolated world `(x, z)` of the primary airborne clay chip toss for live sibling monitor eye-gaze! */
+  public getPrimaryAirborneChipWorldPos(): { x: number; z: number } | null {
+    for (let i = this.activeChipTosses.length - 1; i >= 0; i -= 1) {
+      const toss = this.activeChipTosses[i];
+      const localT = (toss.elapsedSec - toss.delaySec) / Math.max(0.05, toss.durationSec);
+      if (localT < 0 || localT >= 1) continue;
+      const ease = 1 - (1 - localT) * (1 - localT) * (1 - localT);
+      const inv = 1 - ease;
+      return {
+        x: inv * inv * toss.fromX + 2 * inv * ease * toss.ctrlX + ease * ease * toss.toX,
+        z: inv * inv * toss.fromZ + 2 * inv * ease * toss.ctrlZ + ease * ease * toss.toZ,
+      };
+    }
+    return null;
+  }
+
+  private resolveMonitorAnchorForSeat(seatKey: string | PokerSeatKey): [number, number, number] | null {
+    if (this.monitorWorldAnchors.size === 0 || !seatKey) return null;
+    const raw = String(seatKey).trim().toLowerCase();
+    if (!raw || raw === 'south' || raw === 'human' || raw === 'hero' || raw === 'you' || raw === 'player') {
+      return null;
+    }
+    const direct = this.monitorWorldAnchors.get(raw);
+    if (direct) return direct;
+    const canon = normalizePokerSeatKey(raw as PokerSeatKey);
+    if (canon && canon !== 'south') {
+      return this.monitorWorldAnchors.get(canon) ?? null;
+    }
+    return null;
+  }
+
+  /**
+   * Stage 9 Auditor Catch (`pk6max_postfold_end.png`): Canonical zero-overlap Main Pot coordinates
+   * strictly CLEAR of all 5 Community Board cards across Portrait & Landscape (Pre-Flop, Flop/Turn/River, Post-Fold & Showdown!).
+   */
+  private computePokerMainPotPos(
+    hasCommunityBoard: boolean,
+    hasShowdownRevealed: boolean,
+    hasHeroHoleCards: boolean,
+  ): [number, number, number] {
+    const spec = TABLE_WORLD_SPECS[this.activeWorldId] ?? TABLE_WORLD_SPECS.park_bench;
+    const [px, py] = spec.pokerAnchors.mainPotPos;
+    const isPortraitPoker = this.puckScale > 1.05 && this.activeMode === 'poker';
+    if (isPortraitPoker) {
+      if (hasShowdownRevealed) {
+        // Huge 17cm open felt river between Showdown Community Board (bottom -0.001m) & Hero Hole Cards (top +0.169m)!
+        return [0.0, py, 0.090];
+      }
+      if (hasCommunityBoard) {
+        // Stage 9 RC2 `[S9-RC-GFX-01]`: Post-fold (no Hero hole cards) drops to z=+0.092 (8.5cm clear below 9♠);
+        // active Hero parks at z=+0.044 dead-center in the open felt river (+15mm below Flop AND +16mm above Hero hole cards — ZERO peek behind A♥/6♠!).
+        return [0.0, py, hasHeroHoleCards ? 0.044 : 0.092];
+      }
+      return [0.0, py, -0.055];
+    }
+    // Landscape / Desktop:
+    // - 2P straight-on iso (`monitorWorldAnchors.size === 0`) has low camera pitch where z=-0.214 peeks behind tilted Flop cards #2/#3;
+    //   park Main Pot cleanly in the wide-open left-mid felt pocket (-0.235, +0.048) strictly clear of all 5 board cards AND Hero hole cards!
+    // - 4P/6-Max steep overhead (`monitorWorldAnchors.size > 0`) parks cleanly at z=-0.214 (>=2.9cm pure felt above 9♠!).
+    if (hasCommunityBoard && this.monitorWorldAnchors.size === 0) {
+      return [-0.235, py, 0.048];
+    }
+    return [px, py, hasCommunityBoard ? -0.214 : -0.175];
+  }
+
+  /**
+   * Stage 9 Auditor `[BUG-S9A-04]` (`pk6max_postfold_end.png` chips landing on 5♣/A♥ FIX):
+   * Hard Community-Board Exclusion Zone Guard ensuring NO resting Poker chip cluster AND NO chip-toss landing point
+   * EVER lands inside the 5-card Community Board rectangle across Portrait OR Landscape!
+   */
+  private avoidCommunityBoardZone(x: number, z: number): [number, number] {
+    if (this.activeMode !== 'poker' || !this.lastHasCommunityBoard) {
+      return [x, z];
+    }
+    const isPortraitPoker = this.puckScale > 1.05;
+    if (isPortraitPoker) {
+      const boardHalfX = 0.228;
+      const boardMinZ = -0.145;
+      const boardMaxZ = 0.036;
+      if (Math.abs(x) <= boardHalfX && z >= boardMinZ && z <= boardMaxZ) {
+        const pushSouthZ = this.lastHasShowdownRevealed || !this.lastHasHeroHoleCards ? 0.092 : 0.068;
+        return [x, z < -0.072 ? -0.165 : pushSouthZ];
+      }
+      return [x, z];
+    }
+    const boardHalfX = 0.395;
+    const boardMinZ = -0.176;
+    const boardMaxZ = 0.032;
+    if (Math.abs(x) <= boardHalfX && z >= boardMinZ && z <= boardMaxZ) {
+      return [x, z < -0.072 ? -0.214 : 0.066];
+    }
+    return [x, z];
+  }
+
   private resolveChipEndpointWorldPos(
     endpoint: ChipTransferSpec['from'] | ChipTransferSpec['to'],
     role: 'from' | 'to',
     style: NonNullable<ChipTransferSpec['style']>,
   ): [number, number, number] {
-    const spec = TABLE_WORLD_SPECS[this.activeWorldId] ?? TABLE_WORLD_SPECS.park_bench;
     const isPortrait = this.puckScale > 1.05;
+    const liveMainPotPos = this.computePokerMainPotPos(
+      this.lastHasCommunityBoard,
+      this.lastHasShowdownRevealed,
+      this.lastHasHeroHoleCards,
+    );
     if (endpoint === 'main_pot' || endpoint === 'pot') {
-      const [px, py, pzRaw] = spec.pokerAnchors.mainPotPos;
-      // BUG-071d FIX: Center Portrait Main Pot at z = +0.068m (clean felt river between Community Board +0.033m and Hole Cards +0.113m!)
-      const pz = isPortrait && this.activeMode === 'poker' ? Math.max(pzRaw, 0.068) : pzRaw;
-      return [px, py, pz];
+      return liveMainPotPos;
     }
     if (endpoint === 'dealer_tray' || endpoint === 'house') {
       return [
@@ -1760,6 +1873,27 @@ export class PokerBlackjackPropsRig {
       return [bx, 0.0026, bz];
     }
     const seatKey = endpoint as PokerSeatKey;
+    // Stage 9 Bezel-Break Chip Physics (closes Auditor `HECTOR CALLS $25` 0px movement!):
+    // Whenever Studio Monitors are active in Poker, launch chips literally OUT OF the acting rival's live Monitor
+    // bottom-center bezel visibly across open green felt toward the Center Pot — and sweep winning Pots straight UP into the winner's bezel!
+    if (this.activeMode === 'poker' && this.monitorWorldAnchors.size > 0) {
+      const monPos = this.resolveMonitorAnchorForSeat(seatKey);
+      if (monPos) {
+        if (role === 'from') {
+          return [monPos[0], 0.0032, monPos[2]];
+        }
+        if (style === 'pot_sweep') {
+          return [monPos[0], 0.0032, monPos[2]];
+        }
+        // Stage 9 `[BUG-S9A-04]`: When a Community Board is live, ALWAYS deliver monitor bezel bets/shoves cleanly into
+        // `liveMainPotPos` (NEVER interpolating to `travelT=0.72` right onto `z=+0.003` on top of 5♣/A♥!), clamped outside the board box!
+        const travelT = this.lastHasCommunityBoard ? 1.0 : style === 'all_in_splash' ? 0.92 : 0.72;
+        const rawTx = THREE.MathUtils.lerp(monPos[0], liveMainPotPos[0], travelT);
+        const rawTz = THREE.MathUtils.lerp(monPos[2], liveMainPotPos[2], travelT);
+        const [safeTx, safeTz] = this.avoidCommunityBoardZone(rawTx, rawTz);
+        return [safeTx, 0.0028, safeTz];
+      }
+    }
     if (role === 'from') {
       const preferZone: 'stack' | 'bet' = style === 'pot_collect' ? 'bet' : 'stack';
       return this.resolveSeatStackOrBetPos(seatKey, preferZone);
@@ -1805,9 +1939,16 @@ export class PokerBlackjackPropsRig {
 
     const fromPos = this.resolveChipEndpointWorldPos(spec.from, 'from', style);
     const toPos = this.resolveChipEndpointWorldPos(spec.to, 'to', style);
+    const isMonitorBezelPokerLaunch =
+      this.activeMode === 'poker' &&
+      this.monitorWorldAnchors.size > 0 &&
+      (this.resolveMonitorAnchorForSeat(spec.from as PokerSeatKey) !== null ||
+        this.resolveMonitorAnchorForSeat(spec.to as PokerSeatKey) !== null);
+    const isBigRaiseStack = style === 'bet_slide' && spec.amount >= 100;
 
     const sloppiness = THREE.MathUtils.clamp(spec.tellSloppiness01 ?? 0.32, 0, 1);
-    // Snappy Critic-approved 165-290ms casino rhythms (addictive on Hand #1 AND Hand #50, ZERO DMV slow-mo!)
+    // Stage 9 Bezel-Break Chip Physics: readable 340-480ms clay chip arcs out of Studio Monitor bezels into Pot
+    // (snappy casino rhythm on Table View, unmistakably visible across open green baize in TV Broadcast!).
     const styleCfg: Record<
       NonNullable<ChipTransferSpec['style']>,
       {
@@ -1824,16 +1965,16 @@ export class PokerBlackjackPropsRig {
       }
     > = {
       bet_slide: {
-        maxChips: 7,
-        durationSec: 0.215,
-        staggerSec: 0.022,
-        arcBase: 0.011 + sloppiness * 0.014,
-        arcJitter: 0.004 + sloppiness * 0.008,
-        maxTilt: 0.05 + sloppiness * 0.14,
-        scatterX: 0.004 + sloppiness * 0.022,
-        scatterZ: 0.004 + sloppiness * 0.016,
-        curveBow: 0.012,
-        spinScale: 2.8 + sloppiness * 4.2,
+        maxChips: isMonitorBezelPokerLaunch ? (isBigRaiseStack ? 11 : 8) : 7,
+        durationSec: isMonitorBezelPokerLaunch ? (isBigRaiseStack ? 0.39 : 0.34) : 0.215,
+        staggerSec: isMonitorBezelPokerLaunch ? 0.024 : 0.022,
+        arcBase: (isMonitorBezelPokerLaunch ? 0.022 : 0.011) + sloppiness * 0.014,
+        arcJitter: (isMonitorBezelPokerLaunch ? 0.007 : 0.004) + sloppiness * 0.008,
+        maxTilt: (isMonitorBezelPokerLaunch ? 0.11 : 0.05) + sloppiness * 0.14,
+        scatterX: 0.006 + sloppiness * 0.022,
+        scatterZ: 0.006 + sloppiness * 0.016,
+        curveBow: isMonitorBezelPokerLaunch ? 0.022 : 0.012,
+        spinScale: 3.4 + sloppiness * 4.2,
       },
       bj_wager: {
         maxChips: 6,
@@ -1860,20 +2001,20 @@ export class PokerBlackjackPropsRig {
         spinScale: 3.4,
       },
       all_in_splash: {
-        maxChips: 12,
-        durationSec: 0.27,
-        staggerSec: 0.020,
-        arcBase: 0.024 + sloppiness * 0.015,
+        maxChips: isMonitorBezelPokerLaunch ? 14 : 12,
+        durationSec: isMonitorBezelPokerLaunch ? 0.42 : 0.27,
+        staggerSec: 0.022,
+        arcBase: (isMonitorBezelPokerLaunch ? 0.032 : 0.024) + sloppiness * 0.015,
         arcJitter: 0.012 + sloppiness * 0.010,
         maxTilt: 0.20 + sloppiness * 0.10,
         scatterX: 0.018 + sloppiness * 0.022,
         scatterZ: 0.015 + sloppiness * 0.016,
-        curveBow: 0.024,
+        curveBow: 0.028,
         spinScale: 6.8 + sloppiness * 2.8,
       },
       pot_collect: {
         maxChips: 8,
-        durationSec: 0.22,
+        durationSec: isMonitorBezelPokerLaunch ? 0.29 : 0.22,
         staggerSec: 0.018,
         arcBase: 0.026,
         arcJitter: 0.009,
@@ -1885,9 +2026,9 @@ export class PokerBlackjackPropsRig {
       },
       pot_sweep: {
         maxChips: 16,
-        durationSec: 0.36,
+        durationSec: isMonitorBezelPokerLaunch ? 0.46 : 0.36,
         staggerSec: 0.020,
-        arcBase: 0.019,
+        arcBase: isMonitorBezelPokerLaunch ? 0.026 : 0.019,
         arcJitter: 0.008,
         maxTilt: 0.10,
         scatterX: 0.018,
@@ -1954,6 +2095,17 @@ export class PokerBlackjackPropsRig {
       }
     }
 
+    // Stage 9 Auditor `S9-Q2` (`pk4p_showdown.png` pot_sweep streaming flat across 5♠ FIX):
+    // Whenever a Poker chip flight crosses the active Community Board Z-band (-0.11..+0.01), sweep the Bezier ribbon
+    // cleanly AROUND the flank AND lifted vertically above the elevated 5-card Showdown board so zero chips bury board cards!
+    const crossesCommunityBoard =
+      this.activeMode === 'poker' &&
+      this.lastHasCommunityBoard &&
+      ((fromPos[2] > -0.015 && toPos[2] < -0.095) || (fromPos[2] < -0.095 && toPos[2] > -0.015));
+    const boardFlankSign = (fromPos[0] + toPos[0]) >= 0 ? 1 : -1;
+    const minBoardClearX = this.puckScale > 1.05 ? 0.168 : 0.245;
+    const boardArcBoost = crossesCommunityBoard ? (style === 'pot_sweep' ? 0.042 : 0.020) : 0;
+
     let seq = 0;
     for (const col of cols) {
       for (let i = 0; i < col.count && seq < cfg.maxChips; i += 1) {
@@ -1965,9 +2117,15 @@ export class PokerBlackjackPropsRig {
           style === 'pot_sweep' || style === 'all_in_splash'
             ? ((seq % 3) - 1) * 0.018
             : 0;
-        const midX = (fromPos[0] + toPos[0]) * 0.5 + perpX * (cfg.curveBow * curveSign + ribbonLane);
+        const rawMidX = (fromPos[0] + toPos[0]) * 0.5 + perpX * (cfg.curveBow * curveSign + ribbonLane);
+        const midX = crossesCommunityBoard
+          ? boardFlankSign * Math.max(Math.abs(rawMidX), minBoardClearX) + ribbonLane * 0.45
+          : rawMidX;
         const midZ = (fromPos[2] + toPos[2]) * 0.5 + perpZ * (cfg.curveBow * curveSign + ribbonLane);
-        const [clampedToX, clampedToZ] = clampToInnerFeltEllipse(toPos[0] + jx, toPos[2] + jz);
+        const rawToX = toPos[0] + jx;
+        const rawToZ = toPos[2] + jz;
+        const [safeToX, safeToZ] = this.avoidCommunityBoardZone(rawToX, rawToZ);
+        const [clampedToX, clampedToZ] = clampToInnerFeltEllipse(safeToX, safeToZ);
         this.activeChipTosses.push({
           fromX: fromPos[0] + fromJx,
           fromY: fromPos[1] + CHIP_HEIGHT_M * (0.5 + (seq % 4) * 0.65),
@@ -1982,7 +2140,7 @@ export class PokerBlackjackPropsRig {
           durationSec: cfg.durationSec,
           delaySec: seq * cfg.staggerSec,
           spinSpeed: (seq % 2 === 0 ? 1 : -1) * (cfg.spinScale + (seq % 4) * 0.55),
-          arcHeight: cfg.arcBase + (seq % 3) * (cfg.arcJitter * 0.5),
+          arcHeight: cfg.arcBase + boardArcBoost + (seq % 3) * (cfg.arcJitter * 0.5),
           maxTilt: cfg.maxTilt,
           yawEnd: deterministicJitter(seq * 11, 7.3) * Math.PI,
           style,
@@ -2099,7 +2257,9 @@ export class PokerBlackjackPropsRig {
       puck.anchor.position.copy(puck.curPos);
       dummy.position.copy(puck.curPos);
       dummy.rotation.set(0, 0, 0);
-      dummy.scale.setScalar(this.puckScale);
+      // Stage 9 `[CRITIC-GFX-01]`: Authentic casino Dealer button scale (~1.18x poker chip diameter, killing giant coaster pucks!)
+      const visualPuckScale = this.puckScale > 1.05 ? 0.90 : 0.84;
+      dummy.scale.setScalar(visualPuckScale);
       dummy.updateMatrix();
       this.puckMesh.setMatrixAt(idx, dummy.matrix);
       this.puckIndexAttr.setX(idx, puck.puckIndex);
@@ -2525,8 +2685,6 @@ export class PokerBlackjackPropsRig {
     }
 
     const seatMap = this.resolveSeatPoseMap();
-    const spec = TABLE_WORLD_SPECS[this.activeWorldId] ?? TABLE_WORLD_SPECS.park_bench;
-    const anchors = spec.pokerAnchors;
 
     // 1. Pack all 3D Clay Chips FIRST so we have exact physical chip-cluster footprints for deterministic
     //    zero-overlap Dealer / Small Blind / Big Blind puck placement across ALL 6 seats & ALL 6 table shapes!
@@ -2560,8 +2718,49 @@ export class PokerBlackjackPropsRig {
       colSpacing = CHIP_RADIUS_M * 2.18,
       maxColumns = 5,
       horizontalRow = false,
+      isRichPotMound = false,
     ) => {
-      const rawCols = decomposeChipsToStacks(amount, maxChips, 12);
+      // Stage 9 `[CRITIC-GFX-01]`: Richer multi-denomination casino pot mounds for $300+ / $500+ / $1,500+ Hold'em pots
+      // so a $1,975 River pot looks like a real multi-stack casino mound instead of 5 sparse chips!
+      let rawCols: ChipStackColumn[];
+      if (isRichPotMound && amount >= 300) {
+        const moundMaxPerCol = amount >= 1500 ? 7 : 6;
+        const targetChips = Math.min(
+          maxChips,
+          amount >= 1500 ? 26 : amount >= 500 ? 18 : 13,
+        );
+        const expanded: ChipStackColumn[] = [];
+        let rem = Math.round(amount);
+        // Reserve 1 top purple $500 column (2-3 chips) on $1,000+ pots, then break remainder into lush $100/$25/$5 casino columns!
+        if (rem >= 1000) {
+          const p500 = Math.min(3, Math.floor((rem - 500) / 500));
+          if (p500 > 0) {
+            expanded.push({ denomIndex: 0, value: 500, count: p500 });
+            rem -= p500 * 500;
+          }
+        }
+        const c100 = Math.min(moundMaxPerCol, Math.floor(rem / 100));
+        if (c100 > 0) {
+          expanded.push({ denomIndex: 1, value: 100, count: c100 });
+          rem -= c100 * 100;
+        }
+        const c25 = Math.min(moundMaxPerCol, Math.floor(rem / 25));
+        if (c25 > 0) {
+          expanded.push({ denomIndex: 2, value: 25, count: c25 });
+          rem -= c25 * 25;
+        }
+        const usedNow = expanded.reduce((s, c) => s + c.count, 0);
+        const needMore = Math.max(0, targetChips - usedNow);
+        if (needMore > 0) {
+          const extraRed = Math.min(moundMaxPerCol, needMore);
+          if (extraRed > 0) {
+            expanded.push({ denomIndex: 3, value: 5, count: extraRed });
+          }
+        }
+        rawCols = expanded.length > 0 ? expanded : decomposeChipsToStacks(amount, maxChips, moundMaxPerCol);
+      } else {
+        rawCols = decomposeChipsToStacks(amount, maxChips, 12);
+      }
       if (rawCols.length === 0) return;
       const cols = rawCols.slice(0, Math.max(1, maxColumns));
       const nCols = cols.length;
@@ -2582,7 +2781,9 @@ export class PokerBlackjackPropsRig {
                 : 0;
       const footprintRadius = ringR + CHIP_RADIUS_M * 1.08;
       // Pull cluster center inward by ringR so EVERY child column stays naturally inside the felt without per-column crushing!
-      const rawClamped = clampToInnerFeltEllipse(centerX, centerZ, isRoundTable);
+      // Stage 9 `[BUG-S9A-04]`: Also enforce Community Board Exclusion Zone on every static Poker chip cluster!
+      const [boardSafeCx, boardSafeCz] = this.avoidCommunityBoardZone(centerX, centerZ);
+      const rawClamped = clampToInnerFeltEllipse(boardSafeCx, boardSafeCz, isRoundTable);
       let baseCx = rawClamped[0];
       let baseCz = rawClamped[1];
       if (ringR > 0.001) {
@@ -2664,32 +2865,36 @@ export class PokerBlackjackPropsRig {
             ? this.lastNonZeroPokerPotChips
             : 0
         : 0;
+    const hasCommunityBoardNow = Boolean(state.communityCards && state.communityCards.length > 0);
+    const hasHeroHoleCardsNow = Boolean(state.pokerHoleCards && state.pokerHoleCards.length > 0);
+    this.lastHasCommunityBoard = hasCommunityBoardNow;
+    this.lastHasShowdownRevealed = hasShowdownRevealedRivalsNow;
+    this.lastHasHeroHoleCards = hasHeroHoleCardsNow;
     if (state.mode === 'poker' && effectivePokerPotChips > 0) {
-      // Stage 5 C4 (`Plate 13` + `[BUG-C3-P0-02]` vanished `$975` River & Showdown pot chips FIX):
-      // - Portrait active streets WITH community board (`hasCommunityBoardNow`) OR Showdown (`hasShowdownRevealedRivalsNow`):
-      //   present the contested pot chip stack cleanly in the open felt bay (`z=+0.046`) between Community Cards (`-0.072`) &
-      //   Hero hole cards (`+0.168`) — 100% clear of 3-Up Studio Monitor bezels & action banners!
-      // - Portrait pre-flop (0 community cards): center pot cleanly at `(0.0, -0.055)` squarely on open felt!
-      // - Desktop/Landscape 6-Max: pull North Main Pot south (`z=-0.194`) clear of Cleo's 5-Up monitor bezel (`[BUG-C2-10A]`).
-      const [px, py] = anchors.mainPotPos;
-      const hasCommunityBoardNow = Boolean(state.communityCards && state.communityCards.length > 0);
-      const potX = isPortraitPoker ? (hasShowdownRevealedRivalsNow ? 0.056 : 0.0) : px;
-      const potZ = isPortraitPoker
-        ? hasShowdownRevealedRivalsNow
-          ? 0.054
-          : hasCommunityBoardNow
-            ? 0.046
-            : -0.055
-        : -0.194;
+      // Stage 9 Auditor Catch (`pk6max_postfold_end.png` tall black pot stack ON TOP OF 9♠ board card FIX):
+      // Place Main Pot strictly CLEAR of all 5 Community Board cards across Portrait & Landscape (`computePokerMainPotPos`)!
+      const [potX, py, potZ] = this.computePokerMainPotPos(
+        hasCommunityBoardNow,
+        hasShowdownRevealedRivalsNow,
+        hasHeroHoleCardsNow,
+      );
+      const portraitTightBoardPot = isPortraitPoker && hasCommunityBoardNow && !hasShowdownRevealedRivalsNow && hasHeroHoleCardsNow;
+      const isBigPot = effectivePokerPotChips >= 500;
+      const isMegaPot = effectivePokerPotChips >= 1500;
       emitChipCluster(
         potX,
         py,
         potZ,
         effectivePokerPotChips,
-        isPortraitPoker ? 18 : 24,
+        portraitTightBoardPot
+          ? (isBigPot ? 16 : 12)
+          : isPortraitPoker
+            ? (isMegaPot ? 22 : isBigPot ? 18 : 14)
+            : (isMegaPot ? 28 : isBigPot ? 22 : 18),
         101,
-        CHIP_RADIUS_M * 2.16,
-        isPortraitPoker ? 3 : 4,
+        portraitTightBoardPot ? CHIP_RADIUS_M * 1.92 : CHIP_RADIUS_M * 2.02,
+        portraitTightBoardPot ? (isBigPot ? 3 : 2) : (isMegaPot ? 4 : 3),
+        true,
         true,
       );
     }
@@ -2864,7 +3069,9 @@ export class PokerBlackjackPropsRig {
           : state.mode === 'poker' && (canon === 'west_far' || canon === 'east_far' || canon === 'north')
             ? Math.min(p[2], -0.236)
             : isPortraitPoker && (canon === 'west_near' || canon === 'east_near')
-              ? 0.026
+              ? hasCommunityBoardNow
+                ? 0.068
+                : 0.026
               : isPortraitPoker && canon !== 'south' && p[2] > 0.04
                 ? Math.max(p[2], 0.148)
                 : p[2];
@@ -2889,8 +3096,9 @@ export class PokerBlackjackPropsRig {
     //    BUG-NS-CIRCLED-04 FIX: Penalty hierarchy puck-on-puck (2600+) > chip-impale HARD BAN (1800+) > card-burial (700+)
     //    so pucks NEVER deliberately sacrifice themselves into a chip stack to avoid the board box!
     const placedPucks: Array<{ x: number; z: number }> = [];
-    // Stage 7 [GFX-BUG-21A]: Match true beveled puck rim outer radius (0.0268m * puckScale) so SB/BB never kiss rims!
-    const puckRadiusM = 0.0268 * Math.max(1.0, this.puckScale);
+    // Stage 9 `[CRITIC-GFX-01]`: Match authentic casino puck radius (~1.18x poker chip diameter)
+    const visualPuckScaleForRadius = this.puckScale > 1.05 ? 0.90 : 0.84;
+    const puckRadiusM = 0.0268 * visualPuckScaleForRadius;
     const evaluatePuckCandidate = (
       cx: number,
       cz: number,
@@ -2990,7 +3198,9 @@ export class PokerBlackjackPropsRig {
           : isRoundTable
             ? (offsetX < -0.02 ? -0.286 : 0.286)
             : (offsetX < -0.02 ? -0.314 : 0.314);
-        rawPz = isPortraitPuck ? 0.176 : isRoundTable ? 0.146 : 0.178;
+        // Stage 9 Alpha (`s9_11` Landscape 6-Max `[D]` puck behind red `Fold` button):
+        // Lift Landscape South `[D]` puck northward (`0.108` rect / `0.116` round) cleanly above `Fold` while staying `±0.314m` outboard of `K♠`/`10♦`!
+        rawPz = isPortraitPuck ? 0.176 : isRoundTable ? 0.116 : 0.108;
       } else if (canonicalSeat === 'north') {
         rawPx = offsetX < -0.02 ? -0.174 : offsetX > 0.02 ? -0.074 : -0.174;
         rawPz = offsetX < -0.02 ? -0.234 : offsetX > 0.02 ? -0.258 : -0.234;
@@ -3108,8 +3318,9 @@ export class PokerBlackjackPropsRig {
       state.bigBlindSeat &&
       normalizePokerSeatKey(state.dealerSeat) === normalizePokerSeatKey(state.bigBlindSeat);
     syncPuck(this.dealerPuck, state.dealerSeat, 0, 0);
-    syncPuck(this.smallBlindPuck, state.smallBlindSeat, sameDealerSb ? -0.12 : 0, 0);
-    syncPuck(this.bigBlindPuck, state.bigBlindSeat, sameDealerBb ? 0.12 : 0, 0);
+    // Stage 9 `[CRITIC-GFX-01]`: Authentic WSOP casino rules — hide SB & BB markers once the Flop deals so only `[D]` stays on felt!
+    syncPuck(this.smallBlindPuck, hasCommunityBoardNow ? undefined : state.smallBlindSeat, sameDealerSb ? -0.12 : 0, 0);
+    syncPuck(this.bigBlindPuck, hasCommunityBoardNow ? undefined : state.bigBlindSeat, sameDealerBb ? 0.12 : 0, 0);
     this.flushPuckInstances();
 
     // 2c. Blackjack South 1..4 Split Hand bet lanes (2x2 Portrait grid for 3-4 splits + twin matching Double-Down stacks!)
@@ -3179,31 +3390,64 @@ export class PokerBlackjackPropsRig {
       : null;
 
     let launchedTransfer = false;
+    const nowLaunchMs = performance.now();
     if (prevMode === state.mode) {
       if (state.mode === 'poker') {
-        // 1. All-In cascading 12-chip shove!
+        // 0. Stage 9 Explicit Monotonic Chip Launch (`state.lastChipLaunch`, exact `betDeltaChips` from acting monitor bezel -> Pot!)
+        const explicitLaunchSeats = new Set<SeatCompass6Max>();
+        if (
+          state.lastChipLaunch &&
+          state.lastChipLaunch.seq !== this.lastChipLaunchSeq &&
+          state.lastChipLaunch.betDeltaChips > 0
+        ) {
+          this.lastChipLaunchSeq = state.lastChipLaunch.seq;
+          const evSeatRaw = (state.lastChipLaunch.compass ?? state.lastChipLaunch.seatId) as PokerSeatKey;
+          const evCanon = normalizePokerSeatKey(evSeatRaw);
+          const isAllInEv = state.lastChipLaunch.kind === 'all_in';
+          const slop01 =
+            state.lastChipLaunch.splashStyle === 'sloppy_bluff'
+              ? 0.85
+              : state.lastChipLaunch.splashStyle === 'measured_value'
+                ? 0.18
+                : 0.42;
+          this.triggerChipTransfer({
+            from: evCanon,
+            to: isAllInEv ? 'main_pot' : evCanon,
+            amount: state.lastChipLaunch.betDeltaChips,
+            style: isAllInEv ? 'all_in_splash' : 'bet_slide',
+            tellSloppiness01: slop01,
+          });
+          explicitLaunchSeats.add(evCanon);
+          this.seatLastChipLaunchMs.set(evCanon, nowLaunchMs);
+          launchedTransfer = true;
+        }
+        // 1. All-In cascading 12-14 chip shove!
         const justWentAllIn = new Set<SeatCompass6Max>();
         for (const seat of nextAllInSet) {
           if (!this.lastAllInSeats.has(seat)) {
             justWentAllIn.add(seat);
+            if (explicitLaunchSeats.has(seat)) continue;
             const betDelta = Math.max(0, (nextBetMap[seat] ?? 0) - (this.lastSeatBetChips[seat] ?? 0));
             const stackDrop = Math.max(0, (this.lastSeatStackChips[seat] ?? 0) - (nextStackMap[seat] ?? 0));
             const shoveAmt = Math.max(betDelta, stackDrop, nextBetMap[seat] ?? 0, 250);
-            this.triggerChipTransfer({ from: seat, to: seat, amount: shoveAmt, style: 'all_in_splash' });
+            this.triggerChipTransfer({ from: seat, to: 'main_pot', amount: shoveAmt, style: 'all_in_splash' });
+            this.seatLastChipLaunchMs.set(seat, nowLaunchMs);
             launchedTransfer = true;
           }
         }
-        // 2. Per-seat bet slides from stack -> bet zone!
+        // 2. Per-seat bet slides from monitor bezel / stack -> visible open-felt bet zone / Pot!
         for (const [seat, nextAmt] of Object.entries(nextBetMap) as Array<[SeatCompass6Max, number]>) {
-          if (justWentAllIn.has(seat)) continue;
+          if (justWentAllIn.has(seat) || explicitLaunchSeats.has(seat)) continue;
           const prevAmt = this.lastSeatBetChips[seat] ?? 0;
-          if (nextAmt > prevAmt) {
+          const lastFiredAt = this.seatLastChipLaunchMs.get(seat) ?? -1e9;
+          if (nextAmt > prevAmt && nowLaunchMs - lastFiredAt > 360) {
             this.triggerChipTransfer({
               from: seat,
               to: seat,
               amount: nextAmt - prevAmt,
               style: 'bet_slide',
             });
+            this.seatLastChipLaunchMs.set(seat, nowLaunchMs);
             launchedTransfer = true;
           }
         }

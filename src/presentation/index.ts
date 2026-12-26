@@ -116,6 +116,8 @@ export {
   type BroadcastDossierUnlockNote,
   type BroadcastDualMonitorFeedItem,
   type BroadcastDualMonitorsState,
+  type BroadcastGoFishAskArrowState,
+  type BroadcastMonitorStreetActionKind,
   type BroadcastEightCamId,
   type BroadcastGameBugState,
   type BroadcastHeroParticipationState,

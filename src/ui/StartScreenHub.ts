@@ -807,7 +807,7 @@ export function renderStartScreenHub(
                       aria-hidden="true"
                     />
                     <span class="s4-game-card__scrim" aria-hidden="true"></span>
-                    ${b.id === 'poker_holdem' || b.id === 'go_fish' ? '<span class="s4-game-card__flagship-tag" data-testid="flagship-spotlight-tag" aria-hidden="true">FEATURED</span>' : ''}
+                    ${(b.id === 'poker_holdem' || b.id === 'go_fish') && !isResumableThisGame ? '<span class="s4-game-card__flagship-tag" data-testid="flagship-spotlight-tag" aria-hidden="true">FEATURED</span>' : ''}
                     ${isResumableThisGame ? '<span class="s4-game-card__resume-ribbon" aria-hidden="true">RESUME</span>' : ''}
                     <span class="s4-game-card__selected-pill" aria-hidden="true">★</span>
                     <span class="bookcloth-blade__seats s4-game-card__seats">${esc(b.seatLabel)}</span>

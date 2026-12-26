@@ -325,4 +325,24 @@ describe('Stage 2.0 — TableCameraOrchestrator & Compile-Time BroadcastAudioBri
     expect(mainSrc).not.toContain("preset: 'establishing'");
     expect(mainSrc).not.toContain("resultStageBeat: 'result_strip'");
   });
+
+  it('locks Stage 9 Rock-Steady Camera, Asymmetric Tempo & Physical Storytelling invariants in src/main.ts', () => {
+    const mainSrc = fs.readFileSync(path.resolve(__dirname, '../../src/main.ts'), 'utf8');
+    // 1. Rock-steady 3P Go Fish & Hold'em (active + post-fold):
+    expect(mainSrc).toContain('isRockSteadyMonitorFocusGame');
+    expect(mainSrc).toContain('isRockSteadyPostTurn');
+    expect(mainSrc).toContain('liveVisNow.rivals.length < 2');
+    expect(mainSrc).not.toContain("reason: 'go_fish_1v1_steal'");
+    // 2. 2P Hold'em Showdown non-decapitation (`pk2p_showdown.png`):
+    expect(mainSrc).toContain("visual.rivals.length === 1");
+    expect(mainSrc).toContain('preserveFeltContext: true');
+    // 3. Physical storytelling + Climax theater + Asymmetric tempo hooks:
+    expect(mainSrc).toContain('triggerHandUpgradePulse');
+    expect(mainSrc).toContain('playHoldemHandUpgrade');
+    expect(mainSrc).toContain('playShowdownCardFlip');
+    expect(mainSrc).toContain('triggerPreClimaxSilenceDrop');
+    expect(mainSrc).toContain('isHoldemQuietFoldOrCheck');
+    expect(mainSrc).toContain('isGoFishBeat2Outcome');
+    expect(mainSrc).not.toContain('DO YOU HAVE ANY');
+  });
 });

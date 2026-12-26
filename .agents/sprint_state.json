@@ -1,13 +1,13 @@
 {
   "mode": "PARKED",
-  "wave": "STAGE 8 GOLD MASTER SHIPPED (20261223-004845-g4) — REAL SURGERY BLOAT CUT & FLAGSHIP POKER + GO FISH",
-  "waveName": "STAGE 8 — REAL SURGERY BLOAT CUT & FLAGSHIP POKER + GO FISH (SHIPPED)",
-  "startedAtIso": "2026-12-22T23:37:00Z",
-  "deadlineIso": "2026-12-23T01:07:00Z",
-  "targetPriceTier": "$30+ AAA Flagship 2-Game Vertical Slice (Texas Hold'em 2P/4P/6-Max + Go Fish 2P/3P + Real Surgery Bloat Cut)",
-  "goldMasterBuildId": "20261223-004845-g4",
-  "baselineBuildId": "20261222-230528-g4",
+  "wave": "STAGE 9 COMPLETE — ROCK-STEADY CAMERA & PHYSICAL STORYTELLING GOLD MASTER SHIPPED (20261226-195324-g4)",
+  "waveName": "STAGE 9 — ROCK-STEADY CAMERA & PHYSICAL STORYTELLING (HOLD'EM + GO FISH)",
+  "startedAtIso": "2026-12-26T18:30:00Z",
+  "deadlineIso": "2026-12-26T20:00:00Z",
+  "targetPriceTier": "$30+ AAA Flagship 2-Game Dial-In (Texas Hold'em 2P/4P/6-Max + Go Fish 2P/3P: Zero Routine Camera Flips, Physical Card/Chip Storytelling, Unmistakable Computer Comprehension)",
+  "goldMasterBuildId": "20261226-195324-g4",
+  "baselineBuildId": "20261223-004845-g4",
   "northStarPlates": "docs/north_star_benchmarks/ (01b-09 + Portrait-First 10-22, ZERO CIRCLES)",
   "frozenPods": [],
-  "notes": "Stage 8 Gold Master 20261223-004845-g4 certified unanimous 7/7 Studio GO (TSC=0, 46/46 Vitest 792/792 PASS, verify-audio 175/175 + SHA-256 parity, North Star Gate V2 4/4 PASS, -41,129 src LOC, -4,103 !important, -912 KB JS/CSS) and deployed to GitHub Pages. Studio PARKED cleanly awaiting Producer feedback."
+  "notes": "Stage 9 Gold Master 20261226-195324-g4 shipped on time at 3:00 PM EST: 0 routine camera/monitor flips across Hold'em 2P/4P/6-Max & Go Fish 2P/3P, 0% side-views in TV Broadcast, physical bezel-break chips/mucks/Pond-lifts/1-by-1 Showdown flips, 176/176 Audio SHA-256 parity + deferred chip_pot_sweep + live poker_hand_upgrade.mp3, 4/4 North Star Gate V2 PASS, 47/47 Vitest PASS, -39 net !important. Studio PARKED cleanly awaiting Producer Stage 10 direction."
 }

@@ -5596,7 +5596,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(partnerSrc).not.toContain('north_poker_grip_cap.webp');
     expect(poolSrc).toContain('isShowdownSpread');
     expect(poolSrc).toContain('PORTRAIT_RIVAL_SHOWDOWN_FELT_SLOTS');
-    expect(poolSrc).toContain('const liftY = (isWinnerCard ? 0.020 * showdownLiftEase : isLiveBest ? 0.0035 : 0) + smComm.liftY;');
+    expect(poolSrc).toContain('(isWinnerCard ? 0.020 * showdownLiftEase : isLiveBest ? 0.0035 : 0)');
     expect(stageSrc).toContain('cam.lookAt(0.0, 0.0, 0.025);');
     expect(stageSrc).toContain('private resolveLiveSplitVertical(vw: number, vh: number): boolean');
     // BUG-Q21-01, BUG-Q21-02 & BUG-Q24-03 guards: Desktop 1280x800 + Landscape 915x412 Gin & Crazy Eights Stock/Discard clearance + Turn 2 side_duel/eyes_over_cards + staggered rival blink
@@ -6614,7 +6614,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(poolSrc).toContain('const peelEase = isPeelingDown ? THREE.MathUtils.smoothstep(sqAbs, 0.04, 0.42) : 0;');
     expect(poolSrc).toContain('isPortraitPokerView ? 0.36 : 0.56');
     expect(poolSrc).toContain('isPortraitPokerView ? 0.076 : 0.112');
-    expect(poolSrc).toContain('const liftY = (isWinnerCard ? 0.020 * showdownLiftEase');
+    expect(poolSrc).toContain('isWinnerCard ? 0.020 * showdownLiftEase');
     expect(propsSrc).toContain('const heroHalfW = (isPortraitPuck ? 0.136 : isRoundTable ? 0.252 : 0.274) + puckRadiusM;');
     expect(propsSrc).toContain('offsetX < -0.02 ? -0.314 : 0.314');
     // Verify live Landscape 6-Max South Dealer puck sits cleanly outboard of 10♦ (|x| >= 0.295) with zero overlap
@@ -6637,8 +6637,8 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(poolSrc).toContain('? -0.048');
     expect(poolSrc).toContain('isShortLandCenterShift ? -0.088 : -0.066');
     expect(poolSrc).toContain('const lateralStaggerM = isGoFishTransfer');
-    expect(poolSrc).toContain('const slamDropY = !isPair ? (1 - cEase) * 0.056 : 0;');
-    expect(stageSrc).toContain('this.worldController?.triggerTabletopSlamImpulse(0.75)');
+    expect(poolSrc).toContain('const slamDropY = !isPair ? (1 - cEase) * 0.062 : 0;');
+    expect(stageSrc).toContain('this.worldController?.triggerTabletopSlamImpulse(0.85)');
     expect(stageSrc).toContain('this.cardPool.getPrimaryAirborneFlightWorldPos()');
     // 51e. [S8-BASE-09] & [LEAD-S8A-05]: Portrait diagonal_split lower felt & 6-Max River Gus iso_actor_0deg NEVER drops active 2 hole cards when North folded!
     expect(stageSrc).toContain('cam.lookAt(0.0, 0.0, -0.155);');
@@ -6647,5 +6647,164 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     const partnerSrcS8 = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/partners/LivingPartnerRig.ts'), 'utf8');
     expect(partnerSrcS8).toContain("(burstKey === 'toss_play' || burstKey === 'reach_draw');");
     expect(partnerSrcS8).not.toContain("burstKey === 'poker_check' ||\n          burstKey === null");
+  });
+
+  it('52. Stage 9 Rock-Steady Bezel-Break Storytelling, Monitor Unprojection, Zero-Overlap Pot & 2P Showdown Fix', () => {
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    const poolSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardInstancedPool.ts'), 'utf8');
+    const propsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/props/PokerBlackjackPropsRig.ts'), 'utf8');
+    const rigSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/partners/LivingPartnerRig.ts'), 'utf8');
+
+    // 52a. Live Monitor-Bezel World Unprojection engine wired across TableStage -> CardInstancedPool + PokerBlackjackPropsRig (+0 draws)
+    expect(stageSrc).toContain('private syncMonitorWorldAnchors(');
+    expect(stageSrc).toContain('public getMonitorFeltWorldPos(');
+    expect(stageSrc).toContain('public triggerHandUpgradePulse(');
+    expect(stageSrc).toContain('public triggerRivalCheckTap(');
+    expect(stageSrc).toContain('public triggerPondDrawWishFlash(');
+    expect(stageSrc).toContain('this.pokerBlackjackRig.getPrimaryAirborneChipWorldPos()');
+
+    // 52b. Go Fish Bezel-to-Bezel (640-720ms), Pond -> live drawing Monitor (620ms buoyant + fishedYourWish gold apex flash) & 4-Card Book Slam from live bezel
+    expect(poolSrc).toContain('public setMonitorWorldAnchors(');
+    expect(poolSrc).toContain('public triggerPondDrawWishFlash(');
+    expect(poolSrc).toContain('isGoFishPondToRival');
+    expect(poolSrc).toContain('isGoldApexFlash');
+    expect(poolSrc).toContain('const winnerMonAnchor = isHumanWin ? null : this.resolveMonitorWorldAnchor(amv.beat.winnerId);');
+    // Behavioral proof: CPU-vs-CPU Go Fish flight resolves directly to unprojected monitor bezel anchors (never 'human'!)
+    const gfScene = new THREE.Scene();
+    const gfPool = new CardInstancedPool(gfScene, 1);
+    const monAnchors = new Map<string, { pos: THREE.Vector3; screenNormX: number }>([
+      ['cpu-1', { pos: new THREE.Vector3(-0.145, 0.0026, -0.172), screenNormX: -0.48 }],
+      ['cpu-2', { pos: new THREE.Vector3(0.145, 0.0026, -0.172), screenNormX: 0.48 }],
+    ]);
+    gfPool.setMonitorWorldAnchors(monAnchors);
+    gfPool.triggerPondDrawWishFlash('cpu-1');
+    gfPool.triggerFlightSpec({
+      card: { id: '7-hearts', suit: 'hearts', rank: 7 },
+      faceUp: true,
+      from: { rivalId: 'cpu-2' },
+      to: { rivalId: 'cpu-1' },
+      durationMs: 650,
+    });
+    expect(gfPool.hasActiveFlights()).toBe(true);
+    const activeMidPos = gfPool.getPrimaryAirborneFlightWorldPos();
+    expect(activeMidPos).not.toBeNull();
+    // Should originate at Right Monitor (+0.145, -0.172), NEVER south Hero hand (z > +0.20)!
+    expect(activeMidPos!.z).toBeLessThan(0.05);
+    gfPool.triggerHandUpgradePulse(['A-spades', 'K-spades', 'Q-spades', 'J-spades', '10-spades'], 950);
+    expect(gfPool.hasActiveFlights()).toBe(true);
+    gfPool.dispose();
+
+    // 52c. Hold'em Bezel-to-Pot chips, 440ms Fold Muck, 1-by-1 460ms Showdown flips, 950ms Best-5 Hand-Ignition & zero-overlap Main Pot (`pk6max_postfold_end`)
+    expect(poolSrc).toContain('delayMs: rivalFlipSeq * 460 + ci * 85');
+    expect(poolSrc).toContain('durationMs: 440,');
+    expect(poolSrc).toContain('const showdownSlotTable = isPortrait ? PORTRAIT_RIVAL_SHOWDOWN_FELT_SLOTS : RIVAL_SHOWDOWN_FELT_SLOTS;');
+    expect(poolSrc).toContain('private sampleHandUpgradeWave(');
+    expect(propsSrc).toContain('private computePokerMainPotPos(');
+    expect(propsSrc).toContain('public setMonitorWorldAnchors(');
+    expect(propsSrc).toContain('public getPrimaryAirborneChipWorldPos(');
+    expect(propsSrc).toContain('state.lastChipLaunch');
+    // Behavioral proof: PokerBlackjackPropsRig launches visible bezel chips on `lastChipLaunch` and reports live airborne chip pos!
+    const pkRig = new PokerBlackjackPropsRig(new THREE.Scene(), new GLTFLoader(), 1);
+    pkRig.setWorldId('aquarium_slate');
+    pkRig.setPortraitScale(true);
+    pkRig.setMonitorWorldAnchors(
+      new Map<string, [number, number, number]>([
+        ['west_near', [-0.15, 0.0026, -0.175]],
+        ['north', [0.0, 0.0026, -0.185]],
+        ['east_near', [0.15, 0.0026, -0.175]],
+      ]),
+    );
+    pkRig.syncVisualState({
+      mode: 'poker',
+      pokerPotChips: 75,
+      communityCards: [
+        { id: '9-spades', suit: 'spades', rank: 9 },
+        { id: '7-clubs', suit: 'clubs', rank: 7 },
+        { id: '2-hearts', suit: 'hearts', rank: 2 },
+      ],
+      seatBetChips: { west_near: 25 },
+    });
+    pkRig.syncVisualState({
+      mode: 'poker',
+      pokerPotChips: 125,
+      communityCards: [
+        { id: '9-spades', suit: 'spades', rank: 9 },
+        { id: '7-clubs', suit: 'clubs', rank: 7 },
+        { id: '2-hearts', suit: 'hearts', rank: 2 },
+      ],
+      seatBetChips: { west_near: 50, north: 50 },
+      lastChipLaunch: { seq: 1, seatId: 'cpu-2', compass: 'north', kind: 'call', betDeltaChips: 50 },
+    });
+    pkRig.update(0.12, 0.12);
+    const chipPos = pkRig.getPrimaryAirborneChipWorldPos();
+    expect(chipPos).not.toBeNull();
+    // Chip should visibly be gliding southward from North Monitor (-0.185) toward Center Pot (+0.092)!
+    expect(chipPos!.z).toBeGreaterThan(-0.185);
+    expect(chipPos!.z).toBeLessThan(0.10);
+    pkRig.dispose();
+
+    // 52d. Cross-monitor `poker_check_tap` double-nod, Auditor `pk2p_showdown.png` steep Poker overhead headless-torso kill,
+    // `[S9-ALPHA-GFX-01]` 5-card Showdown separation, Landscape 5-Up proportional bezel X, & Producer `2:02 PM` Zero Side-View Law!
+    expect(rigSrc).toContain("kind === 'poker_check_tap'");
+    expect(stageSrc).toContain('const isPokerSteepOverhead = Boolean(');
+    expect(stageSrc).toContain('const isTvBroadcastMultiRivalNoSideView = Boolean(');
+    expect(stageSrc).toContain('const useProportionalWideX = !isPortrait && feedsToProject.length >= 4;');
+    expect(stageSrc).toContain('new THREE.Vector3(0.0, 1.03, 0.47)');
+    expect(stageSrc).toContain('new THREE.Vector3(0.0, 0.82, 1.32)');
+    expect(poolSrc).toContain('? 0.081');
+    // 52e. Code-Blind Critic (`e953845e`) Realism Closures (`CRITIC-GFX-01..04`):
+    // Authentic ~1.18x pucks, hide SB/BB post-Flop, rich $500+/$1500+ pot mounds, court-card seam feather, Pullman seamless monitor shift, & 2P 9-card Go Fish Pond!
+    const atlasSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardAtlasComposer.ts'), 'utf8');
+    const indoorSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/IndoorLivingWorld.ts'), 'utf8');
+    expect(propsSrc).toContain('const visualPuckScale = this.puckScale > 1.05 ? 0.90 : 0.84;');
+    expect(propsSrc).toContain('hasCommunityBoardNow ? undefined : state.smallBlindSeat');
+    expect(propsSrc).toContain('isRichPotMound && amount >= 300');
+    expect(propsSrc).toContain('private avoidCommunityBoardZone(');
+    expect(atlasSrc).toContain('private featherCourtCenterSeamInPlace(');
+    expect(indoorSrc).toContain('float effMonitorShift = uMonitorBackdropShift * mix(1.0, 0.42, isPullmanPort);');
+    expect(poolSrc).toContain("state.gameId !== 'go_fish' || state.humanHand.length < 8");
+    // Behavioral check: Flop hides SB & BB pucks (keeping only D) AND $1,975 River pot renders a rich >=18-chip mound!
+    const flopRig = new PokerBlackjackPropsRig(new THREE.Scene(), new GLTFLoader(), 1);
+    flopRig.setWorldId('aquarium_slate');
+    flopRig.setPortraitScale(false);
+    flopRig.syncVisualState({
+      mode: 'poker',
+      dealerSeat: 'south',
+      smallBlindSeat: 'west_near',
+      bigBlindSeat: 'north',
+      pokerPotChips: 1975,
+      communityCards: [
+        { id: '12-diamonds', suit: 'diamonds', rank: 12 },
+        { id: '5-hearts', suit: 'hearts', rank: 5 },
+        { id: '9-spades', suit: 'spades', rank: 9 },
+      ],
+    });
+    expect(flopRig.root.getObjectByName('DealerPuck_D')?.visible).toBe(true);
+    expect(flopRig.root.getObjectByName('SmallBlindPuck_SB')?.visible).toBe(false);
+    expect(flopRig.root.getObjectByName('BigBlindPuck_BB')?.visible).toBe(false);
+    expect(flopRig.getRenderedChipCount()).toBeGreaterThanOrEqual(18);
+    flopRig.dispose();
+    const checkRig = new LivingPartnerRigManager(new THREE.Scene());
+    checkRig.setVisible(true);
+    checkRig.syncRivals(
+      [
+        {
+          playerId: 'cpu-check',
+          mascotId: 'vesper',
+          name: 'Cleo',
+          handCount: 2,
+          score: 1000,
+          isActiveTurn: true,
+          isTargetable: false,
+          isSelectedTarget: false,
+          compass: 'north',
+        },
+      ],
+      TABLE_WORLD_SPECS.pullman_express.seats[1],
+      'pullman_express',
+      false,
+    );
+    expect(checkRig.triggerSeatMicroReaction('cpu-check', 'poker_check_tap')).toBe(true);
+    checkRig.dispose();
   });
 });

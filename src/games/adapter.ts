@@ -608,6 +608,8 @@ export interface VisualRivalSeat {
   lastActionTag?: PokerLastActionTag;
   /** Numeric chip amount paired with `lastActionTag` (when applicable). */
   lastActionAmount?: number;
+  /** Stage 9 persistent street-scoped Hold'em action pill (cleared cleanly on new street; keeps FOLD & ALL-IN). */
+  streetLastAction?: PokerStreetLastActionSpec | null;
   /** Session count of caught bluffs on this rival (inline "Caught bluffing ×2" read badge). */
   caughtBluffCount?: number;
   /** Live text-free physical chip push tell style (never leaks hidden cards!). */
@@ -754,6 +756,53 @@ export type ChipTransferKind =
   | 'bj_loss';
 
 export type PokerLastActionTag = 'CHECK' | 'CALL' | 'BET' | 'RAISE' | 'ALL-IN' | 'FOLD';
+
+/** Stage 9 persistent street-scoped Hold'em seat action residue (cleared cleanly on Flop/Turn/River deal). */
+export interface PokerStreetLastActionSpec {
+  kind: PokerLastActionTag;
+  label: string;
+  amountChips?: number;
+  raiseToChips?: number;
+  betDeltaChips: number;
+  street: PokerStreet;
+}
+
+/** Stage 9 monotonic chip-launch event carrying exact incremental `betDeltaChips` from acting monitor to Pot. */
+export interface PokerChipLaunchEvent {
+  seq: number;
+  seatId: string;
+  compass: SeatCompass6Max;
+  kind: ChipTransferKind;
+  betDeltaChips: number;
+  streetTotalChips: number;
+  potAfterChips: number;
+  splashStyle?: PokerChipSplashStyle;
+}
+
+/** Stage 9 monotonic fold-muck event launching 2 face-down cards from folding monitor bezel into muck pile. */
+export interface PokerFoldMuckEvent {
+  seq: number;
+  seatId: string;
+  compass: SeatCompass6Max;
+  street: PokerStreet;
+}
+
+/** Stage 9 ordered 1-by-1 WSOP Showdown reveal step for staggered rival card flips & winner lock. */
+export interface PokerShowdownRevealQueueStep {
+  stepIndex: number;
+  seatId: string;
+  name: string;
+  mascotId?: MascotId;
+  compass: SeatCompass6Max;
+  cards: [Card, Card] | null;
+  mucked: boolean;
+  handRankLabel: string;
+  bestFiveCardIds: string[];
+  isWinner: boolean;
+  becomesCurrentLeader: boolean;
+  revealDelayMs: number;
+  holdMs: number;
+}
 export type PokerChipSplashStyle = 'sloppy_bluff' | 'measured_value' | 'confident_snap';
 export type PokerStareDownAudioTellKind = 'nervous_bluff' | 'calm_monster' | 'neutral';
 
@@ -801,6 +850,14 @@ export interface PokerLiveHandRankBadge {
   tone?: 'high' | 'pair' | 'strong' | 'monster';
   justImproved: boolean;
   liveBestFiveCardIds: string[];
+  /** Stage 9 alias synced 1:1 with `liveBestFiveCardIds` for golden Best-5 Hand-Ignition wave. */
+  bestFiveCardIds?: string[];
+  /** Stage 9 street-persistent upgrade flag (stays true across the whole street — fixes 1-frame wipe!). */
+  handUpgradedThisStreet?: boolean;
+  /** Stage 9 upgrade trajectory label (e.g. 'High Card → Pair of Queens'). */
+  upgradedFromLabel?: string;
+  /** Stage 9 crisp uppercase draw kicker (e.g. 'FLUSH DRAW · 9 OUTS', null on River or < 4 outs). */
+  drawAlert?: string | null;
 }
 
 export interface PokerDossierUnlockNote {
@@ -886,6 +943,10 @@ export interface PokerShowdownRevealHud {
   rivalReadNote?: PokerDossierUnlockNote | null;
   /** All non-folded Showdown seats in WSOP aggressor-first reveal order. */
   revealedRivalHands: PokerShowdownRevealEntry[];
+  /** Stage 9 ordered 1-by-1 WSOP Showdown reveal timeline for Graphics/Broadcast/Audio sync. */
+  revealQueue?: PokerShowdownRevealQueueStep[];
+  /** Stage 9 total Showdown reveal duration (ms) before final pot sweep. */
+  totalRevealDurationMs?: number;
 }
 
 export interface PokerHudSeatSnapshot {
@@ -904,6 +965,8 @@ export interface PokerHudSeatSnapshot {
   lastActionLabel?: string;
   lastActionTag?: PokerLastActionTag;
   lastActionAmount?: number;
+  /** Stage 9 persistent street-scoped Hold'em seat action (cleared cleanly on new street; keeps FOLD & ALL-IN). */
+  streetLastAction?: PokerStreetLastActionSpec | null;
   caughtBluffCount?: number;
   chipSplashStyle?: PokerChipSplashStyle;
   tailThumpAudio?: boolean;
@@ -984,6 +1047,12 @@ export interface PokerHudTelemetry {
   flashedBluffResult?: PokerFlashedBluffResult | null;
   /** Verified post-hand Rival Read Dossier unlock note (mirrors `showdownReveal.rivalReadNote`). */
   dossierUnlockNote?: PokerDossierUnlockNote | null;
+  /** Stage 9 Rock-Steady Stage lock: true on ALL active & post-fold routine Hold'em turns. */
+  rockSteadyStage?: boolean;
+  /** Stage 9 monotonic incremental chip-launch event (`betDeltaChips`) from acting monitor bezel to Pot. */
+  lastChipLaunch?: PokerChipLaunchEvent | null;
+  /** Stage 9 monotonic fold-muck event launching folded rival's 2 cards face-down from bezel to muck. */
+  lastFoldMuck?: PokerFoldMuckEvent | null;
 }
 
 export interface BlackjackHudHandTotal {

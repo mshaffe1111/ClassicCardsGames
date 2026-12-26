@@ -5013,8 +5013,8 @@ html body .bc-layer .bc-showdown:not(.is-xray-open) .bc-showdown__dock {
   max-width: 560px;
   width: 100%;
   margin: 0 auto;
-  padding: 6px 12px 8px;
-  gap: 3px;
+  padding: 5px 10px 6px;
+  gap: 2px;
   background: transparent !important;
 }
 
@@ -10328,6 +10328,21 @@ body:has(.bc-layer[data-split-screen='rival_vs_rival']) .poker-action-dock {
   }
 }
 
+@keyframes pokerHandIgnitePop {
+  0% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(246, 206, 108, 0.72), 0 6px 16px rgba(0, 0, 0, 0.7);
+  }
+  42% {
+    transform: scale(1.045);
+    box-shadow: 0 0 22px 2px rgba(246, 206, 108, 0.62), inset 0 1px 0 rgba(255, 250, 224, 0.55), 0 6px 18px rgba(0, 0, 0, 0.72);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 12px rgba(242, 207, 125, 0.34), inset 0 1px 0 rgba(255, 248, 220, 0.3), 0 5px 14px rgba(0, 0, 0, 0.66);
+  }
+}
+
 .poker-hand-rank-pill {
   position: relative;
   overflow: hidden;
@@ -10337,9 +10352,9 @@ body:has(.bc-layer[data-split-screen='rival_vs_rival']) .poker-action-dock {
   gap: 6px;
   border-left: 2.5px solid #f2cf7d;
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 800;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.025em;
   line-height: 1.15;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.96);
   pointer-events: none;
@@ -10347,19 +10362,26 @@ body:has(.bc-layer[data-split-screen='rival_vs_rival']) .poker-action-dock {
   white-space: nowrap;
 }
 
+.poker-hand-rank-pill.is-upgraded {
+  border-color: rgba(255, 232, 154, 0.86);
+  border-left-color: #ffe28c;
+  color: #fff3c6;
+  animation: pokerHandIgnitePop 680ms cubic-bezier(0.22, 1.16, 0.36, 1) 1 forwards;
+}
+
 .poker-hand-rank-pill.is-upgraded::after {
   content: '';
   position: absolute;
   inset: -4px auto -4px 0;
   width: 42%;
-  background: linear-gradient(90deg, transparent 0%, rgba(255, 244, 198, 0.68) 50%, transparent 100%);
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 244, 198, 0.76) 50%, transparent 100%);
   animation: pokerRankUpgradeSweep 760ms var(--ease-parlor) 1 forwards;
   pointer-events: none;
 }
 
 .poker-hand-rank-pill__icon {
   color: #f6dc96;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1;
 }
 
@@ -10369,11 +10391,24 @@ body:has(.bc-layer[data-split-screen='rival_vs_rival']) .poker-action-dock {
 
 .poker-hand-rank-pill__kicker {
   padding-left: 6px;
-  border-left: 1px solid rgba(244, 211, 130, 0.30);
-  font-size: 12.5px;
+  border-left: 1px solid rgba(244, 211, 130, 0.34);
+  font-size: 13px;
   font-weight: 700;
-  color: rgba(246, 232, 200, 0.82);
+  color: rgba(246, 232, 200, 0.88);
+  letter-spacing: 0.025em;
+}
+
+.poker-hand-rank-pill__kicker.is-draw-outs {
+  margin-left: 2px;
+  padding: 1px 7px;
+  border: 1px solid rgba(126, 224, 255, 0.62);
+  border-radius: 3px;
+  background: linear-gradient(180deg, rgba(22, 62, 108, 0.88) 0%, rgba(12, 34, 62, 0.94) 100%);
+  color: #c8f4ff;
+  font-size: 13px;
+  font-weight: 800;
   letter-spacing: 0.03em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92);
 }
 
 .poker-hand-rank-pill--draw {
@@ -11298,7 +11333,7 @@ body[data-table-heat='molten'] .bj-wager-controls .bj-btn--rebet-deal {
   .casino-dock-anchor > .poker-hand-rank-pill {
     position: fixed;
     left: max(12px, var(--safe-left));
-    bottom: max(12px, var(--safe-bottom));
+    bottom: calc(50px + var(--safe-bottom, 0px));
     z-index: 26;
 }
   .casino-dock-anchor > .poker-squeeze-hint {
@@ -11320,7 +11355,35 @@ body[data-table-heat='molten'] .bj-wager-controls .bj-btn--rebet-deal {
     transform: translateX(-50%);
     z-index: 27;
 }
-  .casino-dock-anchor > .poker-fold-skip-bar,
+  .casino-dock-anchor > .poker-rabbit-result {
+    position: fixed;
+    left: auto;
+    right: max(12px, var(--safe-right, 0px));
+    bottom: calc(108px + var(--safe-bottom, 0px));
+    transform: none;
+    z-index: var(--z-popover, 34);
+}
+  .casino-dock-anchor > .poker-fold-skip-bar {
+    position: fixed;
+    left: auto;
+    right: max(12px, var(--safe-right, 0px));
+    bottom: calc(54px + var(--safe-bottom, 0px));
+    transform: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    z-index: var(--z-popover, 34);
+}
+  body:has(.bc-showdown) .casino-dock-anchor > .poker-fold-skip-bar {
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-50%);
+}
+  body:has(.bc-showdown) .casino-dock-anchor > .poker-rabbit-result {
+    top: calc(50% - 56px);
+    bottom: auto;
+}
   .casino-dock-anchor > .bj-insurance-bar,
   .casino-dock-anchor > .poker-flash-bluff-btn {
     position: fixed;
@@ -11474,16 +11537,33 @@ body[data-table-heat='molten'] .bj-wager-controls .bj-btn--rebet-deal {
     font-size: 12.5px;
     padding: 0 10px;
 }
-  .poker-action-dock__bar,
   .bj-action-dock__bar {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 4px;
 }
-  /* 3-button Poker closed rail on 844x390: Fold + Call 50%/50% above full-width gleaming brass Raise hero blade (ZERO orphan half-row gap!) */
-  .poker-action-dock__bar:not(:has(> :nth-child(4))) .poker-btn--raise {
-    grid-column: 1 / -1;
-    flex-direction: row;
-    gap: 6px;
+  /* Stage 9 [Auditor pk6max_l915_real_safe.png]: Single-row horizontal Fold | Call | Raise clear ABOVE bottom rail! */
+  .poker-action-dock__bar {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 5px;
+}
+  .poker-action-dock__bar .poker-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 4px 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+  .poker-action-dock__bar .poker-btn--fold {
+    flex: 0.78 1 0;
+}
+  .poker-action-dock__bar .poker-btn--raise {
+    grid-column: auto;
+    flex: 1.15 1 0;
+    flex-direction: column;
+    gap: 1px;
 }
   /* Keep Call subline crisp on 2 lines (never wrap 'pot' onto 3rd line!) */
   .poker-action-dock__bar .poker-btn__sub {
@@ -11757,11 +11837,11 @@ body[data-table-heat='molten'] .bj-wager-controls .bj-btn--rebet-deal {
   margin-top: 4px;
 }
 
-/* 3. Go Fish Classic 1-Tap Thumb-Zone Brass Rival Target Switcher Strip (44px+ hitboxes!) */
+/* 3. Go Fish Classic 1-Tap Thumb-Zone Brass Rival Target Switcher Strip (compact 1-line pills at table-rail height clear of Cleo's face!) */
 .gofish-target-strip {
   position: fixed;
   left: 50%;
-  bottom: calc(max(8px, var(--safe-bottom)) + 168px);
+  bottom: calc(max(8px, var(--safe-bottom)) + 178px);
   transform: translateX(-50%);
   z-index: 11;
   display: inline-flex;
@@ -11769,15 +11849,15 @@ body[data-table-heat='molten'] .bj-wager-controls .bj-btn--rebet-deal {
   justify-content: center;
   gap: 6px;
   max-width: calc(100vw - 16px);
-  padding: 3px 6px;
+  padding: 2px 4px;
   pointer-events: auto;
 }
 
 .gofish-target-chip {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-height: 44px;
+  gap: 6px;
+  min-height: 40px;
   background-color: var(--enamel-navy-solid);
   background-image: var(--enamel-navy-grad);
   cursor: pointer;
@@ -11798,20 +11878,23 @@ body[data-table-heat='molten'] .bj-wager-controls .bj-btn--rebet-deal {
 }
 
 .gofish-target-chip__avatar {
-  width: 30px;
-  height: 30px;
+  width: 24px;
+  height: 24px;
   object-fit: cover;
+  object-position: center 36%;
   border: 1.5px solid var(--brass-bright);
   background: var(--enamel-obsidian-solid);
-  flex: 0 0 30px;
+  flex: 0 0 24px;
 }
 
 .gofish-target-chip__copy {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  line-height: 1.12;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 5px;
+  line-height: 1.1;
   text-align: left;
+  white-space: nowrap;
 }
 
 .gofish-target-chip__name {
@@ -12318,15 +12401,15 @@ body:not([data-camera-view-mode='classic_seated']):not([data-camera-preset='clas
 }
 }
 
-/* Landscape & Desktop (04b): circular machined watch-bezel antique-brass medallions leaving pond/sky wide open — dead-level vertically! */
+/* Landscape & Desktop (04b): machined watch-bezel antique-brass pins leaving pond/sky & 5-Up monitors wide open! */
 @media (max-height: 539px), (min-width: 760px) {
   .brass-pin,
   .camera-view-btn {
     z-index: var(--z-topbar, 20);
-    height: 44px !important;
-    min-height: 44px !important;
-    display: inline-flex !important;
-    align-items: center !important;
+    height: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
     justify-content: center;
     padding-top: 0;
     padding-bottom: 0;
@@ -12334,7 +12417,7 @@ body:not([data-camera-view-mode='classic_seated']):not([data-camera-preset='clas
   .brass-pin--top-left,
   .brass-pin--top-right,
   .camera-view-btn {
-    top: max(8px, var(--safe-top, 0px)) !important;
+    top: max(8px, var(--safe-top, 0px));
 }
   #ui-root .parlor-table-chrome .brass-pin__coin,
   #ui-root .parlor-table-chrome .camera-view-btn__plate {
@@ -12343,8 +12426,28 @@ body:not([data-camera-view-mode='classic_seated']):not([data-camera-preset='clas
     align-items: center !important;
     justify-content: center !important;
 }
-  
-  
+}
+
+/* Stage 9 [Auditor pk6max_l915 & Gameplay 998x448 S9-ALPHA-BC-03]: Slim 30px Landscape top pins & cornice clearing 5-Up monitor bezel cleanly! */
+@media (max-height: 539px) and (orientation: landscape) {
+  body #ui-root .parlor-table-chrome .parlor-top-cornice {
+    top: max(2px, var(--safe-top, 0px));
+    height: 30px;
+    min-height: 30px;
+  }
+
+  body #ui-root .parlor-table-chrome .brass-pin,
+  body #ui-root .parlor-table-chrome .camera-view-btn {
+    top: max(2px, var(--safe-top, 0px));
+    height: 30px;
+    min-height: 30px;
+  }
+
+  body #ui-root .parlor-table-chrome .brass-pin__coin,
+  body #ui-root .parlor-table-chrome .camera-view-btn__plate {
+    height: 28px;
+    min-height: 28px;
+  }
 }
 
 /* Circular machined brass watch-bezel medallion for [💬] Quick Chat Toggle + Riveted Brass Drawer */
@@ -13220,7 +13323,7 @@ body:has(.bc-equity-strip:not([hidden])) .parlor-table-chrome [data-seat-compass
 
   .start-hub--s4 .start-util-glyph .bookcloth-util-tab__label,
   .start-hub--s4 .start-util-glyph .start-update-status-label {
-    display: inline !important;
+    display: inline;
     font-size: 13px !important;
     font-weight: 700 !important;
     color: var(--s4-ink-primary) !important;
@@ -13669,6 +13772,23 @@ body:has(.bc-equity-strip:not([hidden])) .parlor-table-chrome [data-seat-compass
 @media (max-height: 539px) {
   .start-hub--s4 .start-hub__topbar--s4 {
     padding: 6px max(12px, var(--safe-right, 0px)) 4px max(12px, var(--safe-left, 0px));
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+
+  .start-hub--s4 .start-hub__brand-cluster {
+    flex: 0 0 auto;
+}
+
+  .start-hub--s4 .start-hub__utilities--s4 {
+    flex-shrink: 0;
+    max-width: calc(100vw - 260px);
+}
+
+  .start-hub--s4 .start-util-glyph .start-fullscreen-label,
+  .start-hub--s4 .start-util-glyph .start-update-status-label {
+    display: none;
 }
 
   .start-hub--s4 .start-hub__club-wordmark {
@@ -14517,7 +14637,7 @@ body:has(.bc-equity-strip:not([hidden])) .parlor-table-chrome [data-seat-compass
 }
 
 #ui-root .start-hub--s4 .s4-game-card__seats {
-  display: inline-flex !important;
+  display: inline-flex;
   align-items: center !important;
   justify-content: center;
   z-index: 5;
@@ -16545,10 +16665,12 @@ body #ui-root .parlor-table-chrome .hand-outcome-ceremony--loss {
 }
 }
 
-/* 3. Poker Raise Caliper 5-Up Single Row (`Min | ⅓ | ½ | Pot | All-In`) + Crisp Compact Sizing (`11_poker_raise_caliper`) */
+/* 3. Poker Raise Caliper Flexible Preset Row (auto-fits 4 or 5 presets with zero dead right column!) */
 body #ui-root .parlor-table-chrome .poker-bet-presets {
   display: grid !important;
-  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 5px !important;
 }
 
@@ -16996,10 +17118,10 @@ body #ui-root .parlor-table-chrome .gofish-target-chip.is-selected {
   color: #161108 !important;
 }
 
-/* 6. P1 Compact Desktop `1280x800` Poker Action Bar (flush low `bottom: 8px`, `<= 46px` tall so hole cards breathe!) */
+/* 6. P1 Compact Desktop `1280x800` Poker Action Bar (BUG-S9A-09: strictly above bottom rail so `[Log]` never clips!) */
 @media (min-width: 960px) and (min-height: 540px) {
   body #ui-root .parlor-table-chrome[data-game='poker_holdem'] .casino-dock-anchor {
-    bottom: 8px !important;
+    bottom: 58px !important;
 }
 
   body #ui-root .parlor-table-chrome[data-game='poker_holdem'] .poker-action-dock__bar .poker-btn {
@@ -19258,65 +19380,86 @@ body:has([data-testid='war-spoils-collect-bar']) #ui-root .table-above-hand-stac
     height: 44px;
 }
 
-  /* [C3 s5_12_poker_steppers_land998.png P1] Collapse Landscape Poker Bet Drawer header into ONE sleek
-     horizontal row (`[$50]` left, `[×] [Raise $50 ▸]` right) matching Portrait `s5_05`, saving 42px of table! */
+  /* [Stage 9 Auditor pk4p_l915 & pk6max_l915] Anchor Landscape Raise Caliper strictly in the right-hand margin
+     (`min(296px, 33vw)`, `bottom: 50px + safe-bottom`) so Hero's right hole card (`K♠`) & bottom rail stay 100% clear! */
   body #ui-root .parlor-table-chrome .poker-action-dock.is-raise-open {
-    width: min(356px, 48vw) !important;
-    max-width: min(356px, 48vw) !important;
+    width: min(296px, 33vw) !important;
+    max-width: min(296px, 33vw) !important;
+    bottom: calc(50px + var(--safe-bottom, 0px));
 }
   body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open {
-    width: 100% !important;
-    max-width: 100% !important;
-    padding: 8px 10px !important;
-    gap: 6px !important;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 6px 8px;
+    gap: 5px;
+    overflow: hidden;
 }
   body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-drawer__header {
-    flex-direction: row !important;
-    align-items: center !important;
-    justify-content: space-between !important;
-    gap: 8px !important;
-    padding-top: 2px !important;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    width: 100%;
+    box-sizing: border-box;
+    padding-top: 1px;
 }
   body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-drawer__amount {
-    flex: 0 0 auto !important;
-    width: auto !important;
-    text-align: center !important;
-    padding: 4px 10px !important;
-    min-height: 36px !important;
-    font-size: 17px !important;
+    flex: 0 0 auto;
+    width: auto;
+    text-align: center;
+    padding: 3px 7px;
+    min-height: 34px;
+    font-size: 14.5px;
 }
   body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-drawer__actions {
-    width: auto !important;
-    display: inline-flex !important;
-    align-items: center !important;
-    gap: 6px !important;
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-drawer__cancel {
+    flex: 0 0 34px;
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    min-height: 34px;
 }
   body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-step-btn {
-    flex: 0 0 38px !important;
-    width: 38px !important;
-    height: 38px !important;
-    min-width: 38px !important;
-    min-height: 38px !important;
-    font-size: 20px !important;
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    font-size: 19px;
 }
   body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-scrub-row {
-    gap: 6px !important;
+    gap: 5px;
 }
   body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-scrub {
-    min-width: 140px !important;
+    min-width: 112px;
 }
   body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-presets {
     gap: 4px !important;
 }
   body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-preset-btn {
-    padding: 4px 6px !important;
-    font-size: 11.5px !important;
-    white-space: nowrap !important;
+    padding: 0 2px !important;
+    min-height: 34px !important;
+    font-size: 12.5px !important;
+    white-space: nowrap;
 }
   body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-drawer__confirm {
-    white-space: nowrap !important;
-    padding: 6px 12px !important;
-    font-size: 13px !important;
+    flex: 1 1 0;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 4px 6px;
+    min-height: 34px;
+    font-size: 13.5px;
 }
 }
 
@@ -19456,6 +19599,13 @@ body #ui-root .parlor-table-chrome .poker-bet-step-btn:disabled {
 
 .start-hub--s4 .s4-game-card.is-featured .s4-game-card__flagship-tag::before {
   content: '★ ';
+}
+
+@media (max-height: 540px) and (orientation: landscape) {
+  #ui-root .start-hub--s4 .s4-game-card:has(.s4-game-card__flagship-tag) .s4-game-card__seats,
+  #ui-root .start-hub--s4 .s4-game-card:has(.s4-game-card__resume-ribbon) .s4-game-card__seats {
+    display: none;
+  }
 }
 
 @media (min-width: 760px) {
@@ -19698,10 +19848,10 @@ body #ui-root .parlor-table-chrome .poker-bet-step-btn:disabled {
 #modal-root .setup-venue-strip,
 #modal-root .setup-deck-strip,
 #modal-root .setup-cast-strip {
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 26px), transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 26px), transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
   padding-left: 12px;
-  padding-right: 22px;
+  padding-right: 34px;
 }
 
 /* D. [Career Club Passport — Plate 11/17-20] Warm Walnut Cabinet & Emerald Baize Passport Unity */
@@ -20547,7 +20697,6 @@ body #ui-root .parlor-table-chrome .turn-whisper-pill {
 }
 
 body #ui-root .parlor-table-chrome[data-game] .console-primary-cta,
-body #ui-root .parlor-table-chrome[data-game] [data-testid='console-primary-cta'],
 body #ui-root .parlor-table-chrome[data-game] [data-gin-pass-upcard],
 body #ui-root .parlor-table-chrome[data-game] .console-tool-btn--tactical,
 body #ui-root .parlor-table-chrome[data-game] .poker-btn,
@@ -20557,6 +20706,12 @@ body #ui-root .parlor-table-chrome[data-game] .hand-outcome-ceremony__next-btn {
   font-size: clamp(16px, 4.1vw, 19px) !important;
   font-weight: 800 !important;
   letter-spacing: 0.015em !important;
+}
+
+body #ui-root .parlor-table-chrome[data-game] [data-testid='console-primary-cta'] {
+  font-size: clamp(14.5px, 3.6vw, 16.5px);
+  font-weight: 800;
+  letter-spacing: 0.012em;
 }
 
 @media (max-height: 539px) {
@@ -22431,26 +22586,46 @@ body:not(:has([data-testid='bc-dual-monitors']:not([hidden]):not(.bc-dual-monito
 }
 
 @media (max-width: 759px) and (min-height: 540px) {
+  body #ui-root .parlor-table-chrome .parlor-thumb-console:has([data-testid='console-primary-cta']:not(.is-idle-hidden):not([hidden])) {
+    width: 100%;
+    max-width: 100vw;
+    box-sizing: border-box;
+    padding-left: max(8px, var(--safe-left, 0px));
+    padding-right: max(8px, var(--safe-right, 0px));
+    gap: 6px;
+    justify-content: space-between;
+  }
+
   body #ui-root .parlor-table-chrome .parlor-thumb-console:has([data-testid='console-primary-cta']:not(.is-idle-hidden):not([hidden])) [data-testid='console-sort'] {
     display: none;
   }
 
+  body #ui-root .parlor-table-chrome .parlor-thumb-console:has([data-testid='console-primary-cta']:not(.is-idle-hidden):not([hidden])) .parlor-thumb-console__tools {
+    flex: 0 1 auto;
+    min-width: 0;
+    gap: 2px;
+  }
+
   body #ui-root .parlor-table-chrome .parlor-thumb-console:has([data-testid='console-primary-cta']:not(.is-idle-hidden):not([hidden])) .parlor-utility-tray {
-    gap: 1px;
+    gap: 2px;
     flex-shrink: 0;
+    padding-left: 0;
+    padding-right: 0;
   }
 
   body #ui-root .parlor-table-chrome .parlor-thumb-console:has([data-testid='console-primary-cta']:not(.is-idle-hidden):not([hidden])) .parlor-utility-tray .console-tool-btn--top-rail {
-    min-width: 34px;
-    padding: 0 4px;
+    min-width: 32px;
+    width: 32px;
+    padding: 0 2px;
   }
 
   body #ui-root .parlor-table-chrome .parlor-thumb-console [data-testid='console-primary-cta']:not(.is-idle-hidden):not([hidden]) {
-    flex: 1 1 auto;
+    flex: 1 1 0;
     min-width: 0;
     max-width: calc(100vw - 186px);
-    padding: 0 10px;
-    font-size: clamp(13.5px, 3.6vw, 15.5px);
+    padding: 0 9px;
+    margin: 0;
+    font-size: clamp(14px, 3.3vw, 15px);
     white-space: nowrap !important;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -22498,7 +22673,22 @@ body:not(:has([data-testid='bc-dual-monitors']:not([hidden]):not(.bc-dual-monito
   }
 
   body #ui-root .parlor-table-chrome[data-game='poker_holdem'] .poker-action-dock {
-    bottom: max(6px, var(--safe-bottom, 0px));
+    bottom: calc(50px + var(--safe-bottom, 0px));
+    width: min(304px, 34vw);
+  }
+
+  body #ui-root .parlor-table-chrome[data-game='poker_holdem'] .poker-action-dock.is-raise-open {
+    bottom: calc(50px + var(--safe-bottom, 0px));
+    width: min(296px, 33vw);
+    max-width: min(296px, 33vw);
+  }
+
+  body #ui-root .parlor-table-chrome[data-game='poker_holdem'] .poker-action-dock.is-raise-open .poker-bet-drawer__hand-pill {
+    margin-bottom: 0;
+    padding: 1px 7px;
+    min-height: 20px;
+    font-size: 12.5px;
+    line-height: 1.1;
   }
 
   body #ui-root .parlor-table-chrome[data-game='go_fish'] .parlor-thumb-console {
@@ -22610,3 +22800,137 @@ body #broadcast-root .bc-game-bug__secondary {
     text-overflow: ellipsis;
   }
 }
+
+/* ============================================================================
+   STAGE 9 — HOLD'EM HAND-IGNITION / POT PULSE + GO FISH BOOK PIPS,
+   LOW-POND ENDGAME ALERT, LAST-ASK MEMORY & STREAK CLEARANCE (ZERO !important!)
+   ============================================================================ */
+
+@keyframes pokerPotTickPulse {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(246, 206, 108, 0.72);
+  }
+  38% {
+    transform: scale(1.09);
+    box-shadow: 0 0 14px 2px rgba(246, 206, 108, 0.64), inset 0 1px 0 rgba(255, 250, 224, 0.65);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(246, 206, 108, 0);
+  }
+}
+
+body #ui-root .parlor-table-chrome .parlor-utility-tray .console-tool-btn--top-rail[data-console-pairs].is-pot-pulsing .console-tool-btn__coin {
+  border-color: #ffe394;
+  color: #fff4cc;
+  animation: pokerPotTickPulse 760ms cubic-bezier(0.22, 1.15, 0.36, 1) 1 forwards;
+}
+
+/* Go Fish Inline Chamfered Ivory-Linen Collected Book Rank Pips (`[7] [K]`) */
+@keyframes goFishBookPipGleam {
+  0% {
+    transform: scale(0.84) translateY(-2px);
+    box-shadow: 0 0 0 0 rgba(248, 212, 112, 0.85);
+  }
+  45% {
+    transform: scale(1.12) translateY(0);
+    box-shadow: 0 0 12px 2px rgba(248, 212, 112, 0.75);
+  }
+  100% {
+    transform: scale(1) translateY(0);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.56);
+  }
+}
+
+body #ui-root .parlor-table-chrome .gofish-book-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  flex-shrink: 0;
+}
+
+body #ui-root .parlor-table-chrome .gofish-book-pip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 21px;
+  padding: 0 3px;
+  border-radius: 3px;
+  border: 1px solid #d7aa4c;
+  border-bottom: 2.5px solid #b88224;
+  background: linear-gradient(180deg, #fffdf6 0%, #f1e4c6 100%);
+  color: #191106;
+  -webkit-text-fill-color: #191106;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  text-shadow: none;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.56);
+}
+
+body #ui-root .parlor-table-chrome .gofish-book-pip.is-recent {
+  border-color: #fff2b8;
+  border-bottom-color: #e4a830;
+  background: linear-gradient(180deg, #fff9dc 0%, #f7da84 100%);
+  animation: goFishBookPipGleam 820ms cubic-bezier(0.22, 1.15, 0.36, 1) 1 forwards;
+}
+
+body #ui-root .parlor-table-chrome .gofish-book-pip--more {
+  background: linear-gradient(180deg, #2d2419 0%, #17120c 100%);
+  color: #f6dc96;
+  -webkit-text-fill-color: #f6dc96;
+  border-color: rgba(236, 198, 114, 0.62);
+  border-bottom-color: rgba(180, 134, 48, 0.72);
+}
+
+/* Go Fish Unified 1-Line Last-Ask Memory & `LAST 8 IN POND!` Endgame Bar (>= 14px floor!) */
+@keyframes goFishLowPondPulse {
+  0%, 100% {
+    border-color: rgba(251, 176, 76, 0.86);
+    box-shadow: 0 0 10px rgba(245, 146, 52, 0.34), 0 4px 12px rgba(0, 0, 0, 0.68);
+  }
+  50% {
+    border-color: rgba(255, 214, 132, 0.96);
+    box-shadow: 0 0 16px rgba(248, 168, 66, 0.56), 0 4px 14px rgba(0, 0, 0, 0.72);
+  }
+}
+
+body #ui-root .parlor-table-chrome .gofish-memory-bar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: min(380px, calc(100vw - 24px));
+  padding: 4px 12px;
+  margin-bottom: 4px;
+  border-radius: 5px;
+  border: 1px solid rgba(236, 198, 114, 0.48);
+  background: linear-gradient(180deg, rgba(20, 17, 22, 0.92) 0%, rgba(11, 10, 15, 0.95) 100%);
+  color: #f5ebd6;
+  font-family: var(--font-sans); font-size: 14px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.64), inset 0 1px 0 rgba(255, 246, 214, 0.14); pointer-events: none;
+}
+body #ui-root .parlor-table-chrome .gofish-memory-bar.has-pond-alert { border-width: 1.5px; animation: goFishLowPondPulse 1.8s ease-in-out infinite; }
+body #ui-root .parlor-table-chrome .gofish-memory-bar__pond-alert { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 3px; background: linear-gradient(180deg, #b84a16 0%, #7c2b0a 100%); border: 1px solid rgba(255, 206, 134, 0.72); color: #fff6e0; font-size: 14px; font-weight: 900; letter-spacing: 0.04em; flex-shrink: 0; }
+@media (max-width: 409px) and (min-height: 540px) {
+  body #ui-root .parlor-table-chrome[data-game='go_fish']:has([data-testid='console-primary-cta']:not(.is-idle-hidden):not([hidden])) .gofish-book-pips { display: none; }
+}
+body #ui-root .parlor-table-chrome .gofish-memory-bar__pond-alert.is-empty { background: linear-gradient(180deg, #8b1e2d 0%, #561019 100%); border-color: rgba(255, 176, 184, 0.76); }
+body #ui-root .parlor-table-chrome .gofish-memory-bar__ask { color: #f7eedc; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+body #ui-root .parlor-table-chrome:has([data-testid='gofish-human-reply-stage'], [data-testid='gofish-ask-ribbon'], [data-testid='console-primary-cta']:not(.is-idle-hidden)) .gofish-memory-bar,
+body:has(#broadcast-root [data-testid='bc-action-statement']:not([hidden])) #ui-root .parlor-table-chrome .gofish-memory-bar { display: none; }
+body #ui-root .parlor-table-chrome .gofish-target-chip__meta em { font-style: normal; font-weight: 800; color: #f8de92; }
+body #ui-root .parlor-table-chrome .gofish-target-chip.is-selected .gofish-target-chip__name,
+body #ui-root .parlor-table-chrome .gofish-target-chip.is-selected .gofish-target-chip__meta,
+body #ui-root .parlor-table-chrome .gofish-target-chip.is-selected .gofish-target-chip__meta em { color: #1a1207; -webkit-text-fill-color: #1a1207; text-shadow: none; }
+@media (max-width: 759px) and (min-height: 540px) {
+  body:not([data-broadcast-dual-monitors='1']) #broadcast-root .bc-showdown[data-game='poker_holdem']:not(.is-xray-open) { top: auto; bottom: calc(var(--safe-bottom, 0px) + 6px); max-height: 36dvh; }
+}
+body #ui-root .parlor-table-chrome .parlor-top-cornice__net-tag { margin-right: 6px; }
+body #ui-root .parlor-table-chrome .human-ledger-pill.is-ask-cta-yielded { display: none; }
+body #ui-root .parlor-table-chrome[data-game='go_fish']:has([data-testid='gofish-target-strip']:not([hidden])):has([data-testid='console-primary-cta']:not(.is-idle-hidden):not([hidden])) .turn-whisper-pill { display: none; }
+body #ui-root .parlor-table-chrome[data-game='go_fish']:has([data-testid='gofish-ask-ribbon'], [data-testid='gofish-human-reply-stage']) .table-hot-streak-badge { opacity: 0; pointer-events: none; }

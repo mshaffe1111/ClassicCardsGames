@@ -5315,9 +5315,9 @@ html body .bc-layer .bc-showdown::before {
   background: linear-gradient(90deg, rgba(102, 178, 255, 0.22) 0%, #a6e3ff 50%, rgba(102, 178, 255, 0.22) 100%);
 }
 html body .bc-layer .bc-showdown .bc-showdown__dock {
-  background: transparent !important;
-  padding: 12px 16px 12px !important;
-  gap: 6px !important;
+  background: transparent;
+  padding: 12px 16px 12px;
+  gap: 6px;
 }
 .bc-layer .bc-showdown__headline-row {
   align-items: center;
@@ -7176,4 +7176,391 @@ html body .bc-layer[data-orientation='landscape'] .bc-showdown .bc-showdown__act
   letter-spacing: 0.02em;
   flex-shrink: 0;
   white-space: nowrap;
+}
+
+/* STAGE 9 — ROCK-STEADY STORYTELLING, SPOTLIGHT, PERSISTENT ACTION PILLS, SPEECH BUBBLES & GO FISH ARROWS (ZERO !important) */
+.bc-layer .bc-game-bug {
+  z-index: 14;
+  opacity: 1;
+}
+.bc-layer[data-orientation='portrait'] .bc-split-seam:not(:has(.bc-split-board)) .bc-split-ticker {
+  bottom: calc(var(--bc-safe-bottom, 0px) + 56px);
+}
+/* Stage 9 RC2 [RC-CATCH-02]: Keep 2P Portrait Hold'em Showdown dock <= 142px tall at very bottom so all 5 community board cards & Hector's tabled cards stay 100% uncovered! */
+body:not([data-broadcast-dual-monitors='1']) .bc-layer[data-orientation='portrait'] .bc-showdown[data-game='poker_holdem']:not(.is-xray-open) {
+  max-height: 142px;
+  padding: 5px 10px 6px;
+}
+body:not([data-broadcast-dual-monitors='1']) .bc-layer[data-orientation='portrait'] .bc-showdown[data-game='poker_holdem']:not(.is-xray-open) .bc-showdown__dock {
+  padding: 2px 4px;
+  gap: 3px;
+}
+body:not([data-broadcast-dual-monitors='1']) .bc-layer[data-orientation='portrait'] .bc-showdown[data-game='poker_holdem']:not(.is-xray-open) .bc-showdown-spark,
+body:not([data-broadcast-dual-monitors='1']) .bc-layer[data-orientation='portrait'] .bc-showdown[data-game='poker_holdem']:not(.is-xray-open) .bc-showdown__standings,
+body:not([data-broadcast-dual-monitors='1']) .bc-layer[data-orientation='portrait'] .bc-showdown[data-game='poker_holdem']:not(.is-xray-open) .bc-showdown__tape-read,
+body:not([data-broadcast-dual-monitors='1']) .bc-layer[data-orientation='portrait'] .bc-showdown[data-game='poker_holdem']:not(.is-xray-open) .bc-showdown__career-row,
+body:not([data-broadcast-dual-monitors='1']) .bc-layer[data-orientation='portrait'] .bc-showdown[data-game='poker_holdem']:not(.is-xray-open) .bc-showdown__sub,
+body:not([data-broadcast-dual-monitors='1']) .bc-layer[data-orientation='portrait'] .bc-showdown[data-game='poker_holdem']:not(.is-xray-open) .bc-showdown__highlight,
+body:not([data-broadcast-dual-monitors='1']) .bc-layer[data-orientation='portrait'] .bc-showdown[data-game='poker_holdem']:not(.is-xray-open) .bc-showdown__beat-skip,
+body:not([data-broadcast-dual-monitors='1']) .bc-layer[data-orientation='portrait'] .bc-showdown[data-game='poker_holdem']:not(.is-xray-open) .bc-showdown__cards-strip,
+body:not([data-broadcast-dual-monitors='1']) .bc-layer[data-orientation='portrait'] .bc-showdown[data-game='poker_holdem']:not(.is-xray-open) .bc-showdown__cards {
+  display: none;
+}
+.bc-layer .bc-dual-monitor .bc-dual-monitor__window {
+  transition: filter 220ms ease, box-shadow 220ms ease, border-color 220ms ease;
+}
+.bc-layer .bc-dual-monitor.is-thinking:not(.is-folded) .bc-dual-monitor__window {
+  border-color: #f6d57a;
+  box-shadow: 0 0 0 2px rgba(246, 213, 122, 0.72), 0 0 18px rgba(246, 213, 122, 0.36);
+}
+.bc-layer .bc-dual-monitor.is-dimmed-idle .bc-dual-monitor__window {
+  filter: brightness(0.78) saturate(0.86);
+}
+.bc-layer .bc-dual-monitor.is-folded {
+  opacity: 0.50;
+}
+.bc-layer .bc-dual-monitor.is-folded .bc-dual-monitor__window {
+  filter: brightness(0.60) grayscale(0.55);
+}
+.bc-layer .bc-dual-monitor.is-stare-down:not(.is-folded) .bc-dual-monitor__window {
+  border-color: #f87171;
+  box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.78), 0 0 20px rgba(220, 38, 38, 0.45);
+}
+@keyframes bc-gofish-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px); }
+  45% { transform: translateX(5px); }
+  70% { transform: translateX(-3px); }
+  88% { transform: translateX(2px); }
+}
+.bc-layer .bc-dual-monitor.is-shaking {
+  animation: bc-gofish-shake 320ms ease-in-out 1;
+}
+@keyframes bc-wish-gold-flash {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.85), 0 0 18px rgba(250, 204, 21, 0.48); }
+  50% { box-shadow: 0 0 0 3px rgba(254, 240, 138, 0.98), 0 0 28px rgba(250, 204, 21, 0.82); }
+}
+.bc-layer .bc-dual-monitor.is-gold-flash .bc-dual-monitor__window {
+  border-color: #fef08a;
+  animation: bc-wish-gold-flash 650ms ease-in-out infinite;
+}
+.bc-layer .bc-dual-monitor__status-badge--wish {
+  background: linear-gradient(180deg, rgba(161, 98, 7, 0.96) 0%, rgba(113, 63, 18, 0.98) 100%);
+  border: 1px solid #fef08a;
+  color: #fef9c3;
+  letter-spacing: 0.04em;
+}
+/* Stage 9 Phase 1B [S9-LEAD-BC-02 & CRITIC-BC-03]: Inline color-coded footer action pill + D/SB/BB role badge (ZERO forehead overlap!) */
+.bc-layer .bc-monitor-role-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1.15;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+  background: rgba(246, 213, 122, 0.20);
+  border: 1px solid rgba(246, 213, 122, 0.72);
+  color: #fef08a;
+}
+.bc-layer .bc-monitor-role-badge--sb {
+  background: rgba(56, 189, 248, 0.20);
+  border-color: rgba(125, 211, 252, 0.72);
+  color: #bae6fd;
+}
+.bc-layer .bc-monitor-role-badge--bb {
+  background: rgba(249, 115, 22, 0.22);
+  border-color: rgba(251, 146, 60, 0.78);
+  color: #fed7aa;
+}
+.bc-layer .bc-monitor-action-pill {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.22;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+.bc-layer .bc-monitor-action-pill--check {
+  background: rgba(24, 33, 50, 0.94);
+  border: 1px solid rgba(148, 163, 184, 0.65);
+  color: #e2e8f0;
+}
+.bc-layer .bc-monitor-action-pill--call {
+  background: rgba(11, 61, 43, 0.95);
+  border: 1px solid rgba(74, 222, 128, 0.72);
+  color: #bbf7d0;
+}
+.bc-layer .bc-monitor-action-pill--bet,
+.bc-layer .bc-monitor-action-pill--raise {
+  background: rgba(71, 49, 10, 0.96);
+  border: 1px solid rgba(246, 213, 122, 0.85);
+  color: #fef08a;
+}
+.bc-layer .bc-monitor-action-pill--all_in {
+  background: rgba(104, 19, 34, 0.96);
+  border: 1px solid rgba(251, 113, 133, 0.85);
+  color: #ffe4e6;
+}
+.bc-layer .bc-monitor-action-pill--fold {
+  background: rgba(20, 25, 38, 0.90);
+  border: 1px solid rgba(148, 163, 184, 0.42);
+  color: #94a3b8;
+}
+.bc-layer .bc-dual-monitor__cpu-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: rgba(15, 22, 34, 0.90);
+  border: 1px solid rgba(214, 178, 108, 0.34);
+  color: #d8ceb8;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.bc-layer .bc-dual-monitor__cpu-status.is-active {
+  background: rgba(58, 42, 12, 0.94);
+  border-color: rgba(246, 213, 122, 0.82);
+  color: #fef08a;
+}
+.bc-layer .bc-dual-monitor__cpu-status.is-gold-flash {
+  background: rgba(133, 77, 14, 0.96);
+  border-color: #fef08a;
+  color: #fef9c3;
+}
+.bc-layer[data-orientation='landscape'] .bc-dual-monitor__cpu-status {
+  width: auto;
+  padding: 1px 6px;
+  flex-shrink: 0;
+}
+/* Stage 9 Phase 1B [S9-LEAD-BC-01 & S9-ALPHA-BC-01]: Strictly position: fixed BELOW monitor bay (0px over faces/LIVE!) */
+.bc-layer .bc-monitor-speech-bubble {
+  position: fixed;
+  transform: translateX(-50%);
+  z-index: 12;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 7px;
+  background: rgba(14, 18, 28, 0.96);
+  border: 1.5px solid rgba(246, 213, 122, 0.85);
+  color: #faf4e6;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.62);
+}
+.bc-layer .bc-monitor-speech-bubble__nub {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-bottom: 6px solid rgba(246, 213, 122, 0.88);
+}
+.bc-layer .bc-monitor-speech-bubble--emerald {
+  border-color: rgba(74, 222, 128, 0.85);
+  color: #dcfce7;
+}
+.bc-layer .bc-monitor-speech-bubble--emerald .bc-monitor-speech-bubble__nub {
+  border-bottom-color: rgba(74, 222, 128, 0.85);
+}
+.bc-layer .bc-monitor-speech-bubble--cobalt {
+  border-color: rgba(125, 211, 252, 0.85);
+  color: #e0f2fe;
+}
+.bc-layer .bc-monitor-speech-bubble--cobalt .bc-monitor-speech-bubble__nub {
+  border-bottom-color: rgba(125, 211, 252, 0.85);
+}
+.bc-layer .bc-monitor-speech-bubble--crimson {
+  border-color: rgba(251, 113, 133, 0.88);
+  color: #ffe4e6;
+}
+.bc-layer .bc-monitor-speech-bubble--crimson .bc-monitor-speech-bubble__nub {
+  border-bottom-color: rgba(251, 113, 133, 0.88);
+}
+.bc-layer .bc-monitor-speech-bubble--slate {
+  border-color: rgba(148, 163, 184, 0.72);
+  color: #e2e8f0;
+}
+.bc-layer .bc-monitor-speech-bubble--slate .bc-monitor-speech-bubble__nub {
+  border-bottom-color: rgba(148, 163, 184, 0.72);
+}
+.bc-layer .bc-gofish-ask-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #f6d57a;
+}
+.bc-layer .bc-gofish-ask-arrow--hit {
+  color: #86efac;
+}
+.bc-layer .bc-gofish-ask-arrow--miss {
+  color: #7dd3fc;
+}
+.bc-layer .bc-gofish-exchange-strip {
+  position: fixed;
+  top: calc(var(--bc-dual-window-bottom, 34%) + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 20px);
+  padding: 4px 12px;
+  border-radius: 7px;
+  background: rgba(10, 14, 24, 0.95);
+  border: 1.5px solid rgba(226, 190, 114, 0.72);
+  color: #faf4e6;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.62);
+}
+.bc-layer .bc-gofish-exchange-strip__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: #f6d57a;
+  flex-shrink: 0;
+}
+.bc-layer .bc-gofish-exchange-strip--emerald {
+  border-color: rgba(74, 222, 128, 0.78);
+  color: #dcfce7;
+}
+.bc-layer .bc-gofish-exchange-strip--emerald .bc-gofish-exchange-strip__dot {
+  background: #4ade80;
+}
+.bc-layer .bc-gofish-exchange-strip--cobalt {
+  border-color: rgba(125, 211, 252, 0.78);
+  color: #e0f2fe;
+}
+.bc-layer .bc-gofish-exchange-strip--cobalt .bc-gofish-exchange-strip__dot {
+  background: #7dd3fc;
+}
+.bc-layer .bc-gofish-exchange-strip.is-wish-flash {
+  background: rgba(113, 63, 18, 0.96);
+  border-color: #fef08a;
+  color: #fef9c3;
+}
+.bc-layer[data-orientation='landscape'] .bc-monitor-speech-bubble {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.bc-layer[data-orientation='landscape'] .bc-gofish-exchange-strip {
+  padding: 2px 10px;
+  font-size: 12px;
+}
+/* Stage 9 Phase 1B [CRITIC-BC-02]: Restore compact `5c·0B` stats on Landscape Go Fish 2-Up monitors + slim single-row footer */
+.bc-layer[data-orientation='landscape'][data-game-vibe='go_fish'] .bc-dual-monitor:not(.is-studio-strip) .bc-dual-monitor__stats {
+  display: inline;
+  font-size: 12px;
+  opacity: 0.9;
+  white-space: nowrap;
+}
+/* Stage 9 Phase 1B [CRITIC-BC-01]: Ultra-slim Landscape Studio Monitor footer so 3-Up/5-Up portrait faces & mouths stay unchopped */
+.bc-layer[data-orientation='landscape'] .bc-dual-monitor.is-studio-strip .bc-dual-monitor__panel {
+  padding: 2px 5px;
+  min-height: 18px;
+}
+.bc-layer[data-orientation='landscape'] .bc-dual-monitor.is-studio-strip .bc-dual-monitor__meta-row {
+  gap: 3px;
+  flex-wrap: nowrap;
+}
+.bc-layer[data-orientation='landscape'] .bc-dual-monitor.is-studio-strip .bc-dual-monitor__name,
+.bc-layer[data-orientation='landscape'] .bc-dual-monitor.is-studio-strip .bc-dual-monitor__stats {
+  font-size: 12px;
+  line-height: 1.1;
+}
+/* Stage 9 Phase 1B [Graphics s9_06a Catch]: On 2P Portrait Hold'em (`dual-monitors=false`), dock POT ANALYTICS clear below Hector's top medallion */
+html body #broadcast-root .bc-layer[data-orientation='portrait'][data-pip-active='false'][data-dual-monitors='false'][data-game-vibe='poker_holdem'] .bc-tv-stat-card {
+  top: calc(var(--bc-cornice-bottom, 96px) + 46px);
+}
+/* Stage 9 Phase 1B [CRITIC-BC-04]: Start Landscape/Desktop vertical gold split divider BELOW the top `$25/$50 · POT` bar (`0` `PO|T` slicing!) and lift center crest clear of `9♦` board card */
+.bc-layer[data-orientation='landscape'] .bc-split-seam .bc-split-seam__line--artdeco,
+.bc-layer[data-viewport-class='desktop'] .bc-split-seam .bc-split-seam__line--artdeco {
+  top: calc(var(--bc-cornice-bottom, 44px) + 6px);
+}
+.bc-layer[data-orientation='landscape'] .bc-split-seam[data-split-theme='poker_holdem'] .bc-split-seam__crest {
+  top: calc(var(--bc-cornice-bottom, 44px) + 34px);
+}
+/* Stage 9 Phase 1B [Mobile UI 32px Top-Bar Sync]: Seat Landscape Hold'em bug cleanly inside y=2..30px (+8px clear above 38px 5-Up/3-Up monitors!) */
+.bc-layer[data-orientation='landscape'] .bc-game-bug--poker_holdem {
+  top: calc(3px + var(--bc-safe-top));
+  height: 26px;
+  max-height: 26px;
+}
+/* Stage 9 Phase 1B [BUG-S9A-04]: Unmistakable gold WINNER highlight & badge on Showdown Studio Monitor */
+.bc-layer .bc-dual-monitor--showdown.is-selected .bc-dual-monitor__window {
+  border-color: #fde047;
+  box-shadow: 0 0 0 2px rgba(253, 224, 71, 0.85), 0 0 22px rgba(250, 204, 21, 0.48);
+}
+.bc-layer .bc-dual-monitor__status-badge--winner {
+  background: linear-gradient(180deg, #facc15 0%, #ca8a04 100%);
+  border: 1px solid #fef9c3;
+  color: #1c1002;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+}
+/* Stage 9 RC2 [S9-RC-BC-01 / RC-CATCH-01]: Zero-overlap 2-line Portrait 3-Up & 5-Up footers with active street action pill + Landscape Go Fish kerning */
+.bc-layer[data-orientation='portrait'] .bc-dual-monitor.is-studio-strip .bc-dual-monitor__panel.has-street-pill {
+  padding: 4px 5px 4px;
+}
+.bc-layer[data-orientation='portrait'] .bc-dual-monitor__meta-row.has-street-pill {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-dual-monitors[data-monitor-count='4'] .bc-dual-monitor__meta-row.has-street-pill,
+html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-dual-monitors[data-monitor-count='5'] .bc-dual-monitor__meta-row.has-street-pill {
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+.bc-layer .bc-dual-monitor__name-line--with-stat,
+.bc-layer .bc-dual-monitor__stat-pill-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+}
+.bc-layer[data-orientation='landscape'][data-game-vibe='go_fish'] .bc-dual-monitor:not(.is-studio-strip) .bc-dual-monitor__meta-row {
+  gap: 4px;
+}
+.bc-layer[data-orientation='landscape'][data-game-vibe='go_fish'] .bc-dual-monitor:not(.is-studio-strip) .bc-dual-monitor__ask-btn {
+  padding: 1px 4px;
 }

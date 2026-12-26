@@ -3226,4 +3226,124 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       vi.useRealTimers();
     }
   });
+
+  it('28. Stage 9 Physical Card/Chip Storytelling: Stereo Pan-Sweep, Bet-Ratio Scaling, Rival-to-Rival Glide, Pond-Lift Order, 1-by-1 Showdown Flips, Hero Hand Upgrade & 250ms Pre-Climax Drop', async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = installWebAudioHarness({ sampleRate: 48000 });
+      const fetched: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          fetched.push(String(url));
+          return { ok: true, arrayBuffer: async () => harness.makeDurationBytes(0.9) };
+        }),
+      );
+
+      const engine = createAudioEngine({ musicVolume: 0.58, ambienceVolume: 0.36, sfxVolume: 0.85, ownMusicMode: false });
+      await engine.unlock();
+
+      // 28A. Hold'em Monitor-to-Pot Chip Launch pan-sweeps west (-0.32) -> center pot (0) and scales with betRatioPot
+      fetched.length = 0;
+      const pannerStartA = harness.panners.length;
+      await engine.playPokerBetAction('raise', 'west', { betRatioPot: 1.25 });
+      expect(fetched.some((u) => u.includes('chip_stack_push.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('chip_clink'))).toBe(true);
+      expect(fetched.some((u) => u.includes('chip_splash.mp3'))).toBe(true);
+      const raisePanners = harness.panners.slice(pannerStartA);
+      const sweptToPot = raisePanners.some(
+        (p) =>
+          p.pan.calls.some((c) => c.method === 'setValueAtTime' && Math.abs((c.value ?? 0) - -0.32) < 0.02) &&
+          p.pan.calls.some((c) => c.method === 'linearRampToValueAtTime' && Math.abs(c.value ?? 99) < 0.01),
+      );
+      expect(sweptToPot).toBe(true);
+
+      // Fold sweeps face-down muck cards east (+0.32) -> center (0)
+      const pannerStartFold = harness.panners.length;
+      await engine.playPokerBetAction('fold', 'east');
+      const foldSwept = harness.panners
+        .slice(pannerStartFold)
+        .some(
+          (p) =>
+            p.pan.calls.some((c) => c.method === 'setValueAtTime' && Math.abs((c.value ?? 0) - 0.32) < 0.02) &&
+            p.pan.calls.some((c) => c.method === 'linearRampToValueAtTime' && Math.abs(c.value ?? 99) < 0.01),
+        );
+      expect(foldSwept).toBe(true);
+
+      // 28B. Go Fish Rival-to-Rival Hit sweeps stereo pan west (-0.32) -> east (+0.32) + gather snap at east
+      vi.advanceTimersByTime(300);
+      const pannerStartHit = harness.panners.length;
+      await engine.playGoFishBeat('hit', 'west', 2, 'east');
+      const hitPanners = harness.panners.slice(pannerStartHit);
+      const rivalToRivalSweep = hitPanners.some(
+        (p) =>
+          p.pan.calls.some((c) => c.method === 'setValueAtTime' && Math.abs((c.value ?? 0) - -0.32) < 0.02) &&
+          p.pan.calls.some((c) => c.method === 'linearRampToValueAtTime' && Math.abs((c.value ?? 0) - 0.32) < 0.02),
+      );
+      expect(rivalToRivalSweep).toBe(true);
+
+      // 28C. Go Fish Pond-Lift Order Fix: center pond_splash FIRST (t=0, pan=0) -> linen card_slide sweeping 0 -> east (+42ms)
+      vi.advanceTimersByTime(300);
+      const pondEngine = createAudioEngine({ musicVolume: 0.58, ambienceVolume: 0.36, sfxVolume: 0.85, ownMusicMode: true });
+      await pondEngine.unlock();
+      fetched.length = 0;
+      const srcStartPond = harness.sources.length;
+      const pannerStartPond = harness.panners.length;
+      await pondEngine.playGoFishBeat('go_fish', 'east', 1);
+      const pondIdx = fetched.findIndex((u) => u.includes('pond_splash'));
+      const slideIdx = fetched.findIndex((u) => u.includes('card_slide'));
+      expect(pondIdx).toBeGreaterThanOrEqual(0);
+      expect(slideIdx).toBeGreaterThan(pondIdx);
+      const pondSources = harness.sources.slice(srcStartPond);
+      expect(pondSources.length).toBe(2);
+      expect(pondSources[1].startArgs[0][0]).toBeGreaterThan(pondSources[0].startArgs[0][0] + 0.03);
+      const pondSlideSwept = harness.panners
+        .slice(pannerStartPond)
+        .some(
+          (p) =>
+            p.pan.calls.some((c) => c.method === 'setValueAtTime' && Math.abs(c.value ?? 99) < 0.01) &&
+            p.pan.calls.some((c) => c.method === 'linearRampToValueAtTime' && Math.abs((c.value ?? 0) - 0.32) < 0.02),
+        );
+      expect(pondSlideSwept).toBe(true);
+      pondEngine.dispose();
+
+      // 28D. 1-by-1 Hold'em Showdown Card-Flip Cadence: 2-card snap with ascending pitch across seats
+      const srcStartFlip0 = harness.sources.length;
+      await engine.playShowdownCardFlip(0, 3, { seatCompass: 'west' });
+      const flip0Sources = harness.sources.slice(srcStartFlip0);
+      expect(flip0Sources.length).toBe(2);
+      expect(flip0Sources[1].startArgs[0][0]).toBeGreaterThan(flip0Sources[0].startArgs[0][0] + 0.06);
+      const srcStartFlip2 = harness.sources.length;
+      await engine.playShowdownCardFlip(2, 3, { seatCompass: 'east', isWinner: true });
+      const flip2Sources = harness.sources.slice(srcStartFlip2);
+      expect(flip2Sources.length).toBe(2);
+      expect(flip2Sources[0].playbackRate.value).toBeGreaterThan(flip0Sources[0].playbackRate.value);
+
+      // 28E. Hero Hold'em Hand-Upgrade subtle organic acoustic glint (poker_hand_upgrade.mp3, debounced)
+      fetched.length = 0;
+      await engine.playHoldemHandUpgrade('two_pair');
+      expect(fetched.some((u) => u.includes('poker_hand_upgrade.mp3'))).toBe(true);
+      const srcAfterUpgrade = harness.sources.length;
+      await engine.playHoldemHandUpgrade('trips'); // debounced within 240ms
+      expect(harness.sources.length).toBe(srcAfterUpgrade);
+      vi.advanceTimersByTime(300);
+      await engine.playHoldemHandUpgrade('monster');
+      expect(harness.sources.length).toBeGreaterThan(srcAfterUpgrade);
+
+      // 28F. 250ms Pre-Climax Silence Drop works cleanly AND stays Own-Music-Mode safe (0.0000 leak!)
+      engine.triggerPreClimaxSilenceDrop(250);
+      expect(engine.getBroadcastMixState().silenceDropActive).toBe(true);
+      vi.advanceTimersByTime(260);
+      expect(engine.getBroadcastMixState().silenceDropActive).toBe(false);
+
+      engine.setOwnMusicMode(true);
+      engine.triggerPreClimaxSilenceDrop(250);
+      expect(engine.getBroadcastMixState().silenceDropActive).toBe(false);
+      expect(engine.getBroadcastMixState().musicTargetGain).toBe(0);
+
+      engine.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

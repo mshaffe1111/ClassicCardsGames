@@ -1416,6 +1416,11 @@ function resetStreetBettingCounters(state: PokerState): void {
     seat.streetBet = 0;
     seat.hasActedThisStreet = false;
     seat.lastActedBet = null;
+    // Stage 9 Rock-Steady Comprehension Law: Clear stale previous-street action badges
+    // (`CHECK`/`CALL`/`BET`/`RAISE`) when a new street deals, while preserving `FOLD` & `ALL-IN`!
+    if (!seat.folded && !seat.allIn && !seat.eliminated) {
+      seat.lastAction = undefined;
+    }
   }
   state.currentBet = 0;
   state.minRaiseIncrement = state.config.bigBlind;
@@ -2171,13 +2176,29 @@ function buildPostHandXRay(
         : 100;
   }
 
-  const rawPoints: PokerXRayCurvePoint[] = state.xRayCheckpoints.map((cp, idx) => ({
-    step: idx,
-    street: cp.street,
-    humanEquityPct: cp.humanEquityPct,
-    potChips: cp.potChips,
-    label: cp.label,
-  }));
+  const humanFoldedPreflop = Boolean(
+    human &&
+      human.folded &&
+      humanFoldEvent?.street === 'preflop' &&
+      human.totalCommitted <= state.config.bigBlind + state.config.ante,
+  );
+  const rawPoints: PokerXRayCurvePoint[] = humanFoldedPreflop
+    ? [
+        {
+          step: 0,
+          street: 'preflop',
+          humanEquityPct: 0,
+          potChips: settledPotTotal,
+          label: 'Folded Preflop',
+        },
+      ]
+    : state.xRayCheckpoints.map((cp, idx) => ({
+        step: idx,
+        street: cp.street,
+        humanEquityPct: cp.humanEquityPct,
+        potChips: cp.potChips,
+        label: cp.label,
+      }));
 
   if (rawPoints.length === 0) {
     rawPoints.push({
@@ -2238,8 +2259,12 @@ function buildPostHandXRay(
       : `${winnerNames} took ${fmtUsd(settledPotTotal)}`;
   const tpHeadline = clampTurningPointHeadline(tpRawHeadline, `${winnerNames} won ${fmtUsd(settledPotTotal)}`);
   const tpSubline = clampTurningPointSubline(
-    `${peakActorName} shifted odds ${roundedSwing}% (${fmtUsd(settledPotTotal)} pot)`,
-    `${roundedSwing}% swing on ${peakStreet}`,
+    humanFoldedPreflop
+      ? `You folded preflop · ${winnerNames} won ${fmtUsd(settledPotTotal)}`
+      : `${peakActorName} shifted odds ${roundedSwing}% (${fmtUsd(settledPotTotal)} pot)`,
+    humanFoldedPreflop
+      ? `Folded preflop · ${fmtUsd(settledPotTotal)} pot`
+      : `${roundedSwing}% swing ${peakStreet === 'preflop' ? 'preflop' : `on the ${peakStreet}`}`,
   );
 
   return {

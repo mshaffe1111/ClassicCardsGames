@@ -210,7 +210,8 @@ describe('Stage 5 — Unified Club Career (#3), Calm Pacing/Gating (#5/#7/#15), 
     // #5 Goldilocks human-readable pacing floors (snappy ~1.7–2.2s routine turns, ~2.5s Go Fish 2-Beat)
     expect(PRE_ACTION_THINK_ROUTINE_MIN_MS).toBeGreaterThanOrEqual(500);
     expect(POST_ACTION_HOLD_MIN_MS).toBeGreaterThanOrEqual(920);
-    expect(PASSIVE_ACTION_HOLD_MIN_MS).toBeGreaterThanOrEqual(820);
+    // Stage 9 Asymmetric Tempo: crisp routine Fold/Check floor lowered to 720ms (backed by persistent monitor pills)
+    expect(PASSIVE_ACTION_HOLD_MIN_MS).toBeGreaterThanOrEqual(720);
     expect(TABLE_PACE_MULTIPLIERS.relaxed).toBeGreaterThanOrEqual(1.25);
 
     // #7 Active-play suppresses mid-hand diagonal_split; Spectating unleashes it!
@@ -252,7 +253,9 @@ describe('Stage 5 — Unified Club Career (#3), Calm Pacing/Gating (#5/#7/#15), 
     expect(activeBeat.kind).not.toBe('diagonal_split');
     expect(activeBeat.triggerDiagonalSplit).toBeFalsy();
 
-    const spectatingBeat = buildRecommendedCameraBeat({
+    // Stage 9 Rock-Steady Law: Hold'em post-fold spectating NEVER flips on routine raises (`allowCameraCut: false`,
+    // `rockSteadyStage: true`), while Old Maid `spectating_cleared` still permits showpiece diagonal_split!
+    const spectatingPokerBeat = buildRecommendedCameraBeat({
       gameId: 'poker_holdem',
       tablePace: 'broadcast',
       beatSeq: 5,
@@ -273,6 +276,34 @@ describe('Stage 5 — Unified Club Career (#3), Calm Pacing/Gating (#5/#7/#15), 
         headline: 'GUS RAISES $100',
         text: 'GUS RAISES $100',
         outcomeKind: 'bet',
+      },
+      rngSeed: 123,
+    });
+    expect(spectatingPokerBeat.kind).toBe('iso_actor_0deg');
+    expect(spectatingPokerBeat.allowCameraCut).toBe(false);
+    expect(spectatingPokerBeat.rockSteadyStage).toBe(true);
+
+    const spectatingBeat = buildRecommendedCameraBeat({
+      gameId: 'old_maid',
+      tablePace: 'broadcast',
+      beatSeq: 6,
+      isHumanTurn: false,
+      isHandOver: false,
+      isHandOpeningEstablish: false,
+      isMidHand: true,
+      isFeltResolutionBeat: false,
+      heroParticipationState: 'spectating_cleared',
+      activeActorSeatId: 'cpu-1',
+      activeActorMascotId: 'barnaby',
+      reactionSeatId: 'cpu-2',
+      reactionName: 'Cleo',
+      reactionMascotId: 'vesper',
+      actionStatement: {
+        ...fakeDiagStmt,
+        gameId: 'old_maid',
+        headline: 'GUS DRAWS FROM CLEO',
+        text: 'GUS DRAWS FROM CLEO',
+        outcomeKind: 'play',
       },
       rngSeed: 123,
     });

@@ -61,7 +61,7 @@ export const TV_SPLIT_VARIANTS_ORDER: readonly TvSplitVariant[] = [
 ];
 
 export const TV_CHANNEL_IDENTITIES: Readonly<Record<GameId, TvChannelIdentity>> = {
-  poker_holdem: { code: 'WSOP', title: 'WORLD SERIES OF POKER', accent: 'gold' },
+  poker_holdem: { code: "HOLD'EM", title: "TEXAS HOLD'EM LIVE", accent: 'gold' },
   blackjack: { code: 'V21', title: 'HIGH-LIMIT TWENTY-ONE', accent: 'emerald' },
   go_fish: { code: 'GFTV', title: 'GO FISH SHOWDOWN', accent: 'cobalt' },
   classic_war: { code: 'WBN', title: 'WAR ROOM LIVE', accent: 'crimson' },

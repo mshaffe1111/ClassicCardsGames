@@ -1,9 +1,9 @@
 {
-  "buildId": "20261223-004845-g4",
-  "indexBundle": "index-BpaH5SVz.js",
-  "cssBundle": "index-Cgkdqi8j.css",
-  "verifiedAtEpoch": 1797987510,
-  "verifiedAtIso": "2026-12-23T00:58:30Z",
+  "buildId": "20261226-195324-g4",
+  "indexBundle": "index-DoRl-5lo.js",
+  "cssBundle": "index-Bj5KmyrO.css",
+  "verifiedAtEpoch": 1798315190,
+  "verifiedAtIso": "2026-12-26T19:59:50Z",
   "venuesInspected": 6,
   "venues": [
     "aquarium_slate",
@@ -21,21 +21,21 @@
   "zeroHandClips": true,
   "rawAudioEarChecked": true,
   "rawAudioFiles": [
-    "track_04.mp3",
-    "track_14.mp3",
+    "poker_hand_upgrade.mp3",
+    "go_fish_book_flourish_02.mp3",
+    "chip_pot_sweep.mp3",
     "pond_splash_01.mp3",
     "pond_splash_02.mp3",
-    "chip_pot_sweep.mp3",
-    "poker_hole_squeeze.mp3",
-    "chip_all_in_detent.mp3",
-    "gofish_ask_knock.mp3"
+    "gofish_ask_knock.mp3",
+    "track_04.mp3",
+    "track_14.mp3"
   ],
-  "verifyAudioPassed": "175/175 PASS + LIVE-MIX PHONE-EQ BALANCE GATE PASS (14.96 MB <= 15.50 MB, 175/175 exact SHA-256 public/audio===dist/audio parity on 20261223-004845-g4, 0 voices [ZERO-VOICE GATE PASS], 0 action music, Own Music Mode leak = 0.0000, 6-Venue Amb spread = 1.53 dB)",
+  "verifyAudioPassed": "176/176 PASS + LIVE-MIX PHONE-EQ BALANCE GATE PASS (14.97 MB <= 15.50 MB, 176/176 exact SHA-256 public/audio===dist/audio parity on 20261226-195324-g4, 0 voices [ZERO-VOICE GATE PASS], 0 action music, Own Music Mode leak = 0.0000, 6-Venue Amb spread = 1.53 dB, deferred Showdown chip_pot_sweep +592ms after 1-by-1 flips w/ 0 double-rake, live Flop poker_hand_upgrade.mp3 & 7 stereo pan-sweeps)",
   "tscErrors": 0,
   "vitestPassed": true,
-  "vitestSummary": "Whole-repo TSC_EXIT=0; 46/46 Vitest files (792/792 tests PASS): includes stage8_surgery_and_elevation 6/6, broadcast_presentation 55/55, parlor_chrome_plumbing 58/58, table_camera_orchestrator 10/10, Graphics 79/79, Audio 41/41, Gameplay 21/21 suites (397/397).",
+  "vitestSummary": "Whole-repo TSC_EXIT=0; 47/47 active Vitest files (803/803 tests PASS, 0 assertion failures): includes stage9_rock_steady_and_storytelling 6/6, table_camera_orchestrator 11/11, broadcast_presentation 56/56, parlor_chrome_plumbing 59/59, daily_and_storage 20/20, Graphics 80/80, Audio 42/42, Gameplay 36/36 suites (554/554).",
   "auditorInteractiveSignOff": true,
   "aestheticParityChecked": true,
-  "aestheticParitySummary": "4/4 official North Star Visual Gate V2 PASS (buildId=20261223-004845-g4, failedChecks=0): 01b_park_hector (charSharp 130.5%, tblSharp 97.1%, hudCraft 100.7%, eyeMinLum 86.2, paletteSim 0.858), 02b_aquarium_gus (charSharp 150.3%, tblSharp 120.3%, hudCraft 85.3%, eyeMinLum 81.1, paletteSim 0.889), 03c_pullman_cleo (charSharp 98.1%, tblSharp 87.1%, hudCraft 96.1%, eyeMinLum 82.4, paletteSim 0.881), 04b_park_6max (charSharp 94.8%, tblSharp 112.6%, hudCraft 94.8%, eyeMinLum 114.3, paletteSim 0.902). NON_AUDIO_MB=34.873 <= 35.00; 0 blur fails; 0 raw asset offenders.",
-  "auditorSummary": "Stage 8 Real Surgery Bloat Cut & Flagship Poker + Go Fish Gold Master (buildId=20261223-004845-g4): Unanimous 7/7 Studio GO (Split Gate A PASS + Gate B PASS, 0 P0, 0 P1, truncationsCount=0, defects=[], errors=[], failed404=[]). Real Surgery cut -41,129 net src/ lines (-16.2%), -10,431 CSS lines (-25.7%), -4,103 !important (-53.7%, 0 offenders), and -912 KB dist/assets JS+CSS (parlor-banter -70.0%, index.css -23.5%). Locked strictly 2 cameras (TV Broadcast + Table View) and 1 unified heirloom broadcast look (championship_wsop). Closed ALL [S8-BASE-01..09], [BUG-S8A-01..12], [LEAD-S8A-01..07], and RC2 items [S8-RC-01..03], [RC-BC-01..06], [RC-UI-01..03], [RC-LEAD-02..04] verified across 15+ Hold'em (2P/4P/6-Max) hands, Go Fish (2P/3P) real-click soaks, and all 6 other classics across 448x998, 390x844, 915x412, and 1280x800."
+  "aestheticParitySummary": "4/4 official North Star Visual Gate V2 PASS (buildId=20261226-195324-g4, failedChecks=0): 01b_park_hector (charSharp 124.9%, tblSharp 104.5%, hudCraft 117.9%, eyeMinLum 90.8, paletteSim 0.848), 02b_aquarium_gus (charSharp 139.6%, tblSharp 123.0%, hudCraft 121.1%, eyeMinLum 88.4, paletteSim 0.872), 03c_pullman_cleo (charSharp 96.4%, tblSharp 92.7%, hudCraft 99.8%, eyeMinLum 82.9, paletteSim 0.902), 04b_park_6max (charSharp 110.3%, tblSharp 106.1%, hudCraft 86.2%, eyeMinLum 87.7, paletteSim 0.914). NON_AUDIO_MB=34.873 <= 35.00; APP_IMP=3,132 (-37 net vs Stage 8), BC_IMP=365 (-2 net vs Stage 8); 0 blur fails across 7/7 Gold Master GPU checks; 0 raw asset offenders.",
+  "auditorSummary": "Stage 9 Rock-Steady Camera, 0% Side-View in TV Broadcast & Physical Card/Chip Storytelling Gold Master (buildId=20261226-195324-g4): Unanimous 7/7 Studio GO (Fenced Auditor b80bf3d8 Gate A PASS + Gate B PASS, 0 P0, 0 P1, errors=0, 404=0). Measured BEFORE (20261223-004845-g4) -> Gold Master (20261226-195324-g4): sideViewViolations=0 (0% oblique side-views in TV Broadcast), Go Fish 3P 16 -> 0 routine camera/layout flips & 75 -> 0 gold-ask-CPU ticks, 6-Max Hold'em Post-Fold 9 -> 0 layout flips w/ 5/5 monitors locked through Showdown, 4P Hold'em 5 -> 0 routine flips, live bezel-break 3D chip flights, physical fold mucking, Ocean Pond buoyant card lifts, 1-by-1 Showdown reveals, 9/9 cards visible on 2P Portrait Showdown, crisp 2-line monitor footers, single-click Say Go Fish!, fixed All-In button, Conservatory duplicate fireplace & Pullman splice seam killed, 0/5 upside-down collector decks, and 8/8 games zero-error live parity."
 }

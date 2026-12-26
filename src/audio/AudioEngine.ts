@@ -23,6 +23,7 @@ import {
   SHOWDOWN_LOSS_VARIANTS,
   SHOWDOWN_SFX_URLS,
   STAGE6_STORYTELLING_SFX_URLS,
+  STAGE9_STORYTELLING_SFX_URLS,
   SUPERSTAR_WAVE_SFX_URLS,
   SURFACE_FOLEY_URLS,
   VENUE_DEFAULT_TRACK_INDEX,
@@ -44,6 +45,9 @@ import {
 export type SeatedCardActionKind = 'deal' | 'slide' | 'slap' | 'meld' | 'sweep';
 export type MusicLoopMode = 'radio' | 'loop_one';
 export type PokerBetActionKind = 'check' | 'call' | 'bet' | 'raise' | 'all_in' | 'fold';
+export interface PokerBetActionOptions { betRatioPot?: number; }
+export interface ShowdownCardFlipOptions { seatCompass?: AnySeatCompass; isWinner?: boolean; }
+export type HoldemHandUpgradeTier = 'pair' | 'two_pair' | 'trips' | 'monster';
 export type PlayerTableEmoteId = 'tap_felt' | 'tip_hat' | 'bluff_stare' | 'chip_riffle';
 export type GoFishBeatKind = 'ask' | 'hit' | 'go_fish';
 export interface RivalThinkFidgetOptions { isCasino?: boolean; intensity01?: number; }
@@ -140,6 +144,8 @@ interface ScheduledLayerSpec {
   gain?: number;
   playbackRate?: number;
   pan?: number;
+  panEnd?: number;
+  panRampSec?: number;
   alwaysCreatePanner?: boolean;
   lowpassHz?: number;
   highpassHz?: number;
@@ -410,7 +416,8 @@ export class AudioEngine {
   private readonly lastVariantIndex = new Map<string, number>();
   private readonly lastSurfaceVariantIndex = new Map<string, number>();
   private readonly lastStingerAtMs = new Map<ShowdownStingerMoment, number>();
-  private readonly lastMicroWinAtMs = new Map<MicroWinCelebrationKind, number>();
+  private lastMicroWinAtMs = new Map<MicroWinCelebrationKind, number>();
+  private lastHandUpgradeAtMs = -Infinity;
   private readonly lastWarStepAtMs = new Map<string, number>();
   private readonly lastMicroPitchSign = new Map<string, 1 | -1>();
   private readonly activeDealCascadeVoices = new Set<ActiveCascadeVoice>();
@@ -978,7 +985,7 @@ export class AudioEngine {
   }
 
   private canSpawnTransientHardwareNode(priority: 'normal' | 'hero' = 'normal'): boolean {
-    return this.liveHardwareSourceNodes.size < (priority === 'hero' ? 6 : 5);
+    return this.liveHardwareSourceNodes.size < (priority === 'hero' ? 7 : 5);
   }
 
   private startSimpleSfxBuffer(
@@ -1782,6 +1789,14 @@ export class AudioEngine {
     }, safeSilenceMs);
   }
 
+  /**
+   * Stage 9 Pre-Climax Silence Drop (`250ms` default): crisp breathing vacuum before
+   * genuine climaxes (All-In Split-Screen, 4-Card Book Slam, Showdown). Own-Music-safe (`0.0000` leak).
+   */
+  public triggerPreClimaxSilenceDrop(silenceMs = 250): void {
+    this.triggerPreRevealSilenceDrop(silenceMs);
+  }
+
   public setTableCamAudioMorph(active: boolean): void {
     if (this.disposed) return;
     const nextActive = Boolean(active);
@@ -1892,11 +1907,11 @@ export class AudioEngine {
       const chimeUrl = bookChimes[this.goFishBookChimeCursor % Math.max(1, bookChimes.length)] ?? './audio/sfx/go_fish_book_flourish.mp3';
       this.goFishBookChimeCursor = (this.goFishBookChimeCursor + 1) % Math.max(1, bookChimes.length);
       await this.playLayers([
-        { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), delaySec: 0, gain: 0.54, playbackRate: 0.96, pan: clampRange(pan - 0.14, -0.5, 0.5), alwaysCreatePanner: true, sendToRoomTail: true },
-        { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), delaySec: 0.038, gain: 0.58, playbackRate: 1.04, pan: clampRange(pan + 0.08, -0.5, 0.5), alwaysCreatePanner: true, sendToRoomTail: true },
-        { url: SFX_VARIANTS.book_thump[0], delaySec: 0.086, gain: 0.74, playbackRate: 0.99, pan, alwaysCreatePanner: Boolean(options?.seatCompass), sendToRoomTail: true },
-        { url: chimeUrl, delaySec: 0.116, gain: 0.44, playbackRate: 1.0, pan: clampRange(pan * 0.4, -0.35, 0.35), alwaysCreatePanner: Boolean(options?.seatCompass) },
-      ], { duck: [0.84, 0.90, -1.2, 0.72, 0.34] });
+        { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), delaySec: 0, gain: 0.56, playbackRate: 0.96, pan: clampRange(pan - 0.24, -0.6, 0.6), panEnd: pan, panRampSec: 0.11, alwaysCreatePanner: true, sendToRoomTail: true },
+        { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), delaySec: 0.042, gain: 0.60, playbackRate: 1.05, pan: clampRange(pan + 0.24, -0.6, 0.6), panEnd: pan, panRampSec: 0.11, alwaysCreatePanner: true, sendToRoomTail: true },
+        { url: SFX_VARIANTS.book_thump[0], delaySec: 0.094, gain: 0.82, playbackRate: 0.98, pan, alwaysCreatePanner: Boolean(options?.seatCompass), sendToRoomTail: true },
+        { url: chimeUrl, delaySec: 0.126, gain: 0.48, playbackRate: 1.0, pan: clampRange(pan * 0.4, -0.35, 0.35), alwaysCreatePanner: Boolean(options?.seatCompass) },
+      ], { duck: [0.82, 0.92, -1.2, 0.72, 0.36] });
       return;
     }
 
@@ -1921,9 +1936,24 @@ export class AudioEngine {
    * weighted ceramic Bet/Raise stack + edge settle, heavy All-In mechanical detent + full-stack shove
    * + ceramic scatter settle, and quiet brushed felt Fold muck.
    */
-  public async playPokerBetAction(action: PokerBetActionKind, seatCompass?: AnySeatCompass): Promise<void> {
+  /**
+   * Stage 9 Texas Hold'em Physical Monitor-to-Pot Chip & Muck Storytelling:
+   * Sweeps stereo pan cleanly from acting seat's live Studio Monitor (`seatCompass`) -> center Pot (`0`),
+   * scaling weight by `opts?.betRatioPot` (`call`/small -> `bet`/`raise` -> pot/overbet -> `all_in`),
+   * while Fold sweeps face-down muck cards `seatCompass -> 0`.
+   */
+  public async playPokerBetAction(
+    action: PokerBetActionKind,
+    seatCompass?: AnySeatCompass,
+    opts?: PokerBetActionOptions,
+  ): Promise<void> {
     const pan = getSeatCompassPan(seatCompass);
     const hasSeat = Boolean(seatCompass);
+    const ratio = clampRange(
+      opts?.betRatioPot ?? (action === 'all_in' ? 2.0 : action === 'raise' ? 0.85 : action === 'bet' ? 0.55 : 0.25),
+      0.1,
+      2.5,
+    );
     switch (action) {
       case 'check':
         await this.playLayers([{
@@ -1932,32 +1962,125 @@ export class AudioEngine {
         }]);
         return;
       case 'call':
-        await this.playLayers([{
-          url: this.pickVariantUrl('chip_bet_single', SFX_VARIANTS.chip_bet_single),
-          gain: 0.86, playbackRate: this.nextAntiRepeatPitchRate('poker:call', 0.38), pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true,
-        }]);
-        return;
-      case 'bet':
-      case 'raise':
         await this.playLayers([
-          { url: SFX_VARIANTS.chip_stack_push[0], gain: action === 'raise' ? 0.94 : 0.86, playbackRate: this.nextAntiRepeatPitchRate('poker:raise', 0.30), pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
-          { url: this.pickVariantUrl('chip_clink', SFX_VARIANTS.chip_clink), delaySec: 0.068, gain: action === 'raise' ? 0.62 : 0.48, playbackRate: action === 'raise' ? 1.08 : 1.02, pan: clampRange(pan * 0.8, -0.5, 0.5), alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+          {
+            url: this.pickVariantUrl('chip_bet_single', SFX_VARIANTS.chip_bet_single),
+            gain: clampRange(0.82 + ratio * 0.12, 0.82, 0.96),
+            playbackRate: this.nextAntiRepeatPitchRate('poker:call', 0.38),
+            pan, panEnd: 0, panRampSec: 0.19, alwaysCreatePanner: hasSeat, sendToRoomTail: true,
+          },
+          ratio >= 0.45 && {
+            url: this.pickVariantUrl('chip_clink', SFX_VARIANTS.chip_clink),
+            delaySec: 0.135, gain: 0.42, playbackRate: 1.03, pan: 0, alwaysCreatePanner: hasSeat, sendToRoomTail: true,
+          },
         ]);
         return;
+      case 'bet':
+      case 'raise': {
+        const isHeavyRaise = ratio >= 0.95;
+        await this.playLayers([
+          {
+            url: SFX_VARIANTS.chip_stack_push[0],
+            gain: clampRange((action === 'raise' ? 0.88 : 0.82) + ratio * 0.08, 0.82, 1.02),
+            playbackRate: clampRange(this.nextAntiRepeatPitchRate('poker:raise', 0.26) - (isHeavyRaise ? 0.04 : 0), 0.92, 1.08),
+            pan, panEnd: 0, panRampSec: 0.22, alwaysCreatePanner: hasSeat, sendToRoomTail: true,
+          },
+          {
+            url: this.pickVariantUrl('chip_clink', SFX_VARIANTS.chip_clink),
+            delaySec: 0.145,
+            gain: clampRange((action === 'raise' ? 0.56 : 0.46) + ratio * 0.08, 0.46, 0.72),
+            playbackRate: action === 'raise' ? 1.06 : 1.01,
+            pan: 0, alwaysCreatePanner: hasSeat, sendToRoomTail: true,
+          },
+          isHeavyRaise && {
+            url: MENU_UI_SFX_URLS.chip_splash,
+            delaySec: 0.195, gain: 0.24, playbackRate: 0.98, pan: 0, alwaysCreatePanner: hasSeat, maxDurationSec: 0.22, sendToRoomTail: true,
+          },
+        ]);
+        return;
+      }
       case 'all_in':
         await this.playLayers([
-          { url: GRAND_SLAM_CASINO_SFX_URLS.chipAllInDetent, gain: 0.66, playbackRate: 1.0, pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
-          { url: SFX_VARIANTS.chip_all_in_shove[0], delaySec: 0.052, gain: 0.98, playbackRate: 0.98, pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
-          { url: MENU_UI_SFX_URLS.chip_splash, delaySec: 0.145, gain: 0.32, playbackRate: 0.96, pan: clampRange(pan * 0.6, -0.45, 0.45), alwaysCreatePanner: hasSeat, maxDurationSec: 0.28, sendToRoomTail: true },
+          { url: GRAND_SLAM_CASINO_SFX_URLS.chipAllInDetent, gain: 0.68, playbackRate: 1.0, pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+          { url: SFX_VARIANTS.chip_all_in_shove[0], delaySec: 0.052, gain: 0.98, playbackRate: 0.98, pan, panEnd: 0, panRampSec: 0.25, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+          { url: MENU_UI_SFX_URLS.chip_splash, delaySec: 0.185, gain: 0.34, playbackRate: 0.96, pan: 0, alwaysCreatePanner: hasSeat, maxDurationSec: 0.28, sendToRoomTail: true },
         ], { duck: [0.70, 0.82, -2.2, 0.78, 0.38] });
         return;
       case 'fold':
         await this.playLayers([
-          { url: SFX_VARIANTS.poker_muck_fold[0], gain: 0.90, playbackRate: this.nextAntiRepeatPitchRate('poker:fold', 0.28), pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
-          { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), delaySec: 0.040, gain: 0.48, playbackRate: 0.92, pan, alwaysCreatePanner: hasSeat, lowpassHz: 9200, sendToRoomTail: true },
+          { url: SFX_VARIANTS.poker_muck_fold[0], gain: 0.90, playbackRate: this.nextAntiRepeatPitchRate('poker:fold', 0.28), pan, panEnd: 0, panRampSec: 0.21, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+          { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), delaySec: 0.042, gain: 0.48, playbackRate: 0.92, pan: clampRange(pan * 0.6, -0.5, 0.5), panEnd: 0, panRampSec: 0.18, alwaysCreatePanner: hasSeat, lowpassHz: 9200, sendToRoomTail: true },
         ]);
         return;
     }
+  }
+
+  /**
+   * Stage 9 Hold'em 1-by-1 Showdown Hole-Card Flip Cadence:
+   * Crisp 2-card linen double-flip panned to each rival's live monitor bezel with subtle
+   * pitch escalation per revealed seat (zero action music, zero voice).
+   */
+  public async playShowdownCardFlip(
+    seatIndex: number,
+    totalSeats = 2,
+    opts?: ShowdownCardFlipOptions,
+  ): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const safeIdx = Math.max(0, Math.trunc(Number.isFinite(seatIndex) ? seatIndex : 0));
+    const safeTotal = Math.max(1, Math.trunc(Number.isFinite(totalSeats) ? totalSeats : 2));
+    const pan = getSeatCompassPan(opts?.seatCompass);
+    const hasSeat = Boolean(opts?.seatCompass);
+    const stepFrac = safeTotal > 1 ? Math.min(1, safeIdx / (safeTotal - 1)) : 0;
+    const baseRate = clampRange(0.96 + stepFrac * 0.11 + (opts?.isWinner ? 0.03 : 0), 0.94, 1.14);
+    const baseGain = opts?.isWinner ? 0.72 : 0.62;
+    await this.playLayers([
+      {
+        url: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap),
+        delaySec: 0, gain: baseGain, playbackRate: baseRate,
+        pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true,
+      },
+      {
+        url: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap),
+        delaySec: 0.078, gain: baseGain * 1.06, playbackRate: clampRange(baseRate + 0.035, 0.94, 1.18),
+        pan: clampRange(pan + 0.04, -0.65, 0.65), alwaysCreatePanner: hasSeat, sendToRoomTail: true,
+      },
+    ]);
+  }
+
+  /**
+   * Stage 9 Balatro-Grade Hold'em Hero Hand-Upgrade Acoustic Glint:
+   * Subtle, cozy live solo-piano harmonic breath (`poker_hand_upgrade.mp3`) when Flop/Turn/River
+   * upgrades Hero's best 5-card hand (strictly zero synth, zero brass, zero action music, 0.0000 Own Music leak).
+   */
+  public async playHoldemHandUpgrade(tier: HoldemHandUpgradeTier = 'pair'): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const nowMs = nowPerfMs();
+    if (nowMs - this.lastHandUpgradeAtMs < 240) return;
+    this.lastHandUpgradeAtMs = nowMs;
+
+    // Ensure a 3-card Flop/Turn deal cascade NEVER crowds out Hero's Hand-Ignition breath!
+    if (this.ctx && this.liveHardwareSourceNodes.size >= 6) {
+      this.trimActiveSfxVoicesTo(this.ctx, 2, false);
+    }
+
+    const cfg: Record<HoldemHandUpgradeTier, { gain: number; rate: number; maxDur?: number; duck?: DuckSpec }> = {
+      pair: { gain: 0.52, rate: 0.98, maxDur: 0.58 },
+      two_pair: { gain: 0.60, rate: 1.02 },
+      trips: { gain: 0.68, rate: 1.05, duck: [0.88, 0.52, 0, 0.44, 0.28] },
+      monster: { gain: 0.76, rate: 1.08, duck: [0.84, 0.64, 0, 0.54, 0.32] },
+    };
+    const c = cfg[tier] ?? cfg.pair;
+    await this.playLayers([
+      {
+        url: STAGE9_STORYTELLING_SFX_URLS.pokerHandUpgrade,
+        fallbackUrl: MICRO_WIN_SFX_VARIANTS.gin_meld_lock?.[0],
+        delaySec: 0.14,
+        gain: c.gain,
+        playbackRate: c.rate,
+        maxDurationSec: c.maxDur,
+        pan: 0,
+      },
+    ], c.duck ? { duck: c.duck } : undefined);
   }
 
   public async playGinMeldCountTick(stepIndex: number, isComplete = false, seatCompass?: AnySeatCompass): Promise<void> {
@@ -2030,12 +2153,17 @@ export class AudioEngine {
   }
 
   /**
-   * Stage 8 Flagship Go Fish 3-Beat Tactile Foley (ZERO VOICES, ZERO ACTION MUSIC):
-   * - `'ask'`: Crisp dry wooden double-knock (`gofish_ask_knock.mp3`) on the table rail
-   * - `'hit'`: Spatial staggered 1–3 distinct linen card-pass swooshes sweeping rival -> player + gather snap
-   * - `'go_fish'`: Crisp Ocean Pond card draw slide + playful dry wooden pond plop (`pond_splash`)
+   * Stage 9 Flagship Go Fish 3-Beat Physical Storytelling Foley (ZERO VOICES, ZERO ACTION MUSIC):
+   * - `'ask'`: Crisp dry wooden double-knock (`gofish_ask_knock.mp3`) at asker's seat
+   * - `'hit'`: Staggered 1–3 spatial linen card-pass glides sweeping `fromCompass -> toCompass` + gather snap at recipient
+   * - `'go_fish'`: Physical Pond-lift order: `t=0ms` center (`pan=0`) dry wooden pond plop -> `t=+42ms` linen slide sweeping `0 -> drawerCompass`
    */
-  public async playGoFishBeat(beat: GoFishBeatKind, seatCompass?: AnySeatCompass, cardCount = 1): Promise<void> {
+  public async playGoFishBeat(
+    beat: GoFishBeatKind,
+    seatCompass?: AnySeatCompass,
+    cardCount = 1,
+    toCompass?: AnySeatCompass,
+  ): Promise<void> {
     if (this.disposed || this.settings.sfxVolume <= 0.001) return;
     const nowMs = nowPerfMs();
     if (nowMs - (this.lastGoFishBeatAtMs.get(beat) ?? -Infinity) < 180) return;
@@ -2056,30 +2184,35 @@ export class AudioEngine {
 
     if (beat === 'hit') {
       const safeCards = clampRange(Math.trunc(Number.isFinite(cardCount) ? cardCount : 1), 1, 3);
+      const toPan = toCompass !== undefined ? getSeatCompassPan(toCompass) : 0;
+      const panActive = hasSeat || Boolean(toCompass);
       const slides: QueuedLayerSpec[] = Array.from({ length: safeCards }, (_, i) => ({
         url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide),
-        delaySec: i * 0.078,
+        delaySec: i * 0.082,
         gain: 0.66,
         playbackRate: 0.97 + i * 0.045,
-        pan: clampRange(pan * (1 - i * 0.38), -0.5, 0.5),
-        alwaysCreatePanner: hasSeat,
+        pan,
+        panEnd: toPan,
+        panRampSec: 0.22,
+        alwaysCreatePanner: panActive,
         sendToRoomTail: true,
       }));
       slides.push({
         url: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap),
-        delaySec: (safeCards - 1) * 0.078 + 0.042,
-        gain: 0.54,
+        delaySec: (safeCards - 1) * 0.082 + 0.048,
+        gain: 0.56,
         playbackRate: this.nextAntiRepeatPitchRate('gofish:hit', 0.18),
-        pan: clampRange(pan * 0.35, -0.35, 0.35),
-        alwaysCreatePanner: hasSeat,
+        pan: toPan,
+        alwaysCreatePanner: panActive,
       });
       await this.playLayers(slides);
       return;
     }
 
+    // Physical Pond-Lift Order (Stage 9): center Pond plop FIRST (t=0, pan=0) -> linen slide sweeping 0 -> drawerCompass (t=+42ms)!
     await this.playLayers([
-      { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), gain: 0.66, playbackRate: this.nextAntiRepeatPitchRate('gofish:draw', 0.22), pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
-      { url: this.pickVariantUrl('pond_splash', SFX_VARIANTS.pond_splash), delaySec: 0.038, gain: 0.48, playbackRate: this.nextAntiRepeatPitchRate('gofish:plop', 0.24), pan, alwaysCreatePanner: hasSeat },
+      { url: this.pickVariantUrl('pond_splash', SFX_VARIANTS.pond_splash), delaySec: 0, gain: 0.50, playbackRate: this.nextAntiRepeatPitchRate('gofish:plop', 0.24), pan: 0, alwaysCreatePanner: hasSeat },
+      { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), delaySec: 0.042, gain: 0.66, playbackRate: this.nextAntiRepeatPitchRate('gofish:draw', 0.22), pan: 0, panEnd: pan, panRampSec: 0.21, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
     ]);
   }
 
@@ -2546,7 +2679,9 @@ export class AudioEngine {
   public async playChipBetWithTell(tier: 'single' | 'stack' | 'all_in', tellSloppiness01 = 0, seatCompass?: AnySeatCompass): Promise<void> {
     if (this.disposed || this.settings.sfxVolume <= 0.001) return;
     const betAction: PokerBetActionKind = tier === 'all_in' ? 'all_in' : tier === 'stack' ? 'raise' : 'call';
-    await this.playPokerBetAction(betAction, seatCompass);
+    await this.playPokerBetAction(betAction, seatCompass, {
+      betRatioPot: tier === 'all_in' ? 2.0 : tier === 'stack' ? 0.85 : 0.25,
+    });
 
     const slop = clamp01(tellSloppiness01);
     if (slop < 0.55) return;
@@ -2961,10 +3096,15 @@ export class AudioEngine {
     }
 
     const panVal = clampRange(spec.pan ?? 0, -1, 1);
-    if ((spec.alwaysCreatePanner || Math.abs(panVal) > 0.001) && typeof ctx.createStereoPanner === 'function') {
+    const hasPanSweep = spec.panEnd !== undefined && Math.abs(clampRange(spec.panEnd, -1, 1) - panVal) > 0.001;
+    if ((spec.alwaysCreatePanner || Math.abs(panVal) > 0.001 || hasPanSweep) && typeof ctx.createStereoPanner === 'function') {
       const panner = ctx.createStereoPanner();
       if (typeof panner.pan.setValueAtTime === 'function') panner.pan.setValueAtTime(panVal, startTime);
       else panner.pan.value = panVal;
+      if (hasPanSweep && typeof panner.pan.linearRampToValueAtTime === 'function') {
+        const rampDur = clampRange(spec.panRampSec ?? 0.22, 0.05, 1.2);
+        panner.pan.linearRampToValueAtTime(clampRange(spec.panEnd!, -1, 1), startTime + rampDur);
+      }
       attach(panner);
     }
 

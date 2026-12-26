@@ -594,6 +594,12 @@ export class CardAtlasComposer {
       this.maskOffDiagonalSqueezeIndices(ctx, x, y, w, h, deck);
     }
 
+    // Stage 9 `[CRITIC-GFX-02]`: Gently crossfade the `v = 0.50` court-card mirror splice across a 10px feathered band
+    // inside the inner court box so `J/Q/K` retain exact 180° rotational symmetry WITHOUT a stark dark horizontal cut line!
+    if (rank >= 11 && rank <= 13) {
+      this.featherCourtCenterSeamInPlace(ctx, x, y, w, h);
+    }
+
     if (dir.includes('shibuya_arcade_1989') && rank >= 11 && rank <= 13) {
       this.sharpenCourtPortraitInPlace(ctx, x, y, w, h, 0.44);
     } else if (
@@ -818,6 +824,71 @@ export class CardAtlasComposer {
   /**
    * Luminance-preserving 3x3 unsharp mask inside a court card's inner portrait frame (crispens Shibuya 1989 J♦/J♥ cel ink!).
    */
+  /**
+   * Stage 9 `[CRITIC-GFX-02]`: Melts any stark horizontal 1-3px mirror splice line at `v = 0.50` across J/Q/K court
+   * cards via a subtle symmetric ±5px cosine crossfade inside the inner court artwork box (zero corner/pip touch, +0 KB!).
+   */
+  private featherCourtCenterSeamInPlace(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): void {
+    if (typeof ctx.getImageData !== 'function' || typeof ctx.putImageData !== 'function') return;
+    const canvasW = ctx.canvas?.width ?? Math.ceil(x + w);
+    const canvasH = ctx.canvas?.height ?? Math.ceil(y + h);
+    const x0 = Math.max(0, Math.round(x + w * 0.17));
+    const x1 = Math.min(canvasW, Math.round(x + w * 0.83));
+    const bw = x1 - x0;
+    const bandHalf = Math.max(5, Math.min(8, Math.round(h * 0.022)));
+    const midY = Math.round(y + h * 0.5);
+    const y0 = Math.max(0, midY - bandHalf - 2);
+    const y1 = Math.min(canvasH, midY + bandHalf + 2);
+    const bh = y1 - y0;
+    if (bw <= 8 || bh <= 6) return;
+    let img: ImageData;
+    try {
+      img = ctx.getImageData(x0, y0, bw, bh);
+    } catch {
+      return;
+    }
+    if (!img || !img.data || img.data.length < bw * bh * 4) return;
+    const src = img.data;
+    const out = new Uint8ClampedArray(src);
+    const localMid = midY - y0;
+    for (let dy = -bandHalf; dy <= bandHalf; dy += 1) {
+      const row = localMid + dy;
+      if (row < 2 || row >= bh - 2) continue;
+      const distNorm = Math.abs(dy) / (bandHalf + 1);
+      const blend = 0.5 * (1 + Math.cos(distNorm * Math.PI)); // 1.0 at exact seam -> 0.0 at band edges
+      const rUp = Math.max(0, localMid - bandHalf - 1);
+      const rDn = Math.min(bh - 1, localMid + bandHalf + 1);
+      const rPrev = Math.max(0, row - 2);
+      const rNext = Math.min(bh - 1, row + 2);
+      for (let col = 0; col < bw; col += 1) {
+        const idx = (row * bw + col) * 4;
+        const iPrev = (rPrev * bw + col) * 4;
+        const iNext = (rNext * bw + col) * 4;
+        const iUp = (rUp * bw + col) * 4;
+        const iDn = (rDn * bw + col) * 4;
+        const curLuma = src[idx] * 0.299 + src[idx + 1] * 0.587 + src[idx + 2] * 0.114;
+        const avgR = (src[iPrev] + src[iNext] + src[iUp] + src[iDn]) * 0.25;
+        const avgG = (src[iPrev + 1] + src[iNext + 1] + src[iUp + 1] + src[iDn + 1]) * 0.25;
+        const avgB = (src[iPrev + 2] + src[iNext + 2] + src[iUp + 2] + src[iDn + 2]) * 0.25;
+        const avgLuma = avgR * 0.299 + avgG * 0.587 + avgB * 0.114;
+        // Strongly heal dark 1-3px horizontal cut seams right at the center while gently feathering transitions across ±5px
+        const isDarkSeamLine = Math.abs(dy) <= 2 && curLuma < avgLuma - 22;
+        const wMix = isDarkSeamLine ? Math.min(0.92, blend * 0.95) : blend * 0.48;
+        out[idx] = Math.round(src[idx] * (1 - wMix) + avgR * wMix);
+        out[idx + 1] = Math.round(src[idx + 1] * (1 - wMix) + avgG * wMix);
+        out[idx + 2] = Math.round(src[idx + 2] * (1 - wMix) + avgB * wMix);
+      }
+    }
+    img.data.set(out);
+    ctx.putImageData(img, x0, y0);
+  }
+
   private sharpenCourtPortraitInPlace(
     ctx: CanvasRenderingContext2D,
     x: number,

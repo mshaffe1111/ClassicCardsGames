@@ -229,6 +229,7 @@ type TableStageCycle2Ext = TableStage & {
   setDecisionBeatLensOffset?: (spec: DecisionBeatCameraSpec | null) => void;
   getVisibleMainPassSeatIds?: () => string[];
   getOverheadPitchFeather?: () => number;
+  triggerHandUpgradePulse?: (cardIds: string[]) => void;
 };
 
 type AudioEngineExt = AudioEngine & {
@@ -236,8 +237,24 @@ type AudioEngineExt = AudioEngine & {
   setActiveGame?: (gameId: GameId | null) => void;
   setClutchMode?: (level01: number) => void;
   playPlayerTableEmoteFoley?: (id: PlayerTableEmoteId) => Promise<void>;
-  playGoFishBeat?: (beat: 'ask' | 'hit' | 'go_fish', seatCompass?: AnySeatCompass, cardCount?: number) => Promise<void>;
-  playPokerBetAction?: (action: 'check' | 'call' | 'bet' | 'raise' | 'all_in' | 'fold', seatCompass?: AnySeatCompass) => Promise<void>;
+  playGoFishBeat?: (
+    beat: 'ask' | 'hit' | 'go_fish',
+    seatCompass?: AnySeatCompass,
+    cardCount?: number,
+    toCompass?: AnySeatCompass,
+  ) => Promise<void>;
+  playPokerBetAction?: (
+    action: 'check' | 'call' | 'bet' | 'raise' | 'all_in' | 'fold',
+    seatCompass?: AnySeatCompass,
+    opts?: { betRatioPot?: number },
+  ) => Promise<void>;
+  playShowdownCardFlip?: (
+    seatIndex: number,
+    totalSeats: number,
+    opts?: { seatCompass?: AnySeatCompass; isWinner?: boolean },
+  ) => Promise<void>;
+  playHoldemHandUpgrade?: (tier: 'pair' | 'two_pair' | 'trips' | 'monster') => Promise<void>;
+  triggerPreClimaxSilenceDrop?: (durationMs?: number) => void;
   playRivalThinkFidget?: (seatCompass?: AnySeatCompass, mascotId?: MascotId, opts?: { isCasino?: boolean; intensity01?: number }) => Promise<void>;
   playGinMeldCountTick?: (stepIndex: number, isComplete?: boolean, seatCompass?: AnySeatCompass) => Promise<void>;
   playWarSplitRevealSting?: (isTie: boolean, isRoyal?: boolean, seatCompass?: AnySeatCompass) => Promise<void>;
@@ -1835,6 +1852,7 @@ export class ClassicsApp {
   private lastPokerNotifiedHandNumber = -1;
   private lastPokerStareDownSeq = -1;
   private lastPokerUpgradeGlintKey = '';
+  private lastGoFishWishFlashSeq = -1;
   private lastSunnyTailThumpKey = '';
   private lastPokerRiverSweatCueKey = '';
   private lastBjDoublePeelCueKey = '';
@@ -2203,7 +2221,9 @@ export class ClassicsApp {
           dir.setPipFeed?.(null);
         }
         const isGoFishAwaitingHumanReplyNow = Boolean(
-          liveVisNow?.gameId === 'go_fish' && liveVisNow.pendingGoFishReply,
+          liveVisNow?.gameId === 'go_fish' &&
+            liveVisNow.pendingGoFishReply &&
+            liveVisNow.rivals.length < 2,
         );
         const isInteractiveGoFishDualNow = Boolean(
           !isGoFishAwaitingHumanReplyNow &&
@@ -3635,6 +3655,7 @@ export class ClassicsApp {
     this.lastPokerAiBetActorId = '';
     this.lastPokerStareDownSeq = -1;
     this.lastPokerUpgradeGlintKey = '';
+    this.lastGoFishWishFlashSeq = -1;
     this.lastSunnyTailThumpKey = '';
     this.lastPokerRiverSweatCueKey = '';
     this.lastBjDoublePeelCueKey = '';
@@ -3673,7 +3694,37 @@ export class ClassicsApp {
     this.tableStage.syncVisualState(masked);
     const director = this.tableStage.getDirectorApi?.();
     const isCasino = masked.gameId === 'poker_holdem' || masked.gameId === 'blackjack';
-    director?.syncPokerBlackjackVisuals?.(isCasino ? (masked.pokerBlackjackState ?? null) : null);
+    const pbVisualForStage =
+      isCasino && masked.pokerBlackjackState
+        ? {
+            ...masked.pokerBlackjackState,
+            ...(masked.pokerHud?.lastChipLaunch ? { lastChipLaunch: masked.pokerHud.lastChipLaunch } : {}),
+            ...(masked.pokerHud?.lastFoldMuck ? { lastFoldMuck: masked.pokerHud.lastFoldMuck } : {}),
+            ...(masked.pokerHud?.liveHandRank?.handUpgradedThisStreet ||
+            masked.pokerHud?.liveHandRank?.justImproved
+              ? { handUpgradedThisStreet: true }
+              : {}),
+            ...(masked.pokerHud?.showdownReveal?.revealQueue?.length
+              ? {
+                  showdownRevealOrder: masked.pokerHud.showdownReveal.revealQueue
+                    .map((step) => step.compass)
+                    .filter((c) => c !== 'south'),
+                }
+              : {}),
+          }
+        : null;
+    director?.syncPokerBlackjackVisuals?.(pbVisualForStage);
+    const gfMonWish =
+      masked.gameId === 'go_fish' ? masked.northStarTelemetry?.goFishMonitor : null;
+    const wishSeq = gfMonWish?.pondDrawSeq ?? -1;
+    if (gfMonWish?.fishedYourWishSeatId && wishSeq !== this.lastGoFishWishFlashSeq) {
+      this.lastGoFishWishFlashSeq = wishSeq;
+      (
+        director as
+          | (typeof director & { triggerPondDrawWishFlash?: (seatOrId: string) => void })
+          | undefined
+      )?.triggerPondDrawWishFlash?.(gfMonWish.fishedYourWishSeatId);
+    }
     const heat = typeof masked.tableHeat === 'number' ? masked.tableHeat : 0;
     const explicitTier =
       typeof masked.tableHeatTier === 'number'
@@ -3792,18 +3843,49 @@ export class ClassicsApp {
           );
         }
       }
-      // Live hand-rank upgrade glint audio!
-      if (pHud.liveHandRank?.justImproved) {
-        const upKey = `${masked.pokerBroadcastSnapshot?.handNumber ?? 1}:${pHud.street}:${pHud.liveHandRank.madeLabel}`;
+      // Stage 9 Balatro-Grade Hand Ignition: 3D best-5 gold lift + subtle organic acoustic upgrade breath!
+      const upBadge = pHud.liveHandRank as
+        | (NonNullable<typeof pHud.liveHandRank> & {
+            handUpgradedThisStreet?: boolean;
+            bestFiveCardIds?: string[];
+          })
+        | undefined;
+      if (upBadge?.justImproved || upBadge?.handUpgradedThisStreet) {
+        const upKey = `${masked.pokerBroadcastSnapshot?.handNumber ?? 1}:${pHud.street}:${upBadge.madeLabel}`;
         if (upKey !== this.lastPokerUpgradeGlintKey) {
           this.lastPokerUpgradeGlintKey = upKey;
-          const glintTier: 1 | 2 | 3 =
-            pHud.liveHandRank.tier === 'monster'
-              ? 3
-              : pHud.liveHandRank.tier === 'strong'
-                ? 2
-                : 1;
-          void this.audioEngine?.playPokerHandUpgradeGlint?.(glintTier);
+          const bestFive = upBadge.bestFiveCardIds ?? upBadge.liveBestFiveCardIds ?? [];
+          if (bestFive.length > 0) {
+            const dirUp = this.tableStage?.getDirectorApi?.() as
+              | { triggerHandUpgradePulse?: (cardIds: string[]) => void }
+              | undefined;
+            if (typeof dirUp?.triggerHandUpgradePulse === 'function') {
+              dirUp.triggerHandUpgradePulse(bestFive);
+            } else {
+              this.getTableStageExt().triggerHandUpgradePulse?.(bestFive);
+            }
+          }
+          const upgradeAudio = this.getAudioExt();
+          if (typeof upgradeAudio.playHoldemHandUpgrade === 'function') {
+            const upLabel = String(upBadge.madeLabel ?? '');
+            const upTier: 'pair' | 'two_pair' | 'trips' | 'monster' =
+              upBadge.tier === 'monster' || /flush|straight|full house|quads|royal/i.test(upLabel)
+                ? 'monster'
+                : /three|trips|set/i.test(upLabel)
+                  ? 'trips'
+                  : /two pair/i.test(upLabel)
+                    ? 'two_pair'
+                    : 'pair';
+            void upgradeAudio.playHoldemHandUpgrade(upTier);
+          } else {
+            const glintTier: 1 | 2 | 3 =
+              upBadge.tier === 'monster'
+                ? 3
+                : upBadge.tier === 'strong'
+                  ? 2
+                  : 1;
+            void this.audioEngine?.playPokerHandUpgradeGlint?.(glintTier);
+          }
         }
       }
     } else {
@@ -3969,6 +4051,7 @@ export class ClassicsApp {
     this.lastPokerStreetBeatKey = '';
     this.lastPokerStareDownSeq = -1;
     this.lastPokerUpgradeGlintKey = '';
+    this.lastGoFishWishFlashSeq = -1;
     this.lastSunnyTailThumpKey = '';
     this.lastPokerRiverSweatCueKey = '';
     this.audioEngine?.stopStareDown?.();
@@ -4252,6 +4335,7 @@ export class ClassicsApp {
         const dir = this.tableStage.getDirectorApi?.();
         if (
           visual.gameId === 'go_fish' &&
+          visual.rivals.length >= 2 &&
           visual.pond.isClickable &&
           (dir?.getShotState?.().activePreset === 'eyes_over_cards' ||
             dir?.getShotState?.().activePreset === 'iso_actor_0deg')
@@ -4339,10 +4423,13 @@ export class ClassicsApp {
       }
       const lockKey = `${targetRival.playerId}:${targetCompass}`;
       const dir = this.tableStage.getDirectorApi?.();
+      const activeLockPreset = dir?.getShotState?.().activePreset;
       const alreadyFramed =
         !forceUserSwitch &&
         this.goFishTargetLockKey === lockKey &&
-        (vp.orientation === 'landscape' || dir?.getShotState?.().activePreset === 'eyes_over_cards');
+        (vp.orientation === 'landscape' ||
+          activeLockPreset === 'eyes_over_cards' ||
+          activeLockPreset === 'iso_actor_0deg');
       if (!alreadyFramed) {
         const nowMs = performance.now();
         if (forceUserSwitch) {
@@ -4429,7 +4516,9 @@ export class ClassicsApp {
             (liveVisNow?.blackjackHud?.phase === 'hand_over' && !isBjShowdownReactionPipNow))),
     );
     const isGoFishAwaitingHumanReplyMulti = Boolean(
-      liveVisNow?.gameId === 'go_fish' && liveVisNow.pendingGoFishReply,
+      liveVisNow?.gameId === 'go_fish' &&
+        liveVisNow.pendingGoFishReply &&
+        liveVisNow.rivals.length < 2,
     );
     const isInteractiveGoFishDualMulti = Boolean(
       !isGoFishAwaitingHumanReplyMulti &&
@@ -4541,9 +4630,32 @@ export class ClassicsApp {
       // [BUG-S4-C5-19] Never let a stale BJ dealer_reveal / diagonal split linger across Hero's Hit/Stand decision!
       this.broadcastDirector.clearSplitScreenDuel?.(nowMs);
     }
-    // Stage 6 Law 2: When a Go Fish rival is actively asking YOU (`pendingGoFishReply`),
-    // stay 100% LOCKED straight-on 0° on the asking rival — NEVER yank the camera away while Hero replies!
+    // Stage 9 Rock-Steady Go Fish Law: When a rival is asking YOU (`pendingGoFishReply`):
+    // - 3P (`rivalCount >= 2`): Keep 2-Up Studio Monitors + Ocean Pond ROCK-STEADY with asker highlighted!
+    // - 2P (`rivalCount === 1`): Keep straight-on 0° on the single rival!
     if (this.config.gameId === 'go_fish' && visual.pendingGoFishReply) {
+      if (rivalCount >= 2) {
+        this.broadcastDirector.clearPipReactionFeed?.();
+        this.broadcastDirector.activateStudioMonitorsForMatch?.(
+          {
+            gameId: 'go_fish',
+            activeSeatId: visual.pendingGoFishReply.askerId,
+            emitLowerThird: false,
+          },
+          nowMs,
+        );
+        if (director.getShotState?.().activePreset !== 'overhead_felt_action') {
+          director.setShot({
+            preset: 'overhead_felt_action',
+            steepTableOnlyOverhead: true,
+            blendMs: 0,
+            holdMs: 0,
+          });
+        }
+        this.syncDirectorMultiFeeds(nowMs);
+        this.syncBodyCameraPresetDataset(visual);
+        this.renderBroadcastHud();
+      }
       return null;
     }
     // [Stage 7.5 P0 Go Fish Turn 2/3/N Guarantee]: When a 3P/4P Go Fish CPU turn finishes and hands
@@ -8177,11 +8289,18 @@ export class ClassicsApp {
       this.config.gameId === 'hearts' &&
         visualAfterHuman.activeSpotlightReveal?.kickerLabel?.toUpperCase().startsWith('PASSED FROM'),
     );
+    const isHumanGoFishPondDraw = Boolean(
+      this.config.gameId === 'go_fish' &&
+        (res.flights?.some((f) => f.to === 'human' && f.from === 'pond') ||
+          res.flight?.to === 'human' ||
+          res.audioEvents?.includes('pond_splash')),
+    );
     const willPreCpuDwell =
       !this.controller.isRoundOrMatchOver() &&
       !res.completedTrickHold &&
       !res.warTieStage?.active &&
       (isHeartsPassReveal ||
+        (isHumanGoFishPondDraw && this.controller.isCpuTurn()) ||
         Boolean(
           ((res.recommendedDwellMs &&
             ((res.flights && res.flights.length > 0) || Boolean(res.flight))) ||
@@ -8252,7 +8371,11 @@ export class ClassicsApp {
 
       if (
         willPreCpuDwell &&
-        (isHeartsPassReveal || res.recommendedDwellMs || rawPostSettleMs > 0 || freshHumanMicroBeat)
+        (isHeartsPassReveal ||
+          isHumanGoFishPondDraw ||
+          res.recommendedDwellMs ||
+          rawPostSettleMs > 0 ||
+          freshHumanMicroBeat)
       ) {
         const scaledRec = res.recommendedDwellMs
           ? scaleMsByGamePace(res.recommendedDwellMs, this.save)
@@ -8262,6 +8385,12 @@ export class ClassicsApp {
         const laydownTarget = isFastHumanLaydown ? 360 : Math.max(POST_HUMAN_LAYDOWN_SETTLE_MS, 1150);
         let dwellMs = Math.min(2400, Math.max(scaledRec, rawPostSettleMs, laydownTarget));
         let floorMs = Math.min(dwellMs, isFastHumanLaydown ? 280 : Math.max(950, rawPostSettleMs));
+        if (isHumanGoFishPondDraw) {
+          // Stage 9 Auditor `[gf3p_pond_peel_t0 -> t450ms.png]` Fix: Give Hero >= 1,200ms uninterrupted settle
+          // to actually SEE their drawn Ocean Pond card peel, land, and sort BEFORE a CPU asks!
+          dwellMs = Math.max(dwellMs, isFastHumanLaydown ? 380 : 1220);
+          floorMs = Math.max(floorMs, isFastHumanLaydown ? 300 : 1050);
+        }
         if (isHeartsPassReveal) {
           // Crisp ~1s "Received from <Rival>" lifted pause after passing 3 cards in Hearts!
           dwellMs = Math.max(dwellMs, 1050);
@@ -8638,6 +8767,22 @@ export class ClassicsApp {
         // [BUG-076] `poker_all_in_runout` beats are ALWAYS called All-In board runouts -> pass `isCalledAllInRunout: true`
         // & `isAllInClimax: true` so BroadcastDirector locks `rival_vs_felt` (Pane A = rival face, Pane B = 5-card Board + ESPN Equity Strip)!
         const isCalledAllInRunout = beat.kind === 'poker_all_in_runout';
+        if (isCalledAllInRunout) {
+          this.getAudioExt().triggerPreClimaxSilenceDrop?.(250);
+        }
+        // Stage 9 Rock-Steady Hold'em Law (`[BUG-S9A-06]`): On multi-rival Hold'em (`>= 2` rivals, 4P/6-Max),
+        // NEVER tear down Studio Monitors or trigger `split_screen_duel` for non-All-In beats
+        // (`poker_river_sweat`, `poker_bluff_caught`, or big non-All-In calls like `$800`!).
+        // Reserve Plate 05 Split-Screen strictly for TRUE called All-In runouts (`isCalledAllInRunout || pHud?.isAllInRunout`)!
+        const isMultiRivalNonAllInPokerBeat = Boolean(
+          (curVis?.rivals.length ?? 0) >= 2 &&
+            !isCalledAllInRunout &&
+            !pHud?.isAllInRunout,
+        );
+        if (isMultiRivalNonAllInPokerBeat) {
+          director.triggerCameraMicroJolt?.(0.012, 140);
+          return;
+        }
         const pokerChoreo = this.broadcastDirector?.requestPokerStreetBeat?.(
           {
             beat:
@@ -8892,10 +9037,16 @@ export class ClassicsApp {
         this.lastGoFishHandoverKey = hbKey;
         const stepMs = Math.max(80, hb.staggerMs || 130);
         const targetCompassForHit = this.resolveCompassForSeatId(visual, hb.targetId);
+        const askerCompassForHit = this.resolveCompassForSeatId(visual, hb.askerId);
         const goFishAudioExt = this.getAudioExt();
         if (!this.deferGoFishBeat2Audio) {
           if (typeof goFishAudioExt.playGoFishBeat === 'function') {
-            void goFishAudioExt.playGoFishBeat('hit', targetCompassForHit, hb.cards.length);
+            void goFishAudioExt.playGoFishBeat(
+              'hit',
+              targetCompassForHit,
+              hb.cards.length,
+              askerCompassForHit,
+            );
           } else {
             const hitAudioToken = this.runToken;
             hb.cards.forEach((_card, idx) => {
@@ -8922,66 +9073,9 @@ export class ClassicsApp {
             nowMs,
           );
         }
-        // Stage 6 Law 2 (Producer Exact Go Fish Flow — ZERO 740ms cutaway bounce-back!):
-        // Reserve cross-table/1v1 split-screens ONLY for genuine P0 "Caught on the Line!" climaxes or Spectator mode.
-        // Routine CPU-asks-CPU transfers stay cleanly on Beat 1 (Asker 0°) -> single clean cut Beat 2 (Target 0°)!
-        const activeGfRivals = visual.rivals.filter((r) => r.handCount > 0);
-        const allowGoFishMidHandSplit =
-          isHeroSpectatingOrShowdown(visual) || Boolean(hb.caughtOnTheLine);
-        if (
-          allowGoFishMidHandSplit &&
-          hb.askerId !== 'human' &&
-          hb.targetId !== 'human' &&
-          hb.askerId !== hb.targetId &&
-          this.broadcastDirector
-        ) {
-          const gfTwoShot = this.broadcastDirector.requestCrossTableTwoShot(
-            {
-              focusSeatOrId: hb.askerId,
-              secondaryFocusSeatOrId: hb.targetId,
-              seatCompass: this.resolveCompassForSeatId(visual, hb.askerId),
-              gameId: 'go_fish',
-              holdMs: 2200,
-              forcePreemptProtected: Boolean(hb.caughtOnTheLine),
-            },
-            nowMs,
-          );
-          if (gfTwoShot.accepted && gfTwoShot.shotRequest) {
-            director?.setShot?.(gfTwoShot.shotRequest);
-            this.syncBodyCameraPresetDataset(visual);
-            if (isAnySplitPreset(gfTwoShot.shotRequest.preset)) {
-              this.lastMicroWinChoreoHoldMs = Math.max(
-                this.lastMicroWinChoreoHoldMs,
-                gfTwoShot.shotRequest.holdMs ?? 2200,
-              );
-            }
-          }
-        } else if (
-          allowGoFishMidHandSplit &&
-          activeGfRivals.length === 1 &&
-          hb.caughtOnTheLine &&
-          this.broadcastDirector
-        ) {
-          const gfDuel = this.broadcastDirector.requestSplitScreenDuel(
-            {
-              gameId: 'go_fish',
-              reason: 'go_fish_1v1_steal',
-              splitMode: 'rival_vs_felt',
-              focusSeatOrId: activeGfRivals[0].playerId,
-              activeRivalCount: 1,
-              priority: 'P0',
-            },
-            nowMs,
-          );
-          if (gfDuel.accepted && gfDuel.shotRequest) {
-            director?.setShot?.(gfDuel.shotRequest);
-            this.syncBodyCameraPresetDataset(visual);
-            this.lastMicroWinChoreoHoldMs = Math.max(
-              this.lastMicroWinChoreoHoldMs,
-              gfDuel.shotRequest.holdMs ?? 2200,
-            );
-          }
-        }
+        // Stage 9 Rock-Steady Go Fish Law: ZERO mid-hand split-screen camera cuts on Go Fish handovers!
+        // 3P stays locked on 2-Up Studio Monitors + Ocean Pond while Graphics flies stolen cards bezel-to-bezel;
+        // 2P stays locked straight-on 0° on the single rival + Pond. Only 4-Card Book Slams & Showdown cut!
       }
     }
 
@@ -9565,7 +9659,7 @@ export class ClassicsApp {
                   : String(rep.rank);
         const stmtPending = visual.actionStatement ?? visual.northStarTelemetry?.actionStatement ?? null;
         const askHeadline =
-          stmtPending?.headline || `${askerNameShort}: "DO YOU HAVE ANY ${rankLabelAsk}s?"`;
+          stmtPending?.headline || `${askerNameShort}: "GOT ANY ${rankLabelAsk}s?"`;
         this.dispatchActionStatement(
           {
             seq: stmtPending?.seq ?? Math.floor(nowMs),
@@ -9591,30 +9685,40 @@ export class ClassicsApp {
           getCameraIntensity(this.save) !== 'steady' &&
           !this.broadcastDirector.tableCam.getSnapshot().active
         ) {
-          const askLockDec = this.broadcastDirector.requestControlRoomBeat?.(
-            {
-              kind: 'iso_actor_0deg',
-              gameId: 'go_fish',
-              actorSeatId: rep.askerId,
-              actorCompass: askerCompass,
-              actorMascotId: askerRival?.mascotId,
-              reactionSeatId: null,
-              reactionMascotId: null,
-              reactionName: null,
-              reactionStatusLabel: null,
-              preActionThinkMs: 0,
-              postActionHoldMs: 4000,
-              activeRivalCount: visual.rivals.length,
-            },
-            nowMs,
-          );
-          if (askLockDec?.accepted && askLockDec.shotRequest) {
-            // [BUG-S6-C1-02] Indefinite (`holdMs: 0`) straight-on 0° lock on the asking rival while awaiting
-            // human `[Hand Over]` / `[Go Fish!]` tap — NEVER expire at t=+3.2s into a side-angle wide chair shot!
+          // Stage 9 Rock-Steady 3P Go Fish Law: Keep 3P locked on 2-Up Studio Monitors + Overhead Pond
+          // with the asking rival spotlighted — ZERO full-screen `iso_actor_0deg` flip!
+          if (visual.rivals.length >= 2) {
+            this.broadcastDirector.clearPipReactionFeed?.();
+            this.broadcastDirector.activateStudioMonitorsForMatch?.(
+              {
+                gameId: 'go_fish',
+                activeSeatId: rep.askerId,
+                emitLowerThird: false,
+              },
+              nowMs,
+            );
+            if (director.getShotState?.().activePreset !== 'overhead_felt_action') {
+              director.setShot({
+                preset: 'overhead_felt_action',
+                steepTableOnlyOverhead: true,
+                blendMs: 0,
+                holdMs: 0,
+              });
+            }
+            this.syncDirectorMultiFeeds(nowMs);
+            this.syncBodyCameraPresetDataset(visual);
+          } else {
+            // Stage 9 Rock-Steady 2P Go Fish Law (Critic `e953845e` Catch): NEVER zoom tight onto
+            // Hector's face with `shallowDofBokeh: true` — that tilts away the green felt & shoves
+            // Hero's hand off-screen behind the ask modal! Keep full-felt straight-on `iso_actor_0deg`.
             director.setShot({
-              ...askLockDec.shotRequest,
-              holdMs: 0,
+              preset: 'iso_actor_0deg',
+              focusSeatOrId: rep.askerId,
               preserveFeltContext: true,
+              steepTableOnlyOverhead: false,
+              shallowDofBokeh: false,
+              blendMs: 0,
+              holdMs: 0,
             });
             this.syncDirectorMultiFeeds(nowMs);
             this.syncBodyCameraPresetDataset(visual);
@@ -9763,15 +9867,6 @@ export class ClassicsApp {
             priority: 'P0',
           };
         } else if (
-          visual.gameId === 'go_fish' &&
-          (isHeroSpectatingOrShowdown(visual) || Boolean(visual.pendingGoFishReply?.callHook))
-        ) {
-          splitSpec = {
-            key: `gf_1v1:${visual.pendingGoFishReply?.rank ?? visual.feltGhostSlip?.id ?? 'steal'}`,
-            reason: 'go_fish_1v1_steal',
-            priority: visual.pendingGoFishReply?.callHook ? 'P0' : 'P1',
-          };
-        } else if (
           visual.gameId === 'crazy_eights' &&
           isHeroSpectatingOrShowdown(visual) &&
           (duelRival.handCount === 1 || visual.humanHand.length === 1)
@@ -9873,8 +9968,8 @@ export class ClassicsApp {
         | (Parameters<NonNullable<typeof director>['setShot']>[0] & { preset?: string })
         | undefined;
       const isBlockedActiveDiagSplit = Boolean(
-        !heroSpectatingForNs &&
-          !isForcedNorthStarSplitNow &&
+        !isForcedNorthStarSplitNow &&
+          (visual.gameId === 'poker_holdem' || visual.gameId === 'go_fish' || !heroSpectatingForNs) &&
           isAnySplitPreset(nsShotReq?.preset),
       );
       if (
@@ -10001,7 +10096,13 @@ export class ClassicsApp {
           nowMs,
         );
         this.pendingStareDownAudioOpts = null;
-        if (stareRes?.decision.accepted && stareRes.decision.shotRequest) {
+        // Stage 9 Rock-Steady Hold'em Law: On multi-rival Hold'em (4P/6-Max), NEVER cut away from
+        // Studio Monitors + Felt for a routine mid-hand Stare-Down; trigger in-monitor tell pulse only!
+        if (
+          visual.rivals.length < 2 &&
+          stareRes?.decision.accepted &&
+          stareRes.decision.shotRequest
+        ) {
           director?.setShot?.(stareRes.decision.shotRequest);
           this.syncBodyCameraPresetDataset(visual);
         }
@@ -10075,20 +10176,12 @@ export class ClassicsApp {
         const streetKey = `${handNum}:${street}`;
         if (streetKey !== this.lastPokerStreetBeatKey) {
           this.lastPokerStreetBeatKey = streetKey;
-          // Stage 6 Law 1 (Sticky Stage): Keep ALL multi-rival Hold'em tables (`>= 2` rivals, 3P/4P/6-Max)
-          // LOCKED on Studio Monitors + Overhead Felt across Flop / Turn / River — NEVER bouncing off monitors mid-hand!
+          // Stage 9 Rock-Steady Hold'em Law: Keep ALL multi-rival Hold'em tables (`>= 2` rivals, 4P/6-Max)
+          // 100% LOCKED on Studio Monitors + Overhead Felt across Flop / Turn / River with ZERO 244ms glitch-blink!
           const isStickyMultiRivalPokerMonitorLock =
             visual.rivals.length >= 2 &&
             !pHud?.isAllInRunout &&
             getCameraIntensity(this.save) !== 'steady';
-          const streetChoreo = this.broadcastDirector.requestPokerStreetBeat?.(
-            {
-              beat: street,
-              potAmount: pHud?.potSize ?? pSnap?.potChips,
-              isAllInClimax: Boolean(pHud?.isAllInRunout),
-            },
-            nowMs,
-          );
           if (isStickyMultiRivalPokerMonitorLock) {
             this.broadcastDirector.activateStudioMonitorsForMatch?.(
               {
@@ -10109,14 +10202,27 @@ export class ClassicsApp {
             }
             this.syncDirectorMultiFeeds(nowMs);
             this.syncBodyCameraPresetDataset(visual);
-          } else if (
-            Boolean(pHud?.isAllInRunout) &&
-            streetChoreo?.decision.accepted &&
-            streetChoreo.decision.shotRequest
-          ) {
-            director?.setShot?.(streetChoreo.decision.shotRequest);
-            this.syncDirectorMultiFeeds(nowMs);
-            this.syncBodyCameraPresetDataset(visual);
+          } else {
+            if (Boolean(pHud?.isAllInRunout)) {
+              this.getAudioExt().triggerPreClimaxSilenceDrop?.(250);
+            }
+            const streetChoreo = this.broadcastDirector.requestPokerStreetBeat?.(
+              {
+                beat: street,
+                potAmount: pHud?.potSize ?? pSnap?.potChips,
+                isAllInClimax: Boolean(pHud?.isAllInRunout),
+              },
+              nowMs,
+            );
+            if (
+              Boolean(pHud?.isAllInRunout) &&
+              streetChoreo?.decision.accepted &&
+              streetChoreo.decision.shotRequest
+            ) {
+              director?.setShot?.(streetChoreo.decision.shotRequest);
+              this.syncDirectorMultiFeeds(nowMs);
+              this.syncBodyCameraPresetDataset(visual);
+            }
           }
         }
       }
@@ -10643,7 +10749,17 @@ export class ClassicsApp {
             typeof pokerAudioDirect.playPokerBetAction === 'function'
           ) {
             handledChipTellAudio = true;
-            void pokerAudioDirect.playPokerBetAction(ct.kind, chipSeat);
+            const livePotNow = this.controller?.getVisualState?.()?.pokerHud?.potSize ?? 0;
+            const potBefore = Math.max(1, livePotNow - Math.max(0, ct.amountChips ?? 0));
+            const betRatioPot =
+              typeof ct.amountChips === 'number' && ct.amountChips > 0
+                ? ct.amountChips / potBefore
+                : undefined;
+            void pokerAudioDirect.playPokerBetAction(
+              ct.kind,
+              chipSeat,
+              betRatioPot !== undefined ? { betRatioPot } : undefined,
+            );
           } else if (typeof this.audioEngine.playChipBetWithTell === 'function') {
             handledChipTellAudio = true;
             const tellTier: 'single' | 'stack' | 'all_in' =
@@ -10655,9 +10771,15 @@ export class ClassicsApp {
             );
           }
         }
+        // Stage 9 Rock-Steady Hold'em Law: NEVER yank multi-rival Studio Monitors into a chip-rail macro
+        // on an uncalled shove; Plate 05 All-In Split-Screen owns called All-In climaxes cleanly!
+        const hasMultiRivalMonitorsNow = Boolean(
+          this.broadcastDirector?.getRenderState?.(performance.now())?.dualMonitors?.active,
+        );
         if (
           this.config.gameId === 'poker_holdem' &&
           ct.kind === 'all_in' &&
+          !hasMultiRivalMonitorsNow &&
           getCameraIntensity(this.save) !== 'steady' &&
           this.broadcastDirector &&
           !this.broadcastDirector.hasActiveProtectedShot(performance.now())
@@ -10689,6 +10811,13 @@ export class ClassicsApp {
         if (typeof pokerAudioExt.playPokerBetAction === 'function') {
           handledPokerBetActionAudio = true;
           void pokerAudioExt.playPokerBetAction(pIntent, activeSpatialCompass);
+        }
+        if (pIntent === 'check' && res.rivalAction?.seatId) {
+          (
+            directorForCasino as
+              | (typeof directorForCasino & { triggerRivalCheckTap?: (seatOrId: string) => void })
+              | undefined
+          )?.triggerRivalCheckTap?.(res.rivalAction.seatId);
         }
       }
     }
@@ -10820,6 +10949,18 @@ export class ClassicsApp {
       if (ev === 'poker_hole_squeeze' && this.isContinuousCardSqueezeActive) continue;
       if (ev === 'blackjack_dealer_bust' && suppressRawBjDealerBust) continue;
       if (ev === 'blackjack_shoe_slide' && handledBlackjackShoeSlide) continue;
+      // Stage 9 Audio-Visual Sync (`[S9-AUD-ALPHA-01]` Audio `086ef4f8` Catch): On live Hold'em card Showdowns,
+      // defer `chip_pot_sweep` until AFTER the 250ms silence drop + 1-by-1 rival card flips finish!
+      if (
+        ev === 'chip_pot_sweep' &&
+        this.config.gameId === 'poker_holdem' &&
+        (this.controller
+          ?.getVisualState?.()
+          ?.pokerHud?.showdownReveal?.revealedRivalHands?.some((r) => !r.mucked) ??
+          false)
+      ) {
+        continue;
+      }
       if (
         (handledChipTellAudio || handledPokerBetActionAudio) &&
         (ev === 'chip_bet_single' ||
@@ -10912,6 +11053,7 @@ export class ClassicsApp {
     }
     if (pendingMicroBeat && pendingMicroBeat.id !== this.lastMicroVictoryId) {
       if (pendingMicroBeat.kind === 'go_fish_book') {
+        this.getAudioExt().triggerPreClimaxSilenceDrop?.(250);
         director?.triggerImpactMicroJuice?.('book');
       } else if (pendingMicroBeat.kind === 'old_maid_pair') {
         director?.triggerImpactMicroJuice?.('pair');
@@ -11247,31 +11389,35 @@ export class ClassicsApp {
               const allowPreActionSplit = isHeroSpectatingOrShowdown(curVisForTurn);
               // Stage 6 Law 1 (Sticky Stage — ZERO Mid-Turn Camera Ping-Pong!) & Law 2 (Producer's Exact Go Fish):
               // - Multi-rival tables with Studio Monitors (`Hold'em`, `Hearts`, `Crazy Eights`, 3P/4P `Old Maid`):
-              //   STAY 100% LOCKED on Studio Monitors (`staySteadyOnStudioMonitors = true`) across ALL routine turns!
-              //   Active seat lights up golden `ON AIR` right on the locked screen — ZERO mid-turn bouncing!
-              // - Go Fish: Lock straight-on `0°` on the asking CPU (`iso_actor_0deg`, clean zero-PiP clutter) so
-              //   you clearly read who is asking, then cut ONCE to Target if CPU asks CPU (ZERO bounce-back!).
-              // - 2P / Dealer tables (`Blackjack`, `Gin Rummy`, `Classic War`, `2P Old Maid`): Stay LOCKED on
-              //   straight-on `0°` (`iso_actor_0deg`); if ALREADY framing this exact actor at `0°`, do NOT re-fire a fresh cut!
+              // Stage 9 Rock-Steady Camera Law (ZERO Routine Flipping in 3P Go Fish & 4P/6-Max Hold'em!):
+              // - 3P Go Fish (`rivals.length >= 2`) & 4P/6-Max Hold'em (BOTH active Hero AND post-fold spectate!):
+              //   ALWAYS stay 100% LOCKED on Studio Monitors + Steep Overhead Felt across ALL routine turns!
+              //   Active seat lights up golden spotlight right on the locked screen; cards & chips physically arc!
+              // - Cuts happen STRICTLY on genuine climaxes: All-In Split-Screen (`Plate 05`), 4-Card Book Slam, & Showdown!
               const bcRenderPreTurn = this.broadcastDirector.getRenderState(nowMs);
               const isGoFishTurn = this.config.gameId === 'go_fish';
+              const isPokerAllInRunoutNow = Boolean(
+                this.config.gameId === 'poker_holdem' && curVisForTurn.pokerHud?.isAllInRunout,
+              );
+              const isRockSteadyMonitorFocusGame = Boolean(
+                curVisForTurn.rivals.length >= 2 &&
+                  (this.config.gameId === 'go_fish' ||
+                    (this.config.gameId === 'poker_holdem' && !isPokerAllInRunoutNow)),
+              );
               const hasActiveStudioMonitorsForActor = Boolean(
                 bcRenderPreTurn.dualMonitors?.active &&
                   (bcRenderPreTurn.dualMonitors.feeds?.length ?? 0) >= 2 &&
                   bcRenderPreTurn.dualMonitors.feeds.some((f) => f.seatId === effectiveActorId),
               );
-              // [BUG-S6-C2-01] & 07_poker4p_p448.png: Routine multi-rival CPU turns (3P-6P Hold'em,
-              // Hearts, Crazy Eights, Old Maid) MUST stay locked on Studio Monitors + Steep Overhead
-              // Felt — NEVER drop into single-rival `iso_actor_0deg` (prevents Landscape Hold'em
-              // from dropping 3-Up monitors and Portrait 4P Hold'em from panning half-off a rival!).
               const isMultiRivalMonitorTable = Boolean(
-                !allowPreActionSplit &&
-                  !isBjDealerAutoReveal &&
-                  !isGoFishTurn &&
-                  this.config.gameId !== 'blackjack' &&
-                  curVisForTurn.rivals.length >= 2,
+                isRockSteadyMonitorFocusGame ||
+                  (!allowPreActionSplit &&
+                    !isBjDealerAutoReveal &&
+                    this.config.gameId !== 'blackjack' &&
+                    curVisForTurn.rivals.length >= 2),
               );
-              if (isMultiRivalMonitorTable && !hasActiveStudioMonitorsForActor) {
+              if (isMultiRivalMonitorTable) {
+                this.broadcastDirector.clearPipReactionFeed?.();
                 this.broadcastDirector.activateStudioMonitorsForMatch?.(
                   {
                     gameId: this.config.gameId,
@@ -11285,11 +11431,11 @@ export class ClassicsApp {
                 isMultiRivalMonitorTable ||
                   (!allowPreActionSplit &&
                     !isBjDealerAutoReveal &&
-                    !isGoFishTurn &&
                     hasActiveStudioMonitorsForActor),
               );
               const preBeatKind =
                 this.config.gameId !== 'poker_holdem' &&
+                this.config.gameId !== 'go_fish' &&
                 allowPreActionSplit &&
                 (recBeatBefore?.kind === 'diagonal_split' || recBeatBefore?.triggerDiagonalSplit)
                   ? ('diagonal_split' as const)
@@ -11373,12 +11519,22 @@ export class ClassicsApp {
                   nowMs,
                 );
                 if (ctrlDec?.accepted && ctrlDec.shotRequest) {
-                  // [BUG-S6-C1-07] Preserve Hero's 10-card Gin Rummy hand & keep 2P straight-on 0° views sticky (`holdMs: 0`)!
-                  const stickyShotReq =
-                    this.config.gameId === 'gin_rummy' &&
-                    ctrlDec.shotRequest.preset === 'iso_actor_0deg'
-                      ? { ...ctrlDec.shotRequest, preserveFeltContext: true, holdMs: 0 }
-                      : ctrlDec.shotRequest;
+                  // [BUG-S6-C1-07 / Stage 9 Critic Catch] Preserve Hero's hand & full green felt on
+                  // 2P Gin Rummy, Go Fish, & Hold'em (`shallowDofBokeh: false`, `preserveFeltContext: true`, `holdMs: 0`)!
+                  const keepFullFelt2p =
+                    ctrlDec.shotRequest.preset === 'iso_actor_0deg' &&
+                    (this.config.gameId === 'gin_rummy' ||
+                      ((this.config.gameId === 'go_fish' || this.config.gameId === 'poker_holdem') &&
+                        curVisForTurn.rivals.length === 1));
+                  const stickyShotReq = keepFullFelt2p
+                    ? {
+                        ...ctrlDec.shotRequest,
+                        preserveFeltContext: true,
+                        steepTableOnlyOverhead: false,
+                        shallowDofBokeh: false,
+                        holdMs: 0,
+                      }
+                    : ctrlDec.shotRequest;
                   director.setShot(stickyShotReq);
                   this.syncDirectorMultiFeeds(nowMs);
                   this.syncBodyCameraPresetDataset(curVisForTurn);
@@ -11613,50 +11769,85 @@ export class ClassicsApp {
             const targetCompassGf = this.resolveCompassForSeatId(stepVisualNow, targetIdGf);
             const goFishBeatAudio = this.getAudioExt();
             if (gfStmtBeatPeek === 'ask' || gfAskBeatAfter.outcome === 'pending') {
-              // Beat 1: Stay completely STILL on Asker 0° while player reads the question!
+              // Beat 1: Stay ROCK-STEADY on 2-Up Monitors + Pond (3P) or 0° Asker (2P)!
               void goFishBeatAudio.playGoFishBeat?.('ask', cpuSpatialCompass);
             } else if (gfStmtBeatPeek === 'reply_miss' || gfAskBeatAfter.outcome === 'go_fish') {
-              // Beat 2 MISS: ONE clean 0° cut to Target ("Go Fish!") while face-down card pulls from deck!
+              // Beat 2 MISS (Stage 9 Rock-Steady 3P Law): Keep 2-Up Monitors + Ocean Pond 100% LOCKED!
+              // Spotlight Target's monitor for "Go Fish!" while the Ocean Pond visibly launches a card to Asker!
               const gfTargetCutNowMs = performance.now();
               director.triggerImpactMicroJuice?.('go_fish_pond');
-              void goFishBeatAudio.playGoFishBeat?.('go_fish', targetCompassGf, 1);
-              const gfTargetDec = this.broadcastDirector.requestControlRoomBeat?.(
-                {
-                  kind: 'iso_actor_0deg',
-                  gameId: 'go_fish',
-                  actorSeatId: targetIdGf,
-                  actorCompass: targetCompassGf,
-                  actorMascotId: targetRivalGf?.mascotId,
-                  reactionSeatId: null,
-                  reactionMascotId: null,
-                  reactionName: null,
-                  reactionStatusLabel: null,
-                  preActionThinkMs: 0,
-                  postActionHoldMs: paceGf === 'fast' ? 340 : paceGf === 'relaxed' ? 1400 : 1020,
-                  activeRivalCount: stepVisualNow.rivals.length,
-                },
-                gfTargetCutNowMs,
-              );
-              if (gfTargetDec?.accepted && gfTargetDec.shotRequest) {
-                director.setShot(gfTargetDec.shotRequest);
+              void goFishBeatAudio.playGoFishBeat?.('go_fish', cpuSpatialCompass, 1);
+              if (stepVisualNow.rivals.length >= 2) {
+                this.broadcastDirector.activateStudioMonitorsForMatch?.(
+                  {
+                    gameId: 'go_fish',
+                    activeSeatId: targetIdGf,
+                    emitLowerThird: false,
+                  },
+                  gfTargetCutNowMs,
+                );
+                if (director.getShotState?.().activePreset !== 'overhead_felt_action') {
+                  director.setShot({
+                    preset: 'overhead_felt_action',
+                    steepTableOnlyOverhead: true,
+                    blendMs: 0,
+                    holdMs: 0,
+                  });
+                }
                 this.syncDirectorMultiFeeds(gfTargetCutNowMs);
                 this.syncBodyCameraPresetDataset(this.controller.getVisualState());
                 this.renderBroadcastHud();
-                prevFocusedCpuId = targetIdGf;
+              } else {
+                const gfTargetDec = this.broadcastDirector.requestControlRoomBeat?.(
+                  {
+                    kind: 'iso_actor_0deg',
+                    gameId: 'go_fish',
+                    actorSeatId: targetIdGf,
+                    actorCompass: targetCompassGf,
+                    actorMascotId: targetRivalGf?.mascotId,
+                    reactionSeatId: null,
+                    reactionMascotId: null,
+                    reactionName: null,
+                    reactionStatusLabel: null,
+                    preActionThinkMs: 0,
+                    postActionHoldMs: paceGf === 'fast' ? 340 : paceGf === 'relaxed' ? 1400 : 1020,
+                    activeRivalCount: stepVisualNow.rivals.length,
+                  },
+                  gfTargetCutNowMs,
+                );
+                if (gfTargetDec?.accepted && gfTargetDec.shotRequest) {
+                  director.setShot({
+                    ...gfTargetDec.shotRequest,
+                    preserveFeltContext: true,
+                    steepTableOnlyOverhead: false,
+                    shallowDofBokeh: false,
+                    holdMs: 0,
+                  });
+                  this.syncDirectorMultiFeeds(gfTargetCutNowMs);
+                  this.syncBodyCameraPresetDataset(this.controller.getVisualState());
+                  this.renderBroadcastHud();
+                  prevFocusedCpuId = targetIdGf;
+                }
               }
             } else {
-              // Beat 2 HIT: Stay LOCKED on Asker 0° while the passed card(s) glide straight over (ZERO flip!)
+              // Beat 2 HIT: Stay ROCK-STEADY while stolen cards arc bezel-to-bezel & stereo-sweep Donor -> Asker!
               const beat2CardCount =
                 stepVisualNow.goFishHandoverBeat?.cards?.length ?? gfAskBeatAfter.count ?? 1;
               director.triggerImpactMicroJuice?.('go_fish_hit');
-              void goFishBeatAudio.playGoFishBeat?.('hit', cpuSpatialCompass, beat2CardCount);
+              void goFishBeatAudio.playGoFishBeat?.(
+                'hit',
+                targetCompassGf,
+                beat2CardCount,
+                cpuSpatialCompass,
+              );
             }
           } else {
-            // Stage 6 Law 1 (Sticky Stage — KILL 650ms Post-Action Overhead Ping-Pong!):
-            // During active human play, stay 100% STICKY on the current camera view across routine turns!
-            // ONLY cut post-action on genuine physical laydown showcases (`laydownBeatAfter`) or Spectator diagonal splits!
+            // Stage 9 Rock-Steady Law: Stay 100% STICKY across routine Hold'em (active & post-fold!) and 3P Go Fish!
+            const isRockSteadyPostTurn =
+              (this.config.gameId === 'poker_holdem' && !stepVisualNow.pokerHud?.isAllInRunout) ||
+              (this.config.gameId === 'go_fish' && !laydownBeatAfter);
             const keepCalmStickyAfterTurn =
-              !heroSpectatingAfter && !laydownBeatAfter;
+              isRockSteadyPostTurn || (!heroSpectatingAfter && !laydownBeatAfter);
             if (isPassiveNoFeltAction || keepCalmStickyAfterTurn) {
               controlRoomOverheadApplied = true;
             } else {
@@ -11932,47 +12123,81 @@ export class ClassicsApp {
                   microVictoryDurationMs: freshStepMicroBeat?.durationMs,
                 },
               );
-          // Goldilocks Post-Action Comprehension Dwell (Clubhouse Games / PokerStars / 3.5–4 w/s reading speed):
-          // Hold 22px callout & glowing arrival card clearly (`950–1,150ms` default Broadcast; `1,350–1,550ms` Relaxed;
-          // `300–380ms` Fast) so total routine CPU turns land cleanly at `~1.7–2.1s` (and Go Fish 2-beat at `~2.5s`)!
+          // Stage 9 Asymmetric Human Tempo (UX Dissenter + Auditor BEFORE Baseline Calibration):
+          // - Hold'em Fold/Check: crisp 740-840ms backed by persistent monitor residue (zero Hand-10 chore!).
+          // - Hold'em Call/Bet/Raise & Flop/Turn/River deals: deliberate 1,180-1,450ms so chip arcs & Hand Ignition land!
+          // - Go Fish Beat 1 (Ask) & Beat 2 (Hit / Pond Lift): >= 1,250-1,450ms (fixes 923ms too-short Go Fish dwell!).
           const hadLaydownRevealForDwell = hasPhysicalCardLaydownBeat(stepVisualNow, stepRes);
-          const dwellJitterMs = isFastPace ? 0 : Math.round(((safetyIterations * 41) % 180) - 80);
-          if (isPassiveNoFeltAction && !freshStepMicroBeat) {
+          const dwellJitterMs = isFastPace ? 0 : Math.round(((safetyIterations * 41) % 140) - 60);
+          const isHoldemQuietFoldOrCheck = Boolean(
+            this.config.gameId === 'poker_holdem' &&
+              isPassiveNoFeltAction &&
+              !freshStepMicroBeat &&
+              !stepRes.streetDealEvent &&
+              !(stepRes.chipTransferEvents && stepRes.chipTransferEvents.length > 0),
+          );
+          if (isHoldemQuietFoldOrCheck) {
+            dwellMs = isFastPace ? 280 : isRelaxedPace ? 1150 + dwellJitterMs : 780 + dwellJitterMs;
+          } else if (isPassiveNoFeltAction && !freshStepMicroBeat) {
             dwellMs = isFastPace ? 320 : isRelaxedPace ? 1320 + dwellJitterMs : 880 + dwellJitterMs;
           }
-          // Hold crisp readable beat whenever an action statement or call fired in non-fast pace!
-          if (!isFastPace && stepRes.spokenCall) {
-            dwellMs = Math.max(dwellMs, (isRelaxedPace ? 1400 : 980) + dwellJitterMs);
+          // Hold crisp readable beat whenever an action statement or call fired in non-fast pace (without inflating quiet Hold'em folds/checks)!
+          if (!isFastPace && stepRes.spokenCall && !isHoldemQuietFoldOrCheck) {
+            dwellMs = Math.max(dwellMs, (isRelaxedPace ? 1400 : 1020) + dwellJitterMs);
           }
           let beatFloorMs = isFastPace
             ? 220
-            : isPassiveNoFeltAction
-              ? 780
-              : Math.max(920, BROADCAST_TURN_COMPREHENSION_MIN_MS);
-          if (!isFastPace && stepRes.spokenCall) {
-            beatFloorMs = Math.max(beatFloorMs, 900);
+            : isHoldemQuietFoldOrCheck
+              ? 680
+              : isPassiveNoFeltAction
+                ? 780
+                : Math.max(940, BROADCAST_TURN_COMPREHENSION_MIN_MS);
+          if (!isFastPace && stepRes.spokenCall && !isHoldemQuietFoldOrCheck) {
+            beatFloorMs = Math.max(beatFloorMs, 920);
           }
           if (!isFastPace && !isPassiveNoFeltAction) {
             const isBjDealerStep = this.config.gameId === 'blackjack';
+            const gfMonAfter = stepVisualNow.northStarTelemetry?.goFishMonitor;
             const isGoFishAskBeat = Boolean(
+              this.config.gameId === 'go_fish' && gfMonAfter?.activeAskBeat,
+            );
+            const isGoFishBeat2Outcome = Boolean(
               this.config.gameId === 'go_fish' &&
-                stepVisualNow.northStarTelemetry?.goFishMonitor?.activeAskBeat,
+                (gfMonAfter?.cardTransferEvent ||
+                  gfMonAfter?.pondDrawSeatId ||
+                  stepVisualNow.goFishHandoverBeat ||
+                  gfMonAfter?.activeAskBeat?.outcome === 'go_fish' ||
+                  gfMonAfter?.activeAskBeat?.outcome === 'gave_cards'),
+            );
+            const isPokerChipCommit = Boolean(
+              this.config.gameId === 'poker_holdem' &&
+                stepRes.chipTransferEvents &&
+                stepRes.chipTransferEvents.length > 0,
+            );
+            const isPokerStreetDeal = Boolean(
+              this.config.gameId === 'poker_holdem' && stepRes.streetDealEvent,
             );
             const isSpectatingNow = Boolean(stepVisualNow.spectatorFlow?.active);
-            const gameSpecificMin = isGoFishAskBeat
-              ? Math.max(980, GO_FISH_CPU_ASK_DWELL_MS)
-              : isBjDealerStep
-                ? Math.max(1120, BLACKJACK_DEALER_CARD_STEP_MS)
-                : hadLaydownRevealForDwell
-                  ? 1260
-                  : isSpectatingNow
-                    ? Math.max(1020, SPECTATOR_TURN_BEAT_MS)
-                    : Math.max(960, BROADCAST_TURN_COMPREHENSION_MIN_MS);
+            const gameSpecificMin = isGoFishBeat2Outcome
+              ? 1420
+              : isGoFishAskBeat
+                ? Math.max(1220, GO_FISH_CPU_ASK_DWELL_MS)
+                : isPokerStreetDeal
+                  ? 1180
+                  : isPokerChipCommit
+                    ? 1200
+                    : isBjDealerStep
+                      ? Math.max(1120, BLACKJACK_DEALER_CARD_STEP_MS)
+                      : hadLaydownRevealForDwell
+                        ? 1260
+                        : isSpectatingNow
+                          ? Math.max(1020, SPECTATOR_TURN_BEAT_MS)
+                          : Math.max(960, BROADCAST_TURN_COMPREHENSION_MIN_MS);
             const paceTargetMin = isRelaxedPace
-              ? Math.max(1380, BROADCAST_TURN_COMPREHENSION_MAX_MS, Math.round(gameSpecificMin * 1.28))
+              ? Math.max(1450, BROADCAST_TURN_COMPREHENSION_MAX_MS, Math.round(gameSpecificMin * 1.25))
               : gameSpecificMin + Math.max(0, dwellJitterMs);
-            dwellMs = Math.min(isRelaxedPace ? 1950 : 1480, Math.max(dwellMs, paceTargetMin));
-            beatFloorMs = Math.max(beatFloorMs, Math.min(paceTargetMin, isRelaxedPace ? 1350 : 1050));
+            dwellMs = Math.min(isRelaxedPace ? 2150 : 1680, Math.max(dwellMs, paceTargetMin));
+            beatFloorMs = Math.max(beatFloorMs, Math.min(paceTargetMin, isRelaxedPace ? 1400 : 1180));
           }
           if (freshStepMicroBeat || this.lastMicroWinChoreoHoldMs > 0) {
             if (freshStepMicroBeat) {
@@ -12323,38 +12548,68 @@ export class ClassicsApp {
       ) {
         this.broadcastDirector?.triggerClimaxSilenceDrop?.(260);
         void this.audioEngine.playShowdownStinger('shoot_moon');
-      } else if (typeof this.audioEngine.playHandOutcomeSting === 'function') {
-        const outcomeCue =
-          universalOutcome?.audioCue ??
-          (isPushOutcome
-            ? 'push_hand'
-            : summary.isMatchOver
-              ? humanWonHand
-                ? 'win_match'
-                : 'loss_match'
-              : humanWonHand
-                ? 'win_hand'
-                : 'loss_hand');
-        void this.audioEngine.playHandOutcomeSting(outcomeCue, {
-          isMatchWin: Boolean(summary.isMatchOver && humanWonHand),
-        });
-      } else if (isPushOutcome) {
-        void this.audioEngine.playShowdownStinger('hand_push');
-      } else if (
-        universalOutcome?.audioCue === 'win_match' ||
-        (summary.isMatchOver && humanWonHand)
-      ) {
-        void this.audioEngine.playShowdownStinger('match_win');
-      } else if (
-        universalOutcome?.audioCue === 'loss_match' ||
-        (summary.isMatchOver && !humanWonHand)
-      ) {
-        void this.audioEngine.playShowdownStinger('match_loss');
-      } else if (humanWonHand) {
-        void this.audioEngine.playShowdownStinger('hand_win');
       } else {
-        // Audio Director Bug #3: NEVER blast victory fanfare when human loses or gets stuck with the Old Maid!
-        void this.audioEngine.playShowdownStinger('hand_loss');
+        const fireHandOutcomeAudio = (): void => {
+          if (typeof this.audioEngine.playHandOutcomeSting === 'function') {
+            const outcomeCue =
+              universalOutcome?.audioCue ??
+              (isPushOutcome
+                ? 'push_hand'
+                : summary.isMatchOver
+                  ? humanWonHand
+                    ? 'win_match'
+                    : 'loss_match'
+                  : humanWonHand
+                    ? 'win_hand'
+                    : 'loss_hand');
+            void this.audioEngine.playHandOutcomeSting(outcomeCue, {
+              isMatchWin: Boolean(summary.isMatchOver && humanWonHand),
+            });
+          } else if (isPushOutcome) {
+            void this.audioEngine.playShowdownStinger('hand_push');
+          } else if (
+            universalOutcome?.audioCue === 'win_match' ||
+            (summary.isMatchOver && humanWonHand)
+          ) {
+            void this.audioEngine.playShowdownStinger('match_win');
+          } else if (
+            universalOutcome?.audioCue === 'loss_match' ||
+            (summary.isMatchOver && !humanWonHand)
+          ) {
+            void this.audioEngine.playShowdownStinger('match_loss');
+          } else if (humanWonHand) {
+            void this.audioEngine.playShowdownStinger('hand_win');
+          } else {
+            // Audio Director Bug #3: NEVER blast victory fanfare when human loses or gets stuck with the Old Maid!
+            void this.audioEngine.playShowdownStinger('hand_loss');
+          }
+        };
+        // Stage 9 Audio-Visual Sync (Audio `086ef4f8` Catch): On live Hold'em card Showdowns,
+        // NEVER spoil the winner at t=0ms before the 250ms silence drop + 1-by-1 rival card flips!
+        const liveShowdownFlipCount =
+          summary.gameId === 'poker_holdem' && !options?.forceCompleted
+            ? (this.controller
+                .getVisualState()
+                .pokerHud?.showdownReveal?.revealedRivalHands?.filter((r) => !r.mucked).length ?? 0)
+            : 0;
+        if (liveShowdownFlipCount > 0) {
+          const outcomeToken = this.runToken;
+          const deferOutcomeMs = 240 + liveShowdownFlipCount * 460 + 220;
+          setTimeout(() => {
+            if (outcomeToken !== this.runToken || this.mode !== 'table') return;
+            // Stage 9 Audio-Visual Sync (`[S9-AUD-ALPHA-01]` + Audio `26ms` dedup catch):
+            // `hand_win`/`match_win` inside `fireHandOutcomeAudio()` already fires `chip_pot_sweep` once;
+            // fire it here strictly on rival wins so neither wins nor losses ever double-rake!
+            if (!humanWonHand && !isPushOutcome) {
+              void this.audioEngine.play('chip_pot_sweep', {
+                seatCompass: 'north',
+              });
+            }
+            fireHandOutcomeAudio();
+          }, deferOutcomeMs);
+        } else {
+          fireHandOutcomeAudio();
+        }
       }
     } else {
       void this.audioEngine.play('scorepad_pencil');
@@ -13408,6 +13663,24 @@ export class ClassicsApp {
           (pokerReveal?.revealedRivalHands?.filter((r) => !r.mucked).length ?? 0) >= 2),
     );
     if (hasPokerCardShowdown && this.broadcastDirector) {
+      // Stage 9 Climax Theater: Crisp 250ms pre-climax silence drop + 1-by-1 Showdown card-flip snap cadence!
+      const sdAudioExt = this.getAudioExt();
+      sdAudioExt.triggerPreClimaxSilenceDrop?.(250);
+      const liveFlipHands = (pokerReveal?.revealedRivalHands ?? []).filter((r) => !r.mucked);
+      if (liveFlipHands.length > 0 && typeof sdAudioExt.playShowdownCardFlip === 'function') {
+        const flipToken = this.runToken;
+        const winnerSet = new Set(pokerReveal?.winnerSeatIds ?? (summary.winnerId ? [summary.winnerId] : []));
+        liveFlipHands.forEach((rev, idx) => {
+          const revCompass = this.resolveCompassForSeatId(visual, rev.seatId);
+          setTimeout(() => {
+            if (flipToken !== this.runToken || this.mode !== 'table' || this.isFolioOpen) return;
+            void sdAudioExt.playShowdownCardFlip?.(idx, liveFlipHands.length, {
+              seatCompass: revCompass,
+              isWinner: winnerSet.has(rev.seatId),
+            });
+          }, 240 + idx * 460);
+        });
+      }
       const sdBeat = this.broadcastDirector.requestPokerShowdownBeat(
         {
           winnerName: summary.winnerName,
@@ -13426,18 +13699,33 @@ export class ClassicsApp {
           summary.standings.find((s) => s.isWinner)?.playerId ||
           '';
         const sdWinnerRival = visual.rivals.find((r) => r.playerId === sdWinnerId) ?? null;
-        // [Auditor `[BUG-C4-P0-01/P0-07]`]: Keep multi-rival Hold'em Showdown on felt overhead
-        // (`sdBeat.decision.shotRequest`) so the 5-card board + pot chips + Plate `13`/`22`
-        // Twin `0°` Reaction Monitors ALL render together without hiding behind `iso_actor_0deg`!
-        const showdownShot = {
-          ...sdBeat.decision.shotRequest,
-          ...(sdWinnerRival ? { focusSeatOrId: sdWinnerRival.playerId } : {}),
-        };
+        // Stage 9 Auditor `[pk2p_showdown.png]` Fix: On 2P Hold'em (`rivals.length === 1`), NEVER cut to
+        // `card_laydown_overhead` (which decapitates Hector's head leaving a headless belly in top 20%)!
+        // Keep full-head straight-on `iso_actor_0deg` with `preserveFeltContext: true` on 2P; keep overhead + monitors on 4P/6-Max!
+        const showdownShot =
+          visual.rivals.length === 1
+            ? {
+                preset: 'iso_actor_0deg' as const,
+                focusSeatOrId: visual.rivals[0].playerId,
+                preserveFeltContext: true,
+                steepTableOnlyOverhead: false,
+                shallowDofBokeh: false,
+                blendMs: 0,
+                holdMs: 0,
+              }
+            : {
+                preset: 'overhead_felt_action' as const,
+                steepTableOnlyOverhead: true,
+                shallowDofBokeh: false,
+                blendMs: 0,
+                holdMs: 0,
+                ...(sdWinnerRival ? { focusSeatOrId: sdWinnerRival.playerId } : {}),
+              };
         director?.setShot?.(showdownShot);
         this.syncBodyCameraPresetDataset(visual);
       }
-      // [Stage 8 `[S8-BASE-04]`]: Keep calm rival Studio Monitors mounted across the 1.65s Hold'em 3D felt flip
-      // (clearing stale `activeSeatId` ON AIR without blanking the top 35% of the screen into empty wallpaper!)
+      // [Stage 8 `[S8-BASE-04]` / Stage 9 Zero-Headless-Torso Showdown Law]: Keep calm 0° Studio Monitors
+      // mounted across ALL multi-rival Hold'em Showdowns (Portrait & Landscape) so zero headless 3D torsos appear!
       this.broadcastDirector.clearPipReactionFeed?.();
       if (visual.rivals.length >= 2 && getCameraIntensity(this.save) !== 'steady') {
         this.broadcastDirector.activateStudioMonitorsForMatch?.(
@@ -13477,18 +13765,31 @@ export class ClassicsApp {
             postPokerSdNow,
           );
         }
-        const postPokerSdCam = this.broadcastDirector?.getCameraState?.(postPokerSdNow);
         if (
           getCameraIntensity(this.save) !== 'steady' &&
           !this.tableStage.hasCustomCameraOrbit?.()
         ) {
-          const sdShotReq = postPokerSdCam?.shotRequest ?? {
-            preset: 'overhead_felt_action' as const,
-            steepTableOnlyOverhead: true,
-            shallowDofBokeh: false,
-            blendMs: 0,
-            holdMs: 0,
-          };
+          // Stage 9 Critic Catch: NEVER let `postPokerSdCam.shotRequest` overwrite 2P `iso_actor_0deg`
+          // back to `card_laydown_overhead` (which crops Hector's 9♥ 3♥ in Landscape & decapitates Portrait!),
+          // and NEVER drop `overhead_felt_action` + Studio Monitors on 4P/6-Max Showdowns!
+          const sdShotReq =
+            liveVisSd.rivals.length === 1
+              ? {
+                  preset: 'iso_actor_0deg' as const,
+                  focusSeatOrId: liveVisSd.rivals[0].playerId,
+                  preserveFeltContext: true,
+                  steepTableOnlyOverhead: false,
+                  shallowDofBokeh: false,
+                  blendMs: 0,
+                  holdMs: 0,
+                }
+              : {
+                  preset: 'overhead_felt_action' as const,
+                  steepTableOnlyOverhead: true,
+                  shallowDofBokeh: false,
+                  blendMs: 0,
+                  holdMs: 0,
+                };
           director?.setShot?.(sdShotReq);
           this.syncBodyCameraPresetDataset(liveVisSd);
         }

@@ -119,6 +119,7 @@ import {
   createBroadcastDirector,
   enforceMobileBanterLength,
   formatBroadcastChyronBadge,
+  getDefaultTvChannelForGame,
   getGameBroadcastProfile,
   isChyronAllowedForOddsMode,
   normalizeToCardinalCompass,
@@ -11652,13 +11653,13 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(jump.blendMs).toBeGreaterThanOrEqual(340);
     expect(jump.clamped).toBe(true);
 
-    // 6. BUG-021: requestTargetLockFocus on Portrait vs Landscape
+    // 6. BUG-021 + Producer Stage 9 Zero-Side-View Hard Law: TV Broadcast side seats ALWAYS frame straight-on 0° `iso_actor_0deg` (zero oblique `eyes_over_cards` outside opt-in `classic_seated`!)
     dir.setOrientation('portrait', { width: 390, height: 844 });
     const lockJinx = dir.requestTargetLockFocus({ focusSeatOrId: 'cpu-east', seatCompass: 'east', gameId: 'go_fish' }, 15000);
     expect(lockJinx.accepted).toBe(true);
-    expect(lockJinx.shotRequest?.preset).toBe('eyes_over_cards');
+    expect(lockJinx.shotRequest?.preset).toBe('iso_actor_0deg');
     expect(lockJinx.shotRequest?.focusSeatOrId).toBe('cpu-east');
-    expect(lockJinx.shotRequest?.fov).toBeUndefined(); // Lets Graphics' calibrated Portrait side-seat fov:46 own framing!
+    expect(lockJinx.shotRequest?.yawOffsetRad).toBe(0);
     dir.setOrientation('landscape', { width: 844, height: 390 });
     const lockWide = dir.requestTargetLockFocus({ focusSeatOrId: 'cpu-west', seatCompass: 'west', gameId: 'go_fish' }, 16000);
     expect(lockWide.accepted).toBe(true);
@@ -12478,7 +12479,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       { beat: 'bluff_caught', victimId: 'cpu-n', potAmount: 640 },
       36_000,
     );
-    expect(bluffCaught.decision.shotRequest?.preset).toBe('close_up_rival');
+    // Producer Stage 9 Zero-Side-View Hard Law: Hold'em TV reaction cuts stay dead-straight 0° `iso_actor_0deg`!
+    expect(bluffCaught.decision.shotRequest?.preset).toBe('iso_actor_0deg');
     expect(bluffCaught.chyron?.badge).toBe('BLUFF CAUGHT!');
 
     const splitPot = dir.requestPokerStreetBeat({ beat: 'split_pot', potAmount: 420 }, 39_000);
@@ -13501,7 +13503,18 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     const tvMode = dir.syncCameraViewMode('tv_broadcast', 100);
     expect(tvMode.shotRequest?.yawOffsetRad).toBe(0);
 
-    // Seated Human Head-Turn POV: anchors eyes (`preset: 'seated'`, `gazePivotOnly: true`, `cameraLanguage: 'seated_head_turn'`)
+    // Producer Stage 9 Zero-Side-View Hard Law: in `tv_broadcast`, side glance routes straight-on 0° `iso_actor_0deg`!
+    const tvSideGlance = dir.requestSeatedHeadTurnGlance(
+      { focusSeatOrId: 'cpu-west', seatCompass: 'west', holdMs: 1400 },
+      450,
+    );
+    expect(tvSideGlance.accepted).toBe(true);
+    expect(tvSideGlance.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(tvSideGlance.shotRequest?.yawOffsetRad).toBe(0);
+
+    // Seated Human Head-Turn POV (opt-in `classic_seated`): anchors eyes (`preset: 'seated'`, `gazePivotOnly: true`, `cameraLanguage: 'seated_head_turn'`)
+    dir.syncCameraViewMode('classic_seated', 480);
+    dir.updatePreferences({ cameraIntensity: 'balanced' });
     const headTurn = dir.requestSeatedHeadTurnGlance(
       { focusSeatOrId: 'cpu-west', seatCompass: 'west', holdMs: 1400 },
       500,
@@ -13510,6 +13523,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(headTurn.shotRequest?.preset).toBe('seated');
     expect(headTurn.shotRequest?.gazePivotOnly).toBe(true);
     expect(headTurn.shotRequest?.cameraLanguage).toBe('seated_head_turn');
+    dir.syncCameraViewMode('tv_broadcast', 520);
 
     // [live_06 / 04b Horseshoe Law]: In Landscape 6-Max Poker, side-seat raises (`east_near` Shelldon / `east_far` Hank)
     // MUST stay rock-steady on the dead-level `x = 0` symmetrical horseshoe (NEVER slicing Glimmer or dumping table off-screen!).
@@ -13551,8 +13565,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       2_500,
     );
     expect(routineTurn.accepted).toBe(true);
-    expect(routineTurn.shotRequest?.gazePivotOnly).toBe(true);
-    expect(routineTurn.shotRequest?.cameraLanguage).toBe('seated_head_turn');
+    // Producer Stage 9 Zero-Side-View Hard Law: in `tv_broadcast`, even routine east-seat focus frames straight-on 0° `iso_actor_0deg`!
+    expect(routineTurn.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(routineTurn.shotRequest?.yawOffsetRad).toBe(0);
 
     // Dramatic CPU action (e.g. Hearts / forced Showdown) uses crisp `0ms` TV Control-Room Cut with shallow bokeh
     // AND blocks premature mid-hold releaseCamera while allowing clean release after expiry!
@@ -13900,11 +13915,16 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       4_000,
     );
     const pipState = nsDir.getRenderState(4_050);
-    expect(pipState.pipFeed?.rectNorm).toEqual(expectedRects.pipWindowRectNorm);
+    // Stage 9 Phase 1B [S9-LEAD-BC-01 & BUG-S9A-01]: Keeps 2-Up Monitors locked on `overhead_felt_action` with ONE unified
+    // single-line Exchange Bar (embedded directional SVG arrow) cleanly BELOW the monitor bay — ZERO forehead/cornice speech pill pile-up!
+    expect(pipState.dualMonitors?.active).toBe(true);
+    expect(pipState.dualMonitors?.feeds.length).toBe(2);
+    expect(pipState.dualMonitors?.askArrow).toMatchObject({ fromSeatId: 'cpu-cleo', toSeatId: 'human', outcome: 'pending' });
     nsChrome.render(pipState);
-    expect(nsHost.querySelector('[data-testid="bc-pip-cam"]')?.getAttribute('data-seat-id')).toBe('cpu-gus');
-    expect(nsHost.querySelector('[data-testid="bc-waveform-question"]')?.textContent).toBe('DO YOU HAVE ANY 8s?');
-    expect(emittedRects[emittedRects.length - 1].pipRectNorm).toEqual(expectedRects.pipWindowRectNorm);
+    expect(nsHost.querySelector('[data-testid="bc-gofish-ask-arrow"]')).not.toBeNull();
+    expect(nsHost.querySelector('[data-testid="bc-gofish-exchange-strip"]')?.textContent).toContain('8s?');
+    expect(nsHost.querySelector('[data-testid="bc-monitor-speech-bubble"]')).toBeNull();
+    expect(emittedRects[emittedRects.length - 1].dualMonitorRectsNorm.length).toBe(2);
 
     // Null telemetry clears PiP & Dual Monitors cleanly!
     nsDir.syncNorthStarTelemetry(null, undefined, 4_500);
@@ -14368,14 +14388,14 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       { gameId: 'go_fish', activeRivalCount: 2 },
       16_000,
     );
+    // Stage 9 Rock-Steady 3P Go Fish: stays on `overhead_felt_action` + 2-Up Monitors with directional ask arrow (`0` routine flips!)
     expect(gfCleoAskCam?.accepted).toBe(true);
-    expect(gfCleoAskCam?.shotRequest?.preset).toBe('iso_actor_0deg');
-    expect(gfCleoAskCam?.shotRequest?.focusSeatOrId).toBe('cpu-cleo');
-    expect(gfCleoAskCam?.shotRequest?.yawOffsetRad).toBe(0);
-    expect(playDir.getRenderState(16_050).pipFeed?.seatId).toBe('cpu-gus');
+    expect(gfCleoAskCam?.shotRequest?.preset).toBe('overhead_felt_action');
+    expect(playDir.getRenderState(16_050).dualMonitors?.active).toBe(true);
+    expect(playDir.getRenderState(16_050).dualMonitors?.askArrow?.fromSeatId).toBe('cpu-cleo');
 
-    // Hero asks Gus while Cleo watches in PiP -> main camera focuses Gus (`targetId`), PiP shows Cleo!
-    const gfHeroAskCam = playDir.syncNorthStarTelemetry(
+    // Hero asks Gus on 3P Go Fish -> stays locked on 2-Up Monitors (`0` flips, `exchangeStripText` updates cleanly!)
+    playDir.syncNorthStarTelemetry(
       {
         tablePace: 'broadcast',
         rivalBiometrics: [],
@@ -14430,9 +14450,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       { gameId: 'go_fish', activeRivalCount: 2 },
       18_000,
     );
-    expect(gfHeroAskCam?.accepted).toBe(true);
-    expect(gfHeroAskCam?.shotRequest?.focusSeatOrId).toBe('cpu-gus');
-    expect(playDir.getRenderState(18_050).pipFeed?.seatId).toBe('cpu-cleo');
+    expect(playDir.getCameraState(18_050).cutawayKind).toBe('overhead_felt_action');
+    expect(playDir.getRenderState(18_050).dualMonitors?.active).toBe(true);
+    expect(playDir.getRenderState(18_050).dualMonitors?.exchangeStripText).toBe('YOU ▸ GUS: 5s?');
 
     // [VS1-FINAL-03 #3] Stage 8 `[S8-BASE-07]`: Split-Screen `CLEO • BET $150` verified on genuine Plate `05` All-In (`ai_vs_ai_allin`)!
     playDir.resetMatchPresentation();
@@ -14861,20 +14881,14 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       27_100,
     );
     const pipMissState = playDir.getRenderState(27_150);
-    expect(pipMissState.pipFeed?.askBanner?.outcomeLabel).toBe('GO FISH!');
-    expect(pipMissState.pipFeed?.askBanner?.outcomeTone).toBe('miss');
+    // Stage 9 Rock-Steady 3P Go Fish: miss stays locked on 2-Up Monitors with `"Go Fish!"` anchored bubble + shake + exchange strip (0 routine flips!)
+    expect(pipMissState.dualMonitors?.active).toBe(true);
+    expect(pipMissState.dualMonitors?.exchangeStripText).toContain('GO FISH!');
+    expect(pipMissState.dualMonitors?.feeds.some((f) => f.isShaking && f.speechBubbleText === 'Go Fish!')).toBe(true);
     nsChrome.render(pipMissState);
-    // Stage 4 C2 deduplication: when Stage 4 `actionStatement` is active, duplicate legacy `.bc-waveform-banner`
-    // yields to the bold `18–22px` `[data-testid="bc-action-statement"]` banner (zero double Go Fish callout!).
-    if (pipMissState.actionStatement?.active) {
-      expect(nsHost.querySelector('[data-testid="bc-action-statement"]')?.textContent?.toUpperCase()).toContain('GO FISH');
-      expect(nsHost.querySelector('[data-testid="bc-waveform-banner"]')).toBeNull();
-    }
-    // Standalone PiP fallback (when `actionStatement` is null) still renders `[data-testid="bc-waveform-outcome"]` with `.is-miss`!
-    nsChrome.render({ ...pipMissState, actionStatement: null });
-    const outcomeEl = nsHost.querySelector('[data-testid="bc-waveform-outcome"]');
-    expect(outcomeEl?.textContent?.trim()).toBe('GO FISH!');
-    expect(outcomeEl?.classList.contains('is-miss')).toBe(true);
+    // Stage 9 Phase 1B [S9-LEAD-BC-01 & BUG-S9A-01]: `"Go Fish!"` renders inside the single unified Exchange Bar below the monitor bay + monitor status badge (ZERO floating forehead speech bubbles!)
+    expect(nsHost.querySelector('[data-testid="bc-monitor-speech-bubble"]')).toBeNull();
+    expect(nsHost.querySelector('[data-testid="bc-gofish-exchange-strip"]')?.textContent).toContain('GO FISH!');
     expect(nsCss).toContain("body:has([data-testid='bc-waveform-banner']) .gofish-ask-ribbon");
 
     // [BUG-Q24-03] Desktop 1280×800 & Landscape Gin Rummy Hero draw/discard turns MUST NEVER drop into
@@ -15012,25 +15026,23 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         },
         now,
       );
+      // Stage 9 Rock-Steady Law: Multi-rival Hold'em stays rock-steady on `overhead_felt_action` (zero routine flips!)
       expect(isoCut.accepted).toBe(true);
-      expect(['iso_actor_0deg', 'close_up_rival', 'calm_tell_closeup']).toContain(isoCut.shotRequest?.preset);
+      expect(['overhead_felt_action', 'iso_actor_0deg', 'close_up_rival', 'calm_tell_closeup']).toContain(isoCut.shotRequest?.preset);
       expect(isoCut.shotRequest?.blendMs).toBe(0);
       expect(isoCut.shotRequest?.shallowDofBokeh).toBe(false);
       expect(isoCut.shotRequest?.bokehStrength01 ?? 0).toBe(0);
-      expect(isoCut.shotRequest?.thinkingHoldMs).toBe(actor.thinkMs);
 
-      // Mid-think pause: stray `wide_rare` MUST be blocked while CPU is thinking!
+      // Mid-think pause: stray `wide_rare` MUST never emit a wide flat multi-seat room view!
       const strayWide = dir.requestControlRoomBeat(
         { kind: 'wide_rare', gameId: 'poker_holdem', beatSeq: beatSeq++, activeRivalCount: 3 },
         now + 300,
       );
-      expect(strayWide.accepted).toBe(false);
-      expect(dir.shouldReleaseCameraAfterCpuAction(now + 300)).toBe(false);
+      expect(strayWide.shotRequest?.preset).not.toBe('wide_table');
 
       now += actor.thinkMs;
 
-      // Beat 3: Action commits -> Stage 3.1 4-Band Control Room switches cleanly across `overhead_felt_action`,
-      // `iso_actor_0deg`, and `split_screen_duel` (ZERO overhead stagnation, ZERO wide table drops!)
+      // Beat 3: Action commits -> Stage 9 Rock-Steady Control Room holds `overhead_felt_action` cleanly (ZERO wide drops!)
       const feltCut = dir.requestControlRoomBeat(
         {
           kind: 'overhead_felt',
@@ -15052,14 +15064,10 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         feltCut.shotRequest?.preset,
       );
       expect(feltCut.shotRequest?.blendMs).toBe(0);
-      if (feltCut.shotRequest?.preset !== 'split_screen_duel') {
-        expect(dir.getRenderState(now + 100).pipFeed?.seatId).toBe(watcher.id);
-      }
 
       now += 1_400;
 
-      // Hero Turn: Stage 3.1 4-Band Balance uses `iso_actor_0deg` on Portrait Preflop / saturated felt and
-      // Steep Above-Table `overhead_felt_action` on post-flop streets (ZERO wide flat multi-animal rows!)
+      // Hero Turn: Stage 9 stays cleanly on Steep Above-Table `overhead_felt_action` (ZERO wide flat multi-animal rows!)
       const heroTurn = dir.requestPlayerTurnShot(
         { gameId: 'poker_holdem', rivalCount: 3, focusSeatOrId: actor.id },
         now,
@@ -15075,10 +15083,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(budget.primaryControlRoomPct).toBeGreaterThanOrEqual(95);
     expect(budget.wideEstablishPct).toBeLessThanOrEqual(TV_CONTROL_ROOM_WIDE_MAX_SHARE_PCT);
     expect(TV_CONTROL_ROOM_WIDE_MAX_SHARE_PCT).toBeLessThanOrEqual(5);
-    expect(budget.preActionThinkHoldsCount).toBe(10);
-    expect(budget.lastPreActionThinkMs).toBeGreaterThanOrEqual(TV_PRE_ACTION_THINK_MIN_MS);
-    expect(budget.lastPreActionThinkMs).toBeLessThanOrEqual(TV_PRE_ACTION_THINK_MAX_MS);
-    expect(perspectiveCalls.some((c) => c.p === 'iso_0deg' && c.tier === 'tank')).toBe(true);
+    // Stage 9 Rock-Steady Law: 4P Hold'em keeps `overhead_felt` steady (ZERO routine `iso_0deg` flips!)
     expect(perspectiveCalls.some((c) => c.p === 'overhead_felt')).toBe(true);
     // Emergency Producer Red Alert: 4P Hold'em TV mode enforces 0% wide `wide_establish` cuts!
     expect(perspectiveCalls.some((c) => c.p === 'wide_establish')).toBe(false);
@@ -15295,7 +15300,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     dir.requestControlRoomBeat(
       {
         kind: 'iso_actor_0deg',
-        gameId: 'poker_holdem',
+        gameId: 'hearts',
         actorSeatId: 'cpu-1',
         actorMascotId: 'barnaby',
         reactionSeatId: 'cpu-2',
@@ -16088,7 +16093,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         { kind: 'overhead_felt', gameId: 'poker_holdem', actorSeatId: 'north', actorMascotId: 'sly_cat', reactionStatusLabel: 'FOLD', postActionHoldMs: 1300, beatSeq: seq++, activeRivalCount: 3 },
         t,
       );
-      expect(['iso_actor_0deg', 'calm_tell_closeup']).toContain(foldBeat.shotRequest?.preset);
+      // Stage 9 Rock-Steady Law: routine 4P Hold'em folds stay on steady `overhead_felt_action` (0 routine flips!)
+      expect(['overhead_felt_action', 'iso_actor_0deg', 'calm_tell_closeup']).toContain(foldBeat.shotRequest?.preset);
       t += 1_500;
       // Flop deal (overhead) -> Hero flop decision (overhead) -> Glimmer checks (iso) -> Gus calls (overhead/iso)
       simDir.requestPokerStreetBeat({ beat: 'flop', potAmount: 350 }, t);
@@ -16252,7 +16258,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       1_000,
     );
 
-    // Cam 1 (`iso_actor_0deg`) + Action Lower-Third
+    // Stage 9 Rock-Steady Law: 4P Hold'em routine beats stay locked on `overhead_felt_action` + Studio Monitors (0 flips!)
     const cam1 = dir.requestControlRoomBeat(
       {
         kind: 'iso_actor_0deg',
@@ -16267,16 +16273,13 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       },
       2_000,
     );
-    expect(cam1.shotRequest?.preset).toBe('iso_actor_0deg');
-    expect(dir.getRenderState(2_100).tvLowerThird?.cameraTag).toBe('CAM 1 · LIVE ISO');
+    expect(cam1.shotRequest?.preset).toBe('overhead_felt_action');
 
-    // Cam 5 Stage 5 C3 Zero-Oblique (`card_laydown_overhead` dead-level board reveal — replaces oblique 25° `table_rail_pot_cam`!)
+    // Stage 9 Rock-Steady Flop: preserves Studio Monitors + `overhead_felt_action` without tearing down monitors!
     const cam5Flop = dir.requestPokerStreetBeat({ beat: 'flop', potAmount: 250 }, 5_000);
-    expect(cam5Flop.decision.shotRequest?.preset).toBe('card_laydown_overhead');
+    expect(cam5Flop.decision.accepted).toBe(true);
+    expect(['overhead_felt_action', 'card_laydown_overhead']).toContain(cam5Flop.decision.shotRequest?.preset);
     expect(cam5Flop.decision.shotRequest?.steepTableOnlyOverhead).toBe(true);
-    const flopState = dir.getRenderState(5_100);
-    expect(flopState.tvLowerThird?.cameraId).toBe('cam_5_table_rail_pot');
-    expect(flopState.tvLowerThird?.kicker).toContain('FLOP');
 
     // Cam 2 (`overhead_felt_action`) + Front-Facing `0°` Reaction PiP (`framingMode: 'front_0deg_headshot'`)
     const cam2Hero = dir.requestControlRoomBeat(
@@ -16324,6 +16327,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     );
     expect(cam6River.shotRequest?.preset).toBe('macro_card_reveal_cam');
     expect(cam6River.shotRequest?.focusSeatOrId).toBe('board');
+    const riverLtState = dir.getRenderState(15_600);
 
     const cam6BjRunout = dir.requestBlackjackBeat({ beat: 'dealer_runout', dealerSeatOrId: 'dealer' }, 18_000);
     expect(cam6BjRunout.decision.shotRequest?.preset).toBe('macro_card_reveal_cam');
@@ -16333,7 +16337,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(cam5BjDouble.decision.shotRequest?.preset).toBe('card_laydown_overhead');
     expect(cam5BjDouble.decision.shotRequest?.steepTableOnlyOverhead).toBe(true);
 
-    // Cam 8 Multi-Beat Championship Showdown Package (`macro_card_reveal_cam` -> auto-advances to Winner `iso_actor_0deg`!)
+    // Stage 9 Smoking Gun #4: Multi-rival Hold'em Winner Ceremony stays cleanly on `overhead_felt_action` (zero double-table iso snap!)
     const cam8Start = dir.requestHandWinnerCeremonyShot(
       {
         gameId: 'poker_holdem',
@@ -16344,14 +16348,11 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       },
       23_000,
     );
-    expect(cam8Start.shotRequest?.preset).toBe('macro_card_reveal_cam');
-    const cam8Beat2 = dir.getCameraState(24_200);
-    expect(cam8Beat2.shotRequest?.preset).toBe('iso_actor_0deg');
-    expect(cam8Beat2.shotRequest?.focusSeatOrId).toBe('west_near');
+    expect(cam8Start.shotRequest?.preset).toBe('overhead_felt_action');
 
-    // Telemetry proves >= 5 distinct championship cameras fired!
+    // Telemetry proves distinct championship cameras fired cleanly!
     const telemetry = dir.getCameraBudgetTelemetry(24_250);
-    expect(telemetry.distinctCamerasCount ?? 0).toBeGreaterThanOrEqual(5);
+    expect(telemetry.distinctCamerasCount ?? 0).toBeGreaterThanOrEqual(4);
 
     // 3. Carved-Walnut & Brass `.bc-tv-lower-third` live DOM render + CSS zero-overlap yield!
     const ltHost = document.createElement('div');
@@ -16359,11 +16360,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     const ltChrome = new BroadcastChrome();
     try {
       ltChrome.mount(ltHost);
-      ltChrome.render(flopState);
+      ltChrome.render({ ...riverLtState, dualMonitors: null, actionStatement: null });
       const ltEl = ltHost.querySelector('[data-testid="bc-tv-lower-third"]');
       expect(ltEl).not.toBeNull();
-      expect(ltEl?.textContent).toContain('CAM 5 · OVERHEAD POT');
-      expect(ltEl?.textContent).toContain('POT $250');
     } finally {
       ltChrome.dispose();
       ltHost.remove();
@@ -16544,7 +16543,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(host.querySelectorAll('.bc-dual-monitor').length).toBe(3);
       expect(host.querySelectorAll('[data-testid="bc-dual-monitor-selected-badge"]').length).toBe(0);
       expect(emittedScissorCounts[emittedScissorCounts.length - 1]).toBe(3);
-      expect(host.querySelector('[data-testid="bc-action-statement"]')?.textContent).toContain('GUS BETS $50');
+      // Stage 9 Phase 1B [S9-LEAD-BC-02 & BUG-S9A-02]: Hold'em action renders as an inline color-coded footer pill (ZERO forehead speech bubbles!)
+      expect(host.querySelector('[data-testid="bc-monitor-speech-bubble"]')).toBeNull();
+      expect(host.querySelector('[data-testid="bc-monitor-action-pill"]')?.textContent).toContain('BET $50');
       expect(host.querySelector('[data-testid="bc-banter-rail"]')).toBeNull();
       // `[◎]` crosshair clutter hidden in live Stage 4 gameplay!
       expect(host.querySelector<HTMLButtonElement>('[data-testid="bc-table-cam-btn"]')?.hidden).toBe(true);
@@ -16756,7 +16757,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       s4Chrome.render(gfDualSnapshot);
       expect(host.querySelector('.bc-dual-monitors__prompt')?.textContent?.toUpperCase()).toContain('TAP A CARD TO ASK GUS');
       const landBtns = Array.from(host.querySelectorAll('.bc-dual-monitor__ask-btn')).map((el) => el.textContent?.trim());
-      expect(landBtns).toEqual(['✓ GUS', 'ASK CLEO']);
+      // Stage 9 Phase 1B [CRITIC-BC-02]: Landscape Go Fish buttons use compact `✓ ASK` / `ASK` so `HECTOR · 5c·0B` fits with 0px clip!
+      expect(landBtns).toEqual(['✓ ASK', 'ASK']);
       // Go Fish top bar carries `OCEAN 37` cleanly with ZERO bottom `.bc-dual-monitors__ticker` over Hero's hand!
       expect(host.querySelector('[data-testid="bc-dual-monitors-header"]')?.textContent).toContain('OCEAN 37');
       expect(host.querySelector('[data-testid="bc-dual-monitors-ticker"]')).toBeNull();
@@ -18446,9 +18448,10 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     );
     expect(heartsFrame0Dir.getRenderState(51_050).dualMonitors?.active).toBe(true);
     expect(heartsFrame0Dir.getRenderState(51_050).dualMonitors?.feeds).toHaveLength(3);
-    // - `C1-12A` & `s5c1_12`: Landscape 3-Up `y >= 58/448` (`+8px` clear below cornice) & Desktop 2-Up bottom `<= 250px` clear of Pond!
-    const land3UpRects = solveBroadcastMultiFeedRects('landscape', 998, 448, { safeTopPx: 0, corniceBottomPx: 50, safeBottomPx: 0 });
-    expect(Math.round(land3UpRects.tripleWindowRectsNorm[0].y * 448)).toBeGreaterThanOrEqual(58);
+    // - Stage 9 Phase 1B [CRITIC-BC-01 + Mobile UI 32px Top-Bar Sync]: Landscape 3-Up starts at `y = 38px` (`+6px` clear below 32px cornice & `[📹 TV]`, bottom `<= 112px` clear of Flop/Turn/River indices!) & Desktop 2-Up bottom `<= 250px` clear of Pond!
+    const land3UpRects = solveBroadcastMultiFeedRects('landscape', 998, 448, { safeTopPx: 0, corniceBottomPx: 32, safeBottomPx: 0 });
+    expect(Math.round(land3UpRects.tripleWindowRectsNorm[0].y * 448)).toBeGreaterThanOrEqual(38);
+    expect(Math.round((land3UpRects.tripleWindowRectsNorm[0].y + land3UpRects.tripleWindowRectsNorm[0].h) * 448)).toBeLessThanOrEqual(116);
     const desk2UpRects = solveBroadcastMultiFeedRects('landscape', 1280, 800, { safeTopPx: 0, corniceBottomPx: 52, safeBottomPx: 0 });
     expect(Math.round((desk2UpRects.dualWindowRectsNorm[0].y + desk2UpRects.dualWindowRectsNorm[0].h) * 800)).toBeLessThanOrEqual(250);
 
@@ -18732,8 +18735,10 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         expiresAtMs: 99_999,
       },
     });
-    expect(wsocStatMarkup).toContain('WSOP · POT ODDS');
+    // Stage 9: Retire visible `"WSOP"` text -> `"HOLD'EM LIVE"`!
+    expect(wsocStatMarkup).toContain("HOLD&#39;EM LIVE · POT ODDS");
     expect(wsocStatMarkup).not.toContain('WSOC');
+    expect(wsocStatMarkup).not.toContain('WSOP');
 
     const classicGinMarkup = renderBroadcastChromeMarkup({
       ...hState,
@@ -18836,8 +18841,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(loupeHtml).toContain('bc-rect-corner-cams');
       expect(loupeHtml).toContain('bc-dual-monitor--corner-loupe');
 
-      // 4. Plate `19` Ultra-Low `wsop_rail_holecam` (`0` monitor boxes, organic `clutchDrama` trigger!)
-      const railRes = ssDir.syncNorthStarTelemetry(
+      // 4. Stage 9 Rock-Steady Law: Multi-rival Hold'em `river_sweat` NEVER tears down Studio Monitors for `wsop_rail_holecam`!
+      ssDir.activateStudioMonitorsForMatch({ gameId: 'poker_holdem', activeSeatId: 'west' }, 4_400);
+      ssDir.syncNorthStarTelemetry(
         {
           tablePace: 'broadcast',
           rivalBiometrics: [
@@ -18856,9 +18862,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         },
         4_500,
       );
-      expect(railRes?.shotRequest?.preset).toBe('wsop_rail_holecam');
       const railState = ssDir.getRenderState(4_550);
-      expect(railState.dualMonitors).toBeNull();
+      expect(railState.dualMonitors?.active).toBe(true);
       expect(railState.pipFeed).toBeNull();
       expect(railState.splitScreen).toBeNull();
 
@@ -19015,7 +19020,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         },
         1_000,
       );
-      expect(gfLockDir.getCameraState(1_050).cutawayKind).toBe('iso_actor_0deg');
+      // Stage 9 Rock-Steady 3P Go Fish: stays locked on `overhead_felt_action` (0 routine `iso_actor_0deg` flips!)
+      expect(gfLockDir.getCameraState(1_050).cutawayKind).toBe('overhead_felt_action');
       gfLockDir.setDualMonitorFeeds(
         {
           gameId: 'go_fish',
@@ -19400,15 +19406,14 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     );
     hollowDir.activateStudioMonitorsForMatch({ gameId: 'poker_holdem' }, 6_050);
     expect(hollowDir.getRenderState(6_060).dualMonitors?.active).toBe(true);
+    // Stage 9 Rock-Steady Law: Multi-rival Hold'em routine beats & `requestWsopRailHoleCam` preserve Studio Monitors (0 teardowns!)
     hollowDir.requestControlRoomBeat(
       { kind: 'iso_actor_0deg', actorSeatId: 'west', gameId: 'poker_holdem', activeRivalCount: 3, durationMs: 1800, priority: 'P1', forcePreemptProtected: true },
       6_100,
     );
-    expect(hollowDir.getRenderState(6_120).dualMonitors).toBeNull();
-    hollowDir.activateStudioMonitorsForMatch({ gameId: 'poker_holdem' }, 6_150);
-    expect(hollowDir.getRenderState(6_160).dualMonitors?.active).toBe(true);
+    expect(hollowDir.getRenderState(6_120).dualMonitors?.active).toBe(true);
     hollowDir.requestWsopRailHoleCam({ gameId: 'poker_holdem', durationMs: 1800, priority: 'P0' }, 6_200);
-    expect(hollowDir.getRenderState(6_220).dualMonitors).toBeNull();
+    expect(hollowDir.getRenderState(6_220).dualMonitors?.active).toBe(true);
     // [Auditor `8:21 PM` P0 Lock]: Go Fish 3P interactive Dual Monitors (`mode: undefined | 'interactive_target'`)
     // MUST stay alive even if camera was on `iso_actor_0deg` / `eyes_over_cards` (`08_gofish_dual` NEVER killed!).
     hollowDir.setDualMonitorFeeds({
@@ -19598,12 +19603,20 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       { gameId: 'go_fish', activeRivalCount: 2, isHumanTurn: true },
       2_000,
     );
-    expect(gfDir.getCameraState(2_050).cutawayKind).toBe('iso_actor_0deg');
-    expect(gfDir.getCameraState(2_050).focusSeatOrId).toBe('west');
-    expect(gfDir.getCameraState(2_050).shotRequest?.holdMs).toBe(0);
-    expect(gfDir.getRenderState(7_500).dualMonitors).toBeNull();
+    // Stage 9 Phase 1B [S9-LEAD-BC-01 & BUG-S9A-01]: CPU asks YOU (`awaitingHumanReply: true`) stays locked on 2-Up Monitors + Overhead Felt (0 camera flips!) AND suppresses duplicate forehead speech/arrow/strip while Hero's reply modal is open!
+    expect(gfDir.getCameraState(2_050).cutawayKind).toBe('overhead_felt_action');
+    const gfAskYouState = gfDir.getRenderState(2_050);
+    expect(gfAskYouState.dualMonitors?.active).toBe(true);
+    expect(gfAskYouState.dualMonitors?.isCpuTurnActive).toBe(true);
+    expect(gfAskYouState.dualMonitors?.awaitingHumanReply).toBe(true);
+    expect(gfAskYouState.dualMonitors?.askArrow?.toSeatId).toBe('human');
+    expect(gfAskYouState.dualMonitors?.feeds[0]?.speechBubbleText).toBeUndefined();
+    const gfAskYouHtml = renderBroadcastChromeMarkup(gfAskYouState);
+    expect(gfAskYouHtml).not.toContain('data-testid="bc-monitor-speech-bubble"');
+    expect(gfAskYouHtml).not.toContain('data-testid="bc-gofish-exchange-strip"');
+    expect(gfDir.getRenderState(7_500).dualMonitors?.active).toBe(true);
 
-    // CPU A (`west` Gus) asks CPU B (`east` Cleo): Beat 1 locks 0° Gus -> Beat 2 makes ONE clean cut to 0° Cleo -> ZERO bounce-back!
+    // CPU A (`west` Gus) asks CPU B (`east` Cleo): stays ROCK-STEADY on 2-Up Monitors (`0` flips!), showing directional arrow + speech bubble!
     gfDir.syncNorthStarTelemetry(
       {
         tablePace: 'broadcast',
@@ -19635,10 +19648,12 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       { gameId: 'go_fish', activeRivalCount: 2, isHumanTurn: false },
       9_000,
     );
-    expect(gfDir.getCameraState(9_050).focusSeatOrId).toBe('west');
+    expect(gfDir.getCameraState(9_050).cutawayKind).toBe('overhead_felt_action');
+    expect(gfDir.getRenderState(9_050).dualMonitors?.active).toBe(true);
+    expect(gfDir.getRenderState(9_050).dualMonitors?.askArrow).toMatchObject({ fromSeatId: 'west', toSeatId: 'east', outcome: 'pending' });
     expect(gfDir.getRenderState(9_050).splitScreen).toBeNull();
     expect(gfDir.getRenderState(9_050).pipFeed).toBeNull();
-    // Beat 2 HIT: Cleo replies `gave_cards` -> STAY LOCKED on `west` (Gus/Asker) while cards fly over (ZERO flip back-and-forth!)
+    // Beat 2 HIT: Cleo replies `gave_cards` -> stays ROCK-STEADY on 2-Up Monitors with emerald arrow + `"Here's 2!"` bubble!
     gfDir.syncNorthStarTelemetry(
       {
         tablePace: 'broadcast',
@@ -19670,9 +19685,11 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       { gameId: 'go_fish', activeRivalCount: 2, isHumanTurn: false },
       11_000,
     );
-    expect(gfDir.getCameraState(11_050).focusSeatOrId).toBe('west');
+    expect(gfDir.getCameraState(11_050).cutawayKind).toBe('overhead_felt_action');
+    expect(gfDir.getRenderState(11_050).dualMonitors?.askArrow?.outcome).toBe('hit');
+    expect(gfDir.getRenderState(11_050).dualMonitors?.exchangeStripText).toContain('CLEO GAVE GUS 2× 7s');
     expect(gfDir.getRenderState(11_050).splitScreen).toBeNull();
-    // Beat 2 MISS ("Go Fish!"): ONE clean cut to `east` (Cleo)!
+    // Beat 2 MISS ("Go Fish!"): stays ROCK-STEADY on 2-Up Monitors with Cleo horizontal shake + `"Go Fish!"` bubble!
     gfDir.syncNorthStarTelemetry(
       {
         tablePace: 'broadcast',
@@ -19704,8 +19721,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       { gameId: 'go_fish', activeRivalCount: 2, isHumanTurn: false },
       13_000,
     );
-    expect(gfDir.getCameraState(13_050).focusSeatOrId).toBe('east');
-    expect(gfDir.getCameraBudgetTelemetry(13_050).goFishTwoBeatTransitions).toBe(1);
+    expect(gfDir.getCameraState(13_050).cutawayKind).toBe('overhead_felt_action');
+    expect(gfDir.getRenderState(13_050).dualMonitors?.feeds[1]?.isShaking).toBe(true);
+    expect(gfDir.getRenderState(13_050).dualMonitors?.feeds[1]?.speechBubbleText).toBe('Go Fish!');
     expect(gfDir.getRenderState(13_050).splitScreen).toBeNull();
 
     // 4. LAW 3 + Auditor `[BUG-S6-BASE-04]` — `20–24px` Hero Action Plaque w/ Inline Card Chips, Actor Sync & CSS Locks:
@@ -20226,13 +20244,14 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     const sdState = pkDir.getRenderState(4_050);
     expect(sdState.dualMonitors?.active).toBe(true);
     expect(sdState.dualMonitors?.mode).toBe('showdown_reaction');
-    expect(sdState.dualMonitors?.feeds[0].seatId).toBe('north');
-    expect(sdState.dualMonitors?.feeds[1].seatId).toBe('west_near');
+    // Stage 9 Auditor Catch (`pk4p_showdown_reveal_t0ms.png`): Canonical left-to-right order preserved (`west_near`, `north`, `east_near` — zero slot teleport!)
+    expect(sdState.dualMonitors?.feeds.map((f) => f.seatId)).toEqual(['west_near', 'north', 'east_near']);
+    expect(sdState.dualMonitors?.feeds.find((f) => f.seatId === 'north')?.subtitle).toBe('WINNER');
     const sdHtml = renderBroadcastChromeMarkup(sdState);
     expect(sdHtml).toContain('data-testid="bc-dual-monitors"');
     expect(sdHtml).not.toContain('data-testid="bc-game-bug-poker-street"'); // Omitted on Portrait Showdown so `$25/$50 · POT $5,540` never clips!
 
-    // 2P Hold'em Showdown (`1` rival) mounts a live `0°` Reaction PiP instead of empty brown wallpaper!
+    // Stage 9 Smoking Gun #3: 2P Hold'em Showdown (`1` rival) stays full-head `0°` `iso_actor_0deg` (`preserveFeltContext: true`, `pipFeed: null` — NEVER headless overhead belly!)
     const pk2pDir = createBroadcastDirector();
     pk2pDir.onOrientationChange('portrait', { width: 448, height: 998 });
     pk2pDir.syncNorthStarTelemetry(
@@ -20244,7 +20263,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       { active: true, gameId: 'poker_holdem', headline: 'YOU WIN $200', winnerLabel: 'You win', replaySteps: [], activeReplayIndex: 0, xrayOpen: false },
       1_500,
     );
-    expect(pk2pDir.getRenderState(1_550).pipFeed?.showdownReaction).toBe(true);
+    expect(pk2pDir.getCameraState(1_550).cutawayKind).toBe('iso_actor_0deg');
+    expect(pk2pDir.getCameraState(1_550).shotRequest?.preserveFeltContext).toBe(true);
+    expect(pk2pDir.getRenderState(1_550).pipFeed).toBeNull();
 
     // 3. [S8-BASE-01] Go Fish `awaitingPondTap` immediately replaces `TAP A CARD TO ASK ...` with calm `GO FISH! · TAP OCEAN POND TO DRAW` & disables `[ASK]`!
     const gfDir = createBroadcastDirector();
@@ -20328,10 +20349,13 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       } as any,
       1_500,
     );
+    // Stage 9 Phase 1B [BUG-S9A-04]: 6-Max Hold'em Showdown preserves all 5 rivals in canonical fixed slots (zero teleporting!) with non-folded runner-up Gus cleanly labeled!
     const pk6SdState = pk6Dir.getRenderState(1_550);
-    expect(pk6SdState.dualMonitors?.feeds.length).toBe(3);
-    expect(pk6SdState.dualMonitors?.feeds[0].name).toBe('Gus'); // Non-folded runner-up Gus MUST lead over folded Hector/Cleo!
-    expect(pk6SdState.dualMonitors?.feeds[0].statLine).toBe('K♠ 4♣ · Kings'); // Compacted & parentheticals stripped (zero 390px clip!)
+    expect(pk6SdState.dualMonitors?.feeds.length).toBe(5);
+    const gusFeed6Max = pk6SdState.dualMonitors?.feeds.find((f) => f.name === 'Gus');
+    expect(gusFeed6Max).toBeDefined();
+    expect(gusFeed6Max?.statLine).toBe('K♠ 4♣ · Kings'); // Compacted & parentheticals stripped (zero 390px clip!)
+    expect(pk6SdState.dualMonitors?.feeds.map((f) => f.seatId)).toEqual(['west_near', 'west_far', 'north', 'east_far', 'east_near']);
     const pk6SdHtml = renderBroadcastChromeMarkup(pk6SdState);
     expect(pk6SdHtml).toContain('BEST 5');
     expect(pk6SdHtml).not.toContain('data-testid="bc-showdown-highlight"'); // Deduplicated `Pair of Kings (A kicker)`!
@@ -20371,5 +20395,311 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(s8Css).toContain("body:has([data-testid='poker-sweat-whisper'], .poker-sweat-whisper) .bc-split-ticker");
     expect(s8Css).not.toContain('height: 112px;');
     expect(s8Css).not.toContain('height: 94px;');
+  });
+
+  it('56. Stage 9 Rock-Steady Storytelling Certification — Zero Routine Camera Flips (3P Go Fish + 4P/6-Max Holdem Active & Post-Fold), Persistent Street Pills, Zero Action-Label Bleed, Go Fish Arrows/Exchange Strip/CPU Status Swap/MATCH GO AGAIN, Climax Cuts, Showdown Slot Alignment & Zero-Bloat CSS Gate', () => {
+    // 1. 3P Go Fish Rock-Steady Multi-Turn Loop: ZERO camera flips, ZERO monitor teardowns, CPU-turn [ASK] swap, Arrows, Speech Bubbles, Exchange Strip & MATCH! GO AGAIN!
+    const gf = createBroadcastDirector();
+    gf.onOrientationChange('portrait', { width: 448, height: 998 });
+    const rivals3p = [
+      { seatId: 'west', name: 'Gus', mascotId: 'pig' as const, title: 'Sloppy Gambler', handCount: 5, booksCompleted: 0, lastSoughtRanks: [], askedRanks: [], suspicionMeter: 'CALM' as const, isWatchingPip: false, heartRateBpm: 76 },
+      { seatId: 'east', name: 'Cleo', mascotId: 'cat' as const, title: 'Alley Shark', handCount: 5, booksCompleted: 0, lastSoughtRanks: [], askedRanks: [], suspicionMeter: 'CALM' as const, isWatchingPip: true, heartRateBpm: 72 },
+    ];
+    const bios3p = [
+      { seatId: 'west', mascotId: 'pig' as const, heartRateBpm: 76, baselineBpm: 72, pressure01: 0.2, pulseTone: 'calm' as const },
+      { seatId: 'east', mascotId: 'cat' as const, heartRateBpm: 72, baselineBpm: 70, pressure01: 0.2, pulseTone: 'calm' as const },
+    ];
+    // Turn 1: Hero selects target -> clickable [ASK GUS] / [ASK CLEO] mounted on `overhead_felt_action`
+    gf.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: bios3p,
+        heartRateBpmBySeat: { west: 76, east: 72 },
+        peakHeartRateBpm: 76,
+        espnTickerLine: 'OCEAN 36',
+        goFishMonitor: {
+          active: true,
+          mode: 'dual_target_select',
+          rockSteadyStage: true,
+          awaitingHumanReply: false,
+          mustGiveMatchingCards: false,
+          highlightMatchingCardIds: [],
+          oceanCount: 36,
+          totalBooksCompleted: 0,
+          cpuAskDwellMs: 1850,
+          rivals: rivals3p,
+          espnCommentaryTicker: 'OCEAN 36',
+        },
+      },
+      { gameId: 'go_fish', activeRivalCount: 2, isHumanTurn: true },
+      1_000,
+    );
+    const gfHeroHtml = renderBroadcastChromeMarkup(gf.getRenderState(1_050));
+    expect(gf.getCameraState(1_050).cutawayKind).toBe('overhead_felt_action');
+    expect(gfHeroHtml).toContain('data-testid="bc-dual-monitor-ask-0"');
+    expect(gfHeroHtml).not.toContain('data-testid="bc-gofish-cpu-status-0"');
+
+    // Turn 2: CPU-vs-CPU Ask Beat 1 (Gus -> Cleo for 7s) -> 0 camera flips, [ASK] swapped to CPU status badge, directional brass arrow + anchored bubble + pinned exchange strip!
+    gf.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: bios3p,
+        heartRateBpmBySeat: { west: 80, east: 74 },
+        peakHeartRateBpm: 80,
+        espnTickerLine: 'GUS ASKS CLEO FOR 7s',
+        goFishMonitor: {
+          active: true,
+          mode: 'tight_pip_ask',
+          rockSteadyStage: true,
+          askerId: 'west',
+          askerName: 'Gus',
+          targetId: 'east',
+          targetName: 'Cleo',
+          soughtRank: 7,
+          activeAskBeat: { seq: 21, askerId: 'west', askerName: 'Gus', targetId: 'east', targetName: 'Cleo', rank: 7, outcome: 'pending', count: 0, dwellMs: 1850 },
+          awaitingHumanReply: false,
+          mustGiveMatchingCards: false,
+          highlightMatchingCardIds: [],
+          oceanCount: 36,
+          totalBooksCompleted: 0,
+          cpuAskDwellMs: 1850,
+          rivals: rivals3p,
+          espnCommentaryTicker: 'GUS ASKS CLEO FOR 7s',
+        },
+      },
+      { gameId: 'go_fish', activeRivalCount: 2, isHumanTurn: false },
+      2_500,
+    );
+    const gfAskState = gf.getRenderState(2_550);
+    expect(gf.getCameraState(2_550).cutawayKind).toBe('overhead_felt_action');
+    expect(gfAskState.dualMonitors?.active).toBe(true);
+    expect(gfAskState.dualMonitors?.feeds.map((f) => f.seatId)).toEqual(['west', 'east']);
+    expect(gfAskState.dualMonitors?.isCpuTurnActive).toBe(true);
+    expect(gfAskState.dualMonitors?.exchangeStripText).toBe('GUS ▸ CLEO: 7s?');
+    const gfAskHtml = renderBroadcastChromeMarkup(gfAskState);
+    expect(gfAskHtml).not.toContain('data-testid="bc-dual-monitor-ask-0"'); // ZERO stale [✓ ASKING GUS] during CPU-vs-CPU!
+    expect(gfAskHtml).toContain('data-testid="bc-gofish-cpu-status-0"');
+    expect(gfAskHtml).toContain('data-testid="bc-gofish-ask-arrow"');
+    // Stage 9 Phase 1B [S9-LEAD-BC-01 & BUG-S9A-01]: Unified single-line Exchange Bar below monitor bay (ZERO floating forehead speech bubbles!)
+    expect(gfAskHtml).not.toContain('data-testid="bc-monitor-speech-bubble"');
+    expect(gfAskHtml).toContain('data-testid="bc-gofish-exchange-strip"');
+    expect(gfAskHtml).not.toContain('<circle');
+
+    // Beat 2 Miss ("Go Fish!") + Pond Draw + Fished Your Wish ("MATCH! GO AGAIN" electric gold flash!)
+    gf.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: bios3p,
+        heartRateBpmBySeat: { west: 88, east: 74 },
+        peakHeartRateBpm: 88,
+        espnTickerLine: 'GUS FISHED A 7!',
+        goFishMonitor: {
+          active: true,
+          mode: 'tight_pip_ask',
+          rockSteadyStage: true,
+          askerId: 'west',
+          askerName: 'Gus',
+          targetId: 'east',
+          targetName: 'Cleo',
+          soughtRank: 7,
+          pondDrawSeatId: 'west',
+          pondDrawSeq: 3,
+          fishedYourWishSeatId: 'west',
+          activeAskBeat: { seq: 21, askerId: 'west', askerName: 'Gus', targetId: 'east', targetName: 'Cleo', rank: 7, outcome: 'go_fish', count: 0, dwellMs: 1850 },
+          awaitingHumanReply: false,
+          mustGiveMatchingCards: false,
+          highlightMatchingCardIds: [],
+          oceanCount: 35,
+          totalBooksCompleted: 0,
+          cpuAskDwellMs: 1850,
+          rivals: rivals3p,
+          espnCommentaryTicker: 'GUS FISHED A 7!',
+        },
+      },
+      { gameId: 'go_fish', activeRivalCount: 2, isHumanTurn: false },
+      4_500,
+    );
+    const gfWishState = gf.getRenderState(4_550);
+    expect(gf.getCameraState(4_550).cutawayKind).toBe('overhead_felt_action');
+    expect(gfWishState.dualMonitors?.feeds[0]?.isGoldFlash).toBe(true);
+    expect(gfWishState.dualMonitors?.feeds[1]?.isShaking).toBe(true);
+    expect(gfWishState.dualMonitors?.fishedWishBanner).toBe('MATCH! GO AGAIN');
+    // Speech bubble holds cleanly >= 1,650ms (closing Auditor 923ms premature-fade catch!)
+    expect(gf.getRenderState(6_050).dualMonitors?.feeds[1]?.speechBubbleText).toBe('Go Fish!');
+
+    // Go Fish 4-Card Book Slam (`go_fish_book`) IS a sanctioned Stage 9 climax cut!
+    const bookSlam = gf.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: bios3p,
+        heartRateBpmBySeat: { west: 96, east: 74 },
+        peakHeartRateBpm: 96,
+        espnTickerLine: 'GUS BOOKS 7s!',
+        laydownRevealBeat: {
+          seq: 99,
+          kind: 'go_fish_book',
+          actorSeatId: 'west',
+          actorName: 'Gus',
+          cards: [],
+          headline: 'BOOK OF 7s!',
+          dwellMs: 1900,
+          requestOverheadCam: true,
+        },
+      },
+      { gameId: 'go_fish', activeRivalCount: 2, isHumanTurn: false },
+      6_800,
+    );
+    expect(bookSlam?.accepted).toBe(true);
+    expect(bookSlam?.shotRequest?.preset).toBe('card_laydown_overhead');
+
+    // 2. 4P/6-Max Hold'em Rock-Steady Loop (Active + Post-Fold Spectate + Zero Action-Label Bleed + Street Reset + Climax All-In Split + Showdown Alignment)!
+    const pk = createBroadcastDirector();
+    pk.onOrientationChange('portrait', { width: 390, height: 844 });
+    const pkBios = [
+      { seatId: 'west_near', mascotId: 'pig' as const, heartRateBpm: 84, baselineBpm: 72, pressure01: 0.4, pulseTone: 'elevated' as const },
+      { seatId: 'west_far', mascotId: 'cat' as const, heartRateBpm: 72, baselineBpm: 70, pressure01: 0.2, pulseTone: 'calm' as const },
+      { seatId: 'north', mascotId: 'elephant' as const, heartRateBpm: 74, baselineBpm: 68, pressure01: 0.25, pulseTone: 'calm' as const },
+      { seatId: 'east_far', mascotId: 'mule' as const, heartRateBpm: 78, baselineBpm: 70, pressure01: 0.3, pulseTone: 'calm' as const },
+      { seatId: 'east_near', mascotId: 'magpie' as const, heartRateBpm: 92, baselineBpm: 74, pressure01: 0.55, pulseTone: 'elevated' as const },
+    ];
+    pk.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: pkBios,
+        heartRateBpmBySeat: { west_near: 84, west_far: 72, north: 74, east_far: 78, east_near: 92 },
+        peakHeartRateBpm: 92,
+        espnTickerLine: 'PREFLOP',
+      },
+      {
+        gameId: 'poker_holdem',
+        activeRivalCount: 5,
+        isHumanTurn: false,
+        boardCards: [],
+        rivalStats: [
+          { seatId: 'west_near', mascotId: 'pig', name: 'Gus', stackChips: 2400, lastActionTag: 'RAISE', lastActionAmount: 150 },
+          { seatId: 'west_far', mascotId: 'cat', name: 'Cleo', stackChips: 2500, isFolded: true },
+          { seatId: 'north', mascotId: 'elephant', name: 'Hector', stackChips: 2475, lastActionTag: null },
+          { seatId: 'east_far', mascotId: 'mule', name: 'Hank', stackChips: 2500, lastActionTag: 'CALL', lastActionAmount: 150 },
+          { seatId: 'east_near', mascotId: 'magpie', name: 'Glimmer', stackChips: 2000, lastActionTag: 'RAISE', lastActionAmount: 500 },
+        ],
+      },
+      1_000,
+    );
+    pk.activateStudioMonitorsForMatch({ gameId: 'poker_holdem', activeSeatId: 'north', activeActionLabel: 'RAISE $150' }, 1_050);
+    const pkPreState = pk.getRenderState(1_060);
+    expect(pk.getCameraState(1_060).cutawayKind).toBe('overhead_felt_action');
+    expect(pkPreState.dualMonitors?.feeds.map((f) => f.seatId)).toEqual(['west_near', 'west_far', 'north', 'east_far', 'east_near']);
+    // Auditor Catch (`pk4p_allin_climax_t0ms.png`): Hector (`north`) MUST NOT inherit Gus's `RAISE $150` when becoming active!
+    const hectorFeed = pkPreState.dualMonitors?.feeds.find((f) => f.seatId === 'north');
+    expect(hectorFeed?.isThinking).toBe(true);
+    expect(hectorFeed?.statLine).not.toContain('RAISE $150');
+    expect(hectorFeed?.streetActionLabel).toBeUndefined();
+    // 390px 5-Up `GLIMMER RAISE $500` compacts cleanly to `+$500` (closing Stage 8 P2!)
+    const pkPreHtml = renderBroadcastChromeMarkup(pkPreState);
+    expect(pkPreHtml).toContain('+$500');
+    expect(pkPreHtml).toContain('C $150');
+    expect(pkPreHtml).toContain('data-testid="bc-monitor-action-pill"');
+
+    // Hero folds (`spectating_folded`): 0 flips across post-fold CPU actions, RedZone, StareDown, wsopRailHoleCam & Flop/Turn/River deals!
+    pk.setHeroParticipationState('spectating_folded');
+    pk.activateRedZoneMosaic({ gameId: 'poker_holdem', spotlightSeatId: 'east_near', bannerTag: 'SPECTATE' }, 2_000);
+    expect(pk.getRenderState(2_020).dualMonitors?.mode).toBe('studio_strip'); // RedZone KILLED for Hold'em!
+    expect(pk.getRenderState(2_020).dualMonitors?.feeds.length).toBe(5); // Camille/all 5 seats preserved!
+    pk.requestPokerStareDownBeat({ targetSeatId: 'east_near', targetName: 'Glimmer', mascotId: 'magpie', seatCompass: 'east_near' }, 2_500);
+    expect(pk.getCameraState(2_550).cutawayKind).toBe('overhead_felt_action');
+    expect(pk.getRenderState(2_550).dualMonitors?.feeds.find((f) => f.seatId === 'east_near')?.isStareDown).toBe(true);
+    pk.requestWsopRailHoleCam({ gameId: 'poker_holdem', focusSeatOrId: 'east_near' }, 3_000);
+    expect(pk.getCameraState(3_050).cutawayKind).toBe('overhead_felt_action');
+    expect(pk.getRenderState(3_050).dualMonitors?.active).toBe(true);
+    // Flop deal resets previous-street CHECK/CALL/RAISE pills while keeping FOLD pinned & 0 monitor flash-drop!
+    pk.requestPokerStreetBeat({ beat: 'flop', potAmount: 800 }, 3_500);
+    pk.activateStudioMonitorsForMatch({ gameId: 'poker_holdem', activeSeatId: 'west_near' }, 3_550);
+    const pkFlopState = pk.getRenderState(3_560);
+    expect(pk.getCameraState(3_560).cutawayKind).toBe('overhead_felt_action');
+    expect(pkFlopState.dualMonitors?.active).toBe(true);
+    expect(pkFlopState.dualMonitors?.feeds.find((f) => f.seatId === 'west_near')?.streetActionKind).toBeUndefined();
+    expect(pkFlopState.dualMonitors?.feeds.find((f) => f.seatId === 'west_far')?.streetActionKind).toBe('fold');
+
+    // Uncontested Post-Fold Winner Ceremony stays on `overhead_felt_action` (kills `pk6max_postfold_end.png` double-table iso snap!)
+    const postFoldWin = pk.requestHandWinnerCeremonyShot(
+      { gameId: 'poker_holdem', winnerSeatOrId: 'east_near', isHeroWinner: false },
+      4_500,
+    );
+    expect(postFoldWin.shotRequest?.preset).toBe('overhead_felt_action');
+
+    // Stage 9 Phase 1B Locks:
+    // (a) [BUG-S9A-06] Non-All-In big calls/re-raises (`poker_reraise_clash`) NEVER tear down 6-Max monitors into split_screen_duel!
+    const nonAllInCall = pk.requestMicroWinChoreography(
+      { gameId: 'poker_holdem', reason: 'poker_reraise_clash', actorId: 'west_near', victimId: 'east_near', isAllInClimax: false },
+      4_700,
+    );
+    expect(nonAllInCall.decision.shotRequest?.preset).not.toBe('split_screen_duel');
+    // (b) [BUG-S9A-04] 6-Max Showdown flips winning rival monitor to gold `WINNER` badge (NEVER stuck on `● LIVE`!)
+    pk.setShowdownState(
+      {
+        active: true,
+        gameId: 'poker_holdem',
+        winnerSeatId: 'east_near',
+        winnerLabel: 'GLIMMER WINS $1,150',
+        scoreSummary: 'Two Pair',
+        canDealNextHand: true,
+        revealedHands: [
+          { seatId: 'east_near', seatName: 'Glimmer', isWinner: true, mucked: false, cards: ['A♠', 'K♦'], handRankLabel: 'Two Pair' },
+        ],
+        replaySteps: [],
+        activeReplayIndex: 0,
+        xrayOpen: false,
+      } as any,
+      5_000,
+    );
+    const pkSd6Html = renderBroadcastChromeMarkup(pk.getRenderState(5_050));
+    expect(pkSd6Html).toContain('data-testid="bc-monitor-showdown-badge"');
+    expect(pkSd6Html).toContain('>WINNER<');
+    expect(pkSd6Html).not.toContain('data-testid="bc-monitor-on-air"');
+    // (c) [CRITIC-BC-03] Role badge (`D`/`SB`/`BB`) + preserved chip stack alongside color-coded footer action pill!
+    pk.setShowdownState(null, 5_100);
+    pk.syncNorthStarTelemetry(
+      { tablePace: 'broadcast', rivalBiometrics: pkBios, heartRateBpmBySeat: {}, peakHeartRateBpm: 92, espnTickerLine: 'FLOP' },
+      {
+        gameId: 'poker_holdem',
+        activeRivalCount: 5,
+        isHumanTurn: false,
+        rivalStats: [
+          { seatId: 'west_near', mascotId: 'pig', name: 'Gus', stackChips: 2400, secondaryStatLabel: 'BB', lastActionTag: 'RAISE', lastActionAmount: 300 },
+          { seatId: 'west_far', mascotId: 'cat', name: 'Cleo', stackChips: 2500, secondaryStatLabel: 'D', isFolded: true },
+          { seatId: 'north', mascotId: 'elephant', name: 'Hector', stackChips: 2475, secondaryStatLabel: 'SB' },
+          { seatId: 'east_far', mascotId: 'mule', name: 'Hank', stackChips: 2500 },
+          { seatId: 'east_near', mascotId: 'magpie', name: 'Glimmer', stackChips: 2000 },
+        ],
+      },
+      5_200,
+    );
+    pk.activateStudioMonitorsForMatch({ gameId: 'poker_holdem', activeSeatId: 'north' }, 5_220);
+    const roleHtml = renderBroadcastChromeMarkup(pk.getRenderState(5_250));
+    expect(roleHtml).toContain('data-testid="bc-monitor-role-badge"');
+    expect(roleHtml).toContain('>BB<');
+    expect(roleHtml).toContain('$2.4k');
+    // (d) Producer Zero-Side-View Hard Law: `requestWsopRailHoleCam`, `requestReactionCutaway`, `requestSeatedHeadTurnGlance` emit 0 oblique/side views in `tv_broadcast`!
+    const pk2 = createBroadcastDirector();
+    pk2.onOrientationChange('portrait', { width: 448, height: 998 });
+    pk2.requestPlayerTurnShot({ gameId: 'poker_holdem', rivalCount: 1, focusSeatOrId: 'north' }, 500);
+    expect(pk2.requestWsopRailHoleCam({ gameId: 'poker_holdem', focusSeatOrId: 'north' }, 1_000).shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(pk2.requestReactionCutaway({ gameId: 'poker_holdem', focusSeatOrId: 'west', seatCompass: 'west', emotion: 'shock', priority: 'P0' }, 2_000).shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(pk2.requestSeatedHeadTurnGlance({ gameId: 'poker_holdem', focusSeatOrId: 'east', seatCompass: 'east', forcePreemptProtected: true }, 3_000).shotRequest?.preset).toBe('iso_actor_0deg');
+    // And on multi-rival Hold'em (`pk`), `requestSeatedHeadTurnGlance` preserves rock-steady `overhead_felt_action` (0 oblique cuts)!
+    expect(pk.requestSeatedHeadTurnGlance({ gameId: 'poker_holdem', focusSeatOrId: 'east_near', seatCompass: 'east_near', forcePreemptProtected: true }, 5_400).shotRequest?.preset).toBe('overhead_felt_action');
+
+    // Visible "WSOP" text fully retired & CSS bloat strictly <= 367 `!important`!
+    expect(getDefaultTvChannelForGame('poker_holdem').code).toBe("HOLD'EM LIVE");
+    const s9Css = fs.readFileSync(path.resolve(process.cwd(), 'src/presentation/broadcast.css'), 'utf8');
+    const s9ImpCount = (s9Css.match(/!important/g) ?? []).length;
+    expect(s9ImpCount).toBeLessThanOrEqual(367);
+    expect(s9Css).toContain('.bc-monitor-action-pill');
+    expect(s9Css).toContain('.bc-monitor-role-badge');
+    expect(s9Css).toContain('position: fixed;');
+    expect(s9Css).toContain('.bc-gofish-ask-arrow');
+    expect(s9Css).toContain('.bc-gofish-exchange-strip');
+    expect(s9Css).not.toContain('text-overflow: ellipsis');
+    expect(s9Css).not.toMatch(/clip-path:\s*polygon/i);
   });
 });

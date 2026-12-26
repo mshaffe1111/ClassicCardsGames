@@ -1784,9 +1784,9 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
     expect(youGin.headline).toBe('GIN! YOU WIN');
     expect(cleoGin.headline).toBe('GIN! CLEO WINS');
 
-    // (q) Live C7 `c7_10` root-cause lock: Rival-vs-Rival Split-Duel ALWAYS anchors `actorSeatId` to the aggressor
-    // (`leftSeatId` matching `actionStatement.actorSeatId`, e.g. Gus who bet $80) and `reactionSeatId` to the responder
-    // (`rightSeatId`, e.g. Cleo to act), eliminating `CLEO | BET $80` vs `GUS BETS $80` pane inversions!
+    // (q) Stage 9 Rock-Steady Hold'em Law: Routine flop raise stays locked on Studio Monitors (`allowCameraCut: false`,
+    // `rockSteadyStage: true`), while genuine showpiece Split-Duels (e.g. Old Maid Final-2 / War Clash) anchor
+    // `actorSeatId` to `leftSeatId` and `reactionSeatId` to `rightSeatId` with zero pane inversions!
     const flopClashBeat = buildRecommendedCameraBeat({
       gameId: 'poker_holdem',
       beatSeq: 91,
@@ -1815,8 +1815,32 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
       },
       reason: 'poker_raise_faceoff',
     });
-    expect(flopClashBeat.kind).toBe('split_duel');
-    expect(flopClashBeat.actorSeatId).toBe('cpu-1');
-    expect(flopClashBeat.reactionSeatId).toBe('cpu-2');
+    expect(flopClashBeat.kind).toBe('iso_actor_0deg');
+    expect(flopClashBeat.allowCameraCut).toBe(false);
+    expect(flopClashBeat.rockSteadyStage).toBe(true);
+
+    const climaxSplitBeat = buildRecommendedCameraBeat({
+      gameId: 'hearts',
+      beatSeq: 92,
+      isHumanTurn: false,
+      isHandOver: false,
+      isHandOpeningEstablish: false,
+      isMidHand: true,
+      activeActorSeatId: 'cpu-2',
+      reactionSeatId: 'cpu-1',
+      splitDuelContext: {
+        leftSeatId: 'cpu-1',
+        rightSeatId: 'cpu-2',
+        leftLabel: 'GUS · Q♠',
+        rightLabel: 'CLEO',
+        badgeText: 'QUEEN DROP',
+        headline: 'GUS DUMPS Q♠ ON CLEO',
+        triggerKind: 'hearts_qspade',
+      },
+      reason: 'hearts_qspade_split',
+    });
+    expect(climaxSplitBeat.kind).toBe('split_duel');
+    expect(climaxSplitBeat.actorSeatId).toBe('cpu-1');
+    expect(climaxSplitBeat.reactionSeatId).toBe('cpu-2');
   });
 });

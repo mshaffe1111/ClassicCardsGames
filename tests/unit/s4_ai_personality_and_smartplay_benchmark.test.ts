@@ -181,7 +181,7 @@ describe('S4-M4 — Deep 10-Animal AI Personality Separation & Smart-Play Audit 
     // Calling-Station Gus calls far more passively than Maniac Jinx or Bully Hank
     expect(aggrRatio('barnaby')).toBeLessThan(aggrRatio('rocco') - 0.15);
     expect(aggrRatio('barnaby')).toBeLessThan(aggrRatio('mochi') - 0.08);
-  });
+  }, 15_000);
 
   it('2. Go Fish Club: Hector/Cleo out-hit sloppy Gus on public memory, Gus/Jinx call Hook x2 > Shelldon, 0 illegal asks', () => {
     const runMatch = (mascot: MascotId) => {

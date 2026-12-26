@@ -361,8 +361,8 @@ describe('Stage 5 Candidate #4 — All 4 Superstar Gameplay Pillars + C3 P0 Regr
 
   it('4. Pillar 4 (`PlayerTableEmoteId` silent reactions) + Canonical `Rocco` & `WSOP` branding locks', () => {
     expect(getMascotDef('rocco').name).toBe('Rocco');
-    expect(TV_CHANNEL_IDENTITIES.poker_holdem.code).toBe('WSOP');
-    expect(TV_CHANNEL_IDENTITIES.poker_holdem.title).not.toMatch(/WSOC|WORLD SERIES OF CARDS/i);
+    expect(TV_CHANNEL_IDENTITIES.poker_holdem.code).toBe("HOLD'EM");
+    expect(TV_CHANNEL_IDENTITIES.poker_holdem.title).not.toMatch(/WSOC|WSOP|WORLD SERIES/i);
 
     const ctrl = new MultiGameController({
       gameId: 'go_fish',

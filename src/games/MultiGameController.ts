@@ -37,7 +37,6 @@ import {
   BROADCAST_PACE_MULTIPLIERS,
   BROADCAST_TURN_COMPREHENSION_MIN_MS,
   GHOST_SLIP_TTL_MS,
-  GO_FISH_CPU_ASK_DWELL_MS,
   OLD_MAID_PULL_PLUCK_PX,
   PASSIVE_ACTION_HOLD_MIN_MS,
   RIVALRY_ARC_LABEL_MAX_CHARS,
@@ -95,9 +94,11 @@ import {
   type PokerAllInEquityHud,
   type PokerAllInEquityRow,
   type PokerBroadcastSnapshot,
+  type PokerChipLaunchEvent,
   type PokerChipSplashStyle,
   type PokerDossierUnlockNote,
   type PokerFlashedBluffResult,
+  type PokerFoldMuckEvent,
   type PokerHudSeatSnapshot,
   type PokerHudTelemetry,
   type PokerLastActionTag,
@@ -106,8 +107,10 @@ import {
   type PokerRivalActionKey,
   type PokerShowdownRevealEntry,
   type PokerShowdownRevealHud,
+  type PokerShowdownRevealQueueStep,
   type PokerStareDownAudioTellKind,
   type PokerStareDownResult,
+  type PokerStreetLastActionSpec,
   type PostHandBroadcastSummary,
   type PostHandShowdownCallback,
   type PostHandTurnTableSnapshot,
@@ -154,6 +157,10 @@ import {
 import {
   normalizeBroadcastStyleId,
   type ActionStatementSpec,
+  type GoFishCardTransferEvent,
+  type GoFishCardTransferKind,
+  type GoFishCollectedBookEntry,
+  type GoFishPondRemainingAlert,
   type TableEventPopSpec,
   type BroadcastStyleId,
   type HeroParticipationState,
@@ -378,13 +385,19 @@ export {
   type CompletedTrickPlayCard,
   type DirectorBeatKind,
   type DirectorGameplayBeat,
+  type GoFishCardTransferEvent,
+  type GoFishCardTransferKind,
+  type GoFishCollectedBookEntry,
+  type GoFishPondRemainingAlert,
   type HandSortMode,
   type HumanQuickReactionId,
   type PokerAllInEquityHud,
   type PokerAllInEquityRow,
+  type PokerChipLaunchEvent,
   type PokerChipSplashStyle,
   type PokerDossierUnlockNote,
   type PokerFlashedBluffResult,
+  type PokerFoldMuckEvent,
   type PokerHudSeatSnapshot,
   type PokerHudTelemetry,
   type PokerLastActionTag,
@@ -393,8 +406,10 @@ export {
   type PokerRivalActionKey,
   type PokerShowdownRevealEntry,
   type PokerShowdownRevealHud,
+  type PokerShowdownRevealQueueStep,
   type PokerStareDownAudioTellKind,
   type PokerStareDownResult,
+  type PokerStreetLastActionSpec,
   type RecentPlayEntry,
   type RivalActionBeat,
   type RuleRejectionEvent,
@@ -1125,8 +1140,11 @@ export class MultiGameController {
   private pokerDossierUnlockNote: PokerDossierUnlockNote | null = null;
   private pokerRabbitHuntResult: PokerRabbitHuntResult | null = null;
   private pokerFlashedBluffResult: PokerFlashedBluffResult | null = null;
-  private pokerLastHeroHandRankCategory: string | null = null;
-  private pokerLastHeroHandRankStreet: string | null = null;
+  private pokerHeroUpgradedStreet: PokerState['street'] | null = null;
+  private pokerHeroUpgradedFromLabel: string | undefined = undefined;
+  private pokerLastChipLaunch: PokerChipLaunchEvent | null = null;
+  private pokerFoldMuckSeq = 0;
+  private pokerLastFoldMuck: PokerFoldMuckEvent | null = null;
   private pokerSeatChipSplashStyle = new Map<string, PokerChipSplashStyle>();
   private pokerSeatTailThump = new Set<string>();
   private pokerStareDownSeq = 0;
@@ -1175,6 +1193,11 @@ export class MultiGameController {
   private lastGoFishActiveAskBeat: GoFishActiveAskBeat | null = null;
   private lastGoFishActiveAskBeatExpiresAtMs = 0;
   private lastGoFishAskSummary: string | undefined;
+  private goFishCardTransferSeq = 0;
+  private lastGoFishCardTransferEvent: GoFishCardTransferEvent | null = null;
+  private goFishPondDrawSeq = 0;
+  private lastGoFishPondDrawSeatId: string | null = null;
+  private lastGoFishFishedYourWishSeatId: string | null = null;
 
   // Wave 4.5 Creative Multi-Style TV Broadcast Director continuity state (anti-repeat across hands & splits)
   private preferredBroadcastStyle: BroadcastStyleId = 'auto';
@@ -1517,8 +1540,13 @@ export class MultiGameController {
     this.pokerDossierUnlockNote = null;
     this.pokerRabbitHuntResult = null;
     this.pokerFlashedBluffResult = null;
-    this.pokerLastHeroHandRankCategory = null;
-    this.pokerLastHeroHandRankStreet = null;
+    this.pokerHeroUpgradedStreet = null;
+    this.pokerHeroUpgradedFromLabel = undefined;
+    this.pokerLastChipLaunch = null;
+    this.pokerLastFoldMuck = null;
+    this.lastGoFishCardTransferEvent = null;
+    this.lastGoFishPondDrawSeatId = null;
+    this.lastGoFishFishedYourWishSeatId = null;
     this.pokerSeatChipSplashStyle.clear();
     this.pokerSeatTailThump.clear();
     this.activeBlackjackSideBetResult = null;
@@ -2894,12 +2922,16 @@ export class MultiGameController {
     // Goldilocks Human-Tempo Calibration (Clubhouse Games / Hoyle / PokerStars UX benchmark):
     // Keeps default Broadcast turns right in the ~1.7–2.2s readable sweet spot (vs sluggish 3.8–5.3s)
     // while keeping Relaxed cozy (~2.5–3.0s) and Fast brisk (~0.6–0.8s).
+    // Stage 9 Asymmetric Human Tempo: Remove silent 0.72 Broadcast slash for Hold'em & Go Fish so
+    // explicit per-verb floors (`720–850ms` Fold/Check vs `1,150–1,450ms` Bets/Asks/Pond Lifts) are 100% honest!
     const goldilocksScale =
-      this.broadcastPacePreset === 'snappy'
-        ? 0.72
-        : this.broadcastPacePreset === 'cinema'
-          ? 0.96
-          : 0.72;
+      this.pokerState || this.goFishSession
+        ? 1.0
+        : this.broadcastPacePreset === 'snappy'
+          ? 0.72
+          : this.broadcastPacePreset === 'cinema'
+            ? 0.96
+            : 0.72;
     const clampedLev = Math.max(0, Math.min(1, Number.isFinite(leverage01) ? leverage01 : 0.35));
     // Mix deterministic step seed with asymmetric right-skewed human variance (0.86..1.26) — zero robotic metronome!
     this.banterSeedCounter = (Math.imul(this.banterSeedCounter ^ 0x9e3779b1, 1664525) + 1013904223) >>> 0;
@@ -5192,6 +5224,8 @@ export class MultiGameController {
     for (const fr of postSt.replayFrames) {
       frameBySeq.set(fr.seq, fr);
     }
+    this.lastGoFishFishedYourWishSeatId = null;
+    let stepTransferEvent: GoFishCardTransferEvent | null = null;
     for (const ev of newEvents) {
       if (ev.kind === 'deal') continue;
       const victim = ev.targetId ? postSt.players.find((p) => p.id === ev.targetId) : undefined;
@@ -5210,6 +5244,46 @@ export class MultiGameController {
         summary: ev.message,
         tableSnapshot: this.buildGoFishTableSnapshotFromFrame(postSt, frame),
       });
+      // Stage 9 Physical Storytelling Telemetry (Pond draw, Monitor-to-Monitor give, Book slam, Fished Your Wish!)
+      if (ev.kind === 'fish_draw' || ev.kind === 'refill') {
+        this.goFishPondDrawSeq += 1;
+        this.lastGoFishPondDrawSeatId = ev.actorId;
+        if (!stepTransferEvent || stepTransferEvent.kind !== 'book_slam') {
+          this.goFishCardTransferSeq += 1;
+          stepTransferEvent = {
+            seq: this.goFishCardTransferSeq,
+            kind: 'pond_draw',
+            fromSeatId: 'pond',
+            toSeatId: ev.actorId,
+            cards:
+              ev.actorId === 'human' && ev.cardsMoved
+                ? ev.cardsMoved.map((c) => ({ ...c }))
+                : [],
+            count: Math.max(1, ev.cardsMoved?.length ?? 1),
+            faceUp: ev.actorId === 'human',
+            durationMs: 620,
+          };
+        }
+      } else if (ev.kind === 'fished_wish') {
+        this.lastGoFishFishedYourWishSeatId = ev.actorId;
+        if (this.lastGoFishAskSummary && !/GO AGAIN/i.test(this.lastGoFishAskSummary)) {
+          this.lastGoFishAskSummary = `${this.lastGoFishAskSummary} · MATCH! GO AGAIN!`;
+        }
+      } else if (ev.kind === 'book_meld' || ev.kind === 'trio_meld' || ev.kind === 'cap_fourth') {
+        this.goFishCardTransferSeq += 1;
+        const moved = (ev.cardsMoved ?? []).map((c) => ({ ...c }));
+        stepTransferEvent = {
+          seq: this.goFishCardTransferSeq,
+          kind: 'book_slam',
+          fromSeatId: ev.actorId,
+          toSeatId: 'table',
+          ...(ev.rank !== undefined ? { rank: ev.rank } : {}),
+          cards: moved,
+          count: Math.max(1, moved.length),
+          faceUp: true,
+          durationMs: 680,
+        };
+      }
       // Track concise public ask beat & summary for North Star Plates 07–09 (strictly public history!)
       if (
         ev.rank !== undefined &&
@@ -5238,21 +5312,41 @@ export class MultiGameController {
           count: movedCount,
           transferredCards: ev.cardsMoved ? ev.cardsMoved.map((c) => ({ ...c })) : [],
           wentFishing: outcome === 'go_fish',
-          dwellMs: Math.max(650, Math.round(GO_FISH_CPU_ASK_DWELL_MS * paceMult)),
+          dwellMs: Math.max(600, Math.round(1450 * paceMult)),
         };
         this.lastGoFishActiveAskBeatExpiresAtMs = Date.now() + 2800;
         if (outcome === 'gave_cards') {
+          if (ev.kind === 'ask_hit' || !stepTransferEvent || stepTransferEvent.kind !== 'give') {
+            this.goFishCardTransferSeq += 1;
+            stepTransferEvent = {
+              seq: this.goFishCardTransferSeq,
+              kind: 'give',
+              fromSeatId: victim.id,
+              toSeatId: ev.actorId,
+              rank: ev.rank,
+              cards: (ev.cardsMoved ?? []).map((c) => ({ ...c })),
+              count: Math.max(1, movedCount),
+              faceUp: true,
+              durationMs: 680,
+            };
+          }
           const cardsText =
             ev.cardsMoved && ev.cardsMoved.length > 0
               ? ev.cardsMoved.map((c) => formatCardBadge(c)).join(' ')
               : `${movedCount} ${rkPlural}`;
-          this.lastGoFishAskSummary = `${ev.actorName} → ${victim.name}: ${rkPlural} — Gave ${cardsText}`;
+          this.lastGoFishAskSummary =
+            ev.actorId === 'human'
+              ? `Got ${cardsText} from ${victim.name}`
+              : `${ev.actorName} got ${cardsText} from ${victim.name}`;
         } else if (outcome === 'go_fish') {
           this.lastGoFishAskSummary = `${ev.actorName} → ${victim.name}: ${rkPlural} — Go Fish!`;
         } else {
           this.lastGoFishAskSummary = `${ev.actorName} asked ${victim.name} for ${rkPlural}`;
         }
       }
+    }
+    if (stepTransferEvent) {
+      this.lastGoFishCardTransferEvent = stepTransferEvent;
     }
     // Guarantee the final recorded beat captures exact post-book-claim hands & all laid Books at hand_over/match_over
     if (
@@ -6862,6 +6956,12 @@ export class MultiGameController {
   }
 
   public commitSelectedCard(): StepExecutionResult | null {
+    if (this.goFishSession) {
+      const st = this.goFishSession.getState();
+      if (st.phase === 'awaiting_human_reply' && st.pendingHumanReply) {
+        return this.handleGoFishHumanReply();
+      }
+    }
     const preview = this.getSelectedCardPreview();
     if (!preview) {
       return this.rejectTap('Select a card in your hand first!');
@@ -7971,6 +8071,8 @@ export class MultiGameController {
     this.clearHint();
     this.clearRejection();
     this.explicitSelectedCardId = undefined;
+    this.goFishSelectedCardId = undefined;
+    this.goFishSelectedRank = undefined;
     this.pushCrazyUndoSnapshot();
     this.crazyState = applyCrazyEightsAction(this.crazyState, {
       type: 'PASS_AFTER_DRAW',
@@ -8022,6 +8124,8 @@ export class MultiGameController {
     this.clearHint();
     this.clearRejection();
     this.explicitSelectedCardId = undefined;
+    this.goFishSelectedCardId = undefined;
+    this.goFishSelectedRank = undefined;
     if (this.isStrictAntiXRayMode()) {
       this.clearOldMaidUndoStack();
     } else {
@@ -8197,6 +8301,8 @@ export class MultiGameController {
     this.clearHint();
     this.clearRejection();
     this.explicitSelectedCardId = undefined;
+    this.goFishSelectedCardId = undefined;
+    this.goFishSelectedRank = undefined;
     const preSt = this.goFishSession.getState();
     const pending = preSt.pendingHumanReply!;
     const prevMeldsLen = preSt.melds.length;
@@ -8516,9 +8622,11 @@ export class MultiGameController {
         meldFormedKind:
           newMelds.length > 0 ? (newMelds[0].kind === 'book' ? 'book' : 'trio') : null,
         meldRank: newMelds[0]?.rank,
+        fishedWish: Boolean(wishEv),
       }),
     );
 
+    const replyPaceMult = BROADCAST_PACE_MULTIPLIERS[this.broadcastPacePreset] ?? 1.0;
     return {
       audioEvents: audioEvents,
       useSurfaceCardSlap: Boolean(hitEv),
@@ -8526,7 +8634,7 @@ export class MultiGameController {
       flights: flights.length > 0 ? flights : undefined,
       directorBeats: this.drainDirectorBeats(),
       actionStatement: gfReplyStmt,
-      recommendedDwellMs: newMelds.length > 0 ? 1320 : 1020,
+      recommendedDwellMs: Math.max(520, Math.round((newMelds.length > 0 ? 1900 : 1450) * replyPaceMult)),
     };
   }
 
@@ -8688,6 +8796,8 @@ export class MultiGameController {
     this.clearHint();
     this.clearRejection();
     this.explicitSelectedCardId = undefined;
+    this.goFishSelectedCardId = undefined;
+    this.goFishSelectedRank = undefined;
     this.clearHeartsUndoStack();
     const heartsBrokenBefore = this.heartsState.heartsBroken;
     this.heartsJustBrokenThisBeat = false;
@@ -9336,7 +9446,11 @@ export class MultiGameController {
       : undefined;
     const ranks = human ? getDistinctRanksInHand(hand) : [];
     const isHandsOn = Boolean(st.config.interactiveHuman);
-    if (ranks.length === 0) {
+    if (st.phase === 'awaiting_human_reply' || st.activePlayerIndex !== 0) {
+      this.explicitSelectedCardId = undefined;
+      this.goFishSelectedCardId = undefined;
+      this.goFishSelectedRank = undefined;
+    } else if (ranks.length === 0) {
       this.goFishSelectedRank = undefined;
     } else if (explicitCard) {
       this.goFishSelectedRank = explicitCard.rank;
@@ -10284,7 +10398,7 @@ export class MultiGameController {
               recommendedLabel: 'Check',
               reason:
                 odds.totalOuts > 0
-                  ? `Free check with ${handLabel} and ${odds.totalOuts} live outs (~${Math.round(nextHitPct)}% next card).`
+                  ? `Free check with ${handLabel} and ${odds.totalOuts} live ${odds.totalOuts === 1 ? 'out' : 'outs'} (~${Math.round(nextHitPct)}% next card).`
                   : `Check free with ${handLabel} to control the ${formatChipUsd(st.potChips)} pot.`,
             };
           }
@@ -10838,13 +10952,11 @@ export class MultiGameController {
       if (st.phase === 'awaiting_human_reply' && st.pendingHumanReply) {
         const matchCnt = st.players[0].hand.filter((c) => c.rank === st.pendingHumanReply!.rank).length;
         const clicked = st.players[0].hand.find((c) => c.id === clickKey);
-        if (matchCnt > 0 && clicked?.rank === st.pendingHumanReply.rank) {
+        if (matchCnt === 0 || (matchCnt > 0 && clicked?.rank === st.pendingHumanReply.rank)) {
           return this.handleGoFishHumanReply();
         }
         return this.rejectTap(
-          matchCnt > 0
-            ? `Tap your ${getRankPluralLabel(st.pendingHumanReply.rank)} or click Hand Over to answer ${st.pendingHumanReply.askerName}!`
-            : `You hold zero ${getRankPluralLabel(st.pendingHumanReply.rank)} — click Go Fish! to answer ${st.pendingHumanReply.askerName}!`,
+          `Tap your ${getRankPluralLabel(st.pendingHumanReply.rank)} or click Hand Over to answer ${st.pendingHumanReply.askerName}!`,
           { cardId: clickKey },
         );
       }
@@ -10930,6 +11042,7 @@ export class MultiGameController {
 
       const bypassTwoStep =
         Boolean(this.oldMaidState) ||
+        Boolean(this.goFishSession && this.goFishSession.getState().phase === 'awaiting_human_reply') ||
         Boolean(this.heartsState && this.heartsState.phase === 'passing') ||
         Boolean(
           this.warState &&
@@ -10970,13 +11083,11 @@ export class MultiGameController {
       if (st.phase === 'awaiting_human_reply' && st.pendingHumanReply) {
         const matchCnt = st.players[0].hand.filter((c) => c.rank === st.pendingHumanReply!.rank).length;
         const clicked = st.players[0].hand.find((c) => c.id === clickKey);
-        if (matchCnt > 0 && clicked?.rank === st.pendingHumanReply.rank) {
+        if (matchCnt === 0 || (matchCnt > 0 && clicked?.rank === st.pendingHumanReply.rank)) {
           return this.handleGoFishHumanReply();
         }
         return this.rejectTap(
-          matchCnt > 0
-            ? `Tap your ${getRankPluralLabel(st.pendingHumanReply.rank)} or click Hand Over to answer ${st.pendingHumanReply.askerName}!`
-            : `You hold zero ${getRankPluralLabel(st.pendingHumanReply.rank)} — click Go Fish! to answer ${st.pendingHumanReply.askerName}!`,
+          `Tap your ${getRankPluralLabel(st.pendingHumanReply.rank)} or click Hand Over to answer ${st.pendingHumanReply.askerName}!`,
           { cardId: clickKey },
         );
       }
@@ -13416,6 +13527,8 @@ export class MultiGameController {
     this.clearHint();
     this.clearRejection();
     this.explicitSelectedCardId = undefined;
+    this.goFishSelectedCardId = undefined;
+    this.goFishSelectedRank = undefined;
     this.pushGinUndoSnapshot();
     this.ginState = applyGinRummyAction(this.ginState, {
       type: 'PASS_UPCARD',
@@ -13928,6 +14041,8 @@ export class MultiGameController {
     this.clearHint();
     this.clearRejection();
     this.explicitSelectedCardId = undefined;
+    this.goFishSelectedCardId = undefined;
+    this.goFishSelectedRank = undefined;
     const prePassIds = new Set(this.heartsState.players[0].hand.map((c) => c.id));
     const outgoingCards = this.heartsState.selectedPassCardIds
       .map((id) => this.heartsState!.players[0].hand.find((c) => c.id === id))
@@ -14279,6 +14394,8 @@ export class MultiGameController {
     this.clearHint();
     this.clearRejection();
     this.explicitSelectedCardId = undefined;
+    this.goFishSelectedCardId = undefined;
+    this.goFishSelectedRank = undefined;
     this.clearGinUndoStack();
     const orderedIdsForKnock = this.customHandOrder ? [...this.customHandOrder] : undefined;
     this.ginState = applyGinRummyAction(this.ginState, {
@@ -14318,6 +14435,8 @@ export class MultiGameController {
     this.clearHint();
     this.clearRejection();
     this.explicitSelectedCardId = undefined;
+    this.goFishSelectedCardId = undefined;
+    this.goFishSelectedRank = undefined;
     this.customHandOrder = null;
     this.pushWarUndoSnapshot();
     this.warState = shuffleHumanWarDeck(this.warState);
@@ -14334,6 +14453,9 @@ export class MultiGameController {
 
     if (this.goFishSession) {
       const st = this.goFishSession.getState();
+      if (st.phase === 'awaiting_human_reply' && st.pendingHumanReply) {
+        return this.handleGoFishHumanReply();
+      }
       if (st.config.rulePreset !== 'club') {
         return this.rejectTap('Call the Hook wagers are only active in Club Rules!', {
           target: 'coin',
@@ -14517,8 +14639,7 @@ export class MultiGameController {
       return `Pocket ${getRankPluralLabel(a.rank)}`;
     }
     const hi = a.rank >= b.rank ? a : b;
-    const lo = a.rank >= b.rank ? b : a;
-    return `${getRankShortLabel(hi.rank)}-${getRankShortLabel(lo.rank)}${a.suit === b.suit ? ' Suited' : ' High'}`;
+    return `${getRankShortLabel(hi.rank)}-High${a.suit === b.suit ? ' Suited' : ''}`;
   }
 
   private static computePokerChipTell(
@@ -14564,8 +14685,19 @@ export class MultiGameController {
     const newEvents = next.history.slice(prev.history.length);
     for (const ev of newEvents) {
       const seat = next.seats.find((s) => s.id === ev.actorId);
+      if (!seat) continue;
+      if (ev.kind === 'fold') {
+        this.pokerFoldMuckSeq += 1;
+        this.pokerLastFoldMuck = {
+          seq: this.pokerFoldMuckSeq,
+          seatId: seat.id,
+          compass: seat.compass,
+          street: ev.street,
+        };
+        continue;
+      }
       const amt = ev.amountChips ?? 0;
-      if (!seat || amt <= 0) continue;
+      if (amt <= 0) continue;
       if (
         ev.kind === 'ante' ||
         ev.kind === 'small_blind' ||
@@ -14579,6 +14711,7 @@ export class MultiGameController {
         const kind: ChipTransferKind =
           ev.kind === 'small_blind' || ev.kind === 'big_blind' ? 'blind' : ev.kind;
         let tellSloppiness01: number | undefined;
+        let resolvedSplash: PokerChipSplashStyle | undefined;
         if (
           !seat.isHuman &&
           (ev.kind === 'bet' || ev.kind === 'raise' || ev.kind === 'all_in' || ev.kind === 'call')
@@ -14592,6 +14725,7 @@ export class MultiGameController {
             next.handNumber * 31 + ev.seq * 17 + seat.seatIndex,
           );
           tellSloppiness01 = tell.sloppiness01;
+          resolvedSplash = tell.splashStyle;
           this.pokerSeatChipSplashStyle.set(seat.id, tell.splashStyle);
         }
         chipTransfers.push({
@@ -14602,6 +14736,16 @@ export class MultiGameController {
           kind,
           ...(tellSloppiness01 !== undefined ? { tellSloppiness01 } : {}),
         });
+        this.pokerLastChipLaunch = {
+          seq: this.chipTransferSeq,
+          seatId: seat.id,
+          compass: seat.compass,
+          kind,
+          betDeltaChips: amt,
+          streetTotalChips: seat.streetBet,
+          potAfterChips: ev.potAfterChips,
+          ...(resolvedSplash ? { splashStyle: resolvedSplash } : {}),
+        };
       } else if (ev.kind === 'uncalled_refund') {
         this.chipTransferSeq += 1;
         chipTransfers.push({
@@ -14665,6 +14809,32 @@ export class MultiGameController {
           cards: [{ ...next.communityCards[4] }],
           burnedCount: 1,
         };
+      }
+      // Stage 9 Balatro-Grade Hand Ignition: evaluate Hero's true street upgrade ONCE on street deal
+      // (never mutating inside `getVisualState()`, and ignoring non-hero board-only pairs!)
+      const hero = next.seats[0];
+      if (hero && !hero.folded && !hero.eliminated && hero.holeCards.length === 2 && next.communityCards.length >= 3) {
+        let prevCatIdx = 0;
+        let prevLabel = 'High Card';
+        if (prev.communityCards.length >= 3) {
+          const prevEv = evaluatePokerHand([...hero.holeCards, ...prev.communityCards]);
+          prevCatIdx = prevEv.categoryIndex;
+          prevLabel = prevEv.categoryLabel;
+        } else if (hero.holeCards[0].rank === hero.holeCards[1].rank) {
+          prevCatIdx = 1;
+          prevLabel = `Pocket ${getRankPluralLabel(hero.holeCards[0].rank)}`;
+        }
+        const nextEv = evaluatePokerHand([...hero.holeCards, ...next.communityCards]);
+        const boardEv = evaluatePokerHand(next.communityCards);
+        const heroTrulyImproved =
+          nextEv.categoryIndex > prevCatIdx &&
+          (nextEv.categoryIndex > boardEv.categoryIndex ||
+            (prev.communityCards.length >= 3 && nextEv.categoryIndex >= 2 && nextEv.score > boardEv.score));
+        this.pokerHeroUpgradedStreet = heroTrulyImproved ? next.street : null;
+        this.pokerHeroUpgradedFromLabel = heroTrulyImproved ? prevLabel : undefined;
+      } else {
+        this.pokerHeroUpgradedStreet = null;
+        this.pokerHeroUpgradedFromLabel = undefined;
       }
     }
 
@@ -15150,12 +15320,10 @@ export class MultiGameController {
     let madeLabel: string;
     let kickerLabel: string | undefined;
     let tier: PokerLiveHandRankBadge['tier'] = 'high';
-    let categoryKey = 'high_card';
     let liveBestFiveCardIds: string[] = [];
 
     if (st.communityCards.length >= 3) {
       const ev = evaluatePokerHand(allHeroCards);
-      categoryKey = ev.category;
       madeLabel = ev.categoryLabel;
       liveBestFiveCardIds = getBestPokerFiveCardIds(allHeroCards);
       const detailed = MultiGameController.formatPokerDetailedHandLabel(allHeroCards);
@@ -15170,13 +15338,11 @@ export class MultiGameController {
     } else {
       const [c0, c1] = human.holeCards;
       const hi = Math.max(c0.rank, c1.rank) as Rank;
-      const lo = Math.min(c0.rank, c1.rank) as Rank;
       if (c0.rank === c1.rank) {
-        categoryKey = 'one_pair';
         madeLabel = `Pocket ${getRankPluralLabel(hi)}`;
         tier = hi >= 11 ? 'strong' : 'pair';
       } else {
-        madeLabel = `${getRankShortLabel(hi)}-${getRankShortLabel(lo)}${c0.suit === c1.suit ? ' Suited' : ''}`;
+        madeLabel = `${getRankShortLabel(hi)}-High${c0.suit === c1.suit ? ' Suited' : ''}`;
         tier = 'high';
       }
       liveBestFiveCardIds = [c0.id, c1.id];
@@ -15185,37 +15351,42 @@ export class MultiGameController {
     const potOdds = snapshot.heroPotOdds;
     const outsCount = st.communityCards.length >= 3 && st.communityCards.length < 5 ? (potOdds?.totalOuts ?? 0) : 0;
     let drawLabel: string | undefined;
-    if (outsCount > 0 && potOdds) {
+    let drawAlert: string | null = null;
+    // Stage 9 Balatro Hand Ignition: Only light up the cobalt draw kicker for genuine `>= 4`-out draws
+    // (kills noisy `"3 live outs"` badges on unpaired high-card overcards!).
+    if (outsCount >= 4 && potOdds) {
       const parts = potOdds.categories
         .filter((cat) => cat.cards.length >= 4)
         .slice(0, 2)
         .map((cat) => cat.label);
-      drawLabel =
-        parts.length > 0 ? `${parts.join(' + ')} · ${outsCount} outs` : `${outsCount} live outs`;
+      if (parts.length > 0) {
+        drawLabel = `${parts.join(' + ')} · ${outsCount} ${outsCount === 1 ? 'out' : 'outs'}`;
+      }
+      const flushCat = potOdds.categories.find((cat) => cat.kind === 'flush');
+      const straightCat = potOdds.categories.find((cat) => cat.kind === 'straight');
+      const fhCat = potOdds.categories.find((cat) => cat.kind === 'full_house_or_quads');
+      if (flushCat && straightCat) {
+        const unionIds = new Set([...flushCat.cards, ...straightCat.cards].map((c) => c.id));
+        drawAlert = `COMBO DRAW · ${unionIds.size} OUTS`;
+      } else if (flushCat && flushCat.cards.length >= 4) {
+        drawAlert = `FLUSH DRAW · ${flushCat.cards.length} OUTS`;
+      } else if (straightCat && straightCat.cards.length >= 8) {
+        drawAlert = `OPEN-ENDED STRAIGHT · ${straightCat.cards.length} OUTS`;
+      } else if (straightCat && straightCat.cards.length >= 4) {
+        drawAlert = `GUTSHOT STRAIGHT · ${straightCat.cards.length} OUTS`;
+      } else if (fhCat && fhCat.cards.length >= 4) {
+        drawAlert = `FULL HOUSE DRAW · ${fhCat.cards.length} OUTS`;
+      }
     }
 
-    const catOrder: Record<string, number> = {
-      high_card: 0,
-      one_pair: 1,
-      two_pair: 2,
-      three_of_a_kind: 3,
-      straight: 4,
-      flush: 5,
-      full_house: 6,
-      four_of_a_kind: 7,
-      straight_flush: 8,
-    };
-    let justImproved = false;
-    if (
-      this.pokerLastHeroHandRankStreet !== null &&
-      this.pokerLastHeroHandRankStreet !== st.street &&
-      this.pokerLastHeroHandRankCategory !== null &&
-      (catOrder[categoryKey] ?? 0) > (catOrder[this.pokerLastHeroHandRankCategory] ?? 0)
-    ) {
-      justImproved = true;
-    }
-    this.pokerLastHeroHandRankCategory = categoryKey;
-    this.pokerLastHeroHandRankStreet = st.street;
+    // Stage 9: Strictly read-only & persistent across the entire street (fixes 1-frame wipe inside getVisualState!)
+    const handUpgradedThisStreet = Boolean(
+      this.pokerHeroUpgradedStreet !== null && this.pokerHeroUpgradedStreet === st.street,
+    );
+    const upgradedFromLabel =
+      handUpgradedThisStreet && this.pokerHeroUpgradedFromLabel
+        ? `${this.pokerHeroUpgradedFromLabel} → ${madeLabel}`
+        : undefined;
 
     return {
       madeLabel,
@@ -15225,8 +15396,12 @@ export class MultiGameController {
       outsCount,
       tier,
       tone: tier,
-      justImproved,
+      justImproved: handUpgradedThisStreet,
       liveBestFiveCardIds,
+      bestFiveCardIds: [...liveBestFiveCardIds],
+      handUpgradedThisStreet,
+      ...(upgradedFromLabel ? { upgradedFromLabel } : {}),
+      drawAlert,
     };
   }
 
@@ -15383,7 +15558,9 @@ export class MultiGameController {
 
     const rankBySeat = new Map(xray.showdownRankings.map((r) => [r.seatId, r]));
     let bestShownScore = -1;
+    let revealCursorMs = 0;
     const revealedRivalHands: PokerShowdownRevealEntry[] = [];
+    const revealQueue: PokerShowdownRevealQueueStep[] = [];
 
     orderedContenders.forEach((seat, idx) => {
       const rankRow = rankBySeat.get(seat.id);
@@ -15398,27 +15575,51 @@ export class MultiGameController {
         seat.isHuman ||
         score >= bestShownScore;
       const mucked = !mustShow;
-      if (!mucked && score > bestShownScore) {
+      const becomesCurrentLeader = !mucked && score > bestShownScore;
+      if (becomesCurrentLeader) {
         bestShownScore = score;
       }
+      const cards: [Card, Card] | null = mucked
+        ? null
+        : [{ ...seat.holeCards[0] }, { ...seat.holeCards[1] }];
+      const handRankLabel = mucked
+        ? 'Mucked'
+        : st.communityCards.length >= 3
+          ? MultiGameController.formatPokerDetailedHandLabel([...seat.holeCards, ...st.communityCards])
+          : rankRow?.categoryLabel ?? this.computePokerBestHandLabel(seat.holeCards, st.communityCards);
+      const bestFiveCardIds =
+        !mucked && st.communityCards.length >= 3
+          ? getBestPokerFiveCardIds([...seat.holeCards, ...st.communityCards])
+          : [];
+      const stepHoldMs = mucked ? 420 : 860;
       revealedRivalHands.push({
         seatId: seat.id,
         name: seat.name,
         mascotId: seat.mascotId,
         compass: seat.compass,
-        cards: mucked
-          ? null
-          : [{ ...seat.holeCards[0] }, { ...seat.holeCards[1] }],
-        handRankLabel: mucked
-          ? 'Mucked'
-          : st.communityCards.length >= 3
-            ? MultiGameController.formatPokerDetailedHandLabel([...seat.holeCards, ...st.communityCards])
-            : rankRow?.categoryLabel ?? this.computePokerBestHandLabel(seat.holeCards, st.communityCards),
+        cards,
+        handRankLabel,
         mucked,
         isWinner,
         wonChips: seat.wonChipsThisHand,
         revealOrder: idx + 1,
       });
+      revealQueue.push({
+        stepIndex: idx,
+        seatId: seat.id,
+        name: seat.name,
+        mascotId: seat.mascotId,
+        compass: seat.compass,
+        cards: cards ? [{ ...cards[0] }, { ...cards[1] }] : null,
+        mucked,
+        handRankLabel,
+        bestFiveCardIds,
+        isWinner,
+        becomesCurrentLeader,
+        revealDelayMs: revealCursorMs,
+        holdMs: stepHoldMs,
+      });
+      revealCursorMs += stepHoldMs;
     });
 
     const primaryWinner =
@@ -15494,6 +15695,8 @@ export class MultiGameController {
       ...(whatBeatWhatSummary ? { whatBeatWhatSummary } : {}),
       rivalReadNote: this.pokerDossierUnlockNote ? { ...this.pokerDossierUnlockNote } : null,
       revealedRivalHands,
+      revealQueue,
+      totalRevealDurationMs: revealCursorMs,
     };
   }
 
@@ -15839,7 +16042,8 @@ export class MultiGameController {
         2600,
       );
     } else if (
-      (action.type === 'RAISE' && next.streetRaiseCount >= 2) ||
+      (action.type === 'RAISE' &&
+        (prev.street === 'preflop' ? next.streetRaiseCount >= 2 : next.streetRaiseCount >= 3)) ||
       ((action.type === 'BET' || action.type === 'RAISE') &&
         (newEv?.amountChips ?? 0) >= next.config.bigBlind * 4)
     ) {
@@ -15906,8 +16110,14 @@ export class MultiGameController {
         targetName: liveOpposingRival?.name,
         targetMascotId: liveOpposingRival?.mascotId,
         actionType: action.type,
-        amountChips: newEv?.amountChips,
-        isThreeBet: action.type === 'RAISE' && next.streetRaiseCount >= 2,
+        // Stage 9 1:1 Reconciliation: RAISE / aggressive ALL_IN banner uses WSOP total `raiseToChips` matching monitor pills!
+        amountChips:
+          action.type === 'RAISE' || action.type === 'ALL_IN'
+            ? (newEv?.raiseToChips ?? newEv?.amountChips)
+            : newEv?.amountChips,
+        isThreeBet:
+          action.type === 'RAISE' &&
+          (prev.street === 'preflop' ? next.streetRaiseCount >= 2 : next.streetRaiseCount >= 3),
         streetAdvanced:
           streetDeal &&
           (next.street === 'flop' || next.street === 'turn' || next.street === 'river')
@@ -15916,6 +16126,7 @@ export class MultiGameController {
       }),
     );
 
+    const humanPokerPace = BROADCAST_PACE_MULTIPLIERS[this.broadcastPacePreset] ?? 1.0;
     return {
       audioEvents: audioEvents,
       directorBeats: this.drainDirectorBeats(),
@@ -15923,7 +16134,10 @@ export class MultiGameController {
       ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
       ...(streetDeal ? { streetDealEvent: streetDeal } : {}),
       recommendedPostHumanSettleMs: this.getPostHumanLaydownSettleMs(),
-      recommendedDwellMs: next.phase === 'all_in_runout' ? 1450 : streetDeal ? 1200 : 880,
+      recommendedDwellMs: Math.max(
+        380,
+        Math.round((next.phase === 'all_in_runout' ? 1450 : streetDeal ? 1150 : 840) * humanPokerPace),
+      ),
     };
   }
 
@@ -17500,6 +17714,8 @@ export class MultiGameController {
     this.clearRejection();
     this.explicitSelectedCardId = undefined;
     this.goFishSelectedCardId = undefined;
+    this.goFishSelectedRank = undefined;
+    this.goFishSelectedCardId = undefined;
     const callHook =
       preSt.config.rulePreset === 'club' ? this.goFishHookArmed : false;
     this.goFishHookArmed = false;
@@ -17911,11 +18127,11 @@ export class MultiGameController {
             actionStatement: askBeat1Stmt,
             preStepWakeMs: 260,
             recommendedDwellMs: this.computeHumanizedStepDwellMs(
-              1650,
+              1200,
               actorMascot,
-              0.52,
-              1150,
-              2100,
+              0.42,
+              1120,
+              1320,
             ),
           };
         }
@@ -18307,8 +18523,9 @@ export class MultiGameController {
           startFaceUp: false,
           from: 'pond',
           to: { rivalId: actorId },
-          delayMs: missEv ? 240 : 0,
-          durationMs: 520,
+          // Stage 9 Pond Lift Choreography: let Responder's "Go Fish!" read (~650ms) BEFORE Pond card arcs up!
+          delayMs: missEv ? 650 : 0,
+          durationMs: 620,
           holdDestinationUntilLand: true,
         });
       }
@@ -18416,6 +18633,7 @@ export class MultiGameController {
             meldRank: newMelds[0]?.rank ?? capEv?.rank,
             hookOutcome: hookWinEv ? 'win' : hookLossEv ? 'loss' : null,
             hookDeltaPts: (hookWinEv ?? hookLossEv)?.pointsDelta,
+            fishedWish: Boolean(wishEv),
           }),
         );
       } else if (wishEv || newMelds.length > 0 || capEv) {
@@ -18472,16 +18690,16 @@ export class MultiGameController {
         preStepWakeMs: isPausedBeforePond ? 320 : fishEv ? 240 : 340,
         recommendedDwellMs: this.computeHumanizedStepDwellMs(
           newMelds.length > 0
-            ? 2400
-            : isPausedBeforePond
-              ? 1950
+            ? 1950
+            : missEv || fishEv
+              ? 1520
               : hitEv
-                ? 2150
-                : 1850,
+                ? 1450
+                : 1420,
           postSt.players.find((p) => p.id === actorId)?.mascotId,
-          newMelds.length > 0 ? 0.85 : hitEv ? 0.55 : isPausedBeforePond ? 0.45 : 0.25,
-          BROADCAST_TURN_COMPREHENSION_MIN_MS,
-          2650,
+          newMelds.length > 0 ? 0.85 : hitEv ? 0.55 : 0.35,
+          newMelds.length > 0 ? 1850 : missEv || fishEv ? 1450 : 1400,
+          newMelds.length > 0 ? 2200 : 1700,
         ),
       };
     }
@@ -20124,7 +20342,8 @@ export class MultiGameController {
             2600,
           );
         } else if (
-          (decision.action.type === 'RAISE' && next.streetRaiseCount >= 2) ||
+          (decision.action.type === 'RAISE' &&
+            (prev.street === 'preflop' ? next.streetRaiseCount >= 2 : next.streetRaiseCount >= 3)) ||
           ((decision.action.type === 'BET' || decision.action.type === 'RAISE') &&
             actedAmount >= bb * 4)
         ) {
@@ -20264,7 +20483,8 @@ export class MultiGameController {
             ? 0.95
             : prev.street === 'river' && (decision.action.type === 'BET' || decision.action.type === 'RAISE' || decision.action.type === 'CALL')
               ? 0.82
-              : decision.action.type === 'RAISE' && next.streetRaiseCount >= 2
+              : decision.action.type === 'RAISE' &&
+                  (prev.street === 'preflop' ? next.streetRaiseCount >= 2 : next.streetRaiseCount >= 3)
                 ? 0.78
                 : decision.action.type === 'FOLD'
                   ? 0.12
@@ -20272,25 +20492,41 @@ export class MultiGameController {
                     ? 0.22
                     : 0.45;
         const isHeroSpectatingPoker = Boolean(next.seats[0]?.folded || next.seats[0]?.eliminated);
+        const isBigPokerRaise =
+          (decision.action.type === 'RAISE' &&
+            (prev.street === 'preflop' ? next.streetRaiseCount >= 2 : next.streetRaiseCount >= 3)) ||
+          ((decision.action.type === 'BET' || decision.action.type === 'RAISE') && actedAmount >= bb * 4);
+        // Stage 9 Asymmetric Human Tempo (UX Dissenter + Charter):
+        // Crisp 720–850ms Fold/Check (backed by persistent monitor pills) vs deliberate 1,150–1,350ms Call/Bet/Raise,
+        // 1,450–1,650ms 3-Bets, 1,950ms All-In, and >= 1,150ms Street-Deal breath!
         const basePokerDwell =
           decision.action.type === 'ALL_IN'
-            ? 2450
-            : decision.action.type === 'FOLD'
-              ? isHeroSpectatingPoker
-                ? 1750
-                : 1550
-              : decision.action.type === 'CHECK' || decision.action.type === 'CALL'
+            ? 1950
+            : isBigPokerRaise
+              ? 1520
+              : decision.action.type === 'FOLD' || decision.action.type === 'CHECK'
                 ? isHeroSpectatingPoker
-                  ? 1950
-                  : 1750
+                  ? 820
+                  : 780
                 : isHeroSpectatingPoker
-                  ? 2100
-                  : 1950;
-        const pokerMinFloor = isHeroSpectatingPoker
-          ? SPECTATOR_TURN_BEAT_MS
-          : decision.action.type === 'FOLD' || decision.action.type === 'CHECK'
-            ? PASSIVE_ACTION_HOLD_MIN_MS
-            : BROADCAST_TURN_COMPREHENSION_MIN_MS;
+                  ? 1280
+                  : 1250;
+        const pokerMinFloor =
+          decision.action.type === 'ALL_IN'
+            ? 1800
+            : isBigPokerRaise
+              ? 1380
+              : decision.action.type === 'FOLD' || decision.action.type === 'CHECK'
+                ? 720
+                : 1150;
+        const pokerMaxCeil =
+          decision.action.type === 'ALL_IN'
+            ? 2200
+            : isBigPokerRaise
+              ? 1650
+              : decision.action.type === 'FOLD' || decision.action.type === 'CHECK'
+                ? 880
+                : 1380;
         const pokerTarget = next.seats.find(
           (s) => s.id !== actor.id && !s.folded && !s.eliminated,
         );
@@ -20313,8 +20549,14 @@ export class MultiGameController {
             targetName: pokerTarget?.isHuman ? 'You' : pokerTarget?.name,
             targetMascotId: pokerTarget?.mascotId,
             actionType: pokerCpuActionType,
-            amountChips: actedAmount,
-            isThreeBet: pokerCpuActionType === 'RAISE' && next.streetRaiseCount >= 2,
+            // Stage 9 1:1 Reconciliation: RAISE / aggressive ALL_IN banner uses WSOP total `raiseToChips` matching monitor pills!
+            amountChips:
+              pokerCpuActionType === 'RAISE' || pokerCpuActionType === 'ALL_IN'
+                ? (lastEv?.raiseToChips ?? actedAmount)
+                : actedAmount,
+            isThreeBet:
+              pokerCpuActionType === 'RAISE' &&
+              (prev.street === 'preflop' ? next.streetRaiseCount >= 2 : next.streetRaiseCount >= 3),
             streetAdvanced:
               streetDeal &&
               (next.street === 'flop' || next.street === 'turn' || next.street === 'river')
@@ -20322,6 +20564,15 @@ export class MultiGameController {
                 : undefined,
           }),
         );
+        const pokerStepPaceMult = BROADCAST_PACE_MULTIPLIERS[this.broadcastPacePreset] ?? 1.0;
+        const rawPokerDwell = this.computeHumanizedStepDwellMs(
+          basePokerDwell,
+          actor.mascotId,
+          pokerLeverage,
+          pokerMinFloor,
+          pokerMaxCeil,
+        );
+        const streetBreathFloor = streetDeal ? Math.max(460, Math.round(1150 * pokerStepPaceMult)) : 0;
         return {
           audioEvents: audioEvents,
           directorBeats: this.drainDirectorBeats(),
@@ -20330,13 +20581,7 @@ export class MultiGameController {
           ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
           ...(streetDeal ? { streetDealEvent: streetDeal } : {}),
           preStepWakeMs: isSixMaxFlow ? 180 : 240,
-          recommendedDwellMs: this.computeHumanizedStepDwellMs(
-            basePokerDwell,
-            actor.mascotId,
-            pokerLeverage,
-            pokerMinFloor,
-            decision.action.type === 'ALL_IN' ? 2900 : 2450,
-          ),
+          recommendedDwellMs: Math.max(rawPokerDwell, streetBreathFloor),
         };
       }
     }
@@ -21851,21 +22096,60 @@ export class MultiGameController {
       const isHandOver = st.phase === 'hand_over';
       const xrayWinners = st.postHandXRay?.winnerSeatIds ?? [];
       const isSettledWinner = isHandOver && xrayWinners.includes(s.id);
+      const isSettledSplitPot =
+        isHandOver &&
+        xrayWinners.length > 1 &&
+        (() => {
+          const rankMap = new Map(
+            (st.postHandXRay?.showdownRankings ?? []).map((r) => [r.seatId, r.score]),
+          );
+          const scores = xrayWinners
+            .map((id) => rankMap.get(id))
+            .filter((sc): sc is number => sc !== undefined);
+          return scores.length === xrayWinners.length && scores.every((sc) => sc === scores[0]);
+        })();
       const settledNetGain = isSettledWinner ? Math.max(0, s.stack - s.startingHandStack) : 0;
-      const lastActionTag =
-        isHandOver && !s.folded
-          ? undefined
-          : s.lastAction
-            ? mapPokerActionTag(s.lastAction.kind)
-            : undefined;
+      // Stage 9 Ironclad Street-Action Guard (kills BOTH stale previous-street `CALL $200` on Flop AND Auditor's stale `FOLD` on live rival!):
+      const hasValidStreetAction = Boolean(
+        !isHandOver &&
+          s.lastAction &&
+          !(s.lastAction.kind === 'fold' && !s.folded) &&
+          (s.folded || s.allIn || s.lastAction.street === st.street),
+      );
+      const lastActionTag = hasValidStreetAction
+        ? mapPokerActionTag(s.lastAction!.kind)
+        : undefined;
       // Stage 7 [BUG-S7-35]: Use WSOP total `raiseToChips` for RAISE / ALL-IN badges so monitor & HUD reconcile 1:1!
       const lastActionDisplayAmount =
-        !isHandOver && s.lastAction
+        hasValidStreetAction && s.lastAction
           ? s.lastAction.kind === 'raise' || s.lastAction.kind === 'all_in'
             ? (s.lastAction.raiseToChips ?? (s.streetBet > 0 ? s.streetBet : s.lastAction.amountChips))
             : s.lastAction.amountChips
           : undefined;
       const lastActionAmount = lastActionDisplayAmount;
+      const liveActionLabel =
+        hasValidStreetAction && s.lastAction
+          ? s.lastAction.kind === 'fold'
+            ? 'FOLD'
+            : s.lastAction.kind === 'check'
+              ? 'CHECK'
+              : s.lastAction.kind === 'all_in'
+                ? `ALL-IN ${formatChipUsd(lastActionDisplayAmount ?? s.streetBet)}`
+                : lastActionDisplayAmount
+                  ? `${s.lastAction.kind.toUpperCase()} ${formatChipUsd(lastActionDisplayAmount)}`
+                  : s.lastAction.kind.toUpperCase()
+          : undefined;
+      const streetLastAction: PokerStreetLastActionSpec | null =
+        hasValidStreetAction && s.lastAction && lastActionTag && liveActionLabel
+          ? {
+              kind: lastActionTag,
+              label: liveActionLabel,
+              ...(s.lastAction.amountChips !== undefined ? { amountChips: s.lastAction.amountChips } : {}),
+              ...(s.lastAction.raiseToChips !== undefined ? { raiseToChips: s.lastAction.raiseToChips } : {}),
+              betDeltaChips: s.lastAction.amountChips ?? 0,
+              street: s.lastAction.street,
+            }
+          : null;
       const caughtBluffCount = this.sessionPokerCaughtBluffsBySeat.get(s.id) ?? 0;
       const chipSplashStyle = this.pokerSeatChipSplashStyle.get(s.id);
       const tailThumpAudio = this.pokerSeatTailThump.has(s.id);
@@ -21918,25 +22202,20 @@ export class MultiGameController {
           ? s.folded
             ? 'FOLD'
             : isSettledWinner
-              ? settledNetGain > 0
-                ? `WON +${formatChipUsd(settledNetGain)}`
-                : 'WINNER'
+              ? isSettledSplitPot
+                ? settledNetGain > 0
+                  ? `SPLIT +${formatChipUsd(settledNetGain)}`
+                  : 'SPLIT'
+                : settledNetGain > 0
+                  ? `WON +${formatChipUsd(settledNetGain)}`
+                  : 'WINNER'
               : sdEntry
                 ? 'DEFEATED'
                 : undefined
-          : s.lastAction
-            ? s.lastAction.kind === 'fold'
-              ? 'FOLD'
-              : s.lastAction.kind === 'check'
-                ? 'CHECK'
-                : s.lastAction.kind === 'all_in'
-                  ? `ALL-IN ${formatChipUsd(lastActionDisplayAmount ?? s.streetBet)}`
-                  : lastActionDisplayAmount
-                    ? `${s.lastAction.kind.toUpperCase()} ${formatChipUsd(lastActionDisplayAmount)}`
-                    : s.lastAction.kind.toUpperCase()
-            : undefined,
+          : liveActionLabel,
         ...(lastActionTag ? { lastActionTag } : {}),
         ...(lastActionAmount !== undefined ? { lastActionAmount } : {}),
+        streetLastAction,
         ...(caughtBluffCount > 0 ? { caughtBluffCount } : {}),
         ...(chipSplashStyle ? { chipSplashStyle } : {}),
         ...(tailThumpAudio ? { tailThumpAudio: true } : {}),
@@ -22094,7 +22373,13 @@ export class MultiGameController {
       sidePots: snapshot.sidePots,
       toCall,
       minRaise: legal?.minRaiseToChips ?? 0,
-      maxRaise: legal?.maxRaiseToChips ?? 0,
+      maxRaise: legal
+        ? legal.maxRaiseToChips > 0
+          ? legal.maxRaiseToChips
+          : legal.canAllIn
+            ? legal.allInTotalChips
+            : 0
+        : 0,
       canFold: Boolean(isHumanTurn && legal?.canFold),
       canCheck: Boolean(isHumanTurn && legal?.canCheck),
       canCall: Boolean(isHumanTurn && legal?.canCall),
@@ -22155,6 +22440,9 @@ export class MultiGameController {
           }
         : null,
       dossierUnlockNote: this.pokerDossierUnlockNote ? { ...this.pokerDossierUnlockNote } : null,
+      rockSteadyStage: st.phase === 'betting',
+      lastChipLaunch: this.pokerLastChipLaunch ? { ...this.pokerLastChipLaunch } : null,
+      lastFoldMuck: this.pokerLastFoldMuck ? { ...this.pokerLastFoldMuck } : null,
     };
 
     const seatBetChipsById: Record<string, number> = {};
@@ -22253,6 +22541,7 @@ export class MultiGameController {
         ...(seatSnap?.lastActionAmount !== undefined
           ? { lastActionAmount: seatSnap.lastActionAmount }
           : {}),
+        streetLastAction: seatSnap?.streetLastAction ?? null,
         ...(seatSnap?.caughtBluffCount ? { caughtBluffCount: seatSnap.caughtBluffCount } : {}),
         ...(seatSnap?.chipSplashStyle ? { chipSplashStyle: seatSnap.chipSplashStyle } : {}),
         ...(seatSnap?.tailThumpAudio ? { tailThumpAudio: true } : {}),
@@ -22825,8 +23114,39 @@ export class MultiGameController {
       if (isClub || !isHumanTurn || st.phase !== 'awaiting_ask') return undefined;
       const counts = new Map<Rank, number>();
       for (const c of human.hand) counts.set(c.rank, (counts.get(c.rank) ?? 0) + 1);
+      const cardedRivals = st.players.filter((p) => !p.isHuman && p.hand.length > 0);
       for (const [rk, cnt] of counts.entries()) {
-        if (cnt === 3) return rk;
+        if (cnt !== 3) continue;
+        // Never nag "3 OF 4! Ask for final X" if Hero already missed on X against every carded rival
+        // more recently than that rival acquired any new card (the 4th copy is in the Pond!).
+        const allRivalsConfirmedEmpty =
+          cardedRivals.length > 0 &&
+          cardedRivals.every((rv) => {
+            let lastMissIdx = -1;
+            let lastGainIdx = -1;
+            for (let hi = st.history.length - 1; hi >= 0; hi -= 1) {
+              const ev = st.history[hi];
+              if (
+                lastMissIdx < 0 &&
+                ev.kind === 'ask_miss' &&
+                ev.actorId === 'human' &&
+                ev.targetId === rv.id &&
+                ev.rank === rk
+              ) {
+                lastMissIdx = hi;
+              }
+              if (
+                lastGainIdx < 0 &&
+                ev.actorId === rv.id &&
+                (ev.kind === 'fish_draw' || ev.kind === 'ask_hit' || ev.kind === 'refill')
+              ) {
+                lastGainIdx = hi;
+              }
+              if (lastMissIdx >= 0 && lastGainIdx >= 0) break;
+            }
+            return lastMissIdx >= 0 && lastMissIdx > lastGainIdx;
+          });
+        if (!allRivalsConfirmedEmpty) return rk;
       }
       return undefined;
     })();
@@ -26779,11 +27099,11 @@ export class MultiGameController {
           }
         } else {
           const potVal = st.settledPotChips || st.potChips;
-          const streetTag = st.street.toUpperCase();
+          const streetPhrase = st.street === 'preflop' ? 'preflop' : `on the ${st.street}`;
           raw =
             potVal > 0
-              ? `TAPE READ: ${winnerName} took $${potVal.toLocaleString()} uncontested on ${streetTag}!`
-              : `TAPE READ: ${winnerName} pressured the pot uncontested!`;
+              ? `TAPE READ: ${winnerName} took $${potVal.toLocaleString()} uncontested ${streetPhrase}.`
+              : `TAPE READ: ${winnerName} pressured the pot uncontested.`;
         }
       }
     } else if (this.oldMaidState) {
@@ -27542,6 +27862,20 @@ export class MultiGameController {
             (!hasMultiTargetGoFishRivals &&
               Date.now() < this.lastGoFishActiveAskBeatExpiresAtMs)),
       );
+      const collectedBooksBySeat: Record<string, GoFishCollectedBookEntry[]> = {};
+      for (const p of gf.players) {
+        collectedBooksBySeat[p.id] = [];
+      }
+      for (const m of gf.melds) {
+        const list = collectedBooksBySeat[m.ownerId] ?? [];
+        list.push({
+          id: m.id,
+          rank: m.rank,
+          kind: m.kind === 'book' || m.cards.length >= 4 || m.cappedById ? 'book' : 'trio',
+          cards: m.cards.map((c) => ({ ...c })),
+        });
+        collectedBooksBySeat[m.ownerId] = list;
+      }
       goFishMonitor = buildGoFishBroadcastMonitorTelemetry({
         isHeroTurn: isHeroReadyToPickGoFish,
         awaitingPondTap: isHeroAwaitingPondTap,
@@ -27558,6 +27892,17 @@ export class MultiGameController {
           : null,
         activeAskBeat: goFishAskBeatActiveNow ? this.lastGoFishActiveAskBeat : null,
         lastAskSummary: this.lastGoFishAskSummary,
+        lastPublicAskSummary: this.lastGoFishAskSummary,
+        cardTransferEvent: this.lastGoFishCardTransferEvent
+          ? {
+              ...this.lastGoFishCardTransferEvent,
+              cards: this.lastGoFishCardTransferEvent.cards.map((c) => ({ ...c })),
+            }
+          : null,
+        pondDrawSeatId: this.lastGoFishPondDrawSeatId,
+        pondDrawSeq: this.goFishPondDrawSeq,
+        fishedYourWishSeatId: this.lastGoFishFishedYourWishSeatId,
+        collectedBooksBySeat,
         rivals: gf.players.slice(1).map((p) => {
           const mDef = getMascotDef(p.mascotId ?? 'barnaby');
           return {

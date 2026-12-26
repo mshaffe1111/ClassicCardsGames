@@ -547,6 +547,49 @@ const MASCOT_IDS: readonly MascotId[] = [
   'bramwell', 'rocco', 'clover', 'peacock', 'chameleon',
 ];
 
+const POKER_ALLIN_BY_MASCOT: Readonly<Record<MascotId, string>> = {
+  mochi: 'Push your stack in or step aside.',
+  barnaby: 'All-in! Don’t blink, pal!',
+  vesper: 'Every chip. Your move.',
+  pip: 'Whole stack in! Claiming it!',
+  aldous: 'Whole stack on the line now.',
+  bramwell: 'Pot odds say shove. All-in.',
+  rocco: 'ALL-IN! NO BRAKES!',
+  clover: 'All-in! Hope this stack holds!',
+  peacock: 'Cue the spotlight—all-in!',
+  chameleon: 'Full stack in. Read my eyes.',
+};
+
+function buildGoFishHitByMascot(mascot: MascotId, rankPlural: string): string {
+  switch (mascot) {
+    case 'mochi': return `Hand over those ${rankPlural}.`;
+    case 'barnaby': return `Haha! Knew you had ${rankPlural}!`;
+    case 'vesper': return `Thank you for the ${rankPlural}.`;
+    case 'pip': return `Yoink! Taking those ${rankPlural}!`;
+    case 'aldous': return `I remembered your ${rankPlural}.`;
+    case 'bramwell': return `Logged your ${rankPlural} earlier.`;
+    case 'rocco': return `JACKPOT! Gimme those ${rankPlural}!`;
+    case 'clover': return `Yes! You had ${rankPlural}! Thanks!`;
+    case 'peacock': return `Those ${rankPlural} belong with me.`;
+    case 'chameleon': return `Saw those ${rankPlural} coming.`;
+  }
+}
+
+function buildGoFishBookByMascot(mascot: MascotId, setLabel: string, rankPlural: string): string {
+  switch (mascot) {
+    case 'mochi': return `${setLabel} of ${rankPlural}. Next.`;
+    case 'barnaby': return `Boom! ${setLabel} of ${rankPlural}!`;
+    case 'vesper': return `${setLabel} of ${rankPlural}. Effortless.`;
+    case 'pip': return `Heist done—${rankPlural} banked!`;
+    case 'aldous': return `Patience pays. ${rankPlural} down.`;
+    case 'bramwell': return `Counted all ${rankPlural}. Banked.`;
+    case 'rocco': return `BOOM! ${rankPlural} slammed down!`;
+    case 'clover': return `Yay! Got all the ${rankPlural}!`;
+    case 'peacock': return `${setLabel} of ${rankPlural}—encore!`;
+    case 'chameleon': return `Tracked those ${rankPlural} early.`;
+  }
+}
+
 function buildTriggerCue(ctx: BanterContext, uSeed: number): { text: string; tone: BanterSpeechLine['tone'] } {
   const voice = VOICE_PROFILES[ctx.speakerMascot] ?? VOICE_PROFILES.mochi;
   const targetShort = shortFirstName(ctx.targetName);
@@ -592,7 +635,7 @@ function buildTriggerCue(ctx: BanterContext, uSeed: number): { text: string; ton
       return { text: 'Jack of Diamonds (-10) scooped clean!', tone: 'positive' };
     case 'gofish_ask_hit_human':
     case 'gofish_robbed_by_human':
-      return { text: `Clean catch on ${rankPlural}!`, tone: 'positive' };
+      return { text: buildGoFishHitByMascot(ctx.speakerMascot, rankPlural), tone: 'positive' };
     case 'gofish_miss_pond':
     case 'gofish_human_miss_go_fish':
       return { text: `Go Fish on ${rankPlural}!`, tone: 'neutral' };
@@ -600,7 +643,7 @@ function buildTriggerCue(ctx: BanterContext, uSeed: number): { text: string; ton
     case 'gofish_cap_fourth':
     case 'gofish_human_meld': {
       const setLabel = ctx.isClassicMode === false ? 'Trio' : 'Book';
-      return { text: `${setLabel} of ${rankPlural} locked down!`, tone: 'celebration' };
+      return { text: buildGoFishBookByMascot(ctx.speakerMascot, setLabel, rankPlural), tone: 'celebration' };
     }
     case 'gofish_hook_called':
       return { text: `Hook ×2 on ${rankPlural}! Bold call!`, tone: 'celebration' };
@@ -618,14 +661,14 @@ function buildTriggerCue(ctx: BanterContext, uSeed: number): { text: string; ton
     case 'gofish_caught_on_line': {
       const singular = ctx.rank === 14 ? 'Ace' : ctx.rank === 8 ? '8' : null;
       return {
-        text: singular ? `Fished a ${singular} right off the top!` : `Fished the wish on ${rankPlural}!`,
+        text: singular ? `Fished an ${singular} right off the top!` : `Fished the wish on ${rankPlural}!`,
         tone: 'celebration',
       };
     }
     case 'gofish_refill_announce':
       return { text: 'Fresh refill from the Pond.', tone: 'neutral' };
     case 'poker_all_in_sweat':
-      return { text: 'All-in! Every chip on the line!', tone: 'celebration' };
+      return { text: POKER_ALLIN_BY_MASCOT[ctx.speakerMascot] ?? 'All-in! Every chip on the line!', tone: 'celebration' };
     case 'poker_bluff_reveal':
       return { text: 'Bluff exposed at showdown!', tone: 'celebration' };
     case 'poker_cooler_clash':
@@ -703,11 +746,14 @@ function buildTriggerCue(ctx: BanterContext, uSeed: number): { text: string; ton
     case 'human_quick_react_good_game':
     case 'human_react_good_game':
       return { text: 'Good game! Ready for a rematch!', tone: 'positive' };
-    case 'war_pot_swept':
+    case 'war_pot_swept': {
+      const n = ctx.pointsDelta;
+      const art = n === 8 || n === 11 || n === 18 ? 'an' : 'a';
       return {
-        text: ctx.pointsDelta ? `Swept a ${ctx.pointsDelta}-card War pot!` : 'Big War clash! Spoils swept!',
+        text: n ? `Swept ${art} ${n}-card War pot!` : 'Big War clash! Spoils swept!',
         tone: 'positive',
       };
+    }
     case 'war_upset':
     case 'war_clash':
       return { text: 'Big War clash! Spoils swept!', tone: 'positive' };

@@ -72,6 +72,7 @@ import {
   type FeltGhostSlipSpec,
   type LobbySpatialAnchor,
   type LobbySpatialTargetKind,
+  type NormalizedViewportRect,
   type PlayerTableEmoteId,
   type PokerBlackjackVisualState,
   type PokerSeatKey,
@@ -1532,53 +1533,90 @@ export function solveDirectorPresetOptics(params: {
       viewportClass === 'mobile_landscape' &&
       params.pokerBlackjackMode !== 'poker' &&
       params.pokerBlackjackMode !== 'blackjack';
+    const isPortraitPoker2pHeroTurn =
+      isPortraitPbHeroTurn && params.pokerBlackjackMode === 'poker';
+    // Stage 9 RC2 `[S9-RC-GFX-02]`: On Portrait 2P Poker CPU-action beats (`iso_actor_0deg`, `preserveFeltContext=false`, e.g. `HECTOR CHECKS`),
+    // keep a crisp 1:1 medium-two-shot (`pos 0, 0.80, 1.28, fov 45, tgtY 0.165`) instead of over-magnifying Hector past native texel density
+    // (`r2c1 lap=32.68` blur fail) and slicing 55% off Hero's bottom hole cards!
+    const isPortraitPoker2pCpuTurn =
+      viewportClass === 'portrait' &&
+      !isPortrait02bHeroTurn &&
+      !isSideSeat &&
+      !isFarWing6Max &&
+      params.pokerBlackjackMode === 'poker' &&
+      params.preset === 'iso_actor_0deg';
     const clampedFov = isPortrait02bHeroTurn
+      ? isPortraitPoker2pHeroTurn
+        ? 47
+        : isPortraitPbHeroTurn
+          ? 49
+          : 45
+      : isPortraitPoker2pCpuTurn
+        ? 45
+        : is02bHeroTurnNorth
+          ? viewportClass === 'mobile_landscape'
+            ? isMobLandClassic02b
+              ? 39
+              : 40
+            : isDesktopClassic02b
+              ? 38
+              : 39
+          : typeof params.requestedFov === 'number' && Number.isFinite(params.requestedFov)
+            ? THREE.MathUtils.clamp(params.requestedFov, 25, 42)
+            : Math.max(25, spec.fov + calmFovDelta);
+    const camY = isPortrait02bHeroTurn
       ? isPortraitPbHeroTurn
-        ? 49
-        : 45
-      : is02bHeroTurnNorth
-        ? viewportClass === 'mobile_landscape'
+        ? 0.74
+        : 0.76
+      : isPortraitPoker2pCpuTurn
+        ? 0.80
+        : is02bHeroTurnNorth
           ? isMobLandClassic02b
-            ? 39
-            : 40
-          : isDesktopClassic02b
-            ? 38
-            : 39
-        : typeof params.requestedFov === 'number' && Number.isFinite(params.requestedFov)
-          ? THREE.MathUtils.clamp(params.requestedFov, 25, 42)
-          : Math.max(25, spec.fov + calmFovDelta);
-    const camY = isPortrait02bHeroTurn ? (isPortraitPbHeroTurn ? 0.74 : 0.76) : is02bHeroTurnNorth ? (isMobLandClassic02b ? 0.63 : viewportClass === 'mobile_landscape' ? 0.74 : isDesktopClassic02b ? 0.67 : 0.70) : spec.position[1];
+            ? 0.63
+            : viewportClass === 'mobile_landscape'
+              ? 0.74
+              : isDesktopClassic02b
+                ? 0.67
+                : 0.70
+          : spec.position[1];
     // Shift side-seat iso framing slightly toward the rival's held card fan so BOTH face and both cards center at ~64% width (ZERO right/left card clip [BUG-P2-G1-05]!)
     const sideCardBias = isSideSeat ? -sideSign * 0.068 : 0.0;
     const biasX = sideCardBias * Math.cos(facingYaw);
     const biasZ = -sideCardBias * Math.sin(facingYaw);
     const position = isPortrait02bHeroTurn
-      // Stage 4 C7 [05_narrow_390x844_poker4p + 15_conservatory_poker4p_p448 + 08_velvet_bj_live_deal_p448 P0 FIX]:
-      // Keep Portrait Poker/Blackjack at (0, 0.88, 1.48) so Hero hole cards clear [Fold/Call/Raise] (+167px on 448x998).
-      // Stage 5 C2 [Lead Defect G3 FIX]: Tighten 2P Classic Portrait (War/Go Fish/Gin/Old Maid/Crazy 8s) forward to (0, 0.76, 1.21, fov=45)
-      // so rival + felt + flipped cards fill ~15-16% larger and eliminate the ~18% bare bottom carpet & table-leg strip!
-      ? isPortraitPbHeroTurn
-        ? new THREE.Vector3(0.0, 0.88, 1.48)
-        : new THREE.Vector3(0.0, 0.76, 1.21)
-      : is02bHeroTurnNorth
-        // Stage 5 C3 (`09`/`10` Pullman 2P Landscape/Desktop 45% Carpet-Sea FIX): Pull Mobile Landscape (y=0.63, z=0.95)
-        // & Desktop (y=0.67, z=0.99, fov=38) snugly onto the emerald baize & rival while Stock/Upcard stay clear above Hero's hand!
-        ? new THREE.Vector3(
-            0.0,
-            isMobLandClassic02b ? 0.63 : viewportClass === 'mobile_landscape' ? 0.74 : isDesktopClassic02b ? 0.67 : 0.70,
-            isMobLandClassic02b ? 0.95 : viewportClass === 'mobile_landscape' ? 1.24 : isDesktopClassic02b ? 0.99 : 1.18,
-          )
-        : new THREE.Vector3(
-            anchorX + biasX + Math.sin(facingYaw) * dist,
-            camY,
-            anchorZ + biasZ + Math.cos(facingYaw) * dist,
-          );
+      // Stage 9 Alpha (`s9_06a` 2P Portrait Hold'em bottom carpet void FIX):
+      // Pull Portrait 2P Poker Hero turn forward (`0, 0.82, 1.32, fov=47, tgtY=0.142`) matching `02b_TARGET` proportions:
+      // front wood rail anchors cleanly above `Fold/Call/Raise` (0% bare carpet void) while Hector's full ears stay below nameplate!
+      ? isPortraitPoker2pHeroTurn
+        ? new THREE.Vector3(0.0, 0.82, 1.32)
+        : isPortraitPbHeroTurn
+          ? new THREE.Vector3(0.0, 0.88, 1.48)
+          : new THREE.Vector3(0.0, 0.76, 1.21)
+      : isPortraitPoker2pCpuTurn
+        ? new THREE.Vector3(0.0, 0.80, 1.28)
+        : is02bHeroTurnNorth
+          // Stage 5 C3 (`09`/`10` Pullman 2P Landscape/Desktop 45% Carpet-Sea FIX): Pull Mobile Landscape (y=0.63, z=0.95)
+          // & Desktop (y=0.67, z=0.99, fov=38) snugly onto the emerald baize & rival while Stock/Upcard stay clear above Hero's hand!
+          ? new THREE.Vector3(
+              0.0,
+              isMobLandClassic02b ? 0.63 : viewportClass === 'mobile_landscape' ? 0.74 : isDesktopClassic02b ? 0.67 : 0.70,
+              isMobLandClassic02b ? 0.95 : viewportClass === 'mobile_landscape' ? 1.24 : isDesktopClassic02b ? 0.99 : 1.18,
+            )
+          : new THREE.Vector3(
+              anchorX + biasX + Math.sin(facingYaw) * dist,
+              camY,
+              anchorZ + biasZ + Math.cos(facingYaw) * dist,
+            );
     // North Star 02b / 03c Hero-Turn Framing: Gus/Cleo below top chrome, window & practical lanterns visible, full baize + cards clear!
     const target = isPortrait02bHeroTurn
-      ? isPortraitPbHeroTurn
-        ? new THREE.Vector3(0.0, 0.122, -0.13)
-        : new THREE.Vector3(0.0, 0.172, -0.165)
-      : is02bHeroTurnNorth
+      ? isPortraitPoker2pHeroTurn
+        ? new THREE.Vector3(0.0, 0.142, -0.15)
+        : isPortraitPbHeroTurn
+          ? new THREE.Vector3(0.0, 0.122, -0.13)
+          : new THREE.Vector3(0.0, 0.172, -0.165)
+      : isPortraitPoker2pCpuTurn
+        ? new THREE.Vector3(0.0, 0.165, -0.15)
+        : is02bHeroTurnNorth
         ? new THREE.Vector3(
             0.0,
             isMobLandClassic02b ? 0.155 : viewportClass === 'mobile_landscape' ? 0.23 : isDesktopClassic02b ? 0.155 : 0.245,
@@ -1868,16 +1906,16 @@ export function solveDirectorPresetOptics(params: {
   }
 
   if (params.preset === 'card_laydown_overhead') {
-    // Stage 5 C3 (`[BUG-C2-05]` + Exec Driver `09_oldmaid` + `c2_11/13` dead brown carpet dollhouse void FIX):
-    // Pull dedicated above-table laydown overhead ~1.4x tighter so crisp felt & laid-down pairs/books/melds fill edge-to-edge!
+    // Stage 9 Alpha (`pk2p_showdown` zero headless torso + `s9_06b` unclipped left `[D]`/`[SB]` pucks):
+    // Pull Portrait laydown overhead cleanly to (`0, 1.03, 0.47`, `fov=42.8`) so `[D]`/`[SB]` stay 100% unclipped with 0% carpet void!
     const pos =
       viewportClass === 'portrait'
-        ? new THREE.Vector3(0.0, 1.08, 0.48)
+        ? new THREE.Vector3(0.0, 1.03, 0.47)
         : viewportClass === 'mobile_landscape'
           ? new THREE.Vector3(0.0, 0.76, 0.32)
           : new THREE.Vector3(0.0, 0.82, 0.35);
-    const tgt = new THREE.Vector3(0.0, 0.015, viewportClass === 'portrait' ? 0.010 : -0.005);
-    const baseFov = viewportClass === 'portrait' ? 41 : viewportClass === 'mobile_landscape' ? 38 : 38;
+    const tgt = new THREE.Vector3(0.0, 0.015, viewportClass === 'portrait' ? 0.012 : -0.005);
+    const baseFov = viewportClass === 'portrait' ? 42.8 : viewportClass === 'mobile_landscape' ? 38 : 38;
     const clampedFov =
       typeof params.requestedFov === 'number' && Number.isFinite(params.requestedFov)
         ? THREE.MathUtils.clamp(params.requestedFov, 34, 52)
@@ -2753,6 +2791,14 @@ export class ParlorTableStage implements TableStage {
   // North Star Sweep 0 Multi-Viewport Scissor Feeds, Seat Departure & Audio VO Lip-Sync State
   private activePipFeed: BroadcastPipFeedSpec | null = null;
   private activeDualMonitorFeeds: BroadcastMonitorFeedSpec[] = [];
+  // Stage 9: Live camera-unprojected Studio Monitor bezel felt anchors + monotonic check-tap guard (`+0` draws!)
+  private readonly monitorWorldAnchors = new Map<string, { pos: THREE.Vector3; screenNormX: number }>();
+  private lastMonitorAnchorSig = '';
+  private lastCheckSeatSeq = -1;
+  private lastChipLaunchGazeSeq = -1;
+  private lastFoldMuckGazeSeq = -1;
+  private readonly _monUnprojVec = new THREE.Vector3();
+  private readonly _monRayDir = new THREE.Vector3();
   private readonly departedSeatKeys = new Set<string>();
   private readonly highlightedHeroCardIds = new Set<string>();
   private directorFovOverride: number | null = null;
@@ -3965,8 +4011,12 @@ export class ParlorTableStage implements TableStage {
           if (mv.kind === 'go_fish_book' || mv.kind === 'gin_meld_formed') {
             this.triggerImpactMicroJuice('book');
             if (mv.kind === 'go_fish_book') {
-              this.worldController?.triggerTabletopSlamImpulse(0.75);
-              this.partnerManager?.trackTableFocalPoint(0, -0.02, 1.45, { kind: 'board_reveal' });
+              this.worldController?.triggerTabletopSlamImpulse(0.85);
+              const winGazeX = this.resolveMonitorGazeX(mv.winnerId, 0);
+              this.partnerManager?.trackTableFocalPoint(winGazeX, -0.02, 1.55, {
+                excludeSeatOrId: mv.winnerId === 'human' ? undefined : mv.winnerId,
+                kind: 'board_reveal',
+              });
             }
           }
           else if (mv.kind === 'old_maid_pair') this.triggerImpactMicroJuice('pair');
@@ -4170,17 +4220,23 @@ export class ParlorTableStage implements TableStage {
       (typeof spec.to === 'object' && 'centerCardId' in spec.to);
     if (isGoFishTransfer) {
       this.triggerImpactMicroJuice('go_fish_hit');
-      // Stage 8 #1 Priority: Distinct Go Fish Hit reactions (donor wince + taker proud nod + bystanders watch card!)
-      if (typeof spec.from === 'object' && 'rivalId' in spec.from) {
-        this.partnerManager?.triggerSeatMicroReaction(spec.from.rivalId, 'gofish_hit_donor');
+      // Stage 8/9: Distinct Go Fish Hit reactions (donor wince + taker proud nod + sibling monitors track bezel-to-bezel flight!)
+      const donorId = typeof spec.from === 'object' && 'rivalId' in spec.from ? spec.from.rivalId : null;
+      const takerId = typeof spec.to === 'object' && 'rivalId' in spec.to ? spec.to.rivalId : null;
+      if (donorId) {
+        this.partnerManager?.triggerSeatMicroReaction(donorId, 'gofish_hit_donor');
       }
-      if (typeof spec.to === 'object' && 'rivalId' in spec.to) {
-        this.partnerManager?.triggerSeatMicroReaction(spec.to.rivalId, 'gofish_hit_taker');
+      if (takerId) {
+        this.partnerManager?.triggerSeatMicroReaction(takerId, 'gofish_hit_taker');
       }
-      this.partnerManager?.trackTableFocalPoint(0, -0.02, 1.15, { kind: 'flying_card' });
+      const transferGazeX = this.resolveMonitorGazeX(takerId ?? donorId, 0);
+      this.partnerManager?.trackTableFocalPoint(transferGazeX, -0.02, 1.25, {
+        excludeSeatOrId: takerId ?? undefined,
+        kind: 'flying_card',
+      });
     } else if (isPondDraw && this.lastVisualState?.gameId === 'go_fish') {
       this.triggerImpactMicroJuice('go_fish_pond');
-      // Stage 8 #1 Priority: Go Fish Denial reaction (asked rival sly head-shake + table glances to Ocean Pond!)
+      // Stage 8/9: Go Fish Denial reaction (asked rival sly head-shake + sibling monitors track Pond -> drawing monitor!)
       const drawerId = typeof spec.to === 'object' && 'rivalId' in spec.to ? spec.to.rivalId : 'human';
       const denier =
         this.lastVisualState.rivals.find((r) => r.isSelectedTarget && r.playerId !== drawerId) ??
@@ -4188,7 +4244,11 @@ export class ParlorTableStage implements TableStage {
       if (denier) {
         this.partnerManager?.triggerSeatMicroReaction(denier.playerId, 'gofish_deny');
       }
-      this.partnerManager?.trackTableFocalPoint(0, -0.04, 1.10, { excludeSeatOrId: denier?.playerId, kind: 'board_reveal' });
+      const drawGazeX = drawerId !== 'human' ? this.resolveMonitorGazeX(drawerId, 0) : 0;
+      this.partnerManager?.trackTableFocalPoint(drawGazeX, -0.04, 1.20, {
+        excludeSeatOrId: drawerId !== 'human' ? drawerId : denier?.playerId,
+        kind: 'flying_card',
+      });
     } else if (landsOnFelt) {
       const isQueenSpades = spec.card.suit === 'spades' && spec.card.rank === 12 && this.lastVisualState?.gameId === 'hearts';
       const isWildEight = spec.card.rank === 8 && this.lastVisualState?.gameId === 'crazy_eights';
@@ -4209,12 +4269,26 @@ export class ParlorTableStage implements TableStage {
     to: 'pond' | 'discard' | 'human' | 'meld_left' | 'meld_right' | { rivalId: string },
     durationMs = 320,
   ): void {
+    // Stage 9 Auditor Catch (`gf3p_cpu_vs_cpu`): route through `triggerCardFlightSpec` whenever live Studio Monitors
+    // are mounted so CPU-vs-CPU & Pond-to-Monitor flights ALWAYS originate/land cleanly at unprojected monitor bezels!
+    if (this.monitorWorldAnchors.size > 0 || this.activeDualMonitorFeeds.length > 0) {
+      this.triggerCardFlightSpec({
+        card,
+        faceUp,
+        from,
+        to,
+        durationMs,
+      });
+      return;
+    }
     const resolveEndpoint = (ep: typeof from | typeof to): THREE.Vector3 => {
       if (ep === 'pond') return new THREE.Vector3(0, 0.03, -0.02);
       if (ep === 'discard') return new THREE.Vector3(0.072, 0.02, 0.0);
       if (ep === 'meld_left') return new THREE.Vector3(-0.14, 0.02, 0.21);
       if (ep === 'meld_right') return new THREE.Vector3(0.14, 0.02, 0.21);
       if (ep === 'human') return new THREE.Vector3(0, 0.25, 0.58);
+      const monPos = this.getMonitorFeltWorldPos(ep.rivalId);
+      if (monPos) return new THREE.Vector3(monPos[0], monPos[1] + 0.024, monPos[2]);
       const anchor = this.rivalAnchors.get(ep.rivalId);
       return anchor
         ? anchor.pos.clone().add(new THREE.Vector3(0, 0.06, 0))
@@ -4432,9 +4506,10 @@ export class ParlorTableStage implements TableStage {
         const newlyAllIn = allInNow.has(cleanSeat) && !this.lastPokerAllInSeats.has(cleanSeat);
         if (amt > prevAmt || newlyAllIn) {
           const anchor = this.resolveAnchorForSeatKey(cleanSeat, anchorsNow);
-          const fx = anchor ? anchor.eyeWorldPos[0] : 0;
+          const fallbackX = anchor ? anchor.eyeWorldPos[0] : 0;
+          const fx = this.resolveMonitorGazeX(anchor?.playerId ?? cleanSeat, fallbackX);
           const fz = anchor ? anchor.eyeWorldPos[2] : cleanSeat === 'south' ? 0.42 : -0.35;
-          this.partnerManager?.trackTableFocalPoint(fx, fz, newlyAllIn ? 1.65 : 1.25, {
+          this.partnerManager?.trackTableFocalPoint(fx, fz, newlyAllIn ? 1.65 : 1.30, {
             excludeSeatOrId: anchor?.playerId ?? cleanSeat,
             kind: newlyAllIn ? 'all_in' : 'raiser',
           });
@@ -4443,6 +4518,20 @@ export class ParlorTableStage implements TableStage {
           }
         }
         this.lastPokerSeatBets.set(cleanSeat, amt);
+      }
+      if (state.lastChipLaunch && state.lastChipLaunch.seq !== this.lastChipLaunchGazeSeq) {
+        this.lastChipLaunchGazeSeq = state.lastChipLaunch.seq;
+        const evKey = state.lastChipLaunch.seatId || state.lastChipLaunch.compass || 'north';
+        const anchor = this.resolveAnchorForSeatKey(evKey, anchorsNow);
+        const fx = this.resolveMonitorGazeX(anchor?.playerId ?? evKey, anchor ? anchor.eyeWorldPos[0] : 0);
+        const isAllInEv = state.lastChipLaunch.kind === 'all_in';
+        this.partnerManager?.trackTableFocalPoint(fx, -0.10, isAllInEv ? 1.65 : 1.30, {
+          excludeSeatOrId: anchor?.playerId ?? evKey,
+          kind: isAllInEv ? 'all_in' : 'raiser',
+        });
+        if (isAllInEv && anchor?.playerId) {
+          this.partnerManager?.triggerSeatMicroReaction(anchor.playerId, 'poker_all_in');
+        }
       }
       this.lastPokerAllInSeats.clear();
       for (const s of allInNow) this.lastPokerAllInSeats.add(s);
@@ -4453,7 +4542,27 @@ export class ParlorTableStage implements TableStage {
           const anchor = this.resolveAnchorForSeatKey(s, anchorsNow);
           if (anchor?.playerId) {
             this.partnerManager?.triggerSeatMicroReaction(anchor.playerId, 'poker_fold');
+            const fx = this.resolveMonitorGazeX(anchor.playerId, anchor.eyeWorldPos[0]);
+            this.partnerManager?.trackTableFocalPoint(fx, -0.06, 0.90, {
+              excludeSeatOrId: anchor.playerId,
+              kind: 'flying_card',
+            });
           }
+        }
+      }
+      if (state.lastFoldMuck && state.lastFoldMuck.seq !== this.lastFoldMuckGazeSeq) {
+        this.lastFoldMuckGazeSeq = state.lastFoldMuck.seq;
+        const evKey = state.lastFoldMuck.seatId || state.lastFoldMuck.compass || '';
+        const anchor = evKey ? this.resolveAnchorForSeatKey(evKey, anchorsNow) : null;
+        if (anchor?.playerId) {
+          this.partnerManager?.triggerSeatMicroReaction(anchor.playerId, 'poker_fold');
+        }
+      }
+      if (state.lastCheckSeat && state.lastCheckSeat.seq !== this.lastCheckSeatSeq) {
+        this.lastCheckSeatSeq = state.lastCheckSeat.seq;
+        const evKey = state.lastCheckSeat.seatId || state.lastCheckSeat.compass || '';
+        if (evKey) {
+          this.triggerRivalCheckTap(evKey);
         }
       }
       this.lastPokerMuckedSeats.clear();
@@ -4950,8 +5059,20 @@ export class ParlorTableStage implements TableStage {
         this.directorShot.isDirectorOwned &&
         (this.directorShot.activePreset === 'overhead_felt_action' || this.directorShot.steepTableOnlyOverhead),
     );
+    // Stage 9 Auditor Catch (`pk2p_showdown.png` headless Hector torso in top 20% on 2P Hold'em Showdown):
+    // NEVER allow `isCompletedShowdownKeepRival` to keep a decapitated torso visible on steep Poker overhead presets!
+    const isPokerSteepOverhead = Boolean(
+      this.activePokerBlackjackMode === 'poker' &&
+        this.directorShot.isDirectorOwned &&
+        (this.directorShot.activePreset === 'card_laydown_overhead' ||
+          this.directorShot.activePreset === 'overhead_felt_action' ||
+          this.directorShot.activePreset === 'macro_card_reveal_cam' ||
+          this.directorShot.steepTableOnlyOverhead ||
+          (isPortraitViewportNow && this.directorShot.activePreset === 'showdown_overhead') ||
+          pitchDeg >= 52.0),
+    );
     const isCompletedShowdownKeepRival = Boolean(
-      (isHandOverPhase && !this.tableCamActive && !isBjSteepOverhead) ||
+      (isHandOverPhase && !this.tableCamActive && !isBjSteepOverhead && !isPokerSteepOverhead) ||
         this.lastVisualState?.gameId === 'classic_war' ||
         (this.activePokerBlackjackMode === 'blackjack' && !this.tableCamActive && !isBjSteepOverhead),
     );
@@ -4960,7 +5081,8 @@ export class ParlorTableStage implements TableStage {
         (this.directorShot.activePreset === 'overhead_felt_action' ||
           this.directorShot.activePreset === 'card_laydown_overhead' ||
           this.directorShot.activePreset === 'macro_card_reveal_cam' ||
-          this.directorShot.steepTableOnlyOverhead) &&
+          this.directorShot.steepTableOnlyOverhead ||
+          isPokerSteepOverhead) &&
         !isCompletedShowdownKeepRival,
     );
     const isMacroReveal =
@@ -4977,23 +5099,41 @@ export class ParlorTableStage implements TableStage {
         this.directorShot.activePreset === 'rival_pan_iso' ||
         this.directorShot.activePreset === 'eyes_over_cards');
     const hasMountedMultiMonitors =
-      this.activeDualMonitorFeeds.length >= 2 && !this.tableCamActive && !this.thumbDragActive;
+      this.activeDualMonitorFeeds.length >= 1 && !this.tableCamActive && !this.thumbDragActive;
+    // Producer 2:02 PM Zero Side-View Hard Law: Outside opt-in `Table View` (`seated`), NEVER leak oblique side-chair
+    // cutouts during TV Broadcast (`eye_level`) on 3P/4P/6-Max overhead/cold-open/establisher/Book-Slam/Showdown beats!
+    const isTvBroadcastMultiRivalNoSideView = Boolean(
+      !this.isLobbyView &&
+        this.cameraMode === 'eye_level' &&
+        !this.tableCamActive &&
+        !this.thumbDragActive &&
+        (this.lastVisualState?.rivals.length ?? 0) >= 2 &&
+        this.directorShot.isDirectorOwned &&
+        (this.directorShot.activePreset === 'overhead_felt_action' ||
+          this.directorShot.activePreset === 'card_laydown_overhead' ||
+          this.directorShot.activePreset === 'showdown_overhead' ||
+          this.directorShot.activePreset === 'table_rail_pot_cam' ||
+          this.directorShot.activePreset === 'chip_rail_macro' ||
+          this.directorShot.activePreset === 'cold_open' ||
+          this.directorShot.activePreset === 'room_establisher_brief'),
+    );
     const feather =
-      hasMountedMultiMonitors || isSteepTableOnlyOverhead || isMacroReveal
+      hasMountedMultiMonitors || isSteepTableOnlyOverhead || isMacroReveal || isPokerSteepOverhead || isTvBroadcastMultiRivalNoSideView
         ? 1.0
         : isDirectSingleRivalShot
           ? 0.0
           : pitchDeg > OVERHEAD_PITCH_FEATHER_START_DEG
             ? THREE.MathUtils.clamp((pitchDeg - OVERHEAD_PITCH_FEATHER_START_DEG) / 4.0, 0, 1)
             : 0;
-    // Stage 5 C4 (`04_0deg_west_gus` 4-paw ghost + `07_gofish3p` giant background Gus behind monitors FIX):
-    // - Multi-monitor shots ALWAYS force effectiveFeather = 1.0 so ZERO background torso/hooves peek behind 2-Up/3-Up/5-Up frames!
-    // - Direct 0° single-rival shots ALWAYS force effectiveFeather = 0.0 so ZERO semi-transparent double-paw ghosts ever appear!
-    const effectiveFeather = hasMountedMultiMonitors || isMacroReveal
-      ? 1.0
-      : isDirectSingleRivalShot || isCompletedShowdownKeepRival
-        ? 0
-        : feather;
+    // Stage 5 C4 + Stage 9 (`pk2p_showdown.png` + Producer Zero Side-View Law):
+    // - Mounted Studio Monitors, steep Poker Showdown overheads & TV Broadcast multi-rival non-single shots ALWAYS force effectiveFeather = 1.0!
+    // - Direct 0° single-rival shots ALWAYS force effectiveFeather = 0.0 (zero semi-transparent double-paw ghosts!).
+    const effectiveFeather =
+      hasMountedMultiMonitors || isMacroReveal || isPokerSteepOverhead || isTvBroadcastMultiRivalNoSideView
+        ? 1.0
+        : isDirectSingleRivalShot || isCompletedShowdownKeepRival
+          ? 0
+          : feather;
     this.lastOverheadPitchFeather = effectiveFeather;
     this.partnerManager?.setOverheadPitchFeather(effectiveFeather);
     // When rivals feather out cleanly on pure user Table-Cam overhead (>= 62 deg), hide 3D chairs AND ghost rival fans cleanly!
@@ -5796,6 +5936,7 @@ export class ParlorTableStage implements TableStage {
         this.activePipFeed = null;
         this.updateDesiredCameraPose();
         this.syncDirectorSeatIsolation();
+        this.syncMonitorWorldAnchors(true);
       }
       return;
     }
@@ -5807,6 +5948,7 @@ export class ParlorTableStage implements TableStage {
     };
     this.updateDesiredCameraPose();
     this.syncDirectorSeatIsolation();
+    this.syncMonitorWorldAnchors(true);
   }
 
   /**
@@ -5820,6 +5962,7 @@ export class ParlorTableStage implements TableStage {
         this.activeDualMonitorFeeds = [];
         this.updateDesiredCameraPose();
         this.syncDirectorSeatIsolation();
+        this.syncMonitorWorldAnchors(true);
       }
       return;
     }
@@ -5846,6 +5989,179 @@ export class ParlorTableStage implements TableStage {
     this.activeDualMonitorFeeds = deduped.map((d) => d.spec);
     this.updateDesiredCameraPose();
     this.syncDirectorSeatIsolation();
+    this.syncMonitorWorldAnchors(true);
+  }
+
+  /**
+   * Stage 9 Live Monitor-Bezel World Unprojection Engine (`+0` draws, zero steady-state GC):
+   * Raycasts the exact bottom-center bezel of every active Studio Monitor (or PiP) onto the `y = 0.012` felt plane
+   * through `this.camera`, indexing every alias (`seatOrId`, `playerId`, `mascotId`, `compass`, `seat6Max`) so Go Fish cards,
+   * Hold'em chips, Fold Mucks & Showdown flips launch literally OUT OF each rival's live brass monitor bezel!
+   */
+  private syncMonitorWorldAnchors(force = false): void {
+    const hasMonitors =
+      !this.isLobbyView &&
+      !this.tableCamActive &&
+      !this.thumbDragActive &&
+      (this.activeDualMonitorFeeds.length > 0 || this.activePipFeed !== null);
+    if (!hasMonitors) {
+      if (this.monitorWorldAnchors.size > 0 || this.lastMonitorAnchorSig !== '') {
+        this.monitorWorldAnchors.clear();
+        this.lastMonitorAnchorSig = '';
+        this.cardPool?.setMonitorWorldAnchors(null);
+        this.pokerBlackjackRig?.setMonitorWorldAnchors(null);
+      }
+      return;
+    }
+    const vw = Math.max(320, this.container?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280));
+    const vh = Math.max(240, this.container?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 800));
+    const isPortrait = vw < vh;
+    const feedsToProject: Array<{ seatOrId: string; rectNorm: NormalizedViewportRect }> =
+      this.activeDualMonitorFeeds.length > 0
+        ? this.activeDualMonitorFeeds
+        : this.activePipFeed
+          ? [this.activePipFeed]
+          : [];
+    const camPos = this.camera.position;
+    const sig =
+      `${vw}x${vh}|${camPos.x.toFixed(3)},${camPos.y.toFixed(3)},${camPos.z.toFixed(3)}|` +
+      `${this.camera.fov.toFixed(2)}|${this.camera.quaternion.x.toFixed(3)},${this.camera.quaternion.y.toFixed(3)}|` +
+      feedsToProject
+        .map((f) => `${f.seatOrId}:${f.rectNorm.x.toFixed(3)},${f.rectNorm.y.toFixed(3)},${f.rectNorm.w.toFixed(3)},${f.rectNorm.h.toFixed(3)}`)
+        .join(';');
+    if (!force && sig === this.lastMonitorAnchorSig) {
+      return;
+    }
+    this.lastMonitorAnchorSig = sig;
+    this.camera.updateMatrixWorld();
+    this.camera.updateProjectionMatrix();
+
+    const anchors = this.partnerManager?.getDirectorSeatWorldAnchors() ?? [];
+    const planeY = 0.012;
+    const maxX = isPortrait ? 0.225 : 0.355;
+    const minZ = isPortrait ? -0.225 : -0.240;
+    const maxZ = isPortrait ? -0.115 : -0.135;
+
+    this.monitorWorldAnchors.clear();
+    const chipMap = new Map<string, [number, number, number]>();
+
+    for (const f of feedsToProject) {
+      const sx = THREE.MathUtils.clamp(f.rectNorm.x + f.rectNorm.w * 0.5, 0.08, 0.92);
+      const sy = THREE.MathUtils.clamp(f.rectNorm.y + f.rectNorm.h + 0.016, 0.14, 0.48);
+      const screenNormX = sx * 2 - 1;
+      const ndcX = screenNormX;
+      const ndcY = 1 - sy * 2;
+      let wx = screenNormX * (isPortrait ? 0.175 : 0.315);
+      let wz = isPortrait ? -0.175 : -0.185;
+      // Stage 9 Alpha (`s9_11` Landscape 5-Up X-clamp FIX): on wide multi-monitor Landscape (`>= 4` monitors),
+      // map each monitor's horizontal screenNormX proportionally across the visible table span (`±0.345m`) so all 5 monitors
+      // have 5 distinct bezel launch coordinates instead of clamping both left seats onto `-0.355`!
+      const useProportionalWideX = !isPortrait && feedsToProject.length >= 4;
+      this._monUnprojVec.set(ndcX, ndcY, 0.5).unproject(this.camera);
+      this._monRayDir.copy(this._monUnprojVec).sub(this.camera.position);
+      if (this._monRayDir.lengthSq() > 1e-6) {
+        this._monRayDir.normalize();
+        if (this._monRayDir.y < -0.05) {
+          const t = (planeY - this.camera.position.y) / this._monRayDir.y;
+          if (Number.isFinite(t) && t > 0.05 && t < 6.0) {
+            const hitX = this.camera.position.x + this._monRayDir.x * t;
+            const hitZ = this.camera.position.z + this._monRayDir.z * t;
+            if (Number.isFinite(hitX) && Number.isFinite(hitZ)) {
+              wx = useProportionalWideX
+                ? THREE.MathUtils.clamp(screenNormX * 0.345, -maxX, maxX)
+                : THREE.MathUtils.clamp(hitX, -maxX, maxX);
+              wz = THREE.MathUtils.clamp(hitZ, minZ, maxZ);
+            }
+          }
+        }
+      }
+      const worldVec = new THREE.Vector3(wx, 0.0026, wz);
+      const entry = { pos: worldVec, screenNormX };
+      const chipTuple: [number, number, number] = [wx, 0.0026, wz];
+
+      const keySet = new Set<string>();
+      const rawKey = f.seatOrId.trim().toLowerCase();
+      if (rawKey) keySet.add(rawKey);
+      const normRaw = normalizePokerSeatKey(rawKey as PokerSeatKey);
+      if (normRaw && normRaw !== 'south') keySet.add(normRaw);
+      const matched = this.resolveAnchorForSeatKey(f.seatOrId, anchors);
+      if (matched) {
+        if (matched.playerId) keySet.add(matched.playerId.toLowerCase());
+        if (matched.mascotId) keySet.add(matched.mascotId.toLowerCase());
+        if (matched.compass) keySet.add(matched.compass.toLowerCase());
+        if (matched.seat6Max) keySet.add(matched.seat6Max.toLowerCase());
+      }
+      const rivalRow = this.lastVisualState?.rivals.find(
+        (r) =>
+          r.playerId.toLowerCase() === rawKey ||
+          r.mascotId.toLowerCase() === rawKey ||
+          (matched && r.playerId === matched.playerId),
+      );
+      if (rivalRow) {
+        keySet.add(rivalRow.playerId.toLowerCase());
+        keySet.add(rivalRow.mascotId.toLowerCase());
+        if (rivalRow.seatCompass) keySet.add(rivalRow.seatCompass.toLowerCase());
+        if (rivalRow.compass) keySet.add(rivalRow.compass.toLowerCase());
+        if (rivalRow.seatCompass6Max) keySet.add(rivalRow.seatCompass6Max.toLowerCase());
+      }
+      for (const k of keySet) {
+        this.monitorWorldAnchors.set(k, entry);
+        chipMap.set(k, chipTuple);
+      }
+    }
+    this.cardPool?.setMonitorWorldAnchors(this.monitorWorldAnchors);
+    this.pokerBlackjackRig?.setMonitorWorldAnchors(chipMap);
+  }
+
+  /** Stage 9: Resolves a seat/rival ID to its live monitor horizontal gaze X (`screenNormX * 0.85`), falling back to 3D table X. */
+  private resolveMonitorGazeX(seatOrId: string | null | undefined, fallbackWorldX: number): number {
+    if (!seatOrId || this.monitorWorldAnchors.size === 0) return fallbackWorldX;
+    const raw = seatOrId.trim().toLowerCase();
+    const hit =
+      this.monitorWorldAnchors.get(raw) ??
+      this.monitorWorldAnchors.get(normalizePokerSeatKey(raw as PokerSeatKey));
+    return hit ? hit.screenNormX * 0.85 : fallbackWorldX;
+  }
+
+  /** Stage 9 API: Returns live camera-unprojected felt world `[x, y, z]` directly beneath `seatOrId`'s Studio Monitor bezel. */
+  public getMonitorFeltWorldPos(seatOrId: string): [number, number, number] | null {
+    if (!seatOrId) return null;
+    if (this.monitorWorldAnchors.size === 0 && (this.activeDualMonitorFeeds.length > 0 || this.activePipFeed !== null)) {
+      this.syncMonitorWorldAnchors(true);
+    }
+    const raw = seatOrId.trim().toLowerCase();
+    const hit =
+      this.monitorWorldAnchors.get(raw) ??
+      this.monitorWorldAnchors.get(normalizePokerSeatKey(raw as PokerSeatKey));
+    return hit ? [hit.pos.x, hit.pos.y, hit.pos.z] : null;
+  }
+
+  /** Stage 9 API: Fires a crisp 950ms staggered `+7mm` warm-gold Best-5 Hand-Ignition wave across upgraded board + hole cards (`+0` draws!). */
+  public triggerHandUpgradePulse(cardIds: readonly string[], durationMs = 950): void {
+    if (this.disposed) return;
+    this.cardPool?.triggerHandUpgradePulse(cardIds, durationMs);
+  }
+
+  /** Stage 9 API: Triggers subtle double-nod check reaction + warm felt double-ripple beneath the checking rival's live monitor bezel! */
+  public triggerRivalCheckTap(seatOrId: string): boolean {
+    if (this.disposed || !seatOrId) return false;
+    const ok = this.partnerManager?.triggerSeatMicroReaction(seatOrId, 'poker_check_tap') ?? false;
+    const monPos = this.getMonitorFeltWorldPos(seatOrId);
+    const rx = monPos ? monPos[0] : 0;
+    const rz = monPos ? Math.min(0.05, monPos[2] + 0.045) : -0.06;
+    this.worldController?.triggerFeltImpactRipple(rx, rz, 1.48, 1.24, 0.72, 0.36);
+    const gazeX = this.resolveMonitorGazeX(seatOrId, rx);
+    this.partnerManager?.trackTableFocalPoint(gazeX, rz, 0.85, {
+      excludeSeatOrId: seatOrId,
+      kind: 'board_reveal',
+    });
+    return ok;
+  }
+
+  /** Stage 9 API: Arms golden apex flash (`MATCH! GO AGAIN`) on the next Ocean Pond draw flying into `seatOrId`'s live monitor! */
+  public triggerPondDrawWishFlash(seatOrId: string): void {
+    if (this.disposed) return;
+    this.cardPool?.triggerPondDrawWishFlash(seatOrId);
   }
 
   /** Stage 4 canonical alias supporting 1..3 straight-on 0-deg Studio Monitor feeds. */
@@ -6737,6 +7053,12 @@ export class ParlorTableStage implements TableStage {
         kind: StageImpactJuiceKind,
         opts?: { x?: number; z?: number; intensity?: number },
       ) => this.triggerImpactMicroJuice(kind, opts),
+      // Stage 9 Rock-Steady Physical Storytelling & Bezel-Break APIs (`+0` draws!)
+      getMonitorFeltWorldPos: (seatOrId: string) => this.getMonitorFeltWorldPos(seatOrId),
+      triggerHandUpgradePulse: (cardIds: readonly string[], durationMs?: number) =>
+        this.triggerHandUpgradePulse(cardIds, durationMs),
+      triggerRivalCheckTap: (seatOrId: string) => this.triggerRivalCheckTap(seatOrId),
+      triggerPondDrawWishFlash: (seatOrId: string) => this.triggerPondDrawWishFlash(seatOrId),
     };
     const api = this.directorApiCache;
     (api as DirectorVisualApi & {
@@ -6801,11 +7123,15 @@ export class ParlorTableStage implements TableStage {
       style: 'pot_sweep',
     });
     this.triggerImpactMicroJuice('pot_sweep', { x: 0, z: -0.02, intensity: 0.75 });
-    // Stage 8 #1 Priority: Watching rivals organically track the pot sweep toward the winning seat!
+    // Stage 8/9: Watching rivals organically track the pot sweep directly toward the winning monitor / seat!
     const sweepAnchors = this.partnerManager?.getDirectorSeatWorldAnchors() ?? [];
     const sweepHit = targetSeat === 'south' ? null : this.resolveAnchorForSeatKey(targetSeat, sweepAnchors);
+    const sweepGazeX =
+      targetSeat === 'south'
+        ? 0
+        : this.resolveMonitorGazeX(sweepHit?.playerId ?? targetSeat, sweepHit ? sweepHit.eyeWorldPos[0] : 0);
     this.partnerManager?.trackTableFocalPoint(
-      sweepHit ? sweepHit.eyeWorldPos[0] : 0,
+      sweepGazeX,
       sweepHit ? sweepHit.eyeWorldPos[2] : 0.42,
       1.35,
       { excludeSeatOrId: sweepHit?.playerId ?? raw, kind: 'pot_sweep' },
@@ -7840,12 +8166,18 @@ export class ParlorTableStage implements TableStage {
     }
 
     // 2. Active Go Fish selected target (on Portrait when targetable OR during human turn Ask Cam!)
+    // Stage 9 Auditor Catch (`gf3p_table_view.png`): on 3P Go Fish Portrait Table View (`seated`),
+    // glance cleanly toward the active/selected rival instead of staring at empty center wallpaper between West & East!
     if (isPortrait && state.gameId === 'go_fish' && !this.tableCamActive) {
       const targetIdx = state.rivals.findIndex(
         (r) => Boolean(r.isSelectedTarget && (r.isTargetable || state.isHumanTurn)),
       );
       if (targetIdx >= 0) {
         return this.resolveRivalCompass(state.rivals[targetIdx], targetIdx, total);
+      }
+      if (total === 2 && this.cameraMode === 'seated') {
+        const activeOrFirstIdx = Math.max(0, state.rivals.findIndex((r) => Boolean(r.isActiveTurn)));
+        return this.resolveRivalCompass(state.rivals[activeOrFirstIdx], activeOrFirstIdx, total);
       }
     }
 
@@ -7951,12 +8283,13 @@ export class ParlorTableStage implements TableStage {
       this.activePokerBlackjackMode,
       this.lastVisualState?.rivals.length ?? 0,
     );
-    // [BUG-S3-C3-05 + s3_05d 5-Card River Framing]: Pull back slightly (z >= 1.14, fov >= 49.0) so ALL 5 Community Cards
-    // fit 100% unclipped inside Portrait bezels while raising target Y slightly for clean top winner-banner headroom!
+    // Stage 9 Auditor Catch (`pk2p_showdown.png`): Frame Portrait Poker `showdown_overhead` as a clean pure-tabletop
+    // steep overhead (`0, 0.98, 0.46`, `fov=41.5`, `effectiveFeather=1.0`) so ZERO headless Hector belly peeks into the top 20%
+    // AND ALL 5 Community cards + Tabled Rival pairs + Hero Hole cards fill cleanly with zero bottom carpet void!
     if (isShowdownOverhead && isPortrait && this.activePokerBlackjackMode === 'poker') {
-      basePose.target.y += 0.036;
-      basePose.position.z = Math.max(basePose.position.z, 1.14);
-      basePose.fov = Math.max(basePose.fov, 49.0);
+      basePose.position.set(0.0, 0.98, 0.46);
+      basePose.target.set(0.0, 0.015, 0.015);
+      basePose.fov = 41.5;
     }
 
     // BUG-015 & PM #2: Classic War is a 1v1 tabletop battle with ZERO 13-card player hand fan & ZERO West/East rivals!
@@ -8255,6 +8588,7 @@ export class ParlorTableStage implements TableStage {
         const keepCalibratedOpticsFov =
           activePreset === 'rival_pan_iso' ||
           (activePreset === 'iso_actor_0deg' && preserveFeltNow) ||
+          (isPortrait && activePreset === 'iso_actor_0deg' && this.activePokerBlackjackMode === 'poker') ||
           (isPortrait && activePreset === 'head_turn_pov' && this.activePokerBlackjackMode === 'poker');
         effFov = keepCalibratedOpticsFov ? optics.fov : (this.directorFovOverride ?? optics.fov);
       }
@@ -10774,7 +11108,9 @@ export class ParlorTableStage implements TableStage {
 
       this.worldController.update(elapsedSec, deltaSec);
       this.pokerBlackjackRig.update(elapsedSec, deltaSec);
-      // Stage 8 #1 Priority: Sweep watching rivals' eyes & heads smoothly along airborne Go Fish / tabletop card flights!
+      // Stage 9: Keep live Monitor-Bezel world unprojection strictly locked to current camera & viewport (zero steady-state GC)!
+      this.syncMonitorWorldAnchors(false);
+      // Stage 8/9: Sweep watching rivals' eyes & heads smoothly along airborne Go Fish cards AND airborne Poker clay chips!
       if (!this.isLobbyView && (this.lastVisualState?.gameId === 'go_fish' || this.activePokerBlackjackMode === 'poker')) {
         const liveFlightPos = this.cardPool.getPrimaryAirborneFlightWorldPos();
         if (liveFlightPos) {
@@ -10782,6 +11118,14 @@ export class ParlorTableStage implements TableStage {
             kind: 'flying_card',
             staggerSec: 0,
           });
+        } else if (this.activePokerBlackjackMode === 'poker') {
+          const liveChipPos = this.pokerBlackjackRig.getPrimaryAirborneChipWorldPos();
+          if (liveChipPos) {
+            this.partnerManager.trackTableFocalPoint(liveChipPos.x, liveChipPos.z, 0.28, {
+              kind: 'flying_card',
+              staggerSec: 0,
+            });
+          }
         }
       }
       // Update living partner rigs FIRST so Frame-0 hands-up actions (`win_cheer`, `toss_play`) immediately sync `hideFan`/tuck into CardInstancedPool!
@@ -11384,10 +11728,9 @@ export class ParlorTableStage implements TableStage {
         if (trimDualMainPass) {
           this.worldController?.setOverheadDualMainTrim(true);
         }
-        // Producer Stage 5 Live Order (Universal 0° Zero-Side-View TV Broadcast):
-        // Promote EVERY single-rival TV shot (`iso_actor_0deg`, `calm_tell_closeup`, `close_up_rival`, `rival_pan_iso`,
-        // `eyes_over_cards`) targeting a side seat to dead-on 0° Studio Front behind SeatBack_Center — EVEN during Hero turn
-        // targeting in Go Fish / Old Maid (ZERO flat oblique side-view paper cutouts in TV mode; POV remains manual-only!).
+        // Producer Stage 5 + Stage 9 (`2:02 PM` Zero Side-View Hard Law):
+        // Promote EVERY single-rival TV shot (including any legacy side/rail/whip/dramatic fallback in TV Broadcast!)
+        // to dead-on 0° Studio Front behind SeatBack_Center — ZERO oblique side-view characters outside opt-in `Table View`!
         const activePst = this.directorShot.activePreset;
         const isSingleRivalTvBroadcastPreset =
           activePst === 'iso_actor_0deg' ||
@@ -11395,7 +11738,14 @@ export class ParlorTableStage implements TableStage {
           activePst === 'wsop_rail_holecam' ||
           activePst === 'close_up_rival' ||
           activePst === 'rival_pan_iso' ||
-          activePst === 'eyes_over_cards';
+          activePst === 'eyes_over_cards' ||
+          (this.cameraMode === 'eye_level' &&
+            (activePst === 'side_duel_angle' ||
+              activePst === 'whip_pan_chain' ||
+              activePst === 'dramatic_low' ||
+              activePst === 'rail_left' ||
+              activePst === 'rail_right' ||
+              activePst === 'cross_table_cam'));
         const mainVpW = Math.max(320, this.container.clientWidth || window.innerWidth);
         const mainVpH = Math.max(240, this.container.clientHeight || window.innerHeight);
         const isPortraitBjLockNow =

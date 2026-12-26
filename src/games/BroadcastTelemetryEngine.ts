@@ -54,6 +54,9 @@ import {
   type GinShowdownSequence,
   type GoFishActiveAskBeat,
   type GoFishBroadcastMonitorTelemetry,
+  type GoFishCardTransferEvent,
+  type GoFishCollectedBookEntry,
+  type GoFishPondRemainingAlert,
   type GoFishRivalMonitorTelemetry,
   type GoFishSuspicionMeter,
   type HeartRatePulseTone,
@@ -3509,6 +3512,27 @@ export function buildPostHandBroadcastSummary(
   let startPct = clampPct(100 / seatCount);
   const finalTargetPct =
     input.winnerId === humanId ? 100 : input.winnerId === 'draw' ? 50 : 0;
+  // [S9-RC-GP-01] Suppress bogus `25% -> 0% ODDS SWING` sparkline when Hero folds preflop with $0 voluntary action!
+  const pokerHumanActions =
+    input.gameId === 'poker_holdem'
+      ? input.history.filter((b) => b.actorId === humanId && !NEUTRAL_ADMIN_BEAT_KINDS.has(b.kind))
+      : [];
+  const pokerFirstHumanFoldIdx =
+    pokerHumanActions.length === 1 && /fold/i.test(pokerHumanActions[0].kind)
+      ? input.history.indexOf(pokerHumanActions[0])
+      : -1;
+  const isPokerPreflopFoldFlat = Boolean(
+    input.gameId === 'poker_holdem' &&
+      finalTargetPct === 0 &&
+      ((pokerFirstHumanFoldIdx >= 0 &&
+        !input.history
+          .slice(0, pokerFirstHumanFoldIdx)
+          .some((b) => /flop|turn|river|burn_and_deal/i.test(`${b.kind} ${b.summary ?? ''}`))) ||
+        (input.history.length > 0 && input.history.every((b) => b.humanWinPctAfter === 0))),
+  );
+  if (isPokerPreflopFoldFlat) {
+    startPct = 0;
+  }
 
   // Sort ALL revealed hands cleanly by game conventions + build Gin meldGroupsBySeat
   const revealedHands: Record<string, Card[]> = {};
@@ -3935,6 +3959,15 @@ export function buildPostHandBroadcastSummary(
     peakAbsSwing = chosenMeta.absSwing;
     peakSignedDelta = chosenMeta.signedDelta;
     peakBeat = chosenMeta.beat;
+
+    // [S9-RC-GP-01] Keep preflop-fold Hold'em sparkline flat at 0% (zero fake 25% -> 0% ODDS SWING)
+    if (isPokerPreflopFoldFlat) {
+      for (const pt of curve) {
+        pt.humanWinPct = 0;
+      }
+      peakAbsSwing = 0;
+      peakSignedDelta = 0;
+    }
 
     // Mark strictly one peak turning-point step on the winProbCurve
     curve[peakStepIndex].isTurningPoint = true;
@@ -5508,16 +5541,17 @@ export function formatPokerNeededOutsSummary(
 
   const sortedRanks = Array.from(rankSet).sort((a, b) => b - a);
   let targetLabel: string;
+  const outWord = count === 1 ? 'OUT' : 'OUTS';
   if (dominantSuit && dominantSuitCount >= 7 && dominantSuitCount >= count - 2) {
-    targetLabel = `ANY ${getSuitSymbol(dominantSuit)} (${count} OUTS)`;
+    targetLabel = `ANY ${getSuitSymbol(dominantSuit)} (${count} ${outWord})`;
   } else if (sortedRanks.length === 1) {
-    targetLabel = `ANY ${getRankShortLabel(sortedRanks[0])} (${count} OUTS)`;
+    targetLabel = `ANY ${getRankShortLabel(sortedRanks[0])} (${count} ${outWord})`;
   } else if (sortedRanks.length === 2) {
-    targetLabel = `${getRankShortLabel(sortedRanks[0])} OR ${getRankShortLabel(sortedRanks[1])} (${count} OUTS)`;
+    targetLabel = `${getRankShortLabel(sortedRanks[0])} OR ${getRankShortLabel(sortedRanks[1])} (${count} ${outWord})`;
   } else if (sortedRanks.length === 3 && count <= 10) {
-    targetLabel = `${getRankShortLabel(sortedRanks[0])}, ${getRankShortLabel(sortedRanks[1])} OR ${getRankShortLabel(sortedRanks[2])} (${count} OUTS)`;
+    targetLabel = `${getRankShortLabel(sortedRanks[0])}, ${getRankShortLabel(sortedRanks[1])} OR ${getRankShortLabel(sortedRanks[2])} (${count} ${outWord})`;
   } else {
-    targetLabel = `${count} OUTS`;
+    targetLabel = `${count} ${outWord}`;
   }
 
   const verb = isFavorite ? 'CLEAN' : needVerb;
@@ -5854,6 +5888,18 @@ export interface BuildGoFishBroadcastMonitorInput {
   } | null;
   activeAskBeat?: GoFishActiveAskBeat | null;
   lastAskSummary?: string;
+  /** Stage 9 persistent non-evaporating public exchange receipt. */
+  lastPublicAskSummary?: string;
+  /** Stage 9 physical card transfer event (Monitor->Monitor, Pond->Monitor, Book Slam). */
+  cardTransferEvent?: GoFishCardTransferEvent | null;
+  /** Stage 9 seat ID pulling from the Ocean Pond on miss/refill. */
+  pondDrawSeatId?: string | null;
+  /** Stage 9 monotonic Pond draw sequence counter. */
+  pondDrawSeq?: number;
+  /** Stage 9 seat ID that just fished their asked rank from the Pond ("MATCH! GO AGAIN"). */
+  fishedYourWishSeatId?: string | null;
+  /** Stage 9 collected Books/Trios grouped by seatId ('human', 'cpu-1', 'cpu-2'). */
+  collectedBooksBySeat?: Record<string, GoFishCollectedBookEntry[]>;
   rivals: ReadonlyArray<{
     seatId: string;
     name: string;
@@ -6013,16 +6059,17 @@ export function buildGoFishBroadcastMonitorTelemetry(
   }
 
   const isAwaitingPondTap = Boolean(input.awaitingPondTap);
+  const isThreePlayerRockSteady = rivals.length >= 2;
   let mode: GoFishBroadcastMonitorTelemetry['mode'] = 'idle';
-  if (input.pendingAskForHuman) {
-    mode = 'tight_pip_ask';
-  } else if (isAwaitingPondTap) {
-    mode = input.activeAskBeat ? 'tight_pip_ask' : 'idle';
-  } else if (input.isHeroTurn && rivals.filter((r) => r.handCount > 0).length >= 2) {
-    // Stage 7.5 [BUG-S75-GF-01]: Whenever Hero is live to pick a rival with >= 2 targetable rivals,
-    // ALWAYS keep `dual_target_select` active (never let a prior CPU/Hero `activeAskBeat` trap Turn 2+
-    // inside single-rival `tight_pip_ask` with Dual Monitors unmounted!).
+  if (isAwaitingPondTap) {
+    // Stage 8 [S8-BASE-01] + Stage 9 Rock-Steady: never emit dual_target_select or flip to tight_pip_ask on Pond tap!
+    mode = 'idle';
+  } else if (isThreePlayerRockSteady) {
+    // Stage 9 Rock-Steady Law: 3P Go Fish stays locked in `dual_target_select` (2-Up Monitors + Pond)
+    // across ALL routine turns (Hero turn, CPU-vs-CPU turns, AND CPU-asking-Hero) with ZERO camera flips!
     mode = 'dual_target_select';
+  } else if (input.pendingAskForHuman) {
+    mode = 'tight_pip_ask';
   } else if (input.activeAskBeat) {
     mode = 'tight_pip_ask';
   }
@@ -6080,9 +6127,19 @@ export function buildGoFishBroadcastMonitorTelemetry(
   const paceMult = BROADCAST_PACE_MULTIPLIERS[tablePaceToBroadcastPreset(pace)];
   const cpuAskDwellMs = Math.max(700, Math.round(GO_FISH_CPU_ASK_DWELL_MS * paceMult));
 
+  const safeOcean = Math.max(0, input.oceanCount);
+  const pondRemainingAlert: GoFishPondRemainingAlert | null =
+    safeOcean <= 0 ? 'POND_EMPTY' : safeOcean <= 3 ? 'LAST_CARDS' : safeOcean <= 8 ? 'LOW_POND' : null;
+  const resolvedPublicSummary = input.lastPublicAskSummary
+    ? stripEllipsis(input.lastPublicAskSummary)
+    : input.lastAskSummary
+      ? stripEllipsis(input.lastAskSummary)
+      : undefined;
+
   return {
     active: true,
     mode,
+    rockSteadyStage: true,
     ...(activeAskerId ? { askerId: activeAskerId } : {}),
     ...(input.pendingAskForHuman?.askerName || input.activeAskBeat?.askerName
       ? { askerName: input.pendingAskForHuman?.askerName ?? input.activeAskBeat?.askerName }
@@ -6096,12 +6153,19 @@ export function buildGoFishBroadcastMonitorTelemetry(
     ...(soughtRank !== undefined ? { soughtRank } : {}),
     ...(askBannerText ? { askBannerText } : {}),
     ...(input.lastAskSummary ? { lastAskSummary: stripEllipsis(input.lastAskSummary) } : {}),
+    ...(resolvedPublicSummary ? { lastPublicAskSummary: resolvedPublicSummary } : {}),
     ...(input.activeAskBeat !== undefined ? { activeAskBeat: input.activeAskBeat } : {}),
+    cardTransferEvent: input.cardTransferEvent ?? null,
+    pondDrawSeatId: input.pondDrawSeatId ?? null,
+    pondDrawSeq: input.pondDrawSeq ?? 0,
+    fishedYourWishSeatId: input.fishedYourWishSeatId ?? null,
+    collectedBooksBySeat: input.collectedBooksBySeat ?? {},
+    pondRemainingAlert,
     awaitingHumanReply: Boolean(input.pendingAskForHuman),
     awaitingPondTap: isAwaitingPondTap,
     mustGiveMatchingCards,
     highlightMatchingCardIds,
-    oceanCount: Math.max(0, input.oceanCount),
+    oceanCount: safeOcean,
     totalBooksCompleted,
     cpuAskDwellMs,
     rivals,
@@ -6532,7 +6596,9 @@ export function buildRecommendedCameraBeat(
       ...(input.splitDuelContext ? { splitDuelContext: input.splitDuelContext } : {}),
     };
   }
-  // Stage 6 Law 2: Exact Producer Go Fish 2-Beat Camera Discipline (`Asker -> Target`, ZERO bounce-back!)
+  // Stage 9 Rock-Steady Camera Law: Go Fish routine exchanges (Ask, Reply Hit/Miss, Pond Draw)
+  // NEVER cut or flip cameras (`allowCameraCut: false`, `rockSteadyStage: true`)!
+  // Only 4-Card Book Slam (`laydownRevealBeat`) or Hook ×2 climax (`triggerDiagonalSplit`) may cut.
   const gfEx = input.actionStatement?.goFishExchange;
   if (input.gameId === 'go_fish' && gfEx && !input.isHandOver && !input.actionStatement?.triggerDiagonalSplit) {
     if (gfEx.beat === 'ask') {
@@ -6542,14 +6608,15 @@ export function buildRecommendedCameraBeat(
         actorSeatId: focusSeatId,
         ...reactionMeta,
         preActionThinkMs: !input.isHumanTurn && !gfEx.isAskingHuman ? timing.preActionThinkMs : 0,
-        postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(1850 * paceMult)),
+        postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(1200 * paceMult)),
         isTankDecision: false,
         beatSeq: input.beatSeq,
         thinkingTier: timing.thinkingTier,
         stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
-        allowCameraCut: true,
+        allowCameraCut: false,
+        rockSteadyStage: true,
         goFishFocusRole: 'asker',
-        reason: input.reason ?? (gfEx.isAskingHuman ? 'go_fish_cpu_asks_human_lock' : 'go_fish_2beat_asker_lock'),
+        reason: input.reason ?? (gfEx.isAskingHuman ? 'go_fish_cpu_asks_human_steady' : 'go_fish_2beat_asker_steady'),
       };
     }
     if (gfEx.beat === 'reply_miss') {
@@ -6559,18 +6626,18 @@ export function buildRecommendedCameraBeat(
         actorSeatId: responderSeatId,
         ...reactionMeta,
         preActionThinkMs: !input.isHumanTurn ? timing.preActionThinkMs : 0,
-        postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(1050 * paceMult)),
+        postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(1450 * paceMult)),
         isTankDecision: false,
         beatSeq: input.beatSeq,
         thinkingTier: timing.thinkingTier,
         stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
-        allowCameraCut: gfEx.targetSeatId !== 'human',
+        allowCameraCut: false,
+        rockSteadyStage: true,
         goFishFocusRole: 'target',
-        reason: input.reason ?? 'go_fish_2beat_target_reply_miss',
+        reason: input.reason ?? 'go_fish_2beat_target_reply_miss_steady',
       };
     }
     if (gfEx.beat === 'reply_hit') {
-      // On a CPU-vs-CPU hit, STAY LOCKED on Asker while the card flies over — ZERO flip to Target and back!
       const isCpuAskerHit = gfEx.askerSeatId !== 'human';
       const staySeatId = isCpuAskerHit
         ? gfEx.askerSeatId
@@ -6582,14 +6649,15 @@ export function buildRecommendedCameraBeat(
         actorSeatId: staySeatId,
         ...reactionMeta,
         preActionThinkMs: !input.isHumanTurn ? timing.preActionThinkMs : 0,
-        postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(1050 * paceMult)),
+        postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(1350 * paceMult)),
         isTankDecision: false,
         beatSeq: input.beatSeq,
         thinkingTier: timing.thinkingTier,
         stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
         allowCameraCut: false,
+        rockSteadyStage: true,
         goFishFocusRole: isCpuAskerHit ? 'asker' : 'target',
-        reason: input.reason ?? 'go_fish_2beat_hit_hold',
+        reason: input.reason ?? 'go_fish_2beat_hit_steady',
       };
     }
     if (gfEx.beat === 'pond_draw') {
@@ -6598,23 +6666,28 @@ export function buildRecommendedCameraBeat(
         actorSeatId: gfEx.askerSeatId !== 'human' ? gfEx.askerSeatId : null,
         ...reactionMeta,
         preActionThinkMs: !input.isHumanTurn ? timing.preActionThinkMs : 0,
-        postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(1750 * paceMult)),
+        postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(1450 * paceMult)),
         isTankDecision: false,
         beatSeq: input.beatSeq,
         thinkingTier: 'routine',
         stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
         allowCameraCut: false,
+        rockSteadyStage: true,
         goFishFocusRole: 'pond',
-        reason: input.reason ?? 'go_fish_pond_draw_calm',
+        reason: input.reason ?? 'go_fish_pond_draw_steady',
       };
     }
   }
 
-  // Stage 4/5/6: Dynamic Diagonal Split-Screen strictly for genuine showpiece climaxes (All-In, War Clash, Q♠, Hook ×2, Gin Knock)
+  // Stage 9 Rock-Steady Camera Law: Hold'em routine betting (BOTH active AND post-fold spectating!)
+  // NEVER triggers routine diagonal_split or split_duel flips — ONLY All-In Split-Screen (`pokerAllInSplit`) or Showdown!
+  const isHoldemRoutineRockSteady =
+    input.gameId === 'poker_holdem' && !input.pokerAllInSplit?.active && !input.isHandOver;
   const allowDiagonalSplitNow =
-    !isHeroActiveMidHand ||
-    input.gameId === 'classic_war' ||
-    input.actionStatement?.phase === 'result';
+    !isHoldemRoutineRockSteady &&
+    (!isHeroActiveMidHand ||
+      input.gameId === 'classic_war' ||
+      input.actionStatement?.phase === 'result');
   if (
     allowDiagonalSplitNow &&
     input.actionStatement?.triggerDiagonalSplit &&
@@ -6678,7 +6751,7 @@ export function buildRecommendedCameraBeat(
         input.splitDuelContext.triggerKind === 'war_face_clash' ||
         input.splitDuelContext.triggerKind === 'blackjack_dealer_reveal'),
   );
-  if (input.splitDuelContext && (!isHeroActiveMidHand || isShowpieceActiveSplit)) {
+  if (input.splitDuelContext && !isHoldemRoutineRockSteady && (!isHeroActiveMidHand || isShowpieceActiveSplit)) {
     const isCpuActiveDuel = Boolean(!input.isHumanTurn && !input.isHandOver && !input.isFeltResolutionBeat);
     const leftNonHuman =
       input.splitDuelContext.leftSeatId && input.splitDuelContext.leftSeatId !== 'human'
@@ -6783,6 +6856,9 @@ export function buildRecommendedCameraBeat(
       isTankDecision: cpuIsUpToAct ? timing.isTankDecision : false,
       beatSeq: input.beatSeq,
       thinkingTier: cpuIsUpToAct ? timing.thinkingTier : 'routine',
+      stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
+      allowCameraCut: false,
+      rockSteadyStage: true,
       reason: input.reason ?? 'go_fish_tight_pip_ask',
     };
   }
@@ -6855,11 +6931,12 @@ export function buildRecommendedCameraBeat(
       thinkingTier: 'routine',
       stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
       allowCameraCut: Boolean(input.isHandOver),
+      ...(input.gameId === 'poker_holdem' || input.gameId === 'go_fish' ? { rockSteadyStage: !input.isHandOver } : {}),
       reason: input.reason ?? (input.isHandOver ? `${input.gameId}_hand_settlement` : `${input.gameId}_felt_resolution`),
     };
   }
 
-  // 5. Cam A: Locked Straight-On 0° Active-Rival Iso Cam (Stage 6 Sticky Stage: allowCameraCut=false on routine turns!)
+  // 5. Cam A: Locked Straight-On 0° Active-Rival Iso Cam (Stage 6/9 Rock-Steady Stage: allowCameraCut=false on routine turns!)
   if (!input.isHumanTurn && input.activeActorSeatId) {
     const isoReactionMeta =
       safeReactionSeatId && safeReactionSeatId !== input.activeActorSeatId ? reactionMeta : {};
@@ -6874,6 +6951,7 @@ export function buildRecommendedCameraBeat(
       thinkingTier: timing.thinkingTier,
       stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
       allowCameraCut: false,
+      ...(input.gameId === 'poker_holdem' || input.gameId === 'go_fish' ? { rockSteadyStage: true } : {}),
       reason:
         input.reason ??
         `${input.gameId}_cpu_${timing.thinkingTier}_turn`,
@@ -6916,6 +6994,7 @@ export function buildRecommendedCameraBeat(
     thinkingTier: 'routine',
     stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
     allowCameraCut: false,
+    ...(input.gameId === 'poker_holdem' || input.gameId === 'go_fish' ? { rockSteadyStage: true } : {}),
     reason: input.reason ?? `${input.gameId}_hero_decision_overhead`,
   };
 }

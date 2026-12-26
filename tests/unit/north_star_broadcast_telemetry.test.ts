@@ -804,7 +804,21 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
       tablePace: 'broadcast',
     });
 
-    expect(monitor.mode).toBe('tight_pip_ask');
+    // Stage 9 Rock-Steady Law: 3P Go Fish (2 rivals) stays locked in `dual_target_select` + `rockSteadyStage: true`
+    // even when a rival asks Hero (2P single-rival retains `tight_pip_ask`)!
+    expect(monitor.mode).toBe('dual_target_select');
+    expect(monitor.rockSteadyStage).toBe(true);
+    const mon2p = buildGoFishBroadcastMonitorTelemetry({
+      isHeroTurn: false,
+      oceanCount: 14,
+      humanHand,
+      pendingAskForHuman: { askerId: 'cpu-1', askerName: 'Cleo', rank: 8 },
+      rivals: [{ seatId: 'cpu-1', name: 'Cleo', mascotId: 'vesper', title: 'Alley Shark', handCount: 5, booksCompleted: 2 }],
+      publicHistory: [],
+      tablePace: 'broadcast',
+    });
+    expect(mon2p.mode).toBe('tight_pip_ask');
+    expect(mon2p.rockSteadyStage).toBe(true);
     expect(monitor.mustGiveMatchingCards).toBe(true);
     expect(monitor.highlightMatchingCardIds).toEqual(['clubs-8', 'diamonds-8']);
     expect(monitor.cpuAskDwellMs).toBeGreaterThanOrEqual(GO_FISH_CPU_ASK_DWELL_MS);

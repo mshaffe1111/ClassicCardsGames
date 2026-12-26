@@ -645,8 +645,43 @@ export interface PokerBlackjackVisualState {
   departedSeatKeys?: PokerSeatKey[];
   /** Player IDs that have departed the table cleanly (vacates chair — zero frozen empty-handed mannequins!). */
   departedPlayerIds?: string[];
+  /** Stage 9: Live unprojected Studio Monitor bezel felt world-position + normalized screen X for bezel-break physics & cross-monitor eye-gaze. */
+  handUpgradedThisStreet?: boolean;
+  /** Stage 9: Optional explicit WSOP aggressor-first Showdown reveal order matching Gameplay `revealQueue` (accepts compass or seatId). */
+  showdownRevealOrder?: Array<PokerSeatKey | string>;
+  /** Stage 9: Optional monotonic incremental chip-launch event (`betDeltaChips`) from acting rival monitor bezel to Pot. */
+  lastChipLaunch?: {
+    seq: number;
+    seatId: string;
+    compass?: PokerSeatKey | string;
+    kind?: string;
+    betDeltaChips: number;
+    streetTotalChips?: number;
+    potAfterChips?: number;
+    splashStyle?: string;
+  } | null;
+  /** Stage 9: Optional monotonic fold-muck event launching 2 face-down cards from folding monitor bezel into center muck bay. */
+  lastFoldMuck?: {
+    seq: number;
+    seatId: string;
+    compass?: PokerSeatKey | string;
+  } | null;
+  /** Stage 9: Optional monotonic check-tap event triggering double-nod + warm felt check ripple beneath acting monitor bezel. */
+  lastCheckSeat?: {
+    seq: number;
+    seatId: string;
+    compass?: PokerSeatKey | string;
+  } | null;
   /** Actionable matching Hero card IDs to rim-glow gold during Go Fish asks / target picks (`07`–`09`). */
   highlightMatchingCardIds?: string[];
+}
+
+export interface MonitorWorldAnchor {
+  worldPos: [number, number, number];
+  screenNormX: number;
+  seatKey: string;
+  playerId: string;
+  mascotId?: MascotId | null;
 }
 
 export interface FeltGhostSlipSpec {
@@ -846,6 +881,15 @@ export interface DirectorVisualApi {
   onRivalActionRelease?(seatOrId: string, targetSeatOrFelt?: string | 'felt' | 'player'): boolean;
   /** Stage 6 #3: Zero-extra-draw-call felt pulse, warm spotlight swell & tactile micro-jolt for big tabletop moments. */
   triggerImpactMicroJuice?(kind: StageImpactJuiceKind, opts?: { x?: number; z?: number; intensity?: number }): void;
+  // --- Stage 9 Rock-Steady Physical Storytelling & Bezel-Break APIs (`+0` draws, `+0 KB`) ---
+  /** Returns live camera-unprojected felt world coordinates `[x, y, z]` right below `seatOrId`'s active Studio Monitor bezel (or null if unmounted). */
+  getMonitorFeltWorldPos?(seatOrId: string): [number, number, number] | null;
+  /** Fires a crisp 950ms staggered `+7mm` warm-gold Best-5 Hand-Ignition wave across upgraded board + hole cards (`+0` draws!). */
+  triggerHandUpgradePulse?(cardIds: readonly string[], durationMs?: number): void;
+  /** Triggers subtle double-nod check reaction + warm tactile felt double-ripple beneath the checking rival's monitor bezel. */
+  triggerRivalCheckTap?(seatOrId: string): boolean;
+  /** Arms the golden apex flash burst (`MATCH! GO AGAIN`) on the next Ocean Pond draw flying into `seatOrId`'s monitor! */
+  triggerPondDrawWishFlash?(seatOrId: string): void;
 }
 
 declare global {

@@ -1103,6 +1103,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
   it('14. Go Fish 3P Portrait `syncGoFishTargetLockCamera` deduplicates repeated shots & releases `eyes_over_cards` cleanly on Pond draw', () => {
     setViewport(390, 844);
     const dir = createBroadcastDirector();
+    dir.updatePreferences({ cameraIntensity: 'steady', cameraViewMode: 'classic_seated' });
     dir.setOrientation('portrait', { width: 390, height: 844 });
     let activePreset = 'seated';
     const setShotSpy = vi.fn().mockImplementation((req: { preset: string }) => {
@@ -1122,10 +1123,14 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     vis.rivals[0].isSelectedTarget = true;
     vis.rivals[0].isTargetable = true;
 
+    const baseSave14 = loadSaveState();
     const stub = Object.create(ClassicsApp.prototype) as Record<string, unknown>;
     stub.mode = 'table';
     stub.config = { gameId: 'go_fish', playerCount: 3 };
-    stub.save = loadSaveState();
+    stub.save = {
+      ...baseSave14,
+      profile: { ...baseSave14.profile, cameraIntensity: 'steady', cameraViewMode: 'classic_seated' },
+    };
     stub.activeShowdownSummary = null;
     stub.goFishTargetLockKey = null;
     stub.broadcastDirector = dir;
@@ -2891,7 +2896,8 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     };
     w4Stub.controller = { getVisualState: () => gf1v1Vis, getSeats: () => [] };
     (w4Stub.syncBroadcastVisualTelemetry as (v: typeof gf1v1Vis) => void).call(w4Stub, gf1v1Vis);
-    expect(splitShots.some((s) => s.preset === 'split_screen_duel' && s.splitMode === 'rival_vs_felt')).toBe(true);
+    // Stage 9 Rock-Steady Camera Law: routine Go Fish asks/replies keep camera steady (zero split-screen flip!)
+    expect(splitShots.some((s) => s.preset === 'split_screen_duel')).toBe(false);
 
     // 4P Go Fish Book micro-win -> `overhead_set_showcase` with calm breathing pause (`lastMicroWinChoreoHoldMs >= 1850ms`)!
     const gfBookDir = createBroadcastDirector();
@@ -2945,7 +2951,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     // Stage 4: speechSlip banter no longer fires word-salad split-screens (tested cleanly via goFishHandoverBeat below!)
     expect(Array.isArray(splitShots)).toBe(true);
 
-    // 3P Go Fish rival-to-rival ask (`goFishHandoverBeat`) -> `rival_vs_rival` 3D Split-Screen with BOTH `focusSeatOrId` + `secondaryFocusSeatOrId`!
+    // Stage 9 Rock-Steady Camera Law: 3P Go Fish routine CPU-to-CPU asks (`goFishHandoverBeat`) stay ROCK-STEADY on Studio Monitors + Felt (ZERO routine `split_screen_duel` camera flips!).
     const gfSplitDir = createBroadcastDirector();
     splitShots.length = 0;
     w4Stub.broadcastDirector = gfSplitDir;
@@ -2966,9 +2972,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     const gfSplitShot = splitShots.find(
       (s) => s.preset === 'split_screen_duel' && s.splitMode === 'rival_vs_rival',
     );
-    expect(gfSplitShot).toBeTruthy();
-    expect(gfSplitShot?.focusSeatOrId).toBe(gf3Vis.rivals[0].playerId);
-    expect(gfSplitShot?.secondaryFocusSeatOrId).toBe(gf3Vis.rivals[1].playerId);
+    expect(gfSplitShot).toBeUndefined();
 
     // 4P Hearts AI-to-AI Q♠ dump (`triggerHeartsQueenOfSpadesShockBeat`) -> `rival_vs_rival` 3D Split-Screen (NO forced `fov: 34`)!
     const hrtSplitDir = createBroadcastDirector();
@@ -12860,7 +12864,7 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
         },
         { onTriggerTableEmote },
       );
-      expect(host.querySelector('[data-testid="cornice-network-tag"]')?.textContent?.trim()).toBe('WSOP');
+      expect(host.querySelector('[data-testid="cornice-network-tag"]')?.textContent?.trim()).toBe("HOLD'EM");
       renderParlorTableChrome(
         host,
         {
@@ -13634,6 +13638,203 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
       );
       expect(visibleEdgeCues).toHaveLength(0);
       expect(host.querySelector('[data-testid="camera-view-btn"]')?.textContent).toContain('Table');
+    } finally {
+      resetCasinoChromeTransientState();
+      host.remove();
+    }
+  });
+
+  it('P34. Stage 9 Rock-Steady Storytelling UI Lock: Holdem Hand-Ignition/Draw/Pot-Pulse, Go Fish Book Pips/Low-Pond/Last-Ask, Landscape Single-Row Poker Dock & Zero New !important', () => {
+    const appCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+    // 1. Zero net new !important vs Stage 8 Gold Master (<= 3,169), zero blur, balanced braces
+    const impCount = (appCss.match(/!important/g) ?? []).length;
+    expect(impCount).toBeLessThanOrEqual(3169);
+    expect(appCss.match(/backdrop-filter\s*:\s*blur|filter\s*:\s*blur/g) ?? []).toHaveLength(0);
+    expect((appCss.match(/\{/g) ?? []).length - (appCss.match(/\}/g) ?? []).length).toBe(0);
+    // Landscape single-row Poker action bar, right-margin Raise Caliper clear of K♠ + bottom rail, & 34px top pins clearing 5-Up monitors
+    expect(appCss).toContain('.poker-action-dock__bar {');
+    expect(appCss).toContain('bottom: calc(50px + var(--safe-bottom, 0px));');
+    expect(appCss).toContain('width: min(296px, 33vw)');
+    expect(appCss).toContain('.poker-hand-rank-pill__kicker.is-draw-outs');
+    expect(appCss).toContain('.gofish-book-pip.is-recent');
+    expect(appCss).toContain('.gofish-memory-bar.has-pond-alert');
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    try {
+      setViewport(448, 998);
+      resetCasinoChromeTransientState();
+
+      // 2. Hold'em Hand-Ignition + Cobalt Draw/Outs Kicker stays LIVE during Flop/rival turn (even when showPokerActionDock is false!) + Pot-Pulse Tick!
+      const pkCtrl = makeController('poker_holdem', { variantId: 'nl_holdem_6max', playerCount: 4, seed: 9001 });
+      const pkVis = normalizeCasinoVisualState(pkCtrl.getVisualState());
+      pkVis.isHumanTurn = false;
+      pkVis.pokerHud = {
+        ...(pkVis.pokerHud!),
+        phase: 'betting',
+        street: 'flop',
+        potSize: 150,
+        canFold: false,
+        canCheck: false,
+        canCall: false,
+        canBetOrRaise: false,
+        canAllIn: false,
+        holeCardSqueeze: 1,
+        liveHandRank: {
+          madeLabel: 'Two Pair',
+          kickerLabel: 'K & 9',
+          drawLabel: 'Flush Draw',
+          drawAlert: 'FLUSH DRAW · 9 OUTS',
+          outsCount: 9,
+          tier: 'strong',
+          justImproved: false,
+          handUpgradedThisStreet: true,
+          liveBestFiveCardIds: [],
+        },
+        lastChipLaunch: { seq: 1, seatId: 'cpu_1', compass: 'north', betDeltaChips: 50, totalPotChips: 150, verb: 'call' },
+      };
+      renderParlorTableChrome(
+        host,
+        {
+          visual: pkVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+          activeCameraPreset: 'poker_tv_monitors_felt',
+        },
+        makeNoopCallbacks(),
+      );
+      const rankPill = host.querySelector<HTMLElement>('[data-testid="poker-hand-rank-pill"]');
+      expect(rankPill).not.toBeNull();
+      expect(rankPill?.dataset.upgraded).toBe('1');
+      expect(rankPill?.classList.contains('is-upgraded')).toBe(true);
+      expect(rankPill?.textContent).toContain('▲');
+      expect(rankPill?.textContent).toContain('Two Pair');
+      const drawKicker = host.querySelector<HTMLElement>('[data-testid="poker-hand-rank-kicker"]');
+      expect(drawKicker?.classList.contains('is-draw-outs')).toBe(true);
+      expect(drawKicker?.textContent).toBe('FLUSH DRAW · 9 OUTS');
+
+      const potBtn = host.querySelector<HTMLElement>('[data-testid="console-pairs-tracker"]');
+      expect(potBtn?.classList.contains('is-pot-pulsing')).toBe(true);
+      expect(potBtn?.dataset.potDelta).toBe('50');
+
+      // Sync projection keeps rank pill visible during rival turn while Hero is still in the hand!
+      syncLiveCameraProjectionChrome(host, {
+        visual: pkVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+        activeCameraPreset: 'poker_tv_monitors_felt',
+      });
+      expect(rankPill?.hidden).toBe(false);
+
+      // 3. Go Fish Inline Book Rank Pips (`[7][K]`), `LAST 6 IN POND!` Endgame Alert & 1-Line Last-Ask Memory!
+      const gfVis = makeController('go_fish', { playerCount: 3, seed: 9002 }).getVisualState();
+      const humanId = gfVis.seats?.find((s) => s.isHuman)?.playerId ?? 'human';
+      gfVis.phase = 'playing';
+      gfVis.isHumanTurn = true;
+      gfVis.pond.count = 6;
+      gfVis.humanHud = { ...(gfVis.humanHud ?? {}), summaryLabel: 'You • 2 books' };
+      gfVis.northStarTelemetry = {
+        ...(gfVis.northStarTelemetry ?? {}),
+        goFishMonitor: {
+          active: true,
+          mode: 'dual_target_select',
+          awaitingHumanReply: false,
+          lastPublicAskSummary: 'Gus asked Hank for 9s · Go Fish!',
+          pondRemainingAlert: 'LOW_POND',
+          collectedBooksBySeat: {
+            [humanId]: [
+              { id: 'b7', rank: 7, kind: 'book', cards: [] },
+              { id: 'b13', rank: 13, kind: 'book', cards: [] },
+            ],
+          },
+        },
+      } as typeof gfVis.northStarTelemetry;
+      renderParlorTableChrome(
+        host,
+        {
+          visual: gfVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      const bookPips = Array.from(host.querySelectorAll<HTMLElement>('[data-testid="gofish-book-pip"]')).map((el) => el.textContent?.trim());
+      expect(bookPips).toEqual(['7', 'K']);
+      expect(host.querySelector('[data-testid="gofish-pond-alert"]')?.textContent).toBe('LAST 6 IN POND!');
+      expect(host.querySelector('[data-testid="gofish-last-ask-text"]')?.textContent).toBe('Gus asked Hank for 9s · Go Fish!');
+      expect(host.querySelector('[data-testid="human-ledger-pill"]')?.textContent).toContain('Your Books · 2/13');
+
+      // 4. Phase 1B Critic P0/P1 Lock: Zero WSOP top-bar leak (`HOLD'EM` + space), Go Fish `Hand Over 2 Ks ▸` rank preserved, Landscape Showdown Rabbit/Bluff lift & flexible presets!
+      expect(appCss).toContain('grid-auto-flow: column;');
+      expect(appCss).toContain("body:has(.bc-showdown) .casino-dock-anchor > .poker-fold-skip-bar");
+      const gfReplyVis = makeController('go_fish', { playerCount: 3, seed: 9003 }).getVisualState();
+      gfReplyVis.phase = 'playing';
+      gfReplyVis.pendingGoFishReply = {
+        askerId: gfReplyVis.rivals[0].playerId,
+        askerName: gfReplyVis.rivals[0].name,
+        rank: 13,
+        matchingCount: 2,
+        matchingCardIds: ['hearts-13', 'spades-13'],
+      };
+      renderParlorTableChrome(
+        host,
+        {
+          visual: gfReplyVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      expect(host.querySelector('[data-testid="console-primary-cta"]')?.textContent).toContain('Hand Over 2 Ks');
+      expect(host.querySelector('[data-testid="console-primary-cta"]')?.textContent).not.toContain('WSOP');
+
+      // 5. Auditor `[BUG-S9A-07]` Lock: Go Fish target-chip avatars use closeup `avatar.webp` (NEVER blank-top `north_base.webp`), gold selected chip enforces charcoal `#1a1207` text!
+      const gfStripVis = makeController('go_fish', { playerCount: 3, opponents: ['pig', 'vesper'], seed: 9004 }).getVisualState();
+      gfStripVis.phase = 'playing';
+      gfStripVis.isHumanTurn = true;
+      gfStripVis.pond.isClickable = false;
+      renderParlorTableChrome(
+        host,
+        {
+          visual: gfStripVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: false,
+          cameraMode: 'eye_level',
+          cameraIntensity: 'steady',
+        },
+        makeNoopCallbacks(),
+      );
+      const chipImgs = Array.from(host.querySelectorAll<HTMLImageElement>('.gofish-target-chip__avatar'));
+      expect(chipImgs.length).toBeGreaterThanOrEqual(2);
+      for (const img of chipImgs) {
+        expect(img.getAttribute('src') ?? '').not.toContain('north_base.webp');
+      }
+      expect(appCss).toContain('.gofish-target-chip.is-selected .gofish-target-chip__name');
     } finally {
       resetCasinoChromeTransientState();
       host.remove();

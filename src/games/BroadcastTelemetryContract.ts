@@ -112,8 +112,8 @@ export const STICKY_STAGE_MIN_HOLD_MS = 6500;
 export const POST_ACTION_HOLD_MIN_MS = 950;
 export const POST_ACTION_HOLD_MAX_MS = 1350;
 
-/** Minimum post-action hold (ms) even on passive Fold / Check / Stand actions at Broadcast (1.00×) pace. */
-export const PASSIVE_ACTION_HOLD_MIN_MS = 840;
+/** Minimum post-action hold (ms) on crisp routine Fold / Check / Stand actions at Broadcast (1.00×) pace (Stage 9 Asymmetric Tempo: 720–850ms). */
+export const PASSIVE_ACTION_HOLD_MIN_MS = 720;
 
 /** Hard ceiling for brief `wide_rare` cold-open establishing cuts so Broadcast stays >= 95% Up-Close Multi-Cam / Above-Table + PiP (`<= 5%` wide, `0%` mid-hand). */
 export const WIDE_RARE_MAX_HOLD_MS = 750;
@@ -1038,10 +1038,37 @@ export interface GoFishRivalMonitorTelemetry {
   heartRateBpm: number;
 }
 
+export type GoFishCardTransferKind = 'give' | 'pond_draw' | 'book_slam';
+
+/** Stage 9 physical card storytelling transfer event (Monitor->Monitor, Pond->Monitor, or Book Slam). */
+export interface GoFishCardTransferEvent {
+  seq: number;
+  kind: GoFishCardTransferKind;
+  fromSeatId: string | 'pond';
+  toSeatId: string | 'table';
+  rank?: Rank;
+  cards: Card[];
+  count: number;
+  faceUp: boolean;
+  durationMs: number;
+}
+
+/** Stage 9 per-seat collected Book/Trio entry for inline Hero pips & rival stacks. */
+export interface GoFishCollectedBookEntry {
+  id: string;
+  rank: Rank;
+  kind: 'book' | 'trio';
+  cards: Card[];
+}
+
+export type GoFishPondRemainingAlert = 'LOW_POND' | 'LAST_CARDS' | 'POND_EMPTY';
+
 /** North Star Plates 07–09 — Go Fish Tight+PiP Ask & Dual Straight-On Rival TV Monitors. */
 export interface GoFishBroadcastMonitorTelemetry {
   active: boolean;
   mode: 'tight_pip_ask' | 'dual_target_select' | 'idle';
+  /** Stage 9 Rock-Steady Stage lock: true on ALL routine 2P/3P turns so monitors stay anchored with zero flips. */
+  rockSteadyStage?: boolean;
   askerId?: string;
   askerName?: string;
   targetId?: string;
@@ -1050,8 +1077,22 @@ export interface GoFishBroadcastMonitorTelemetry {
   askBannerText?: string;
   /** Concise public summary of the latest ask/reply beat (e.g. 'Cleo asked Gus for 8s — Go Fish!'). */
   lastAskSummary?: string;
+  /** Stage 9 persistent non-evaporating 1-line public exchange receipt (never wiped on idle!). */
+  lastPublicAskSummary?: string;
   /** Active non-blocking ask ribbon beat (~1.0–1.2s) for rival-to-rival or rival-to-human asks. */
   activeAskBeat?: GoFishActiveAskBeat | null;
+  /** Stage 9 physical card flight event (fromSeatId -> toSeatId / 'pond' -> toSeatId / book_slam). */
+  cardTransferEvent?: GoFishCardTransferEvent | null;
+  /** Stage 9 exact seat ID currently pulling a card from the Ocean Pond (null when no Pond draw occurred). */
+  pondDrawSeatId?: string | null;
+  /** Stage 9 monotonic sequence counter incremented on every Pond draw so Graphics/Audio never miss repeats. */
+  pondDrawSeq?: number;
+  /** Stage 9 seat ID that just fished their asked rank out of the Pond ("MATCH! GO AGAIN" electric flash). */
+  fishedYourWishSeatId?: string | null;
+  /** Stage 9 collected Books/Trios grouped by seatId ('human', 'cpu-1', 'cpu-2') for tactile rank pips. */
+  collectedBooksBySeat?: Record<string, GoFishCollectedBookEntry[]>;
+  /** Stage 9 Ocean Pond endgame alert ('LOW_POND' <= 8, 'LAST_CARDS' <= 3, 'POND_EMPTY' === 0). */
+  pondRemainingAlert?: GoFishPondRemainingAlert | null;
   /** Stage 6 Law 2: True while CPU asked Hero and game is paused waiting for Hero's `[Give]`/`[Go Fish!]` tap — Broadcast MUST hold asker lock & NEVER expire back to Dual Monitors! */
   awaitingHumanReply: boolean;
   /** Stage 8 [S8-BASE-01]: True when Hero missed an ask (or must tap Pond to say "Go Fish!") — Broadcast MUST show "GO FISH! TAP POND TO DRAW" and NEVER "TAP A CARD TO ASK"! */
@@ -1461,6 +1502,8 @@ export interface RecommendedCameraBeat {
   stickyHoldMs?: number;
   /** Stage 6 explicit signal: false on routine turns (stay locked on current stage!), true ONLY on dramatic scene changes or Go Fish Asker->Target single cut. */
   allowCameraCut?: boolean;
+  /** Stage 9 Rock-Steady Stage lock: true when Studio Monitors + Felt MUST stay completely steady with 0 routine flips. */
+  rockSteadyStage?: boolean;
   /** Stage 6 Go Fish 2-Beat focus role so Broadcast never bounces back to Asker after cutting to Target. */
   goFishFocusRole?: 'asker' | 'target' | 'pond';
   /** Wave 4.5 Creative Live-TV style & shot directives (100% additive for Broadcast & Graphics). */
