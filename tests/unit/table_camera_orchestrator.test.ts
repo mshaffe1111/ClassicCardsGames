@@ -345,4 +345,32 @@ describe('Stage 2.0 — TableCameraOrchestrator & Compile-Time BroadcastAudioBri
     expect(mainSrc).toContain('isGoFishBeat2Outcome');
     expect(mainSrc).not.toContain('DO YOU HAVE ANY');
   });
+
+  it('locks Stage 10 Rock-Steady 0% Side-View Gin Rummy & Casino Blackjack invariants in src/main.ts', () => {
+    const mainSrc = fs.readFileSync(path.resolve(__dirname, '../../src/main.ts'), 'utf8');
+    // 1. Multi-seat Blackjack (2P/3P/4P) locked on 0° Studio Monitors + 1P/2P Gin locked on iso_actor_0deg w/ preserveFeltContext:
+    expect(mainSrc).toContain("this.config.gameId === 'blackjack' &&\n      rivalCount >= 2");
+    expect(mainSrc).toContain("this.config.gameId === 'gin_rummy' ||\n        (this.config.gameId === 'blackjack' && rivalCount <= 1)");
+    expect(mainSrc).not.toContain("reason: 'gin_knock_duel'");
+    // 2. Zero t=0ms Gin Rummy Undercut/Gin audio spoilers + physical Layoff & Meld/Draw audio hooks:
+    expect(mainSrc).toContain('ginSeqForDefer');
+    expect(mainSrc).toContain('playGinMeldComplete');
+    expect(mainSrc).toContain('playGinDrawAction');
+    expect(mainSrc).toContain('playGinKnockRap');
+    expect(mainSrc).toContain('playGinLayoffFlight');
+    // 3. Blackjack Dealer peek/flip, Push tap-back, per-seat monitor snapshots & clean Rebet banner clear:
+    expect(mainSrc).toContain('playBlackjackDealerPeek');
+    expect(mainSrc).toContain('blackjackSeatSnapshots');
+    expect(mainSrc).toContain('ginLastRivalMove');
+    expect(mainSrc).toContain('blackjackPushSeq');
+    expect(mainSrc).toContain('isDealerBust: dealerBusted');
+    expect(mainSrc).toContain('isGinDiscardSnatch');
+    // 4. Stage 10 Phase 1B Auditor & Audio catches locked (`[BUG-S10A-03/07]`, `[S10-AUD-ALPHA-01/02]`, `[S10-GIN-08]`):
+    expect(mainSrc).toContain('isRockSteadyBroadcastGame');
+    expect(mainSrc).toContain('bjMonMounted && bjMonMounted.feeds.length >= 2');
+    expect(mainSrc).toContain('isGinRivalDrawAudioStep');
+    expect(mainSrc).toContain("ev === 'chip_pot_sweep' && this.config.gameId === 'blackjack'");
+    expect(mainSrc).toContain('careerDeferOffsetMs');
+    expect(mainSrc).toContain('ginDockDelayMs');
+  });
 });

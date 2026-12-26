@@ -936,6 +936,10 @@ interface ActiveFlight {
   apexScaleBoost?: number;
   // Stage 9 Physical Storytelling: gold apex flash on Go Fish "fished your wish" Pond draws!
   isGoldApexFlash?: boolean;
+  // Stage 10 Gin Rummy & Blackjack Physical Storytelling (+0 draws!)
+  isGinDiscardSnatch?: boolean;
+  isGinLayoffFlight?: boolean;
+  isBjDealerFlip?: boolean;
 }
 
 interface ComputedHandPlacement {
@@ -1210,6 +1214,8 @@ export class CardInstancedPool {
     startMs: number;
     durationMs: number;
   } | null = null;
+  private lastGinMeldCardIds = new Set<string>();
+  private lastGinLayoffSeq = -1;
   private activeWarChoreo: {
     stage: WarChoreographyState['stage'];
     stageKey: string;
@@ -3272,6 +3278,18 @@ export class CardInstancedPool {
       ((fromIsRival && toIsRival) || (fromIsRival && spec.to === 'human') || (spec.from === 'human' && toIsRival));
     const isGoFishPondToRival =
       isPondDraw && toIsRival && this.lastVisualState?.gameId === 'go_fish';
+    // Stage 10 Gin Rummy Physical Storytelling: unmistakably distinguish Greedy Discard Snatch (face-up, 640ms, high amber arc + poise)
+    // vs quiet Blind Stock Pull (face-down, 500ms, low arc) vs Physical Knock/Showdown Layoff Flight (540ms, gold arc onto meld)!
+    const isGinGame = this.lastVisualState?.gameId === 'gin_rummy';
+    const fromIsDiscard =
+      spec.from === 'discard' || (typeof spec.from === 'object' && 'centerCardId' in spec.from);
+    const toIsMeldStack =
+      spec.to === 'meld_left' ||
+      spec.to === 'meld_right' ||
+      (typeof spec.to === 'object' && 'tableStackId' in spec.to);
+    const isGinDiscardSnatch = isGinGame && fromIsDiscard && (spec.to === 'human' || toIsRival);
+    const isGinStockPull = isGinGame && isPondDraw && (spec.to === 'human' || toIsRival);
+    const isGinLayoffFlight = isGinGame && toIsMeldStack;
     const specWishFlag = Boolean(
       (spec as CardFlightSpec & { fishedYourWish?: boolean; isGoldApexFlash?: boolean }).fishedYourWish ||
         (spec as CardFlightSpec & { isGoldApexFlash?: boolean }).isGoldApexFlash,
@@ -3301,11 +3319,17 @@ export class CardInstancedPool {
         ? 300
         : isGoFishTransfer
           ? 640
-          : isGoFishPondToRival
-            ? 620
-            : isPondDraw
-              ? 580
-              : 540;
+          : isGinDiscardSnatch
+            ? 640
+            : isGinLayoffFlight
+              ? 540
+              : isGinStockPull
+                ? 500
+                : isGoFishPondToRival
+                  ? 620
+                  : isPondDraw
+                    ? 580
+                    : 540;
     const readableMaxDur = isOpeningDealCascade ? 620 : isFastPace ? 520 : 740;
     const safeDuration = Math.max(
       readableMinDur,
@@ -3317,11 +3341,15 @@ export class CardInstancedPool {
       spec.to === 'meld_left' ||
       spec.to === 'meld_right' ||
       (typeof spec.to === 'object' && ('centerCardId' in spec.to || 'tableStackId' in spec.to));
-    // Show face-up Go Fish transfers & face-up plays/discards clearly from takeoff so the player immediately reads the card in flight!
+    // Show face-up Go Fish transfers, Gin Discard Snatches, Gin Layoffs & face-up plays/discards clearly from takeoff!
     const startFaceUp =
       spec.startFaceUp !== undefined
         ? spec.startFaceUp
-        : fromHumanHand || (spec.faceUp && (isGoFishTransfer || landsOnVisibleFelt));
+        : isGinDiscardSnatch || isGinLayoffFlight
+          ? true
+          : isGinStockPull
+            ? false
+            : fromHumanHand || (spec.faceUp && (isGoFishTransfer || landsOnVisibleFelt));
     const isMonitorRimFlight =
       this.monitorWorldAnchors.size > 0 ||
       this.tableCamFlatten01 >= 0.25 ||
@@ -3364,19 +3392,25 @@ export class CardInstancedPool {
       // Hero steals arc boldly (`11.2cm`), and Pond->Monitor draws rise buoyantly (`10.2cm`) straight into the drawing bezel!
       arcHeight: isOpeningDealCascade
         ? 0.052
-        : isCpuToCpuGoFish
-          ? 0.062 + goFishRibbonBand * 0.008
-          : isGoFishTransfer
-            ? 0.112 + goFishRibbonBand * 0.012
-            : isGoFishPondToRival
-              ? 0.102
-              : isPondDraw
-                ? 0.092
-                : fromHumanHand
-                  ? 0.082
-                  : landsOnVisibleFelt
-                    ? 0.088
-                    : 0.072,
+        : isGinDiscardSnatch
+          ? 0.118
+          : isGinLayoffFlight
+            ? 0.108
+            : isGinStockPull
+              ? 0.070
+              : isCpuToCpuGoFish
+                ? 0.062 + goFishRibbonBand * 0.008
+                : isGoFishTransfer
+                  ? 0.112 + goFishRibbonBand * 0.012
+                  : isGoFishPondToRival
+                    ? 0.102
+                    : isPondDraw
+                      ? 0.092
+                      : fromHumanHand
+                        ? 0.082
+                        : landsOnVisibleFelt
+                          ? 0.088
+                          : 0.072,
       startRotY: 0,
       spinYaw: dx >= 0 ? 0.24 : -0.24,
       kind: 'deal_or_play',
@@ -3384,34 +3418,42 @@ export class CardInstancedPool {
       toEndpoint: spec.to,
       isDeckOrFanPeel: resolvedFrom.isPeelSource && !(isMonitorRimFlight && isGoFishTransfer),
       isPondDraw,
-      peekPoise: Boolean(spec.peekPoise),
+      peekPoise: Boolean(spec.peekPoise) || isGinDiscardSnatch,
       holdDestinationUntilLand: spec.holdDestinationUntilLand !== false,
-      settleBounce: isOpeningDealCascade ? 0 : isGoFishTransfer ? 0.011 : isGoFishPondToRival ? 0.010 : 0.0085,
+      settleBounce: isOpeningDealCascade ? 0 : isGoFishTransfer || isGinDiscardSnatch ? 0.011 : isGoFishPondToRival ? 0.010 : 0.0085,
       isMonitorRimFlight,
       isGoFishTransfer,
       isGoldApexFlash,
+      isGinDiscardSnatch,
+      isGinLayoffFlight,
       lateralStaggerM,
       arrivalTone,
-      apexScaleBoost: isGoFishTransfer
+      apexScaleBoost: isGoFishTransfer || isGinDiscardSnatch
         ? 0.16
-        : isGoFishPondToRival
-          ? (isGoldApexFlash ? 0.19 : 0.14)
-          : landsOnVisibleFelt
-            ? 0.07
-            : 0.0,
-      endGlow: isGoFishTransfer
-        ? [0.38, 0.30, 0.08]
-        : isGoldApexFlash
-          ? [0.48, 0.36, 0.09]
+        : isGinLayoffFlight
+          ? 0.14
           : isGoFishPondToRival
-            ? [0.30, 0.23, 0.07]
-            : isQueenSpades
-              ? [0.36, 0.07, 0.12]
-              : isWildEight
-                ? [0.16, 0.30, 0.36]
-                : landsOnVisibleFelt && spec.faceUp
-                  ? [0.22, 0.17, 0.045]
-                  : undefined,
+            ? (isGoldApexFlash ? 0.19 : 0.14)
+            : landsOnVisibleFelt
+              ? 0.07
+              : 0.0,
+      endGlow: isGinDiscardSnatch
+        ? [0.42, 0.31, 0.08]
+        : isGinLayoffFlight
+          ? [0.44, 0.33, 0.08]
+          : isGoFishTransfer
+            ? [0.38, 0.30, 0.08]
+            : isGoldApexFlash
+              ? [0.48, 0.36, 0.09]
+              : isGoFishPondToRival
+                ? [0.30, 0.23, 0.07]
+                : isQueenSpades
+                  ? [0.36, 0.07, 0.12]
+                  : isWildEight
+                    ? [0.16, 0.30, 0.36]
+                    : landsOnVisibleFelt && spec.faceUp
+                      ? [0.22, 0.17, 0.045]
+                      : undefined,
     });
   }
 
@@ -3596,19 +3638,39 @@ export class CardInstancedPool {
     totalCount: number,
     faceUp: boolean,
   ): { pos: THREE.Vector3; scale: number; tiltX: number } {
-    const dealerScale = totalCount >= 4 ? 0.86 : totalCount === 3 ? 0.94 : 1.04;
-    const dealerTiltX = 0.06;
+    // Stage 10 Dealer 5-to-7 Card Clearance (`bj_1p_settled_h1` shoe/tray impalement KILLER)
+    // + `[S10-CRITIC2-GFX-02]` Dealer Hole-Card Corner-Notch Z-Fight KILLER:
+    // Keep ALL Dealer cards coplanar (`dealerTiltX` uniform on face-up & face-down!) with `3.2mm > 2.2mm` monotonic Y steps
+    // so a flat hole card NEVER slices a rectangular notch into the tilted upcard's top-right corner!
+    const dealerScale =
+      totalCount >= 6
+        ? 0.72
+        : totalCount === 5
+          ? 0.78
+          : totalCount === 4
+            ? 0.84
+            : totalCount === 3
+              ? 0.94
+              : 1.04;
+    const dealerTiltX = 0.042;
     const dealerTiltLift = Math.sin(dealerTiltX) * CARD_HEIGHT_M * dealerScale * 0.50;
-    // Stage 5 C3 (`Plate 12` + Exec Driver `10_bj` Dealer card-to-tray clearance FIX): tighter step keeps >=2.8cm emerald felt gap from discard tray & shoe!
-    const stepX = totalCount >= 4 ? 0.070 : totalCount === 3 ? 0.088 : 0.106;
+    const stepX =
+      totalCount >= 5
+        ? Math.min(0.062, 0.240 / Math.max(1, totalCount - 1))
+        : totalCount === 4
+          ? 0.068
+          : totalCount === 3
+            ? 0.088
+            : 0.106;
     const centered = di - (Math.max(1, totalCount) - 1) * 0.5;
     const dx = centered * stepX;
     const dz = -0.188;
-    const dy = BASE_CARD_Y + 0.0016 + (faceUp ? dealerTiltLift : 0) + di * 0.0016;
+    const dy = BASE_CARD_Y + 0.0018 + dealerTiltLift + di * 0.0032;
+    void faceUp;
     return {
       pos: new THREE.Vector3(dx, dy, dz),
       scale: dealerScale,
-      tiltX: faceUp ? dealerTiltX : 0,
+      tiltX: dealerTiltX,
     };
   }
 
@@ -3679,18 +3741,21 @@ export class CardInstancedPool {
     const isWest = compass === 'west' || compass === 'west_near' || compass === 'west_far';
     const isFar = compass === 'west_far' || compass === 'east_far';
     const sideSign = isWest ? -1 : 1;
-    // Stage 7 [BUG-S7-BJ-02]: Separate 4P Portrait Blackjack far vs near side seats by 15.0cm along Z
-    // (west_far/east_far z=-0.044 vs west_near/east_near z=+0.106 at 0.62x scale = +5.0cm pure emerald felt gap -> ZERO stacked rival clumps!)
-    const baseX = sideSign * (isPortrait ? (isFar ? 0.196 : 0.196) : (isFar ? 0.308 : 0.284));
-    const baseZ = isPortrait ? (isFar ? -0.044 : 0.106) : (isFar ? -0.030 : 0.104);
-    const scale = isPortrait ? 0.62 : 0.78;
-    const stepX = isPortrait ? (cardsInHand <= 2 ? 0.032 : 0.024) : (cardsInHand <= 2 ? 0.044 : 0.034);
-    const stepZ = isPortrait ? -0.008 : -0.010;
+    // Stage 10 Phase 1B (`[S10-ALPHA-GFX-01]` — Lead `08_bj4p_active_p448.png` + Gameplay `alpha_bj4p_02_tablemates_p448.png`):
+    // Guarantee >= 16.4cm Z separation between west_far/east_far (-0.092/-0.090) and west_near/east_near (+0.072/+0.078)
+    // at 0.50x Portrait / 0.62x Landscape so ALL 3-4 tablemates AND their south wager chips have wide emerald breathing room
+    // and ZERO overlap with Dealer (-0.188), Discard Tray (-0.192), OR Hero Single/Split!
+    const defaultBaseX = sideSign * (isPortrait ? (isFar ? 0.224 : 0.220) : (isFar ? 0.296 : 0.292));
+    const baseX = defaultBaseX;
+    const baseZ = isPortrait ? (isFar ? -0.092 : 0.072) : (isFar ? -0.090 : 0.078);
+    const scale = isPortrait ? 0.50 : 0.62;
+    const stepX = isPortrait ? (cardsInHand <= 2 ? 0.022 : 0.017) : (cardsInHand <= 2 ? 0.032 : 0.024);
+    const stepZ = isPortrait ? -0.004 : -0.005;
     const centered = cardIndex - (Math.max(1, cardsInHand) - 1) * 0.45;
     const cx = baseX + centered * stepX * (isWest ? 1 : -1);
     const cz = baseZ + cardIndex * stepZ;
     const cy = BASE_CARD_Y + 0.0016 + cardIndex * 0.0036;
-    const yaw = sideSign * -0.22 + centered * -0.04;
+    const yaw = sideSign * -0.18 + centered * -0.04;
     return { pos: new THREE.Vector3(cx, cy, cz), scale, yaw };
   }
 
@@ -4277,8 +4342,10 @@ export class CardInstancedPool {
         );
         let dealIdx = 0;
         nextDealer.forEach((entry, di) => {
-          if (!this.lastBjTableCardSnapshots.has(entry.card.id)) {
-            const target = this.computeBlackjackDealerCardPos(di, nextDealer.length, entry.faceUp);
+          const prevSnap = this.lastBjTableCardSnapshots.get(entry.card.id);
+          const target = this.computeBlackjackDealerCardPos(di, nextDealer.length, entry.faceUp);
+          if (!prevSnap) {
+            // Stage 10 Human-Readable 390ms Shoe-to-Box Flights (140ms stagger — unmistakable glide out of the 3D acrylic shoe!)
             this.activeFlights.push({
               card: entry.card,
               faceUp: entry.faceUp,
@@ -4288,41 +4355,68 @@ export class CardInstancedPool {
               startScale: 0.88,
               toScale: target.scale,
               startTimeMs: now,
-              delayMs: dealIdx * 80,
-              durationMs: 170,
-              arcHeight: 0.022,
+              delayMs: dealIdx * 140,
+              durationMs: 390,
+              arcHeight: 0.036,
               startRotY: BLACKJACK_SHOE_YAW_RAD,
               spinYaw: -BLACKJACK_SHOE_YAW_RAD,
               endTiltX: target.tiltX,
-              settleBounce: 0.0028,
+              settleBounce: 0.0042,
               kind: 'deal_or_play',
               isBlackjackShoeDeal: true,
               holdPbCardId: entry.card.id,
               holdDestinationUntilLand: true,
             });
             dealIdx += 1;
+          } else if (!prevSnap.faceUp && entry.faceUp) {
+            // Stage 10 Physical 460ms 180-deg Dealer Hole-Card Flip with warm golden highlight & +5.2cm suspense lift!
+            this.activeFlights.push({
+              card: entry.card,
+              faceUp: true,
+              startFaceUp: false,
+              fromPos: prevSnap.pos.clone(),
+              toPos: target.pos.clone(),
+              startScale: prevSnap.scale,
+              toScale: target.scale,
+              startTimeMs: now,
+              delayMs: 0,
+              durationMs: 460,
+              arcHeight: 0.052,
+              startRotY: prevSnap.rotY,
+              spinYaw: -prevSnap.rotY,
+              endTiltX: target.tiltX,
+              settleBounce: 0.0055,
+              apexScaleBoost: 0.14,
+              endGlow: [0.44, 0.34, 0.08],
+              kind: 'deal_or_play',
+              isBjDealerFlip: true,
+              holdPbCardId: entry.card.id,
+              holdDestinationUntilLand: true,
+              dramaticImpact: true,
+            });
           }
         });
         nextSplits.forEach((hand, hIdx) => {
           hand.cards.forEach((card, ci) => {
-            if (!this.lastBjTableCardSnapshots.has(card.id)) {
-              const isDoubleDown =
-                Boolean(hand.doubleDownCardId && hand.doubleDownCardId === card.id) ||
-                Boolean((card as Card & { isDoubleDownCard?: boolean }).isDoubleDownCard);
-              const isDoubleSqueezeDown = Boolean(
-                isDoubleDown &&
-                  state.blackjackDoubleSqueeze &&
-                  state.blackjackDoubleSqueeze.cardId === card.id &&
-                  state.blackjackDoubleSqueeze.progress01 < 0.99,
-              );
-              const target = this.computeBlackjackSplitCardPos(
-                hand.handIndex ?? hIdx,
-                nextSplits.length,
-                ci,
-                hand.cards.length,
-                isDoubleDown,
-                isPortrait,
-              );
+            const isDoubleDown =
+              Boolean(hand.doubleDownCardId && hand.doubleDownCardId === card.id) ||
+              Boolean((card as Card & { isDoubleDownCard?: boolean }).isDoubleDownCard);
+            const isDoubleSqueezeDown = Boolean(
+              isDoubleDown &&
+                state.blackjackDoubleSqueeze &&
+                state.blackjackDoubleSqueeze.cardId === card.id &&
+                state.blackjackDoubleSqueeze.progress01 < 0.99,
+            );
+            const target = this.computeBlackjackSplitCardPos(
+              hand.handIndex ?? hIdx,
+              nextSplits.length,
+              ci,
+              hand.cards.length,
+              isDoubleDown,
+              isPortrait,
+            );
+            const prevSnap = this.lastBjTableCardSnapshots.get(card.id);
+            if (!prevSnap) {
               this.activeFlights.push({
                 card,
                 faceUp: !isDoubleSqueezeDown,
@@ -4332,13 +4426,15 @@ export class CardInstancedPool {
                 startScale: 0.88,
                 toScale: target.scale,
                 startTimeMs: now,
-                delayMs: dealIdx * 80,
-                durationMs: isDoubleDown ? 195 : 170,
-                arcHeight: isDoubleDown ? 0.032 : 0.024,
+                delayMs: dealIdx * 140,
+                durationMs: isDoubleDown ? 420 : 390,
+                arcHeight: isDoubleDown ? 0.048 : 0.036,
                 startRotY: BLACKJACK_SHOE_YAW_RAD,
                 spinYaw: target.yaw - BLACKJACK_SHOE_YAW_RAD,
                 endTiltX: isDoubleSqueezeDown ? 0 : 0.055,
-                settleBounce: isDoubleDown ? 0.0042 : 0.0028,
+                settleBounce: isDoubleDown ? 0.0058 : 0.0042,
+                apexScaleBoost: isDoubleDown ? 0.12 : 0.04,
+                endGlow: isDoubleDown ? [0.40, 0.30, 0.08] : undefined,
                 kind: 'deal_or_play',
                 isBlackjackShoeDeal: true,
                 isDoubleDownSnap: isDoubleDown,
@@ -4347,6 +4443,29 @@ export class CardInstancedPool {
                 dramaticImpact: isDoubleDown,
               });
               dealIdx += 1;
+            } else if (prevSnap.pos.distanceTo(target.pos) > 0.045) {
+              // Stage 10 Smooth 340ms Split-Pair Physical Separation glide from single box -> dual split lanes!
+              this.activeFlights.push({
+                card,
+                faceUp: !isDoubleSqueezeDown,
+                startFaceUp: prevSnap.faceUp,
+                fromPos: prevSnap.pos.clone(),
+                toPos: target.pos.clone(),
+                startScale: prevSnap.scale,
+                toScale: target.scale,
+                startTimeMs: now,
+                delayMs: hIdx * 45,
+                durationMs: 340,
+                arcHeight: 0.042,
+                startRotY: prevSnap.rotY,
+                spinYaw: target.yaw - prevSnap.rotY,
+                endTiltX: 0.055,
+                settleBounce: 0.0045,
+                endGlow: [0.30, 0.22, 0.06],
+                kind: 'deal_or_play',
+                holdPbCardId: card.id,
+                holdDestinationUntilLand: true,
+              });
             }
           });
         });
@@ -4368,13 +4487,13 @@ export class CardInstancedPool {
                 startScale: 0.82,
                 toScale: target.scale,
                 startTimeMs: now,
-                delayMs: dealIdx * 75,
-                durationMs: 170,
-                arcHeight: 0.022,
+                delayMs: dealIdx * 130,
+                durationMs: 390,
+                arcHeight: 0.036,
                 startRotY: BLACKJACK_SHOE_YAW_RAD,
                 spinYaw: target.yaw - BLACKJACK_SHOE_YAW_RAD,
                 endTiltX: 0.05,
-                settleBounce: 0.0024,
+                settleBounce: 0.0038,
                 kind: 'deal_or_play',
                 isBlackjackShoeDeal: true,
                 holdPbCardId: card.id,
@@ -4677,6 +4796,8 @@ export class CardInstancedPool {
       this.activeMicroVictory = null;
       this.lastSeenMicroVictoryId = null;
       this.activeGinMeldGlint = null;
+      this.lastGinMeldCardIds.clear();
+      this.lastGinLayoffSeq = -1;
       this.activeWarChoreo = null;
     } else if (state.handSortMode !== undefined && state.handSortMode !== this.lastHandSortMode) {
       this.lastHandSortMode = state.handSortMode;
@@ -4725,7 +4846,75 @@ export class CardInstancedPool {
       this.activeGinMeldGlint = null;
     }
 
-    // Stage 5 (#12): Honor additive `laydownRevealBeat` from Gameplay for physical pair/book/meld showcase!
+    // Stage 10 Gin Rummy Live Meld Ignition & Physical Layoff Flights (+0 draws!):
+    // Auto-detect newly formed meld cards across `state.ginHud`, `pokerBlackjackState.ginMeldCardIds`, and `hc.groupKind`
+    // so Hero's new set/run flashes immediately with a staggered warm-gold wave without waiting for manual triggers!
+    if (state.gameId === 'gin_rummy') {
+      const ginHudExt = (state as TableSceneVisualState & {
+        ginHud?: {
+          meldGroups?: Array<{ cardIds?: string[]; cards?: Card[] }>;
+          newlyFormedMeldCardIds?: string[];
+          meldJustCompleted?: boolean;
+        };
+      }).ginHud;
+      const curMeldIds = new Set<string>();
+      for (const hc of state.humanHand) {
+        if (hc.groupKind === 'trio' || hc.groupKind === 'set' || hc.groupKind === 'run') {
+          curMeldIds.add(hc.card.id);
+        }
+      }
+      for (const mid of this.pokerBlackjackState?.ginMeldCardIds ?? []) {
+        curMeldIds.add(mid);
+      }
+      for (const mg of ginHudExt?.meldGroups ?? []) {
+        for (const id of mg.cardIds ?? []) curMeldIds.add(id);
+        for (const c of mg.cards ?? []) if (c?.id) curMeldIds.add(c.id);
+      }
+      const newlyFormed = new Set<string>(ginHudExt?.newlyFormedMeldCardIds ?? []);
+      if (this.lastVisualState?.gameId === 'gin_rummy' && curMeldIds.size > 0) {
+        for (const id of curMeldIds) {
+          if (!this.lastGinMeldCardIds.has(id)) newlyFormed.add(id);
+        }
+      }
+      if (newlyFormed.size > 0 && (this.lastVisualState?.gameId === 'gin_rummy' || ginHudExt?.meldJustCompleted)) {
+        this.activeGinMeldGlint = {
+          cardIds: new Set([...newlyFormed, ...curMeldIds]),
+          startMs: syncNowMs,
+          durationMs: 1080,
+        };
+      }
+      this.lastGinMeldCardIds = curMeldIds;
+
+      // Consume explicit Gin Showdown Layoff flights (`pokerBlackjackState.ginLayoffFlights`)!
+      const layoffFlights = this.pokerBlackjackState?.ginLayoffFlights;
+      if (layoffFlights && layoffFlights.length > 0) {
+        let maxSeq = this.lastGinLayoffSeq;
+        layoffFlights.forEach((lf, idx) => {
+          if (lf.seq <= this.lastGinLayoffSeq) return;
+          maxSeq = Math.max(maxSeq, lf.seq);
+          const fromEp: CardFlightEndpoint =
+            lf.fromSeat === 'human' || lf.fromSeat === 'south'
+              ? 'human'
+              : { rivalId: lf.fromSeat };
+          const toEp: CardFlightEndpoint =
+            lf.targetMeldIndex % 2 === 0 ? 'meld_left' : 'meld_right';
+          this.triggerFlightSpec({
+            card: lf.card,
+            faceUp: true,
+            startFaceUp: true,
+            from: fromEp,
+            to: toEp,
+            durationMs: 540,
+            delayMs: idx * 95,
+          });
+        });
+        this.lastGinLayoffSeq = maxSeq;
+      }
+    } else if (this.lastGinMeldCardIds.size > 0) {
+      this.lastGinMeldCardIds.clear();
+    }
+
+    // Stage 5 (#12) + Stage 10: Honor additive `laydownRevealBeat` from Gameplay for Old Maid pairs, Go Fish books & Gin Knock/Melds!
     const laydownExt = (state as TableSceneVisualState & {
       laydownRevealBeat?: {
         seq?: number;
@@ -4743,12 +4932,20 @@ export class CardInstancedPool {
       laydownExt.cards.length > 0
     ) {
       this.lastSeenLaydownBeatSeq = laydownExt.seq;
-      if (laydownExt.kind === 'old_maid_pair' || laydownExt.kind === 'go_fish_book') {
-        const minDur = laydownExt.kind === 'go_fish_book' ? 1450 : 1200;
+      const laydownKind = String(laydownExt.kind ?? '');
+      if (
+        laydownKind === 'old_maid_pair' ||
+        laydownKind === 'go_fish_book' ||
+        laydownKind === 'gin_melds' ||
+        laydownKind === 'gin_meld' ||
+        laydownKind === 'gin_knock' ||
+        laydownKind === 'gin_layoff'
+      ) {
+        const minDur = laydownKind === 'old_maid_pair' ? 1200 : 1450;
         this.activeMicroVictory = {
           beat: {
             id: `laydown-${laydownExt.seq}`,
-            kind: laydownExt.kind,
+            kind: laydownKind,
             winnerId: laydownExt.actorSeatId === 'human' ? 'human' : (laydownExt.actorSeatId ?? 'cpu-1'),
             cards: laydownExt.cards,
             durationMs: Math.max(minDur, Math.min(2800, laydownExt.dwellMs ?? minDur)),
@@ -4915,6 +5112,12 @@ export class CardInstancedPool {
     };
     for (const lid of rawShowdownExt.layoffCardIds ?? []) layoffCardIdSet.add(lid);
     for (const lid of rawShowdownExt.showdownCards?.layoffCardIds ?? []) layoffCardIdSet.add(lid);
+    for (const lo of state.ginShowdownSequence?.defenderLayoffs ?? []) {
+      if (lo?.card?.id) layoffCardIdSet.add(lo.card.id);
+    }
+    for (const lf of state.ginLayoffFlights ?? []) {
+      if (lf?.card?.id) layoffCardIdSet.add(lf.card.id);
+    }
     if (this.xraySnapshotOverride) {
       const snap = this.xraySnapshotOverride;
       for (const lid of snap.layoffCardIds ?? []) layoffCardIdSet.add(lid);
@@ -5484,7 +5687,9 @@ export class CardInstancedPool {
               : 0.217
           : isPortraitCenterShift
             ? state.gameId === 'gin_rummy'
-              ? -0.128
+              ? state.humanHand.length >= 11
+                ? -0.148
+                : -0.128
               : state.gameId === 'crazy_eights'
                 ? -0.132
                 : isFanned || state.gameId === 'go_fish'
@@ -5499,7 +5704,9 @@ export class CardInstancedPool {
             : isShortLandCenterShift && (isFanned || state.gameId === 'go_fish')
               ? -0.048
               : state.gameId === 'gin_rummy'
-                ? -0.044
+                ? isShortLandCenterShift
+                  ? -0.106
+                  : -0.044
                 : state.gameId === 'crazy_eights'
                   ? isShortLandCenterShift
                     ? -0.095
@@ -5709,9 +5916,17 @@ export class CardInstancedPool {
       now - this.activeMicroVictory.startMs < this.activeMicroVictory.durationMs
         ? this.activeMicroVictory.beat
         : null;
+    const activeMicroKind = activeMicroBeatLive ? String(activeMicroBeatLive.kind) : '';
     if (
       activeMicroBeatLive &&
-      (activeMicroBeatLive.kind === 'old_maid_pair' || activeMicroBeatLive.kind === 'go_fish_book')
+      (activeMicroKind === 'old_maid_pair' ||
+        activeMicroKind === 'go_fish_book' ||
+        activeMicroKind === 'gin_melds' ||
+        activeMicroKind === 'gin_meld' ||
+        activeMicroKind === 'gin_knock' ||
+        activeMicroKind === 'gin_layoff') &&
+      'cards' in activeMicroBeatLive &&
+      Array.isArray(activeMicroBeatLive.cards)
     ) {
       for (const mc of activeMicroBeatLive.cards) {
         activeMicroCenterCardIds.add(mc.id);
@@ -5790,10 +6005,26 @@ export class CardInstancedPool {
         }
       } else if (state.gameId === 'gin_rummy') {
         adjX = 0.078 + (ccIdx - (state.centerCards.length - 1)) * 0.004;
-        // Stage 4 C6 [BUG-S4-C5-12B FIX]: Keep Desktop 1280x800 Gin Stock & A♥ Upcard at -0.044m Z (inside centerWell >= -0.122!)
-        // paired with lower compact Desktop Gin hand & elevated Desktop Gin camera so 100% of Stock & Upcard stay unobstructed!
-        adjZ = isPortraitCenter ? -0.128 : -0.044;
+        // Stage 10 Gin Rummy Clearance: Portrait 11-card post-draw lifts to -0.148m (10-card -0.128m),
+        // Short-Landscape 915x412 locks onto PullmanDiscardTray at -0.106m (0px hand overlap!), Desktop stays at -0.044m!
+        adjZ = isPortraitCenter
+          ? state.humanHand.length >= 11
+            ? -0.148
+            : -0.128
+          : isShortLandCenter
+            ? -0.106
+            : -0.044;
         centerScale = 0.96;
+        // Stage 10 Upcard Meld-Extender Glow: when top Gin Discard upcard extends a live Hero meld, lift +4mm w/ golden shimmer!
+        const ginUpcardExtends = Boolean(
+          ccIdx === state.centerCards.length - 1 &&
+            (this.pokerBlackjackState?.ginUpcardExtendsMeld ||
+              (state as TableSceneVisualState & { ginHud?: { upcardExtendsMeld?: boolean } }).ginHud?.upcardExtendsMeld),
+        );
+        if (ginUpcardExtends) {
+          warCustomElevY += 0.0042 + 0.0014 * Math.sin(now * 0.0075);
+          warChampGlowBoost = true;
+        }
       } else if (state.gameId === 'classic_war') {
         const isNorthWar =
           cc.compass === 'north' ||
@@ -6591,34 +6822,44 @@ export class CardInstancedPool {
                 : (this.holeCardSqueezes.get(card.id) ?? pb.holeCardSqueeze?.[card.id] ?? 0);
               const sq = this.sampleCornerSqueezeSpring(card.id, sqTarget, squeezeSpringDtSec);
               this.activeMaxSqueeze01 = Math.max(this.activeMaxSqueeze01, sq);
+              // Stage 10 Tactile Double-Down Corner Peel (matching Stage 8 Poker lifted peel):
+              // Lifts & enlarges the sideways face-down Double card toward the camera with warm golden edge rim!
+              const doublePeelEase = isFaceDownDouble ? THREE.MathUtils.smoothstep(sq, 0.04, 0.42) : 0;
               const isBjHeroWin = hasGlobalWinSpotlight && !isFaceDownDouble && activeWinSpotlightSet.has(card.id);
               const isBjHeroDim = hasGlobalWinSpotlight && this.winningSpotlightDimOthers && !isBjHeroWin;
               const bjWinLift = isBjHeroWin ? 0.010 * globalSpotLiftEase : 0;
-              const bjEffScale = slot.scale * (isBjHeroWin ? 1.035 : 1.0);
+              const bjEffScale =
+                slot.scale *
+                (isBjHeroWin ? 1.035 : 1.0) *
+                (1.0 + doublePeelEase * (isPortraitBj ? 0.26 : 0.34));
               const pos = new THREE.Vector3(
                 slot.pos.x,
-                slot.pos.y + activeLiftY + bjWinLift + (isFaceDownDouble && sq > 0.01 ? 0.0042 : 0),
+                slot.pos.y + activeLiftY + bjWinLift + doublePeelEase * 0.052 + (isFaceDownDouble && sq > 0.01 ? 0.0042 : 0),
                 slot.pos.z,
               );
               const euler = new THREE.Euler(
-                isFaceDownDouble ? (sq > 0.01 ? 0.06 : 0) : 0.055,
+                isFaceDownDouble ? (doublePeelEase > 0.01 ? 0.08 + doublePeelEase * 0.24 : sq > 0.01 ? 0.06 : 0) : 0.055,
                 slot.yaw,
                 isFaceDownDouble ? Math.PI : 0,
                 'YXZ',
               );
-              pushTableCardShadow(pos.x, pos.z, slot.yaw, bjEffScale, 0.004 + ci * 0.001 + activeLiftY + bjWinLift + sq * 0.020);
+              pushTableCardShadow(pos.x, pos.z, slot.yaw, bjEffScale, 0.004 + ci * 0.001 + activeLiftY + bjWinLift + sq * 0.020 + doublePeelEase * 0.032);
               pushHandCard(
                 pos,
                 euler,
                 card,
-                isBjHeroWin ? [0.38, 0.28, 0.07] : isFaceDownDouble && sq > 0.01 ? [0.22, 0.17, 0.06] : handGlow,
+                isBjHeroWin
+                  ? [0.38, 0.28, 0.07]
+                  : isFaceDownDouble && sq > 0.01
+                    ? [0.34 * Math.max(0.65, doublePeelEase), 0.25 * Math.max(0.65, doublePeelEase), 0.07 * Math.max(0.65, doublePeelEase)]
+                    : handGlow,
                 bjEffScale,
                 isBjHeroDim ? spotlightDimTint : handTint,
                 isFaceDownDouble,
                 sq,
               );
-              if (isBjHeroWin) {
-                pushActiveCardFrame(pos, new THREE.Quaternion().setFromEuler(euler), bjEffScale * 1.015, '#FFE066');
+              if (isBjHeroWin || doublePeelEase > 0.18) {
+                pushActiveCardFrame(pos, new THREE.Quaternion().setFromEuler(euler), bjEffScale * 1.015, '#FFE27A');
               }
             });
           });
@@ -6659,8 +6900,58 @@ export class CardInstancedPool {
         if (resolvedTablemates.length > 0) {
           const isPortraitBjTm =
             (camera ? camera.aspect : this.viewportWidth / Math.max(1, this.viewportHeight)) < 0.85;
-          resolvedTablemates.forEach((tm) => {
-            const tmGlow: [number, number, number] = tm.isActive ? [0.16, 0.12, 0.03] : [0.02, 0.02, 0.01];
+          // Stage 10 `[S10-ALPHA-GFX-01]` Hard Side-Seat Deduper: if two tablemates ever both report 'west'/'west_near'
+          // (or both 'east'/'east_near'), auto-assign distinct far vs near slots so two tablemates NEVER stack!
+          const usedTmSlots = new Set<string>();
+          const dedupedTablemates = resolvedTablemates.map((tm) => {
+            const isWestSide = tm.compass === 'west' || tm.compass === 'west_near' || tm.compass === 'west_far';
+            let slotComp: 'west_far' | 'west_near' | 'east_far' | 'east_near' =
+              tm.compass === 'west_far'
+                ? 'west_far'
+                : tm.compass === 'east_far'
+                  ? 'east_far'
+                  : isWestSide
+                    ? 'west_near'
+                    : 'east_near';
+            if (usedTmSlots.has(slotComp)) {
+              slotComp = isWestSide
+                ? (slotComp === 'west_far' ? 'west_near' : 'west_far')
+                : (slotComp === 'east_far' ? 'east_near' : 'east_far');
+            }
+            usedTmSlots.add(slotComp);
+            return { ...tm, compass: slotComp };
+          });
+          dedupedTablemates.forEach((tm) => {
+            // Stage 10 Auditor `[S10-BJ-03]` (Blackjack 2P Surrender): dim & turn surrendered tablemate cards face-down
+            // so a surrendered seat (`HECTOR SURRENDERS`) reads unmistakably mucked/out on the emerald felt!
+            const tmCompStr: string = tm.compass;
+            const matchingRival =
+              state.rivals.find(
+                (r) => String(r.seatCompass ?? '') === tmCompStr || String(r.compass ?? '') === tmCompStr,
+              ) ??
+              state.rivals.find(
+                (r) =>
+                  (tmCompStr.startsWith('west') &&
+                    (String(r.seatCompass ?? '').startsWith('west') || String(r.compass ?? '').startsWith('west'))) ||
+                  (tmCompStr.startsWith('east') &&
+                    (String(r.seatCompass ?? '').startsWith('east') || String(r.compass ?? '').startsWith('east'))),
+              );
+            const tmExt = tm as typeof tm & { isSurrendered?: boolean; outcome?: string; status?: string };
+            const rivalExt = matchingRival as (typeof matchingRival & { statusTag?: string; actionBadge?: string }) | undefined;
+            const isSurrenderedTm = Boolean(
+              tmExt.isSurrendered ||
+                /surrender/i.test(tmExt.outcome ?? '') ||
+                /surrender/i.test(tmExt.status ?? '') ||
+                matchingRival?.isFolded ||
+                /surrender/i.test(rivalExt?.statusTag ?? '') ||
+                /surrender/i.test(rivalExt?.actionBadge ?? ''),
+            );
+            const tmGlow: [number, number, number] = isSurrenderedTm
+              ? [0, 0, 0]
+              : tm.isActive
+                ? [0.16, 0.12, 0.03]
+                : [0.02, 0.02, 0.01];
+            const tmTint = isSurrenderedTm ? NON_WINNER_DIM_TINT : BRIGHT_LEGAL_TINT;
             tm.cards.forEach((card, ci) => {
               if (suppressedPbCardIds.has(card.id) || this.sweptBjCardIds.has(card.id)) return;
               const slot = this.computeBlackjackTablemateCardPos(
@@ -6669,7 +6960,7 @@ export class CardInstancedPool {
                 tm.cards.length,
                 isPortraitBjTm,
               );
-              const faceUp = card.faceUp !== false;
+              const faceUp = !isSurrenderedTm && card.faceUp !== false;
               const euler = new THREE.Euler(faceUp ? 0.05 : 0, slot.yaw, faceUp ? 0 : Math.PI, 'YXZ');
               pushTableCardShadow(slot.pos.x, slot.pos.z, slot.yaw, slot.scale, 0.004 + ci * 0.001);
               pushTableCard(
@@ -6678,7 +6969,7 @@ export class CardInstancedPool {
                 faceUp ? getCardUvRect(card) : backUv,
                 tmGlow,
                 slot.scale,
-                BRIGHT_LEGAL_TINT,
+                tmTint,
                 0,
               );
             });
@@ -7043,6 +7334,8 @@ export class CardInstancedPool {
         if (useSingleMergedBookShadow) {
           pushTableCardShadow(cx, centerZ, wingYaw, effScale * (1.0 + Math.min(0.28, (n - 1) * 0.085)), 0.006, true);
         }
+        const anyHostSpotlight =
+          hasGlobalWinSpotlight && cards.some((mc) => activeWinSpotlightSet.has(mc.id));
         cards.forEach((c, ci) => {
           const centeredIdx = ci - (n - 1) * 0.5;
           const isLayoffCard =
@@ -7050,14 +7343,16 @@ export class CardInstancedPool {
           const isDeadwoodStack = /deadwood/i.test(st.id);
           const isHeartsQueenSpades = isHeartsPenaltyShowdown && c.id === 'spades-12';
           const isSpotlightStackWin = hasGlobalWinSpotlight && activeWinSpotlightSet.has(c.id);
-          const isSpotlightStackDim = hasGlobalWinSpotlight && this.winningSpotlightDimOthers && !isSpotlightStackWin;
-          // BUG-038: Strict monotonic left-to-right shingle layering (NEVER lift a non-rightmost layoff card +7.5mm over right neighbors!)
-          // Plus subtle +8mm accent offset on rightmost laid-off card so every rank & suit index in the 4-card meld stays 100% readable!
+          const isSpotlightStackDim =
+            hasGlobalWinSpotlight && this.winningSpotlightDimOthers && !isSpotlightStackWin && !isLayoffCard;
+          // Stage 10 `[BUG-S10A-08]` (Gin Showdown Layoff Depth Polish):
+          // Every laid-off card MUST sit cleanly ON TOP (+3.2mm over the tallest host card in the meld, including any
+          // winning-meld spotlight lift!) with a crisp ±12mm accent step so its top-left index is NEVER buried under 9♠!
           const layoffStepNudgeX =
             isLayoffCard && ci === n - 1 && n >= 2
-              ? 0.008
+              ? 0.012
               : isLayoffCard && ci === 0 && n >= 2
-                ? -0.008
+                ? -0.012
                 : isHeartsQueenSpades && ci === n - 1 && n >= 2
                   ? 0.010
                   : 0;
@@ -7073,16 +7368,21 @@ export class CardInstancedPool {
               : n === 2
                 ? centeredIdx * -0.04
                 : centeredIdx * -0.02) + (isHeartsQueenSpades ? 0.045 : 0);
-          const posY =
-            baseY +
-            ci * 0.0014 +
-            (isLayoffCard && ci === n - 1 ? 0.0018 : 0) +
-            (isHeartsQueenSpades ? 0.0018 : 0) +
-            (isSpotlightStackWin ? 0.010 * globalSpotLiftEase : 0);
+          const hostMaxSpotlightLift = anyHostSpotlight ? 0.010 * globalSpotLiftEase : 0;
+          const posY = isLayoffCard
+            ? baseY +
+              (n - 1) * 0.0014 +
+              hostMaxSpotlightLift +
+              0.0032 +
+              ci * 0.0004
+            : baseY +
+              ci * 0.0014 +
+              (isHeartsQueenSpades ? 0.0018 : 0) +
+              (isSpotlightStackWin ? 0.010 * globalSpotLiftEase : 0);
           const pos = new THREE.Vector3(
             cx + dx,
             posY,
-            centerZ + dz + (isLayoffCard && ci === n - 1 ? (compass === 'north' ? 0.005 : -0.005) : 0),
+            centerZ + dz + (isLayoffCard ? 0.003 : 0),
           );
           const euler = new THREE.Euler(meldPitchX, wingYaw + yaw, 0, 'YXZ');
           const quat = new THREE.Quaternion().setFromEuler(euler);
@@ -8473,7 +8773,7 @@ export class CardInstancedPool {
         const srcQuat = computeRivalFanFlightQuat(f.fromEndpoint.rivalId);
         rivalFanDepartFlatten = 1.0 - THREE.MathUtils.smoothstep(p, 0.22, 0.52);
         if (srcAnchor) {
-          const frontClear = (1.0 - THREE.MathUtils.smoothstep(p, 0.30, 0.55)) * 0.036;
+          const frontClear = (1.0 - THREE.MathUtils.smoothstep(p, 0.30, 0.55)) * 0.046;
           pos.x += Math.sin(srcAnchor.rotY) * frontClear;
           pos.z += Math.cos(srcAnchor.rotY) * frontClear;
         }
@@ -8733,8 +9033,20 @@ export class CardInstancedPool {
       const elMv = now - amv.startMs;
       if (elMv >= amv.durationMs) {
         this.activeMicroVictory = null;
-      } else if (amv.beat.kind === 'old_maid_pair' || amv.beat.kind === 'go_fish_book') {
-        const isPair = amv.beat.kind === 'old_maid_pair';
+      } else if (
+        amv.beat.kind === 'old_maid_pair' ||
+        amv.beat.kind === 'go_fish_book' ||
+        String(amv.beat.kind) === 'gin_melds' ||
+        String(amv.beat.kind) === 'gin_meld' ||
+        String(amv.beat.kind) === 'gin_knock' ||
+        String(amv.beat.kind) === 'gin_layoff'
+      ) {
+        const laydownBeat = amv.beat as unknown as {
+          kind: string;
+          winnerId: string;
+          cards: Card[];
+        };
+        const isPair = laydownBeat.kind === 'old_maid_pair';
         // Stage 6 C2 [BUG-S6-C1-11]: Never render a lingering center old_maid_pair (`5♣ 5♦`) underneath an active Overhead blind-pluck fan!
         const suppressPairUnderOverheadPluck =
           isPair &&
@@ -8747,13 +9059,15 @@ export class CardInstancedPool {
         if (suppressPairUnderOverheadPluck) {
           this.activeMicroVictory = null;
         } else {
-        const isHumanWin = amv.beat.winnerId === 'human';
-        const showcaseCards = amv.beat.cards.slice(0, isPair ? 2 : 4);
+        const isHumanWin = laydownBeat.winnerId === 'human';
+        const showcaseCards: Card[] = Array.isArray(laydownBeat.cards)
+          ? laydownBeat.cards.slice(0, isPair ? 2 : 4)
+          : [];
         const nShow = showcaseCards.length;
         const isPortMv = this.viewportWidth / Math.max(1, this.viewportHeight) < 0.85;
         // Stage 9 Go Fish 4-Card Golden Book Slam: launch straight out of winner's live Monitor bezel (or Hero South hand)
         // into a crisp 55ms-staggered center slam + 6cm drop + damped bounce + #FFE27A gilt frames, then sweep back to winner!
-        const winnerMonAnchor = isHumanWin ? null : this.resolveMonitorWorldAnchor(amv.beat.winnerId);
+        const winnerMonAnchor = isHumanWin ? null : this.resolveMonitorWorldAnchor(laydownBeat.winnerId);
         const originX = isHumanWin ? 0.0 : (winnerMonAnchor?.pos.x ?? 0.0);
         const originZ = isHumanWin ? 0.24 : (winnerMonAnchor?.pos.z ?? -0.21);
         const showScale = isPair ? 1.08 : 1.06;
@@ -9342,7 +9656,8 @@ export class CardInstancedPool {
       // above the bottom bar while uncovering Stock, Discard upcard & Go Fish Ocean Pond on the tabletop above!
       const isShortLandCrazy8 = isShortLandscape && this.lastVisualState?.gameId === 'crazy_eights';
       const isShortLandGoFish = isShortLandscape && this.lastVisualState?.gameId === 'go_fish';
-      const padY = visHalfH * (isShortLandCrazy8 ? 0.145 : isShortLandGoFish ? 0.125 : isShortLandscape ? 0.185 : isPortrait ? (useTwoTier ? 0.145 : isPortraitGinSingle ? 0.115 : n >= 11 ? 0.142 : 0.148) : isDesktopCenterPileGame ? 0.018 : 0.024);
+      const isShortLandGin = isShortLandscape && this.lastVisualState?.gameId === 'gin_rummy';
+      const padY = visHalfH * (isShortLandCrazy8 ? 0.145 : isShortLandGoFish ? 0.125 : isShortLandGin ? 0.102 : isShortLandscape ? 0.185 : isPortrait ? (useTwoTier ? 0.145 : isPortraitGinSingle ? 0.112 : n >= 11 ? 0.142 : 0.148) : isDesktopCenterPileGame ? 0.018 : 0.024);
       const viewOffsetCompYSlot = -camViewOffYNorm * (2 * visHalfH);
       const maxDownY = Math.max(0.05, visHalfH - ext.hy - archDrop - padY);
       const centerY = -Math.min(halfVisH * rowYFrac, maxDownY) + viewOffsetCompYSlot;
@@ -9623,7 +9938,7 @@ export class CardInstancedPool {
       const isShortLandCrazy8Row = isShortLandscape && this.lastVisualState?.gameId === 'crazy_eights';
       const isShortLandGoFishRow = isShortLandscape && this.lastVisualState?.gameId === 'go_fish';
       const isShortLandGinRow = isShortLandscape && this.lastVisualState?.gameId === 'gin_rummy';
-      const safePadY = baseVisHalfH * (isShortLandCrazy8Row ? 0.115 : isShortLandGoFishRow ? 0.105 : isShortLandGinRow ? 0.120 : isShortLandscape ? 0.185 : isPortrait ? (useTwoTier ? 0.172 : isPortraitGinSingle ? 0.140 : nCards >= 11 ? 0.168 : 0.174) : isDesktopCenterPileGame ? 0.008 : 0.024);
+      const safePadY = baseVisHalfH * (isShortLandCrazy8Row ? 0.115 : isShortLandGoFishRow ? 0.105 : isShortLandGinRow ? 0.088 : isShortLandscape ? 0.185 : isPortrait ? (useTwoTier ? 0.172 : isPortraitGinSingle ? 0.118 : nCards >= 11 ? 0.168 : 0.174) : isDesktopCenterPileGame ? 0.008 : 0.024);
       const viewOffsetCompY = -camViewOffYNorm * (2 * baseVisHalfH);
 
       const maxDownwardCenterY = Math.max(
@@ -9866,17 +10181,35 @@ export class CardInstancedPool {
       for (let i = 0; i < nCards - 1; i += 1) {
         const leftM = cardMeta[i];
         const rightM = cardMeta[i + 1];
-        const sameGroup = leftM.hc.groupId === rightM.hc.groupId;
+        const isGinRow = activeGameId === 'gin_rummy';
+        const isGinMeldCardCheck = (hcCheck: VisualHandCard): boolean =>
+          hcCheck.groupKind === 'trio' ||
+          hcCheck.groupKind === 'set' ||
+          hcCheck.groupKind === 'run' ||
+          this.lastGinMeldCardIds.has(hcCheck.card.id);
+        const isGinMeldL = isGinRow && isGinMeldCardCheck(leftM.hc);
+        const isGinMeldR = isGinRow && isGinMeldCardCheck(rightM.hc);
+        const sameGroup = isGinRow
+          ? leftM.hc.groupId === rightM.hc.groupId && isGinMeldL === isGinMeldR
+          : leftM.hc.groupId === rightM.hc.groupId;
+        const isGinGroupBoundary = isGinRow && !sameGroup;
         const sharedFocalCluster =
           leftM.isFrontFocal && rightM.isFrontFocal && leftM.hc.clickKey === rightM.hc.clickKey;
 
-        const baseGap = denseRow
+        // Stage 10 Gin Rummy Meld-vs-Deadwood Separation (`[S10-GFX-01]` + `[S10-GIN-04]`):
+        // Protect a crisp 1.34x horizontal air-gap between completed melds (`10♣ 10♥ 10♦`) and deadwood
+        // across BOTH `tv_broadcast` AND `classic_seated` Table View (tightening interior meld spacing to 0.84x floor so compression NEVER erases the gap!)
+        const baseGap = isGinRow
           ? sameGroup
-            ? minStepForHitTarget
-            : minStepForHitTarget * 1.03
-          : sameGroup
-            ? Math.max(minStepForHitTarget, 0.072 * cardScale)
-            : Math.max(minStepForHitTarget * 1.14, 0.098 * cardScale);
+            ? minStepForHitTarget * 0.86
+            : minStepForHitTarget * 1.34
+          : denseRow
+            ? sameGroup
+              ? minStepForHitTarget
+              : minStepForHitTarget * 1.03
+            : sameGroup
+              ? Math.max(minStepForHitTarget, 0.072 * cardScale)
+              : Math.max(minStepForHitTarget * 1.14, 0.098 * cardScale);
 
         const leftRolledHalfW = computeCardHalfExtents(
           leftM.effScale,
@@ -9889,9 +10222,13 @@ export class CardInstancedPool {
           false,
         ).hx;
 
-        let floorStep = protectedHitStep;
-        let desiredStep = Math.max(protectedHitStep, baseGap);
-        let parted = false;
+        let floorStep = isGinRow
+          ? isGinGroupBoundary
+            ? protectedHitStep * 1.32
+            : protectedHitStep * 0.84
+          : protectedHitStep;
+        let desiredStep = Math.max(floorStep, baseGap);
+        let parted = isGinGroupBoundary;
 
         const estLx =
           nCards > 1 ? (i / (nCards - 1) - 0.5) * maxSpan : 0;
@@ -10080,14 +10417,23 @@ export class CardInstancedPool {
         } = m;
 
         // [V2] In Go Fish, unselected pair-mates remain at resting height (0 groupLift) with a cool sage-emerald / silver-filigree pair marker!
+        // Stage 10 Gin Rummy: Live formed melds (sets/runs) elevate cleanly (+0.016m) above deadwood for instant 0.2s glance clarity!
+        const isGinFormedMeldCard =
+          activeGameId === 'gin_rummy' &&
+          (hc.groupKind === 'trio' ||
+            hc.groupKind === 'set' ||
+            hc.groupKind === 'run' ||
+            this.lastGinMeldCardIds.has(hc.card.id));
         const groupLift =
           activeGameId === 'go_fish'
             ? 0
-            : hc.groupKind === 'trio' || hc.groupKind === 'set' || hc.groupKind === 'run'
-              ? 0.009
-              : hc.groupKind === 'pair'
-                ? 0.004
-                : 0;
+            : isGinFormedMeldCard
+              ? 0.016
+              : hc.groupKind === 'trio' || hc.groupKind === 'set' || hc.groupKind === 'run'
+                ? 0.009
+                : hc.groupKind === 'pair'
+                  ? 0.004
+                  : 0;
 
         // Prominent +28..36 CSS px equivalent vertical lift for the actively selected/hovered legal card; [G4] illegal cards never stay elevated ~30px!
         const shake = this.sampleRejectShake(nowMs, hc.card.id, hc.clickKey);
@@ -10114,11 +10460,13 @@ export class CardInstancedPool {
         } else if (isFocalProminent) {
           stateLift = hc.isSelected ? focalLiftM + 0.004 : focalLiftM;
         } else if (isHovered && isDimmed) {
-          // Illegal/dimmed cards stay quietly tucked on hover (never pop up falsely when unplayable!)
-          const maxTuckPx = useTwoTier && rowIndex === 0 ? 6 : 14;
+          // Illegal/dimmed cards stay quietly tucked on hover (in Gin Rummy, keep just-drawn Discard card aligned in-fan!)
+          const maxTuckPx = activeGameId === 'gin_rummy' ? 2 : useTwoTier && rowIndex === 0 ? 6 : 14;
           stateLift = shake
             ? 0.0
-            : -Math.min(maxTuckPx === 6 ? 0.009 : 0.020, Math.max(maxTuckPx === 6 ? 0.006 : 0.014, maxTuckPx * pxToMetersY));
+            : activeGameId === 'gin_rummy'
+              ? -0.002
+              : -Math.min(maxTuckPx === 6 ? 0.009 : 0.020, Math.max(maxTuckPx === 6 ? 0.006 : 0.014, maxTuckPx * pxToMetersY));
         } else if (hc.isSelected && !isDimmed) {
           stateLift = selectedLiftM;
         } else if (isProbedByCpu) {
@@ -10126,15 +10474,21 @@ export class CardInstancedPool {
         } else if (hc.isBaitJutted) {
           stateLift = Math.max(0.022, 22 * pxToMetersY);
         } else if (shouldDimUnplayable && !playable) {
-          // Clean vertical tuck-down on unplayable cards (gentler -6px on 2-tier Row 0 so Row 0 never hides behind Row 1!)
-          const maxTuckPx = useTwoTier && rowIndex === 0 ? 6 : 14;
-          stateLift = -Math.min(maxTuckPx === 6 ? 0.009 : 0.020, Math.max(maxTuckPx === 6 ? 0.006 : 0.014, maxTuckPx * pxToMetersY));
+          // Stage 10 `[S10-CRITIC2-GFX-03b]` KILLER: In Gin Rummy, a newly-drawn Discard card is temporarily locked (`!playable`)
+          // so you cannot discard the exact card you just took — NEVER shove it -20mm off the bottom of the hand fan!
+          if (activeGameId === 'gin_rummy') {
+            stateLift = -0.002;
+          } else {
+            // Clean vertical tuck-down on unplayable cards (gentler -6px on 2-tier Row 0 so Row 0 never hides behind Row 1!)
+            const maxTuckPx = useTwoTier && rowIndex === 0 ? 6 : 14;
+            stateLift = -Math.min(maxTuckPx === 6 ? 0.009 : 0.020, Math.max(maxTuckPx === 6 ? 0.006 : 0.014, maxTuckPx * pxToMetersY));
+          }
         } else if (hc.isNewlyReceived) {
-          stateLift = Math.max(0.011, 11 * pxToMetersY);
+          stateLift = activeGameId === 'gin_rummy' ? 0.004 : Math.max(0.011, 11 * pxToMetersY);
         } else if (hc.isHinted && !isDimmed) {
           stateLift = Math.max(0.016, 16 * pxToMetersY);
         } else if (playable && activeGameId !== 'go_fish') {
-          stateLift = shouldDimUnplayable ? 0.011 : 0.005;
+          stateLift = activeGameId === 'gin_rummy' ? 0.003 : shouldDimUnplayable ? 0.011 : 0.005;
         }
 
         const ginGlintAgeMs =
@@ -10344,6 +10698,12 @@ export class CardInstancedPool {
         const ginGlintPulse = isGinGlintCard
           ? 0.72 + 0.28 * Math.sin(nowMs * 0.016 + idx * 0.9)
           : 0;
+        const isGinRestingMeldCard =
+          activeGameId === 'gin_rummy' &&
+          (hc.groupKind === 'trio' ||
+            hc.groupKind === 'set' ||
+            hc.groupKind === 'run' ||
+            this.lastGinMeldCardIds.has(hc.card.id));
         const arrHand = this.sampleRecentArrivalHighlight(hc.card.id, nowMs);
         const glow: [number, number, number] = shake
           ? [0.22 * shake.envelope, 0.03 * shake.envelope, 0.02 * shake.envelope]
@@ -10356,15 +10716,17 @@ export class CardInstancedPool {
                 : (isKbFocused || isFocalProminent || (hc.isSelected && !isDimmed) || hc.isHinted) &&
                     !isDimmed
                   ? [0.09, 0.065, 0.015]
-                  : playable && !shouldDimUnplayable
-                    ? meta.isOldMaidRestingPairMate
-                      ? [0.052, 0.038, 0.008]
-                      : [0.02, 0.015, 0.004]
-                    : playable
+                  : isGinRestingMeldCard
+                    ? [0.16, 0.115, 0.028]
+                    : playable && !shouldDimUnplayable
                       ? meta.isOldMaidRestingPairMate
-                        ? [0.058, 0.042, 0.010]
-                        : [0.04, 0.03, 0.008]
-                      : [0, 0, 0];
+                        ? [0.052, 0.038, 0.008]
+                        : [0.02, 0.015, 0.004]
+                      : playable
+                        ? meta.isOldMaidRestingPairMate
+                          ? [0.058, 0.042, 0.010]
+                          : [0.04, 0.03, 0.008]
+                        : [0, 0, 0];
 
         const isIncomingInFlight = this.activeSuppressedHandIds.has(hc.card.id);
         const isInFlight =
@@ -10611,10 +10973,11 @@ export class CardInstancedPool {
       renderRow(tierBackCards, 0, 0, twoTierBackYFrac, -0.045, baseRowScale);
       renderRow(tierFrontCards, 1, tierBackCards.length, twoTierFrontYFrac, 0.018, baseRowScale);
     } else if (isShortLandscape) {
-      // Lowered bottom-rim dock on Mobile Landscape; lift Gin Rummy (`0.745` vs `0.815`) so full 10-card Gin hand reads cleanly (`c3_11_gin_2p_l998.png`)!
+      // Stage 10 `[S10-GFX-02]` Landscape 915x412 Gin Rummy Stock & Discard Clearance:
+      // Lower Gin Rummy hand from 0.745 -> 0.838 (paired with Stock/Discard at -0.106m) -> 0px overlap over Stock & Discard!
       const landScale =
         this.lastVisualState?.gameId === 'classic_war' ? baseRowScale * 0.84 : baseRowScale;
-      const landYFrac = this.lastVisualState?.gameId === 'gin_rummy' ? 0.745 : 0.815;
+      const landYFrac = this.lastVisualState?.gameId === 'gin_rummy' ? 0.838 : 0.815;
       renderRow(tierFrontCards, 0, 0, landYFrac, 0.0, landScale);
     } else {
       const isClassicWarReserve = this.lastVisualState?.gameId === 'classic_war';
@@ -10624,7 +10987,7 @@ export class CardInstancedPool {
           : this.lastVisualState?.gameId === 'go_fish' && this.lastVisualState.pond?.isClickable
             ? 0.842
             : this.lastVisualState?.gameId === 'gin_rummy'
-              ? 0.808
+              ? 0.822
               : this.lastVisualState?.gameId === 'old_maid'
                 ? 0.798
                 : tierFrontCards.length >= 11

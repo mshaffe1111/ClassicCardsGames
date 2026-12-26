@@ -691,7 +691,7 @@ const COMPLETE_RULEBOOK: Readonly<Record<GameId, CompleteRulebookChapter>> = {
         items: [
           'DRAW 1 card — either the face-up top Discard card or a blind card from the Stock deck.',
           'DISCARD 1 card back onto the Discard pile (you may never immediately discard the exact upcard you just picked up).',
-          'KNOCK OR GIN: Whenever your remaining 10 cards have ≤ 10 deadwood pts (0 pts for Gin!), tap the crimson Knock / Gin blade before discarding!',
+          'KNOCK OR GIN: Whenever your remaining 10 cards have ≤ 10 deadwood pts (0 pts for Gin!), tap Knock or Declare Gin before discarding!',
         ],
       },
       {
@@ -814,7 +814,7 @@ const COMPLETE_RULEBOOK: Readonly<Record<GameId, CompleteRulebookChapter>> = {
       {
         num: '02',
         heading: 'Wager & The Deal',
-        body: 'Tap sculpted clay chips ($5, $25, $100, $500) to build your wager (and optionally toggle the 21+3 side bet paying 5:1–100:1), then hit Deal. Every player gets 2 face-up cards; the Dealer gets 1 upcard and 1 face-down Hole Card.',
+        body: 'Tap chips ($5, $25, $100, $500) to build your wager (and optionally toggle the 21+3 side bet paying 5:1–100:1), then tap Deal. Every player gets 2 face-up cards; the Dealer gets 1 upcard and 1 face-down Hole Card.',
       },
       {
         num: '03',
@@ -840,7 +840,7 @@ const COMPLETE_RULEBOOK: Readonly<Record<GameId, CompleteRulebookChapter>> = {
       {
         num: '06',
         heading: 'Touch & Table Controls',
-        body: 'Stack clay chips and tap Deal ▸ to start, then use the crisp one-thumb Hit / Stand / Double / Split blades while your live Soft/Hard total floats beside your hand.',
+        body: 'Tap chips and Deal ▸ to start, then choose Hit, Stand, Double, or Split while your live hand total updates alongside the Dealer total.',
       },
     ],
   },
@@ -1146,6 +1146,7 @@ function renderInlineHouseRulesHtml(
   gameId: GameId,
   hr: HouseRulesOptions,
   prefix: 'folio' | 'pregame',
+  opts?: { variantId?: string; hideBlackjackDealerRow?: boolean },
 ): string {
   const opt = (
     key: keyof HouseRulesOptions,
@@ -1202,6 +1203,7 @@ function renderInlineHouseRulesHtml(
         </div>
       `;
     case 'gin_rummy':
+      if (opts?.variantId === 'oklahoma') return '';
       return `
         <div class="hairline-subrow" data-testid="${prefix}-house-rules">
           <span class="hairline-subrow__label">End</span>
@@ -1234,7 +1236,10 @@ function renderInlineHouseRulesHtml(
               ${opt('blackjackDealerHitsSoft17', 'true', 'H17', Boolean(hr.blackjackDealerHitsSoft17))}
             </div>
           </div>
-          <div class="hairline-pair-group">
+          ${
+            opts?.hideBlackjackDealerRow
+              ? ''
+              : `<div class="hairline-pair-group">
             <span class="hairline-subrow__label">Dealer</span>
             <div class="hairline-choices">
               ${opt('blackjackDealerMascotId', '', 'Auto', !hr.blackjackDealerMascotId)}
@@ -1245,7 +1250,8 @@ function renderInlineHouseRulesHtml(
               ${sep}
               ${opt('blackjackDealerMascotId', 'bramwell', 'Hector', hr.blackjackDealerMascotId === 'bramwell')}
             </div>
-          </div>
+          </div>`
+          }
         </div>
       `;
     default:
@@ -1318,9 +1324,7 @@ function getShortVariantHint(gameId: GameId, variantId: string, hr?: HouseRulesO
         ? 'Straight Gin: Meld Sets/Runs to 0 deadwood for pure +25 Gin (no knocking).'
         : 'Standard Gin: Meld Sets/Runs, Knock at ≤ 10 deadwood or score +25 Gin.';
     case 'gin_rummy:oklahoma':
-      return hr?.ginStraightOnly
-        ? 'Oklahoma Straight Gin: Pure 0-deadwood Gin only; Spade upcards double score.'
-        : 'Oklahoma: First upcard sets the max Knock value; Spades double score.';
+      return 'Oklahoma: First upcard sets the max Knock value; Spades double score.';
     case 'hearts:classic': {
       const qBreaks = hr?.heartsQueenBreaks ? ' Q♠ also breaks Hearts.' : '';
       return hr?.heartsPassing === 'none'
@@ -2824,7 +2828,7 @@ export function renderParlorFolioModal(
                     const bossCount = Array.isArray(saveBosses) ? Math.min(6, saveBosses.length) : 0;
                     const nextStr =
                       careerSnap.nextTourStopName && careerSnap.nextTourTarget !== null
-                        ? `Next: ${esc(careerSnap.nextTourStopName.replace(/\s+(?:Regular|Amateur|Shark|Contender|High-Roller|VIP|Legend)$/i, ''))} (${esc(fmtCareerChips(careerSnap.nextTourTarget))})`
+                        ? `Next: ${esc(careerSnap.nextTourStopName.replace(/\s+(?:Regular|Amateur|Shark|Contender|High-Roller|VIP|Legend|Classic|Express|Gallery|Lounge)$/i, ''))} (${esc(fmtCareerChips(careerSnap.nextTourTarget))})`
                         : '★ Tour Grand Champion';
                     return `<span>♛ ${bossCount}/6 Bosses · ${nextStr}</span>`;
                   })()}
@@ -2880,7 +2884,8 @@ export function renderParlorFolioModal(
               ${careerSnap.perGameStats
                 .map((gs) => {
                   const gDef = getGameDef(gs.gameId);
-                  const winPct = gs.played > 0 ? Math.round((gs.wins / gs.played) * 100) : 0;
+                  const decided = gs.wins + gs.losses;
+                  const winPct = decided > 0 ? Math.round((gs.wins / decided) * 100) : 0;
                   const gameBadge =
                     gs.gameId === 'poker_holdem'
                       ? '♠'
@@ -5228,7 +5233,7 @@ export function renderPregameSetupModal(
                   .join('<span class="hairline-switch__sep" aria-hidden="true">/</span>')}
               </div>
               <p class="launch-variant-hint" data-testid="launch-variant-hint">${esc(getShortVariantHint(cfg.gameId, activeVariant.id, pregameHouseRules))}</p>
-              ${renderInlineHouseRulesHtml(cfg.gameId, pregameHouseRules, 'pregame')}
+              ${renderInlineHouseRulesHtml(cfg.gameId, pregameHouseRules, 'pregame', { variantId: activeVariant.id, hideBlackjackDealerRow: cfg.gameId === 'blackjack' })}
             </div>
 
             ${aiRowHtml}

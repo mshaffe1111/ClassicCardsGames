@@ -406,6 +406,7 @@ export interface NormalizedDirectorShot {
   headYawRad: number;
   headPitchRad: number;
   headRollRad: number;
+  preserveFeltContext: boolean;
   steepTableOnlyOverhead: boolean;
   shallowDofBokeh: boolean;
   bokehStrength01: number;
@@ -433,6 +434,7 @@ export interface DirectorShotState {
   headYawRad?: number;
   headPitchRad?: number;
   headRollRad?: number;
+  preserveFeltContext?: boolean;
   steepTableOnlyOverhead?: boolean;
   shallowDofBokeh?: boolean;
   bokehStrength01?: number;
@@ -528,6 +530,7 @@ export interface ChipTransferSpec {
     | 'blackjack_payout'
     | 'bj_wager'
     | 'bj_insurance'
+    | 'bj_push'
     | 'bj_loss';
   /** Physical table tell sloppiness (0 = Shelldon/Hector laser-neat stack push; 1 = Gus messy bluff splash!). */
   tellSloppiness01?: number;
@@ -593,6 +596,24 @@ export interface BlackjackTablemateHandVisual {
   isActive?: boolean;
   totalLabel?: string;
   status?: string;
+  /** Stage 10: Optional tablemate active chip wager rendered cleanly beneath their monitor-anchored felt card box! */
+  betChips?: number;
+}
+
+/** Stage 10: Physical Gin Rummy Layoff card flight from defender hand onto knocker's matching felt meld! */
+export interface GinLayoffFlightVisual {
+  seq: number;
+  card: Card;
+  fromSeat: 'human' | 'cpu' | string;
+  targetMeldIndex: number;
+}
+
+/** Stage 10: Optional additive Gin Rummy visual storytelling fields (supported on BOTH TableSceneVisualState & PokerBlackjackVisualState!). */
+export interface GinRummyVisualExtras {
+  ginMeldCardIds?: string[];
+  ginMeldGroups?: string[][];
+  ginUpcardExtendsMeld?: boolean;
+  ginLayoffFlights?: GinLayoffFlightVisual[];
 }
 
 export interface PokerBlackjackVisualState {
@@ -674,6 +695,13 @@ export interface PokerBlackjackVisualState {
   } | null;
   /** Actionable matching Hero card IDs to rim-glow gold during Go Fish asks / target picks (`07`–`09`). */
   highlightMatchingCardIds?: string[];
+  /** Stage 10: Optional monotonic Push chip tap-back sequence (or use `blackjackPayoutEvent.ratio === 'push'`)! */
+  blackjackPushSeq?: number;
+  /** Stage 10: Optional Gin Rummy visual storytelling fields (also read directly off TableSceneVisualState). */
+  ginMeldCardIds?: string[];
+  ginMeldGroups?: string[][];
+  ginUpcardExtendsMeld?: boolean;
+  ginLayoffFlights?: GinLayoffFlightVisual[];
 }
 
 export interface MonitorWorldAnchor {
@@ -1096,6 +1124,7 @@ export function normalizeDirectorShotRequest(req: DirectorShotRequest): Normaliz
     headYawRad: clampFinite(req.headYawRad, 0, -0.58, 0.58),
     headPitchRad: clampFinite(req.headPitchRad, 0, -0.34, 0.22),
     headRollRad: clampFinite(req.headRollRad, 0, -0.02095, 0.02095),
+    preserveFeltContext: Boolean(req.preserveFeltContext),
     steepTableOnlyOverhead: Boolean(
       req.steepTableOnlyOverhead !== undefined
         ? req.steepTableOnlyOverhead

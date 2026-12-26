@@ -604,6 +604,27 @@ export interface GoFishHandoverBeat {
   caughtOnTheLine: boolean;
 }
 
+export type GinShowdownRevealBeatKind =
+  | 'knocker_melds'
+  | 'defender_melds'
+  | 'layoff_flight'
+  | 'deadwood_tally'
+  | 'bonus_verdict';
+
+export interface GinShowdownRevealBeat {
+  stepIndex: number;
+  kind: GinShowdownRevealBeatKind;
+  actorId: string;
+  actorName: string;
+  cards: Card[];
+  targetMeldIndex?: number;
+  pointsDelta?: number;
+  headline: string;
+  sublabel?: string;
+  startOffsetMs: number;
+  durationMs: number;
+}
+
 export interface GinShowdownSequence {
   knockerId: string;
   knockerName: string;
@@ -618,6 +639,10 @@ export interface GinShowdownSequence {
   defenderRemainingDeadwood: Card[];
   defenderFinalDwPts: number;
   netPointsAwarded: number;
+  /** Stage 10 ordered step-by-step showdown reveal queue (`knocker_melds -> defender_melds -> layoff_flight -> deadwood_tally -> bonus_verdict`). */
+  revealQueue?: GinShowdownRevealBeat[];
+  /** Total cumulative choreography duration (ms) for `revealQueue`. */
+  totalRevealDurationMs?: number;
 }
 
 export interface LastCompletedTrick {

@@ -1225,10 +1225,12 @@ export class CardAtlasComposer {
     const isVegas = dir.includes('vegas_jumbo_1974');
     const isBlueprint = dir.includes('cyanotype_blueprint_1958');
     const isEdo = dir.includes('edo_ukiyoe');
+    const isOaxaca = dir.includes('oaxaca_loteria');
+    const isWarmVermilionDeck = isEdo || isOaxaca;
     const isFramedDeck =
       dir.includes('pulp_comic') ||
       dir.includes('sailor_tattoo') ||
-      dir.includes('oaxaca_loteria') ||
+      isOaxaca ||
       isEdo ||
       dir.includes('mucha_nouveau') ||
       dir.includes('house_of_ten');
@@ -1309,27 +1311,34 @@ export class CardAtlasComposer {
         } else if (isDiamonds) {
           // Red / crimson / vermilion / coral / rose ink across ALL 8 light stocks!
           // (g - b < 50 strictly protects yellow comic boxes, gold sailor ribbons & Oaxaca marigold accents!)
+          // Stage 10 `[S10-CRITIC-GFX-03]` + `[S10-CRITIC2-GFX-05]`: Edo Woodblock's muted vermilion & Oaxaca Loteria's terracotta-coral
+          // ink peak around rgDiff ~65..95 (and Oaxaca warm ochre-red reaches gbDiff ~72); calibrate denom (68) & crisp royal blue (#1B5FC1)
+          // so Edo & Oaxaca 4-Color Diamonds NEVER wash out to pale lavender-gray!
           const rgDiff = r - g;
           const rbDiff = r - b;
           const gbDiff = g - b;
-          if (rgDiff > 14 && rbDiff > 8 && g < 232 && gbDiff < 50) {
-            const t = Math.min(1, Math.max(0, (rgDiff - 8) / 158));
+          if (rgDiff > 14 && rbDiff > 8 && g < 232 && gbDiff < (isOaxaca ? 78 : 50)) {
+            const denom = isWarmVermilionDeck ? 68 : 158;
+            const t = Math.min(1, Math.max(0, (rgDiff - 8) / denom));
+            const effTgtR = isWarmVermilionDeck ? 27 : tgtR;
+            const effTgtG = isWarmVermilionDeck ? 95 : tgtG;
+            const effTgtB = isWarmVermilionDeck ? 193 : tgtB;
             if (isVegas) {
-              d[o] = Math.round(paperR + t * (tgtR - paperR));
-              d[o + 1] = Math.round(paperG + t * (tgtG - paperG));
-              d[o + 2] = Math.round(paperB + t * (tgtB - paperB));
+              d[o] = Math.round(paperR + t * (effTgtR - paperR));
+              d[o + 1] = Math.round(paperG + t * (effTgtG - paperG));
+              d[o + 2] = Math.round(paperB + t * (effTgtB - paperB));
             } else {
               // Hue-preserving luminance blend keeps colored corner ribbons (Pulp yellow / Mucha blush) intact!
               const bgEstR = Math.min(255, paperR);
               const bgEstG = Math.min(255, paperG);
               const bgEstB = Math.min(255, paperB);
-              const wInk = Math.min(1, t * 1.12);
+              const wInk = Math.min(1, t * (isWarmVermilionDeck ? 1.38 : 1.12));
               const baseR = r * (1 - wInk) + bgEstR * wInk;
               const baseG = g * (1 - wInk) + bgEstG * wInk;
               const baseB = b * (1 - wInk) + bgEstB * wInk;
-              d[o] = Math.round(baseR + wInk * (tgtR - baseR));
-              d[o + 1] = Math.round(baseG + wInk * (tgtG - baseG));
-              d[o + 2] = Math.round(baseB + wInk * (tgtB - baseB));
+              d[o] = Math.round(baseR + wInk * (effTgtR - baseR));
+              d[o + 1] = Math.round(baseG + wInk * (effTgtG - baseG));
+              d[o + 2] = Math.round(baseB + wInk * (effTgtB - baseB));
             }
             modified = true;
           }

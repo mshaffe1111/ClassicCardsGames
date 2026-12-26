@@ -22,14 +22,14 @@ export const CHIP_RADIUS_M = 0.0226;
 export const CHIP_HEIGHT_M = 0.0044;
 export const CHIP_MAX_JITTER_M = 0.00115; // <= 1.2mm organic hand-stacked offset
 
-/** Exact world-space dispensing chute mouth of the angled 3D Blackjack shoe (+0.214, 0, -0.155, yaw -0.24 rad — 100% inside Velvet round rail!). */
-export const BLACKJACK_SHOE_MOUTH_WORLD: readonly [number, number, number] = [0.176, 0.024, -0.084];
-/** Exact world-space mouth of the smoked-acrylic Blackjack discard tray (-0.214, 0, -0.155, yaw +0.24 rad — 100% inside Velvet round rail!). */
-export const BLACKJACK_DISCARD_MOUTH_WORLD: readonly [number, number, number] = [-0.206, 0.034, -0.147];
+/** Exact world-space dispensing chute mouth of the angled 3D Blackjack shoe (+0.246, 0, -0.192, yaw -0.24 rad — Stage 10 +3.6cm Dealer 7-card clearance!). */
+export const BLACKJACK_SHOE_MOUTH_WORLD: readonly [number, number, number] = [0.212, 0.024, -0.096];
+/** Exact world-space mouth of the smoked-acrylic Blackjack discard tray (-0.246, 0, -0.192, yaw +0.24 rad — Stage 10 +3.6cm Dealer 7-card clearance!). */
+export const BLACKJACK_DISCARD_MOUTH_WORLD: readonly [number, number, number] = [-0.242, 0.034, -0.159];
 /** Exact world-space inward angle of the Blackjack shoe chute. */
 export const BLACKJACK_SHOE_YAW_RAD = -0.24;
-/** Dealer casino chip rack anchor behind North Blackjack cards (strictly clear of Dealer's center card lane x in [-0.12,+0.12]!). */
-export const BLACKJACK_DEALER_TRAY_WORLD: readonly [number, number, number] = [0.165, 0.0026, -0.285];
+/** Dealer casino chip rack anchor strictly outboard-north of Dealer's card lane (`[BUG-S10A-03]` — zero chips on Dealer J♠/6♦!). */
+export const BLACKJACK_DEALER_TRAY_WORLD: readonly [number, number, number] = [0.215, 0.0026, -0.258];
 
 export interface ChipDenominationDef {
   index: number;
@@ -697,8 +697,10 @@ function computeBlackjackBetSpotPos(
   const rawX = isPortrait2x2
     ? lanePos[0] + (lanePos[0] < 0 ? -0.108 : 0.108)
     : lanePos[0];
-  // Stage 7 [BUG-GFX-07]: Give Portrait 1-2 hand betting circle clean +0.128m separation below Hero's wider Blackjack hand!
-  const rawZ = isPortrait2x2 ? lanePos[2] + 0.020 : lanePos[2] + (isPortrait ? 0.128 : 0.154);
+  // Stage 7 [BUG-GFX-07] + Stage 10 Band-3 Calibration:
+  // Clean separation below Hero's cards while keeping 2-hand Split & Landscape betting circles 100% inside the felt & above the bottom dock!
+  const portraitZStep = lanePos[2] > 0.085 ? 0.114 : 0.128;
+  const rawZ = isPortrait2x2 ? lanePos[2] + 0.020 : lanePos[2] + (isPortrait ? portraitZStep : 0.132);
   return clampToInnerFeltEllipse(rawX, rawZ);
 }
 
@@ -1004,7 +1006,9 @@ export class PokerBlackjackPropsRig {
   private lastAllInSeats = new Set<SeatCompass6Max>();
   private lastPotWinnerSeat: SeatCompass6Max | null = null;
   private lastBjSplitHands: Array<{ betChips: number; doubleDownCardId?: string }> = [];
+  private lastActiveBjHeroWagers: Array<{ betChips: number; doubleDownCardId?: string }> = [];
   private lastBjPayoutSeq: number | null = null;
+  private lastBjPushSeq: number | null = null;
   private lastBjInsuranceActive = false;
   private lastBjSplitCount = 1;
   // Stage 9: Live camera-unprojected Studio Monitor bezel felt anchors + monotonic chip launch dedupe (`+0` draws!)
@@ -1834,6 +1838,27 @@ export class PokerBlackjackPropsRig {
     return [x, z];
   }
 
+  /**
+   * Stage 10 Hard Blackjack Card-Zone Chip Exclusion Guard (`Critic step_48` + Auditor `[BUG-S10A-03]` KILLER):
+   * Guarantees ZERO resting OR flying Blackjack chips ever land inside Dealer's card lane (`|x| <= 0.195, z in [-0.262, -0.105]`)
+   * OR Hero's dealt card box (`|x| <= 0.148, z in [+0.010, +0.142]` -> pushed cleanly into the empty gold betting circle at `z = +0.186`!)
+   */
+  private avoidBlackjackDealerAndCardZones(x: number, z: number): [number, number] {
+    if (this.activeMode !== 'blackjack') {
+      return [x, z];
+    }
+    if (Math.abs(x) <= 0.195 && z >= -0.262 && z <= -0.105) {
+      if (z < -0.220) {
+        return [x >= 0 ? 0.218 : -0.218, z];
+      }
+      return [x, -0.092];
+    }
+    if (Math.abs(x) <= 0.148 && z >= 0.010 && z <= 0.142) {
+      return [x, 0.186];
+    }
+    return [x, z];
+  }
+
   private resolveChipEndpointWorldPos(
     endpoint: ChipTransferSpec['from'] | ChipTransferSpec['to'],
     role: 'from' | 'to',
@@ -1848,7 +1873,13 @@ export class PokerBlackjackPropsRig {
     if (endpoint === 'main_pot' || endpoint === 'pot') {
       return liveMainPotPos;
     }
-    if (endpoint === 'dealer_tray' || endpoint === 'house') {
+    const epNorm = String(endpoint ?? '').toLowerCase();
+    if (
+      epNorm === 'dealer_tray' ||
+      epNorm === 'house' ||
+      epNorm === 'dealer' ||
+      (this.activeMode === 'blackjack' && epNorm === 'north')
+    ) {
       return [
         BLACKJACK_DEALER_TRAY_WORLD[0],
         BLACKJACK_DEALER_TRAY_WORLD[1],
@@ -1977,28 +2008,28 @@ export class PokerBlackjackPropsRig {
         spinScale: 3.4 + sloppiness * 4.2,
       },
       bj_wager: {
-        maxChips: 6,
-        durationSec: 0.165,
-        staggerSec: 0.018,
-        arcBase: 0.010,
-        arcJitter: 0.004,
-        maxTilt: 0.06,
+        maxChips: 7,
+        durationSec: 0.32,
+        staggerSec: 0.020,
+        arcBase: 0.016,
+        arcJitter: 0.005,
+        maxTilt: 0.08,
         scatterX: 0.006,
         scatterZ: 0.006,
-        curveBow: 0.012,
-        spinScale: 3.0,
+        curveBow: 0.016,
+        spinScale: 3.4,
       },
       bj_insurance: {
-        maxChips: 3,
-        durationSec: 0.17,
-        staggerSec: 0.020,
-        arcBase: 0.014,
-        arcJitter: 0.004,
-        maxTilt: 0.08,
+        maxChips: 4,
+        durationSec: 0.34,
+        staggerSec: 0.022,
+        arcBase: 0.018,
+        arcJitter: 0.005,
+        maxTilt: 0.09,
         scatterX: 0.004,
         scatterZ: 0.004,
-        curveBow: 0.014,
-        spinScale: 3.4,
+        curveBow: 0.018,
+        spinScale: 3.6,
       },
       all_in_splash: {
         maxChips: isMonitorBezelPokerLaunch ? 14 : 12,
@@ -2037,40 +2068,52 @@ export class PokerBlackjackPropsRig {
         spinScale: 4.5,
       },
       double_down: {
+        maxChips: 10,
+        durationSec: 0.36,
+        staggerSec: 0.020,
+        arcBase: 0.020,
+        arcJitter: 0.006,
+        maxTilt: 0.10,
+        scatterX: 0.008,
+        scatterZ: 0.006,
+        curveBow: 0.020,
+        spinScale: 4.2,
+      },
+      blackjack_payout: {
+        maxChips: opts?.isBlackjack3To2 ? 16 : 12,
+        durationSec: 0.46,
+        staggerSec: opts?.isBlackjack3To2 ? 0.018 : 0.020,
+        arcBase: opts?.isBlackjack3To2 ? 0.032 : 0.024,
+        arcJitter: 0.010,
+        maxTilt: opts?.isBlackjack3To2 ? 0.14 : 0.11,
+        scatterX: 0.013,
+        scatterZ: 0.010,
+        curveBow: opts?.isBlackjack3To2 ? 0.044 : 0.030,
+        spinScale: 5.2,
+      },
+      bj_push: {
         maxChips: 8,
-        durationSec: 0.18,
+        durationSec: 0.34,
+        staggerSec: 0.020,
+        arcBase: 0.016,
+        arcJitter: 0.005,
+        maxTilt: 0.07,
+        scatterX: 0.008,
+        scatterZ: 0.006,
+        curveBow: 0.018,
+        spinScale: 3.2,
+      },
+      bj_loss: {
+        maxChips: 9,
+        durationSec: 0.38,
         staggerSec: 0.018,
-        arcBase: 0.013,
+        arcBase: 0.016,
         arcJitter: 0.005,
         maxTilt: 0.08,
         scatterX: 0.008,
         scatterZ: 0.006,
-        curveBow: 0.016,
-        spinScale: 3.8,
-      },
-      blackjack_payout: {
-        maxChips: opts?.isBlackjack3To2 ? 12 : 10,
-        durationSec: 0.22,
-        staggerSec: 0.018,
-        arcBase: 0.022,
-        arcJitter: 0.009,
-        maxTilt: 0.12,
-        scatterX: 0.012,
-        scatterZ: 0.010,
         curveBow: 0.028,
-        spinScale: 4.8,
-      },
-      bj_loss: {
-        maxChips: 8,
-        durationSec: 0.185,
-        staggerSec: 0.016,
-        arcBase: 0.011,
-        arcJitter: 0.004,
-        maxTilt: 0.06,
-        scatterX: 0.008,
-        scatterZ: 0.006,
-        curveBow: 0.020,
-        spinScale: 3.2,
+        spinScale: 3.6,
       },
     };
 
@@ -2102,9 +2145,27 @@ export class PokerBlackjackPropsRig {
       this.activeMode === 'poker' &&
       this.lastHasCommunityBoard &&
       ((fromPos[2] > -0.015 && toPos[2] < -0.095) || (fromPos[2] < -0.095 && toPos[2] > -0.015));
-    const boardFlankSign = (fromPos[0] + toPos[0]) >= 0 ? 1 : -1;
-    const minBoardClearX = this.puckScale > 1.05 ? 0.168 : 0.245;
-    const boardArcBoost = crossesCommunityBoard ? (style === 'pot_sweep' ? 0.042 : 0.020) : 0;
+    // Stage 10 Auditor `[BUG-S10A-03]` (`bj_1p_settled_h1`, `bj_3p_settled_h1`, `bj_4p_dealer_turn_t1000ms` KILLER):
+    // Sweep ALL Blackjack payout/loss/push chip ribbons cleanly AROUND the right flank (`|midX| >= 0.258/0.315`, lifted +3.6cm)
+    // so ZERO settlement chips ever stream across Dealer's J♠/6♦/2♦ OR Hero's J♥ A♠/6♥ 7♥ mid-flight!
+    const toNorm = String(spec.to ?? '').toLowerCase();
+    const isToDealerTray =
+      toNorm === 'dealer_tray' ||
+      toNorm === 'house' ||
+      toNorm === 'dealer' ||
+      (this.activeMode === 'blackjack' && toNorm === 'north');
+    const isBjCardCrossingFlight =
+      this.activeMode === 'blackjack' &&
+      (style === 'blackjack_payout' || style === 'bj_loss' || style === 'bj_push' || style === 'pot_sweep' || isToDealerTray);
+    const boardFlankSign = isBjCardCrossingFlight ? 1 : (fromPos[0] + toPos[0]) >= 0 ? 1 : -1;
+    const minBoardClearX = isBjCardCrossingFlight
+      ? (this.puckScale > 1.05 ? 0.258 : 0.315)
+      : (this.puckScale > 1.05 ? 0.168 : 0.245);
+    const boardArcBoost = crossesCommunityBoard
+      ? (style === 'pot_sweep' ? 0.042 : 0.020)
+      : isBjCardCrossingFlight
+        ? 0.036
+        : 0;
 
     let seq = 0;
     for (const col of cols) {
@@ -2116,16 +2177,24 @@ export class PokerBlackjackPropsRig {
         const ribbonLane =
           style === 'pot_sweep' || style === 'all_in_splash'
             ? ((seq % 3) - 1) * 0.018
-            : 0;
+            : style === 'blackjack_payout' && opts?.isBlackjack3To2
+              ? ((seq % 2) * 2 - 1) * 0.022
+              : 0;
         const rawMidX = (fromPos[0] + toPos[0]) * 0.5 + perpX * (cfg.curveBow * curveSign + ribbonLane);
-        const midX = crossesCommunityBoard
+        const midX = crossesCommunityBoard || isBjCardCrossingFlight
           ? boardFlankSign * Math.max(Math.abs(rawMidX), minBoardClearX) + ribbonLane * 0.45
           : rawMidX;
         const midZ = (fromPos[2] + toPos[2]) * 0.5 + perpZ * (cfg.curveBow * curveSign + ribbonLane);
         const rawToX = toPos[0] + jx;
         const rawToZ = toPos[2] + jz;
-        const [safeToX, safeToZ] = this.avoidCommunityBoardZone(rawToX, rawToZ);
-        const [clampedToX, clampedToZ] = clampToInnerFeltEllipse(safeToX, safeToZ);
+        // Never clamp `dealer_tray` lost chips back southward into Dealer's card lane (z=-0.22)!
+        const [clampedToX, clampedToZ] = isToDealerTray
+          ? [Math.max(0.208, rawToX), Math.min(-0.248, rawToZ)]
+          : (() => {
+              const [pokerSafeToX, pokerSafeToZ] = this.avoidCommunityBoardZone(rawToX, rawToZ);
+              const [safeToX, safeToZ] = this.avoidBlackjackDealerAndCardZones(pokerSafeToX, pokerSafeToZ);
+              return clampToInnerFeltEllipse(safeToX, safeToZ);
+            })();
         this.activeChipTosses.push({
           fromX: fromPos[0] + fromJx,
           fromY: fromPos[1] + CHIP_HEIGHT_M * (0.5 + (seq % 4) * 0.65),
@@ -2191,7 +2260,12 @@ export class PokerBlackjackPropsRig {
 
       dummy.position.set(x, y, z);
       dummy.rotation.set(tilt, toss.yawEnd + (1 - ease) * toss.spinSpeed, tilt * 0.55);
-      dummy.scale.setScalar(1.0);
+      // Stage 10 `[BUG-S10A-03]`: smoothly tuck lost house-rake chips into the Dealer chip rack at t > 0.78!
+      const lossTuckScale =
+        toss.style === 'bj_loss' && t > 0.78
+          ? THREE.MathUtils.lerp(1.0, 0.08, (t - 0.78) / 0.22)
+          : 1.0;
+      dummy.scale.setScalar(lossTuckScale);
       dummy.updateMatrix();
       this.chipMesh.setMatrixAt(idx, dummy.matrix);
       this.chipDenomAttr.setX(idx, toss.denomIndex);
@@ -2335,14 +2409,14 @@ export class PokerBlackjackPropsRig {
       // scales & cut_card_marker translates cleanly along the angled shoe chute across all 6 venues!
       const shoePivot = new THREE.Group();
       shoePivot.name = 'BlackjackShoePivot';
-      // Stage 5 C3 (`Plate 12` + Exec Driver `10_bj` Dealer card-to-tray breathing room FIX):
-      // Seated at x=±0.210, z=-0.180 -> stays 100% unclipped inside Portrait 448/390 margins while opening clean felt clearance around Dealer's cards!
-      shoePivot.position.set(0.210, 0.0, -0.180);
+      // Stage 10 Dealer 5-to-7 Card Clearance (`bj_1p_settled_h1` shoe/tray impalement KILLER):
+      // Seated at x=±0.246, z=-0.192 -> inner edges at |x| >= 0.215m give +5.3cm pure emerald clearance even on a 7-card Dealer hand!
+      shoePivot.position.set(0.246, 0.0, -0.192);
       shoePivot.rotation.y = SHOE_INWARD_YAW_RAD;
 
       const discardPivot = new THREE.Group();
       discardPivot.name = 'BlackjackDiscardPivot';
-      discardPivot.position.set(-0.210, 0.0, -0.180);
+      discardPivot.position.set(-0.246, 0.0, -0.192);
       discardPivot.rotation.y = DISCARD_INWARD_YAW_RAD;
 
       const extractFirstMesh = (rootNode: THREE.Object3D): THREE.Mesh | null => {
@@ -2566,14 +2640,27 @@ export class PokerBlackjackPropsRig {
       ];
       return portraitGrid.slice(0, n);
     }
-    const spacing = n >= 4 ? 0.145 : n === 3 ? 0.175 : 0.248;
+    const spacing =
+      n >= 4
+        ? 0.145
+        : n === 3
+          ? 0.175
+          : isPortrait
+            ? 0.212
+            : 0.256;
     const out: Array<[number, number, number]> = [];
     for (let i = 0; i < n; i += 1) {
       const centered = i - (n - 1) * 0.5;
       const x = centered * spacing;
-      // Stage 4 `[BUG-S4-C2-11]` FIX: Lift Portrait 1-2 hand Blackjack player cards north to z = 0.064m
-      // cleanly ABOVE the bottom obsidian bar (`You · $975`) while leaving >= 4.6cm below Dealer & >= 4.6cm above the gold bet ring!
-      const z = (n <= 2 ? (isPortrait ? 0.064 : 0.098) : 0.120) - Math.abs(centered) * 0.008;
+      // Stage 4 `[BUG-S4-C2-11]` + Stage 10 Band-3 Calibration (`bj_4p_after_split` ZERO-OVERLAP LOCK):
+      // Portrait 1-hand stays at z=0.064 (cleanly above bottom bar); Portrait 2-hand Split anchors cleanly in Band 3
+      // at (±0.106, z=0.102) & Landscape 2-hand Split at (±0.128, z=0.114), strictly clear of Band 2 Tablemates!
+      const z =
+        n === 1
+          ? (isPortrait ? 0.064 : 0.098)
+          : n === 2
+            ? (isPortrait ? 0.102 : 0.114)
+            : 0.120 - Math.abs(centered) * 0.008;
       out.push([x, 0.0026, z]);
     }
     return out;
@@ -2593,7 +2680,9 @@ export class PokerBlackjackPropsRig {
       this.lastAllInSeats.clear();
       this.lastPotWinnerSeat = null;
       this.lastBjSplitHands = [];
+      this.lastActiveBjHeroWagers = [];
       this.lastBjPayoutSeq = null;
+      this.lastBjPushSeq = null;
       this.lastBjInsuranceActive = false;
       this.lastBjSplitCount = 1;
       this.chipDragPreview = null;
@@ -2781,8 +2870,9 @@ export class PokerBlackjackPropsRig {
                 : 0;
       const footprintRadius = ringR + CHIP_RADIUS_M * 1.08;
       // Pull cluster center inward by ringR so EVERY child column stays naturally inside the felt without per-column crushing!
-      // Stage 9 `[BUG-S9A-04]`: Also enforce Community Board Exclusion Zone on every static Poker chip cluster!
-      const [boardSafeCx, boardSafeCz] = this.avoidCommunityBoardZone(centerX, centerZ);
+      // Stage 9 `[BUG-S9A-04]` + Stage 10 Blackjack Dealer Exclusion: Enforce BOTH Community Board AND Blackjack Dealer Exclusion!
+      const [pokerSafeCx, pokerSafeCz] = this.avoidCommunityBoardZone(centerX, centerZ);
+      const [boardSafeCx, boardSafeCz] = this.avoidBlackjackDealerAndCardZones(pokerSafeCx, pokerSafeCz);
       const rawClamped = clampToInnerFeltEllipse(boardSafeCx, boardSafeCz, isRoundTable);
       let baseCx = rawClamped[0];
       let baseCz = rawClamped[1];
@@ -2925,11 +3015,10 @@ export class PokerBlackjackPropsRig {
       if (hasShowdownRevealedRivals && canon !== 'south') {
         return;
       }
-      // Stage 4 `[BUG-S4-C2-10]` + Stage 7 `[BUG-S7-R1REG-07]` FIX: On tight Portrait Blackjack & Portrait Hold'em
-      // (where rival bankrolls already read cleanly in top Studio Monitors!), suppress static rival bankroll stacks
-      // so purple `$500` stacks NEVER stomp onto the top corners of Hold'em Flop (`3♦`/`J♣`) or BJ tablemate cards!
-      // (Active bets `seatBetChips`, Main/Side Pots, Hero's South stack & ALL Landscape/Desktop stacks stay 100% live!)
-      if (state.mode === 'blackjack' && isPortraitViewport) {
+      // Stage 4 `[BUG-S4-C2-10]` + Stage 7 `[BUG-S7-R1REG-07]` + Stage 10 Auditor `bj_4p_d1280` KILLER:
+      // Suppress giant side-seat Blackjack BANKROLL towers across ALL viewports (Portrait, Landscape, AND Desktop 1280x800!)
+      // so towering `$500/$100` stacks NEVER stomp onto Hector/Sunny/tablemate cards! (Compact tablemate active wagers render cleanly below.)
+      if (state.mode === 'blackjack' && (isPortraitViewport || canon !== 'south')) {
         return;
       }
       if (isPortraitPoker && canon !== 'south') {
@@ -3017,9 +3106,15 @@ export class PokerBlackjackPropsRig {
       if (hasShowdownRevealedRivals && canon !== 'south') {
         return;
       }
-      // Producer P0 #4 + [BUG-S3-C5-01] FIX: On tight Portrait Blackjack, suppress orphaned off-screen side-seat bankroll
-      // stacks so ZERO lonely purple/black stacks clutter left/right edges or clip into West/East dealt BJ cards!
-      if (state.mode === 'blackjack' && isPortraitViewport && canon !== 'south') {
+      // Stage 10 Band-2 Blackjack Tablemate Wager Lane:
+      // Suppress orphaned Portrait side-seat bets ONLY when no active multi-seat tablemate hands exist (`c4Rig` Solo/Test invariant!).
+      // When tablemates ARE seated (`blackjackTablemateHands.length > 0`), render tidy max-4-chip wagers cleanly SOUTH of their Band-2 cards!
+      const hasMultiSeatBjTablemates = Boolean(
+        state.mode === 'blackjack' &&
+          state.blackjackTablemateHands &&
+          state.blackjackTablemateHands.length > 0,
+      );
+      if (state.mode === 'blackjack' && isPortraitViewport && canon !== 'south' && !hasMultiSeatBjTablemates) {
         return;
       }
       // BUG-079 FIX: In Solo/Multi Blackjack, NEVER drop a stray right-side chip from seatBetChips.south!
@@ -3047,13 +3142,13 @@ export class PokerBlackjackPropsRig {
         state.mode === 'poker' && canon === 'south'
           ? (isPortraitPoker ? ([0.186, 0.0026, 0.148] as const) : ([0.255, 0.0026, 0.140] as const))
           : state.mode === 'blackjack' && canon === 'west_far'
-            ? (isPortraitViewport ? ([-0.106, 0.0026, -0.068] as const) : ([-0.180, 0.0026, -0.045] as const))
+            ? (isPortraitViewport ? ([-0.228, 0.0026, -0.024] as const) : ([-0.278, 0.0026, -0.016] as const))
             : state.mode === 'blackjack' && canon === 'west_near'
-              ? (isPortraitViewport ? ([-0.142, 0.0026, 0.184] as const) : ([-0.175, 0.0026, 0.125] as const))
+              ? (isPortraitViewport ? ([-0.205, 0.0026, 0.142] as const) : ([-0.238, 0.0026, 0.148] as const))
               : state.mode === 'blackjack' && canon === 'east_far'
-                ? (isPortraitViewport ? ([0.106, 0.0026, -0.068] as const) : ([0.180, 0.0026, -0.045] as const))
+                ? (isPortraitViewport ? ([0.228, 0.0026, -0.024] as const) : ([0.278, 0.0026, -0.016] as const))
                 : state.mode === 'blackjack' && canon === 'east_near'
-                  ? (isPortraitViewport ? ([0.142, 0.0026, 0.184] as const) : ([0.175, 0.0026, 0.125] as const))
+                  ? (isPortraitViewport ? ([0.205, 0.0026, 0.142] as const) : ([0.238, 0.0026, 0.148] as const))
               : (pose?.betZonePos ?? pose?.handAnchorPos ?? ([0, 0.0026, -0.06] as const));
       // Stage 5 C2 [Lead Defect G1 + Auditor BUG-S5-C1-01C FIX]:
       // Keep Portrait Poker side-seat bet chips strictly inside viewport (|betX| <= 0.184m) AND strictly CLEAR of the
@@ -3075,8 +3170,39 @@ export class PokerBlackjackPropsRig {
               : isPortraitPoker && canon !== 'south' && p[2] > 0.04
                 ? Math.max(p[2], 0.148)
                 : p[2];
-      emitChipCluster(betX, 0.0026, cz, betAmt, 10, 700 + idx * 41);
+      const maxBetChipsForSeat = state.mode === 'blackjack' && canon !== 'south' ? 4 : 10;
+      const maxBetColsForSeat = state.mode === 'blackjack' && canon !== 'south' ? 1 : 2;
+      emitChipCluster(betX, 0.0026, cz, betAmt, maxBetChipsForSeat, 700 + idx * 41, CHIP_RADIUS_M * 2.15, maxBetColsForSeat);
     });
+
+    // 1b2. Stage 10 Multi-Seat Blackjack Tablemate Wagers (`blackjackTablemateHands[].betChips` fallback when not in `seatBetChips`!)
+    if (state.mode === 'blackjack' && state.blackjackTablemateHands && state.blackjackTablemateHands.length > 0) {
+      const emittedSeatBetSet = new Set<SeatCompass6Max>(
+        betEntries
+          .filter(([, amt]) => (amt ?? 0) > 0)
+          .map(([sk]) => normalizePokerSeatKey(sk)),
+      );
+      const usedBjTmChipSlots = new Set<string>();
+      state.blackjackTablemateHands.forEach((tm, tmIdx) => {
+        const tmBet = tm.betChips ?? 0;
+        if (tmBet <= 0) return;
+        let canon = normalizePokerSeatKey(tm.compass);
+        if (canon === 'north' || canon === 'south' || emittedSeatBetSet.has(canon)) return;
+        if (usedBjTmChipSlots.has(canon)) {
+          canon = canon === 'west_far' ? 'west_near' : canon === 'west_near' ? 'west_far' : canon === 'east_far' ? 'east_near' : 'east_far';
+        }
+        usedBjTmChipSlots.add(canon);
+        const spot: readonly [number, number] =
+          canon === 'west_far'
+            ? (isPortraitViewport ? [-0.228, -0.024] : [-0.278, -0.016])
+            : canon === 'west_near'
+              ? (isPortraitViewport ? [-0.205, 0.142] : [-0.238, 0.148])
+              : canon === 'east_far'
+                ? (isPortraitViewport ? [0.228, -0.024] : [0.278, -0.016])
+                : (isPortraitViewport ? [0.205, 0.142] : [0.238, 0.148]);
+        emitChipCluster(spot[0], 0.0026, spot[1], tmBet, 4, 830 + tmIdx * 31, CHIP_RADIUS_M * 2.15, 1);
+      });
+    }
 
     // 1c. Reserve active South Raise / All-In preview stack in occupiedChipZones so [D]/[SB]/[BB] never intersect it!
     if (this.chipDragPreview && state.mode === 'poker') {
@@ -3324,7 +3450,19 @@ export class PokerBlackjackPropsRig {
     this.flushPuckInstances();
 
     // 2c. Blackjack South 1..4 Split Hand bet lanes (2x2 Portrait grid for 3-4 splits + twin matching Double-Down stacks!)
+    //     Stage 10 (`bj_1p_dealer_turn_t0ms` persistence): Keep Hero's wager chips gleaming through dealer_peek/dealer_runout
+    //     if `betChips` momentarily zeroes before `blackjackPayoutEvent` arrives!
     if (state.mode === 'blackjack' && state.blackjackSplitHands && state.blackjackSplitHands.length > 0) {
+      const hasAnyPositiveSplitBet = state.blackjackSplitHands.some((h) => (h.betChips ?? 0) > 0);
+      const hasAnyDealtHeroCards = state.blackjackSplitHands.some((h) => (h.cards?.length ?? 0) > 0);
+      if (hasAnyPositiveSplitBet) {
+        this.lastActiveBjHeroWagers = state.blackjackSplitHands.map((h) => ({
+          betChips: h.betChips ?? 0,
+          doubleDownCardId: h.doubleDownCardId,
+        }));
+      } else if (!hasAnyDealtHeroCards || Boolean(state.blackjackPayoutEvent)) {
+        this.lastActiveBjHeroWagers = [];
+      }
       const isPortraitBj = this.puckScale > 1.05;
       const isPortrait2x2 = isPortraitBj && state.blackjackSplitHands.length >= 3;
       const lanePositions = PokerBlackjackPropsRig.getBlackjackSplitLanePositions(
@@ -3332,15 +3470,22 @@ export class PokerBlackjackPropsRig {
         isPortraitBj,
       );
       state.blackjackSplitHands.forEach((hand, idx) => {
-        if (!hand.betChips || hand.betChips <= 0) return;
+        const cachedWager = !state.blackjackPayoutEvent && hasAnyDealtHeroCards
+          ? this.lastActiveBjHeroWagers[idx]
+          : undefined;
+        const effectiveBetChips =
+          hand.betChips && hand.betChips > 0
+            ? hand.betChips
+            : cachedWager?.betChips ?? 0;
+        if (!effectiveBetChips || effectiveBetChips <= 0) return;
         const lanePos = lanePositions[Math.min(idx, lanePositions.length - 1)];
         // Share exact clamped coordinates with drawBlackjackFeltInlayCanvas() -> 0.0mm dead-center chip-to-circle lock!
         const [betX, betZ] = computeBlackjackBetSpotPos(lanePos, isPortrait2x2, isPortraitBj);
-        const isDoubled = Boolean(hand.doubleDownCardId);
-        if (isDoubled && hand.betChips >= 2 && hand.betChips % 2 === 0) {
+        const isDoubled = Boolean(hand.doubleDownCardId || cachedWager?.doubleDownCardId);
+        if (isDoubled && effectiveBetChips >= 2 && effectiveBetChips % 2 === 0) {
           // Twin matched-denomination chip stacks for authentic casino Double-Down presentation!
           // On compact Portrait 2x2 split grid, stack twin columns along Z outboard of cards so ZERO chips touch card faces!
-          const halfBet = Math.floor(hand.betChips / 2);
+          const halfBet = Math.floor(effectiveBetChips / 2);
           const twinOffset = CHIP_RADIUS_M * 1.15;
           if (isPortrait2x2) {
             emitChipCluster(betX, 0.0026, betZ - twinOffset, halfBet, 6, 950 + idx * 29);
@@ -3351,7 +3496,7 @@ export class PokerBlackjackPropsRig {
           }
         } else {
           // Bet stack sits centered INSIDE its inlaid gold betting circle cleanly SOUTH of the cards (0px card overlap!)
-          emitChipCluster(betX, 0.0026, betZ, hand.betChips, 10, 950 + idx * 29);
+          emitChipCluster(betX, 0.0026, betZ, effectiveBetChips, 10, 950 + idx * 29);
         }
       });
       // When Insurance is open, place a crisp 2-chip Insurance side-bet on the left horn of the gold INSURANCE PAYS 2 TO 1 arc (0px letter/card overlap!)
@@ -3528,7 +3673,21 @@ export class PokerBlackjackPropsRig {
               style: 'bj_loss',
             });
             launchedTransfer = true;
-          } else if (ev.ratio !== 'push' && resolvedAmt > 0) {
+          } else if (ev.ratio === 'push') {
+            const pushAmt = Math.max(
+              10,
+              resolvedAmt ||
+                this.lastBjSplitHands[Math.max(0, Math.min(3, Math.round(ev.handIndex ?? 0)))]?.betChips ||
+                25,
+            );
+            this.triggerChipTransfer({
+              from: handKey,
+              to: 'south',
+              amount: pushAmt,
+              style: 'bj_push',
+            });
+            launchedTransfer = true;
+          } else if (resolvedAmt > 0) {
             this.triggerChipTransfer(
               {
                 from: 'dealer_tray',
@@ -3540,6 +3699,22 @@ export class PokerBlackjackPropsRig {
             );
             launchedTransfer = true;
           }
+        }
+        // 1b. Stage 10 Explicit Push Return Sequence (`state.blackjackPushSeq`) -> crisp tap-back chip return to South!
+        if (
+          typeof state.blackjackPushSeq === 'number' &&
+          state.blackjackPushSeq > 0 &&
+          state.blackjackPushSeq !== this.lastBjPushSeq
+        ) {
+          this.lastBjPushSeq = state.blackjackPushSeq;
+          const pushAmt = Math.max(10, hands[0]?.betChips || this.lastBjSplitHands[0]?.betChips || 25);
+          this.triggerChipTransfer({
+            from: 'bj_hand_0',
+            to: 'south',
+            amount: pushAmt,
+            style: 'bj_push',
+          });
+          launchedTransfer = true;
         }
         // 2. Per-hand Double-Down matched twin-chip slide & fresh wager slide!
         hands.forEach((hand, idx) => {
@@ -3602,6 +3777,7 @@ export class PokerBlackjackPropsRig {
       doubleDownCardId: h.doubleDownCardId,
     }));
     this.lastBjPayoutSeq = state.blackjackPayoutEvent?.seq ?? this.lastBjPayoutSeq;
+    this.lastBjPushSeq = state.blackjackPushSeq ?? this.lastBjPushSeq;
     this.lastBjInsuranceActive = Boolean(state.blackjackInsuranceActive);
   }
 

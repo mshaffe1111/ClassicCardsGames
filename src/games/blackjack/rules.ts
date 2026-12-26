@@ -2178,7 +2178,7 @@ export function applyBlackjackAction(
       const seat = getActiveSeatMut(next, actorId);
       const hand = seat.hands[seat.getActiveHandIndex()];
       hand.status = 'stood';
-      seat.setLastActionLabel(`Stand ${hand.total}`);
+      seat.setLastActionLabel(`Stand ${hand.isSoft ? 'Soft ' : ''}${hand.total}`);
 
       pushHistory(next, {
         actorId,
@@ -2213,7 +2213,7 @@ export function applyBlackjackAction(
         seat.setLastActionLabel(`Double Bust ${ev.total}`);
       } else {
         hand.status = 'doubled';
-        seat.setLastActionLabel(`Double ${ev.total}`);
+        seat.setLastActionLabel(`Double ${ev.isSoft ? 'Soft ' : ''}${ev.total}`);
       }
 
       pushHistory(next, {
@@ -2608,6 +2608,9 @@ export function toBlackjackSceneVisual(
       cards: flatFaceUpCards,
       ...(totalLabel ? { totalLabel } : {}),
       ...(activeHand?.status ? { status: activeHand.status } : {}),
+      betChips: roundChips(
+        tm.hands.reduce((acc, h) => acc + (h.settled ? 0 : h.betChips), 0),
+      ),
       bankrollChips: tm.bankrollChips,
       isActive:
         (state.phase === 'tablemate_turn' || state.phase === 'insurance_offer') &&

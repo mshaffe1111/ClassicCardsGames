@@ -6679,12 +6679,28 @@ export function buildRecommendedCameraBeat(
     }
   }
 
-  // Stage 9 Rock-Steady Camera Law: Hold'em routine betting (BOTH active AND post-fold spectating!)
-  // NEVER triggers routine diagonal_split or split_duel flips — ONLY All-In Split-Screen (`pokerAllInSplit`) or Showdown!
+  // Stage 9 & Stage 10 Rock-Steady Camera Law: Hold'em, Gin Rummy & Blackjack routine turns
+  // NEVER trigger routine diagonal_split, split_duel, or PiP flips — ONLY genuine climaxes!
   const isHoldemRoutineRockSteady =
     input.gameId === 'poker_holdem' && !input.pokerAllInSplit?.active && !input.isHandOver;
+  const isGinRoutineRockSteady = input.gameId === 'gin_rummy' && !input.isHandOver;
+  const isBlackjackClimaxBeat = Boolean(
+    input.isHandOver ||
+      input.reason === 'blackjack_natural_21_climax' ||
+      input.reason === 'blackjack_double_peel_climax' ||
+      input.reason === 'blackjack_dealer_bust_climax',
+  );
+  const isBlackjackRoutineRockSteady =
+    input.gameId === 'blackjack' && !isBlackjackClimaxBeat;
+  const isStage10RockSteadyRoutine =
+    isHoldemRoutineRockSteady || isGinRoutineRockSteady || isBlackjackRoutineRockSteady;
+  const isRockSteadyStageGame =
+    input.gameId === 'poker_holdem' ||
+    input.gameId === 'go_fish' ||
+    input.gameId === 'gin_rummy' ||
+    input.gameId === 'blackjack';
   const allowDiagonalSplitNow =
-    !isHoldemRoutineRockSteady &&
+    !isStage10RockSteadyRoutine &&
     (!isHeroActiveMidHand ||
       input.gameId === 'classic_war' ||
       input.actionStatement?.phase === 'result');
@@ -6751,7 +6767,7 @@ export function buildRecommendedCameraBeat(
         input.splitDuelContext.triggerKind === 'war_face_clash' ||
         input.splitDuelContext.triggerKind === 'blackjack_dealer_reveal'),
   );
-  if (input.splitDuelContext && !isHoldemRoutineRockSteady && (!isHeroActiveMidHand || isShowpieceActiveSplit)) {
+  if (input.splitDuelContext && !isStage10RockSteadyRoutine && (!isHeroActiveMidHand || isShowpieceActiveSplit)) {
     const isCpuActiveDuel = Boolean(!input.isHumanTurn && !input.isHandOver && !input.isFeltResolutionBeat);
     const leftNonHuman =
       input.splitDuelContext.leftSeatId && input.splitDuelContext.leftSeatId !== 'human'
@@ -6788,7 +6804,10 @@ export function buildRecommendedCameraBeat(
       kind: 'split_duel',
       actorSeatId: duelActorSeatId ?? null,
       ...duelReactionMeta,
-      preActionThinkMs: isCpuActiveDuel ? timing.preActionThinkMs : 0,
+      preActionThinkMs:
+        isCpuActiveDuel || (!input.isHumanTurn && !input.isHandOver && input.gameId === 'blackjack')
+          ? timing.preActionThinkMs
+          : 0,
       postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(2100 * paceMult)),
       isTankDecision: isCpuActiveDuel ? timing.isTankDecision : false,
       beatSeq: input.beatSeq,
@@ -6872,6 +6891,7 @@ export function buildRecommendedCameraBeat(
   if (
     input.hasMicroVictoryPip &&
     reactionIsDistinctFromActor &&
+    !isStage10RockSteadyRoutine &&
     !input.isHandOver
   ) {
     const pipCpuPreThink =
@@ -6898,12 +6918,14 @@ export function buildRecommendedCameraBeat(
     };
   }
 
-  // 3. Cam D: Rare Brief Cold-Open Establishing Shot ONLY (capped <= 750ms, 0% mid-hand, BANNED on poker_holdem 5P/6-Max!)
+  // 3. Cam D: Rare Brief Cold-Open Establishing Shot ONLY (capped <= 750ms, 0% mid-hand, BANNED on poker_holdem, gin_rummy & blackjack!)
   if (
     input.isHandOpeningEstablish &&
     !input.isMidHand &&
     !input.isHandOver &&
-    input.gameId !== 'poker_holdem'
+    input.gameId !== 'poker_holdem' &&
+    input.gameId !== 'gin_rummy' &&
+    input.gameId !== 'blackjack'
   ) {
     return {
       kind: 'wide_rare',
@@ -6920,18 +6942,22 @@ export function buildRecommendedCameraBeat(
 
   // 4. Cam B: Crisp Overhead Felt Focus (Board reveals, trick/meld/spoils resolutions, settlements, Hero felt play)
   if (input.isHandOver || input.isFeltResolutionBeat) {
+    const dealerStagedThinkMs =
+      !input.isHumanTurn && !input.isHandOver && input.gameId === 'blackjack'
+        ? timing.preActionThinkMs
+        : 0;
     return {
       kind: 'overhead_felt',
       actorSeatId: input.activeActorSeatId ?? null,
       ...reactionMeta,
-      preActionThinkMs: 0,
+      preActionThinkMs: dealerStagedThinkMs,
       postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(1850 * paceMult)),
       isTankDecision: false,
       beatSeq: input.beatSeq,
       thinkingTier: 'routine',
       stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
       allowCameraCut: Boolean(input.isHandOver),
-      ...(input.gameId === 'poker_holdem' || input.gameId === 'go_fish' ? { rockSteadyStage: !input.isHandOver } : {}),
+      ...(isRockSteadyStageGame ? { rockSteadyStage: !input.isHandOver } : {}),
       reason: input.reason ?? (input.isHandOver ? `${input.gameId}_hand_settlement` : `${input.gameId}_felt_resolution`),
     };
   }
@@ -6951,7 +6977,7 @@ export function buildRecommendedCameraBeat(
       thinkingTier: timing.thinkingTier,
       stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
       allowCameraCut: false,
-      ...(input.gameId === 'poker_holdem' || input.gameId === 'go_fish' ? { rockSteadyStage: true } : {}),
+      ...(isRockSteadyStageGame ? { rockSteadyStage: true } : {}),
       reason:
         input.reason ??
         `${input.gameId}_cpu_${timing.thinkingTier}_turn`,
@@ -6994,7 +7020,7 @@ export function buildRecommendedCameraBeat(
     thinkingTier: 'routine',
     stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
     allowCameraCut: false,
-    ...(input.gameId === 'poker_holdem' || input.gameId === 'go_fish' ? { rockSteadyStage: true } : {}),
+    ...(isRockSteadyStageGame ? { rockSteadyStage: true } : {}),
     reason: input.reason ?? `${input.gameId}_hero_decision_overhead`,
   };
 }

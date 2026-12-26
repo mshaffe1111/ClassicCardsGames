@@ -111,6 +111,8 @@ export interface BlackjackTablemateHandSceneState {
   cards: Array<Card & { faceUp?: boolean }>;
   totalLabel?: string;
   status?: string;
+  /** Stage 10 additive: active total wagered chips on this tablemate's felt box(es). */
+  betChips?: number;
   bankrollChips: number;
   isActive: boolean;
   hands: BlackjackTablemateSingleHandSceneState[];
@@ -190,6 +192,8 @@ export interface PokerBlackjackSceneVisualBridge {
   blackjackInsuranceActive?: boolean;
   /** Monotonic Blackjack payout event driving physical 3D Dealer-to-Player chip cascades. */
   blackjackPayoutEvent?: PokerBlackjackPayoutVisualEvent | null;
+  /** Stage 10 monotonic sequence counter for Blackjack Push chip tap-backs. */
+  blackjackPushSeq?: number;
 }
 
 // ---------------------------------------------------------------------------

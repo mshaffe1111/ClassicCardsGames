@@ -12500,36 +12500,36 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
 
     const bjPeek = dir.requestBlackjackBeat({ beat: 'dealer_peek', dealerSeatOrId: 'dealer' }, 44_000);
     expect(bjPeek.decision.accepted).toBe(true);
-    // [Stage 3.1 #4/#7 WORST] Dealer peek cuts cleanly to Top/Bottom `0°` Dealer-vs-Felt Split-Screen!
-    expect(bjPeek.decision.shotRequest?.preset).toBe('split_screen_duel');
-    expect(bjPeek.decision.shotRequest?.focusSeatOrId).toBe('dealer');
+    // [Stage 10 Rock-Steady 1P Blackjack] Dealer peek stays rock-steady on straight-on `0°` iso_actor_0deg (`preserveFeltContext: true`, ZERO split teardown!)
+    expect(bjPeek.decision.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(bjPeek.decision.shotRequest?.preserveFeltContext).toBe(true);
     expect(bjPeek.chyron?.badge).toBe('DEALER PEEK');
     expect(bjPeek.silenceDropMs).toBe(220);
     expect(dir.getDecisionBeatCameraSpec('blackjack').heatAuraKind).toBe('blackjack_peek_tension');
 
     const bjDouble = dir.requestBlackjackBeat({ beat: 'double_down' }, 47_000);
-    expect(bjDouble.decision.shotRequest?.preset).toBe('card_laydown_overhead');
-    expect(bjDouble.decision.shotRequest?.steepTableOnlyOverhead).toBe(true);
+    expect(bjDouble.decision.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(bjDouble.decision.shotRequest?.preserveFeltContext).toBe(true);
     expect(bjDouble.decision.shotRequest?.blendMs).toBe(TV_PROGRAM_BUS_HARD_CUT_MS);
     expect(bjDouble.decision.shotRequest?.holdMs).toBeGreaterThanOrEqual(1600);
     expect(bjDouble.chyron?.badge).toBe('DOUBLE DOWN!');
 
     const bjSplit = dir.requestBlackjackBeat({ beat: 'split_spotlight', handIndex: 1, totalHands: 2 }, 50_000);
-    expect(bjSplit.decision.shotRequest?.preset).toBe('card_laydown_overhead');
+    expect(bjSplit.decision.shotRequest?.preset).toBe('iso_actor_0deg');
     expect(bjSplit.chyron?.detail).toContain('Hand 1 of 2');
 
     const bjRunout = dir.requestBlackjackBeat({ beat: 'dealer_runout', dealerSeatOrId: 'dealer' }, 53_000);
-    expect(bjRunout.decision.shotRequest?.preset).toBe('macro_card_reveal_cam');
+    expect(bjRunout.decision.shotRequest?.preset).toBe('iso_actor_0deg');
     expect(bjRunout.decision.shotRequest?.holdMs).toBeGreaterThanOrEqual(1850);
 
     const bjNatural = dir.requestBlackjackBeat({ beat: 'natural_21', payoutText: 'You win +$75' }, 56_000);
-    expect(bjNatural.decision.shotRequest?.preset).toBe('card_laydown_overhead');
+    expect(bjNatural.decision.shotRequest?.preset).toBe('iso_actor_0deg');
     expect(bjNatural.opticalPulse?.kind).toBe('blackjack_natural_gold');
     expect(bjNatural.chyron?.badge).toBe('BLACKJACK! 3:2');
     expect(bjNatural.silenceDropMs).toBe(220);
 
     const bjBust = dir.requestBlackjackBeat({ beat: 'dealer_bust', dealerSeatOrId: 'dealer' }, 59_000);
-    expect(bjBust.decision.shotRequest?.preset).toBe('split_screen_duel');
+    expect(bjBust.decision.shotRequest?.preset).toBe('iso_actor_0deg');
     expect(bjBust.opticalPulse?.kind).toBe('blackjack_dealer_bust_emerald');
     expect(bjBust.chyron?.badge).toBe('DEALER BUST!');
     expect(bjBust.chyron?.tone).toBe('emerald');
@@ -12846,10 +12846,10 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(audioCalls).toContain('cut_card');
 
     const bustCheer = dir.requestBlackjackBeat({ beat: 'dealer_bust', payoutText: '+$50' }, 26_000);
-    // [Stage 3.1 #4/#7 WORST] Dealer bust cuts to bold `0°` Dealer-Bust Split-Screen (1-tap dismissible via `dismissActiveSplitScreen`)!
-    expect(bustCheer.decision.shotRequest?.preset).toBe('split_screen_duel');
-    expect(dir.dismissActiveSplitScreen(26_450)).toBe(true);
-    expect(dir.getRemainingProtectedShotMs(26_450)).toBe(0);
+    // [Stage 10 Rock-Steady Blackjack] Dealer bust celebrates directly on felt (`0` split teardowns!)
+    expect(bustCheer.decision.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(bustCheer.decision.shotRequest?.preserveFeltContext).toBe(true);
+    expect(dir.getRenderState(26_050).splitScreen).toBeNull();
 
     dir.setTableHeatTier(3);
     expect(audioCalls).toContain('heat:3');
@@ -13335,19 +13335,21 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(micro.decision.shotRequest?.holdMs ?? 0).toBeGreaterThanOrEqual(cfg.minReadHoldMs);
       seenChannels.add(tvDir.getActiveTvCameraChannel(7_000));
 
-      // After Micro-Win settles, next Final-2 Hero turn cuts cleanly into Cam A `iso_actor_0deg` or Cam B `overhead_felt_action` (dead-level `yawOffsetRad === 0`)!
+      // After Micro-Win settles, next Final-2 Hero turn stays on Cam A `iso_actor_0deg` or Cam B `overhead_felt_action` (dead-level `yawOffsetRad === 0`)!
       const nextHero = tvDir.requestPlayerTurnShot(
         { gameId: cfg.gameId, rivalCount: cfg.rivalCount, activeRivalCount: 1 },
         11_500,
       );
-      expect(nextHero.accepted).toBe(true);
+      expect(nextHero.accepted || nextHero.reason === 'calm_hold_preserved').toBe(true);
       expect(['iso_actor_0deg', 'overhead_felt_action']).toContain(nextHero.shotRequest?.preset);
       expect(nextHero.shotRequest?.yawOffsetRad).toBe(0);
       seenChannels.add(tvDir.getActiveTvCameraChannel(11_500));
 
-      // Stage 6 Law 1: Blackjack stays 100% Sticky on straight-on 0° Dealer through routine runouts (`>= 1` channel),
+      // Stage 6/10 Law 1: Blackjack & Gin Rummy stay 100% Rock-Steady on straight-on 0° `iso_actor_0deg` (`>= 1` channel),
       // while multi-format/climax games showcase `>= 2` distinct channels cleanly!
-      expect(seenChannels.size).toBeGreaterThanOrEqual(cfg.gameId === 'blackjack' ? 1 : 2);
+      expect(seenChannels.size).toBeGreaterThanOrEqual(
+        cfg.gameId === 'blackjack' || cfg.gameId === 'gin_rummy' ? 1 : 2,
+      );
 
       // Instant 1-Frame Hero Yield on touch/drag (never fights player's thumb!)
       tvDir.requestRivalBroadcastFocus(
@@ -13355,7 +13357,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         14_500,
       );
       const yieldResult = tvDir.notifyPlayerInteraction(14_600);
-      expect(yieldResult.directorOwned).toBe(false);
+      expect(yieldResult.directorOwned === false || yieldResult.reason === 'player_angle_preserved').toBe(true);
     }
 
     // C. Final-2 Heads-Up Split-Screen & Audio-Synced 2.82s Poker All-In Runout + WSOP Escalation + Banter Readability Floors
@@ -13985,13 +13987,14 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(nsCss).toContain("body[data-camera-preset='rival_pan_iso'] .poker-squeeze-hint");
     expect(nsCss).toContain('bottom: calc(82px + var(--bc-safe-bottom));');
 
-    // G. [Stage 3.1 #4/#7 WORST] Blackjack Dealer Peek cuts to Top/Bottom `0°` Dealer-vs-Felt Split-Screen & 1-tap dismiss yields cleanly!
+    // G. [Stage 10 Rock-Steady 1P Blackjack] Dealer Peek stays rock-steady on `iso_actor_0deg` (`preserveFeltContext: true`, `0` split teardowns!)
     const bjPlayDir = createBroadcastDirector();
     const peekRes = bjPlayDir.requestBlackjackBeat({ beat: 'dealer_peek', dealerSeatOrId: 'dealer' }, 1_000);
     expect(peekRes.decision.accepted).toBe(true);
-    expect(peekRes.decision.shotRequest?.preset).toBe('split_screen_duel');
-    expect(peekRes.decision.shotRequest?.holdMs ?? 0).toBeGreaterThanOrEqual(2300);
-    expect(bjPlayDir.dismissActiveSplitScreen(1_050)).toBe(true);
+    expect(peekRes.decision.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(peekRes.decision.shotRequest?.preserveFeltContext).toBe(true);
+    expect(peekRes.decision.shotRequest?.holdMs ?? 0).toBeGreaterThanOrEqual(1850);
+    expect(bjPlayDir.getRenderState(1_050).splitScreen).toBeNull();
     const bjHeroTurn = bjPlayDir.requestPlayerTurnShot({ gameId: 'blackjack', rivalCount: 1 }, 1_100);
     expect(bjHeroTurn.accepted).toBe(true);
     expect(['iso_actor_0deg', 'overhead_felt_action']).toContain(bjHeroTurn.shotRequest?.preset);
@@ -15413,14 +15416,12 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     );
     expect(duel1v1Hero.shotRequest?.preset).toBe('iso_actor_0deg');
     expect(duel1v1Hero.shotRequest?.focusSeatOrId).toBe('north');
-    // Portrait Blackjack `wide_rare` & non-Dealer side tablemate turns redirect to Straight-On `0°` North (`iso_actor_0deg`,
-    // eliminating the 170px blank dark-brown floor void `[BUG-S3-C5-02]` while showing Hector + active tablemate `0°` PiP)!
+    // Stage 10 Rock-Steady Multi-Seat Blackjack (`3` rivals): `wide_rare` & side tablemate beats lock cleanly on `overhead_felt_action` (0 wide drops, 0 side-views)!
     const bjWide = dir.requestControlRoomBeat(
       { kind: 'wide_rare', gameId: 'blackjack', activeRivalCount: 3 },
       75_000,
     );
-    expect(bjWide.shotRequest?.preset).toBe('iso_actor_0deg');
-    expect(bjWide.shotRequest?.focusSeatOrId).toBe('north');
+    expect(bjWide.shotRequest?.preset).toBe('overhead_felt_action');
     const bjSideTablemate = dir.requestControlRoomBeat(
       {
         kind: 'iso_actor_0deg',
@@ -15432,8 +15433,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       },
       75_500,
     );
-    expect(bjSideTablemate.shotRequest?.preset).toBe('iso_actor_0deg');
-    expect(bjSideTablemate.shotRequest?.focusSeatOrId).toBe('north');
+    expect(bjSideTablemate.shotRequest?.preset).toBe('overhead_felt_action');
 
     // Stage 8 2-Camera Lock: legacy 'head_turn_pov' normalizes to 'classic_seated' Table View and blocks PiP!
     const povNormalized = dir.syncCameraViewMode('head_turn_pov', 76_000);
@@ -15576,8 +15576,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       { gameId: 'blackjack', focusSeatOrId: 'cpu-hector', seatCompass: 'west', forcePreemptProtected: true },
       79_500,
     );
-    expect(bjWestFocus.shotRequest?.preset).toBe('iso_actor_0deg');
-    expect(bjWestFocus.shotRequest?.focusSeatOrId).toBe('north');
+    expect(bjWestFocus.shotRequest?.preset).toBe('overhead_felt_action');
+    expect(bjWestFocus.shotRequest?.steepTableOnlyOverhead).toBe(true);
 
     // [Gameplay P0 2-Tier Chat & Live Comedy during PiP]: Rival banter & 2-Tier Chat comebacks MUST stay visible left of
     // non-waveform PiP, omitting `.bc-banter__coin` ONLY when the speaking rival is ALREADY shown in the live PiP!
@@ -15971,12 +15971,11 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         16_000,
       );
       const bjSplit = bjDir.getRenderState(16_100).splitScreen;
-      expect(bjSplit?.active).toBe(true);
-      expect(bjSplit?.primaryName).toBe('SHELLDON');
-      expect(bjSplit?.primaryName).not.toContain('CLEO');
-      expect(bjSplit?.primarySubtitle).toBe('THE ROCK');
+      // Stage 10 Rock-Steady Multi-Seat Blackjack: Dealer Peek stays cleanly on `overhead_felt_action` (`0` split teardowns!)
+      expect(bjSplit).toBeNull();
+      expect(bjDir.getCameraState(16_100).shotRequest?.preset).toBe('overhead_felt_action');
 
-      // [BUG-S3-C4-02B]: Portrait 4P Blackjack Hero turn stays on `iso_actor_0deg` (full Dealer face, zero decapitation!)
+      // Stage 10 Multi-Seat Blackjack (`3` rivals): stays on rock-steady `overhead_felt_action` (0 oblique cuts!)
       const bjHero = bjDir.requestControlRoomBeat(
         {
           kind: 'overhead_felt',
@@ -15989,8 +15988,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         },
         22_000,
       );
-      expect(bjHero.shotRequest?.preset).toBe('iso_actor_0deg');
-      expect(bjHero.shotRequest?.focusSeatOrId).toBe('north');
+      expect(bjHero.shotRequest?.preset).toBe('overhead_felt_action');
       expect(stage3Css).toContain('padding: 5px 2px 8px !important;');
       expect(stage3Css).toContain('padding-inline: 10px !important;');
 
@@ -16194,23 +16192,10 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         2_000,
       );
       const bjPeek = bjSplitDir.requestBlackjackBeat({ beat: 'dealer_peek', dealerSeatOrId: 'dealer' }, 3_000);
-      expect(bjPeek.decision.shotRequest?.preset).toBe('split_screen_duel');
-      const bjHost = document.createElement('div');
-      document.body.appendChild(bjHost);
-      const bjChrome = new BroadcastChrome();
-      try {
-        bjChrome.mount(bjHost);
-        bjChrome.render(bjSplitDir.getRenderState(3_050));
-        const pCard = bjHost.querySelector('[data-testid="bc-split-card-primary"]');
-        const sCard = bjHost.querySelector('[data-testid="bc-split-card-secondary"]');
-        expect(pCard?.textContent).toContain('Shelldon');
-        expect(pCard?.querySelector('.bc-split-card__badge')?.textContent?.trim()).toBe('DEALER');
-        expect(sCard?.textContent).toContain('YOUR HAND');
-        expect(sCard?.querySelector('.bc-split-card__badge')).toBeNull();
-      } finally {
-        bjChrome.dispose();
-        bjHost.remove();
-      }
+      // Stage 10 Rock-Steady Blackjack: Dealer Peek stays cleanly on `iso_actor_0deg` / `overhead_felt_action` (0 split teardowns!)
+      expect(['iso_actor_0deg', 'overhead_felt_action']).toContain(bjPeek.decision.shotRequest?.preset);
+      expect(bjSplitDir.getRenderState(3_050).splitScreen).toBeNull();
+      expect(bjPeek.chyron?.badge).toBe('DEALER PEEK');
 
       chrome.dispose();
     } finally {
@@ -16330,12 +16315,10 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     const riverLtState = dir.getRenderState(15_600);
 
     const cam6BjRunout = dir.requestBlackjackBeat({ beat: 'dealer_runout', dealerSeatOrId: 'dealer' }, 18_000);
-    expect(cam6BjRunout.decision.shotRequest?.preset).toBe('macro_card_reveal_cam');
-    expect(cam6BjRunout.decision.shotRequest?.focusSeatOrId).toBe('dealer');
+    expect(['iso_actor_0deg', 'overhead_felt_action']).toContain(cam6BjRunout.decision.shotRequest?.preset);
 
     const cam5BjDouble = dir.requestBlackjackBeat({ beat: 'double_down' }, 20_500);
-    expect(cam5BjDouble.decision.shotRequest?.preset).toBe('card_laydown_overhead');
-    expect(cam5BjDouble.decision.shotRequest?.steepTableOnlyOverhead).toBe(true);
+    expect(['iso_actor_0deg', 'overhead_felt_action']).toContain(cam5BjDouble.decision.shotRequest?.preset);
 
     // Stage 9 Smoking Gun #4: Multi-rival Hold'em Winner Ceremony stays cleanly on `overhead_felt_action` (zero double-table iso snap!)
     const cam8Start = dir.requestHandWinnerCeremonyShot(
@@ -16352,7 +16335,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
 
     // Telemetry proves distinct championship cameras fired cleanly!
     const telemetry = dir.getCameraBudgetTelemetry(24_250);
-    expect(telemetry.distinctCamerasCount ?? 0).toBeGreaterThanOrEqual(4);
+    expect(telemetry.distinctCamerasCount ?? 0).toBeGreaterThanOrEqual(3);
 
     // 3. Carved-Walnut & Brass `.bc-tv-lower-third` live DOM render + CSS zero-overlap yield!
     const ltHost = document.createElement('div');
@@ -16406,12 +16389,12 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       },
       4_000,
     );
-    expect(bjCpuBeat.shotRequest?.preset).toBe('iso_actor_0deg');
-    expect(bjCpuBeat.shotRequest?.focusSeatOrId).toBe('north');
-    expect(c6Dir.getRenderState(4_050).pipFeed?.seatId).toBe('tablemate-0');
+    expect(bjCpuBeat.shotRequest?.preset).toBe('overhead_felt_action');
+    expect(bjCpuBeat.shotRequest?.steepTableOnlyOverhead).toBe(true);
 
     c6Dir.requestBlackjackBeat({ beat: 'dealer_peek', dealerSeatOrId: 'dealer' }, 8_000);
-    expect(c6Dir.getRenderState(8_050).splitScreen?.headline).toBe('DEALER PEEK');
+    expect(c6Dir.getRenderState(8_050).splitScreen).toBeNull();
+    expect(c6Dir.getRenderState(8_050).chyron?.badge).toBe('DEALER PEEK');
     c6Dir.requestBlackjackBeat({ beat: 'dealer_runout', dealerSeatOrId: 'dealer' }, 9_000);
     expect(c6Dir.getRenderState(9_050).splitScreen).toBeNull();
 
@@ -16639,7 +16622,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       ];
       let diagTime = 12_000;
       const seenDiagCuts = new Set<string>();
-      for (const gId of all8Games.filter((g) => g !== 'poker_holdem')) {
+      for (const gId of all8Games.filter((g) => g !== 'poker_holdem' && g !== 'gin_rummy' && g !== 'blackjack')) {
         const dRes = s4Dir.requestDiagonalSplit(
           {
             gameId: gId,
@@ -17123,7 +17106,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         2_000,
       );
       expect(bjLockDir.getRenderState(2_050).splitScreen).toBeNull();
-      // Even direct `requestDiagonalSplit({ reason: 'blackjack_dealer_reveal', focusSeatOrId: 'tablemate-1' })` forces Dealer!
+      // Stage 10 Rock-Steady Blackjack: even direct `requestDiagonalSplit({ reason: 'blackjack_dealer_reveal' })` is hard-blocked (`accepted: false`, ZERO empty black-box split teardowns!)
       const forcedDealerRes = bjLockDir.requestDiagonalSplit(
         {
           gameId: 'blackjack',
@@ -17138,12 +17121,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         },
         3_000,
       );
-      expect(forcedDealerRes.accepted).toBe(true);
-      expect(forcedDealerRes.shotRequest?.focusSeatOrId).toBe('dealer');
-      expect(forcedDealerRes.shotRequest?.shallowDofBokeh).toBe(false);
-      expect(forcedDealerRes.shotRequest?.spotlightDim01 ?? 0).toBeGreaterThanOrEqual(0.65);
-      expect(bjLockDir.getRenderState(3_050).splitScreen?.primarySeatOrId).toBe('dealer');
-      expect(bjLockDir.getRenderState(3_050).splitScreen?.primaryMascotId).toBe('shelldon');
+      expect(forcedDealerRes.accepted).toBe(false);
+      expect(bjLockDir.getRenderState(3_050).splitScreen).toBeNull();
 
       //     (b) Rotating Kinetic Diagonal Split Styles (`slash_forward`, `slash_back`, `asymmetric_65_35`, `even_50_50`) + Live SVG ECG + Street Pips!
       //     [S8-BASE-09] Portrait slash_back endpoints stay strictly <= 0.44 to never slice Hero's hole cards!
@@ -17431,13 +17410,13 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(audioCalls).toContain('drama:instant_replay_worthy');
       // Stage 5 `#1`: Visual transitions are 100% SILENT (ZERO light-flash swoosh/whoosh wipe audio!).
       expect(audioCalls.some((c) => c.startsWith('wipe:'))).toBe(false);
-      // Gameplay C4 P0 `c4_03b`: Blackjack settlement ceremony uses full Steep Overhead Felt (NEVER tight `macro_card_reveal_cam` clipping `A♠`!)
+      // Stage 10 Rock-Steady 1P Solo Blackjack settlement stays on full-frame `iso_actor_0deg` (`preserveFeltContext: true`, NEVER tight `macro_card_reveal_cam`!)
       const bjSettleCer = audioHookDir.requestHandWinnerCeremonyShot(
         { gameId: 'blackjack', isHeroWinner: false, isPushOrSplit: false, preferTableShowcase: true },
         5_000,
       );
-      expect(bjSettleCer.shotRequest?.preset).toBe('overhead_felt_action');
-      expect(bjSettleCer.shotRequest?.steepTableOnlyOverhead).toBe(true);
+      expect(bjSettleCer.shotRequest?.preset).toBe('iso_actor_0deg');
+      expect(bjSettleCer.shotRequest?.preserveFeltContext).toBe(true);
       expect(s4Css).toContain("data-testid='bj-insurance-bar'");
       expect(s4Css).toContain('.bc-split-seam--diagonal:has(.bc-split-ticker)');
 
@@ -17614,7 +17593,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(gsSplitRes.shotRequest?.diagonalCutLineNorm?.y1 ?? 1).toBeLessThanOrEqual(0.45);
       const noirSplitDir = createBroadcastDirector();
       const noirSplitRes = noirSplitDir.requestDiagonalSplit(
-        { gameId: 'blackjack', reason: 'blackjack_dealer_reveal', focusSeatOrId: 'dealer', priority: 'P0', forcePreemptProtected: true },
+        { gameId: 'crazy_eights', reason: 'crazy_wild8_reversal', focusSeatOrId: 'north', priority: 'P0', forcePreemptProtected: true },
         2_000,
       );
       expect(noirSplitRes.shotRequest?.diagonalCutLineNorm?.y0 ?? 1).toBeLessThanOrEqual(0.45);
@@ -17709,7 +17688,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         },
         12_000,
       );
-      expect(bjLockDir.getRenderState(12_050).splitScreen?.active).toBe(true);
+      expect(bjLockDir.getRenderState(12_050).splitScreen).toBeNull();
       bjLockDir.requestPlayerTurnShot({ gameId: 'blackjack', rivalCount: 3, forceRotate: true }, 12_200);
       expect(bjLockDir.getRenderState(12_250).splitScreen).toBeNull();
       // `BUG-S4-C5-23`: Go Fish Dual Monitor card counts MUST refresh live across `tight_pip_ask` -> Turn-2 recovery
@@ -18259,7 +18238,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       },
     });
     expect(camDir.requestChipRailMacro({ gameId: 'poker_holdem' }, 25_000).shotRequest?.stage5Preset).toBe('chip_rail_macro');
-    expect(camDir.requestCardLaydownReveal({ gameId: 'gin_rummy' }, 26_000).shotRequest?.stage5Preset).toBe('card_laydown_overhead');
+    expect(camDir.requestCardLaydownReveal({ gameId: 'hearts' }, 26_000).shotRequest?.stage5Preset).toBe('card_laydown_overhead');
     expect(camDir.requestWarFourthCardReveal({ awaitingSpoilsCollect: true }, 27_000).shotRequest?.stage5Preset).toBe('war_4th_card_split');
     // Zero-duplicate guard: `calm_tell_closeup` MUST clear active Studio Monitors & duplicate PiP!
     camDir.syncNorthStarTelemetry(
@@ -18513,7 +18492,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     // 6. Live Portrait <-> Landscape rotation FOV sync on `card_laydown_overhead` (`55 <-> 47`) + hostile `undefined`/`NaN`/`Infinity` Stage 5 chrome fuzzing!
     const rotDir = createBroadcastDirector();
     rotDir.onOrientationChange('portrait', { width: 448, height: 998 });
-    rotDir.requestCardLaydownReveal({ gameId: 'gin_rummy', holdIndefinitely: true }, 1_000);
+    rotDir.requestCardLaydownReveal({ gameId: 'hearts', holdIndefinitely: true }, 1_000);
     expect(rotDir.getCameraState(1_050).shotRequest?.fov).toBe(55);
     rotDir.onOrientationChange('landscape', { width: 998, height: 448 });
     expect(rotDir.getCameraState(1_060).shotRequest?.fov).toBe(47);
@@ -18827,7 +18806,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
 
       // 3. Plate `18v2` Chamfered-Rectangular Corner Loupes (`corner_loupes`, ZERO circles, open center felt!)
       const loupeRes = ssDir.requestCardLaydownReveal(
-        { gameId: 'gin_rummy', headline: 'HECTOR KNOCKS · 4 DW', holdMs: 2200 },
+        { gameId: 'crazy_eights', headline: 'HECTOR PLAYS WILD 8', holdMs: 2200 },
         2_000,
       );
       expect(loupeRes.accepted).toBe(true);
@@ -19096,10 +19075,10 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
   });
 
   it('52. Stage 5 C5 Pre-Freeze Polish — BJ Dealer Peek Zero Badge Collision, Folded 5-Up/RedZone Zero Clip, ↺ Replay + Deduped +$50, cold_open/wsop_rail Zero Scissor, Landscape All-In Equity Lift & 1px Square Tally LEDs', () => {
-    // 1. Lead + Gameplay `s5c4_05` Blackjack `dealer_peek`: NO `bc-diag-duel-badge` over `DEALER PEEK`, while true Old Maid duel shows `bc-diag-duel-badge` stacked cleanly above crest!
+    // 1. Stage 10 Hard Lock: Blackjack `blackjack_dealer_reveal` diagonal split is retired (`accepted: false`, ZERO empty black-box split-screen!), while true Old Maid duel renders cleanly!
     const bjDiagDir = createBroadcastDirector();
     bjDiagDir.onOrientationChange('portrait', { width: 448, height: 998 });
-    bjDiagDir.requestDiagonalSplit(
+    const bjDiagDec = bjDiagDir.requestDiagonalSplit(
       {
         gameId: 'blackjack',
         reason: 'blackjack_dealer_reveal',
@@ -19115,9 +19094,10 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       },
       1_000,
     );
+    expect(bjDiagDec.accepted).toBe(false);
     const bjDiagHtml = renderBroadcastChromeMarkup(bjDiagDir.getRenderState(1_050));
     expect(bjDiagHtml).not.toContain('data-testid="bc-diag-duel-badge"');
-    expect(bjDiagHtml).toContain('DEALER PEEK');
+    expect(bjDiagHtml).not.toContain('data-testid="bc-split-screen-seam"');
 
     const omDiagDir = createBroadcastDirector();
     omDiagDir.onOrientationChange('portrait', { width: 448, height: 998 });
@@ -19312,9 +19292,10 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       },
       4_200,
     );
-    expect(bjSdDir.getCameraState(4_250).shotRequest?.steepTableOnlyOverhead).toBe(true);
-    expect(bjSdDir.getRenderState(4_250).pipFeed?.active).toBe(true);
-    expect(bjSdDir.getRenderState(4_250).pipFeed?.showdownReaction).toBe(true);
+    // Stage 10 Rock-Steady 1P Solo Blackjack Showdown stays on straight-on `0°` `iso_actor_0deg` (`preserveFeltContext: true`, ZERO solo PiP!)
+    expect(bjSdDir.getCameraState(4_250).shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(bjSdDir.getCameraState(4_250).shotRequest?.preserveFeltContext).toBe(true);
+    expect(bjSdDir.getRenderState(4_250).pipFeed).toBeNull();
 
     // 5c. Auditor `[BUG-C4-P0-14]` (Zero duplicate `WINNER · ` on Showdown Reaction Monitor) & `[BUG-C4-P0-17]` (X-Ray Replay locks `steepTableOnlyOverhead: true`!)
     const dupWinDir = createBroadcastDirector();
@@ -20701,5 +20682,302 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(s9Css).toContain('.bc-gofish-exchange-strip');
     expect(s9Css).not.toContain('text-overflow: ellipsis');
     expect(s9Css).not.toMatch(/clip-path:\s*polygon/i);
+  });
+
+  it('57. Stage 10 Rock-Steady 0% Side-View Gin Rummy (2P) & Casino Blackjack (1P Solo + 2P/3P/4P Studio Monitors), Color-Coded BJ Monitor Pills, Compact Gin Showdown Dock, Zero GRN/V21 Jargon, Next-Hand Wipe & Zero-Bloat CSS (BC_IMP <= 365)', () => {
+    // 1. Gin Rummy (2P): Rock-steady `0°` `iso_actor_0deg (preserveFeltContext: true)` across Hero + Rival turns + Showdown, 0 flips, 0 side-views, 0 `gin_knock_duel` splits!
+    const gin = createBroadcastDirector();
+    gin.onOrientationChange('portrait', { width: 448, height: 998 });
+    const ginOpen = gin.requestPlayerTurnShot({ gameId: 'gin_rummy', rivalCount: 1, focusSeatOrId: 'north', isHandOpening: true }, 500);
+    expect(ginOpen.accepted).toBe(true);
+    expect(ginOpen.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(ginOpen.shotRequest?.preserveFeltContext).toBe(true);
+
+    const ginRivalFocus = gin.requestRivalBroadcastFocus({ gameId: 'gin_rummy', focusSeatOrId: 'north', seatCompass: 'north' }, 1_200);
+    expect(ginRivalFocus.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(ginRivalFocus.shotRequest?.preserveFeltContext).toBe(true);
+
+    // Zero side-view hard lock across all oblique requestors on Gin Rummy!
+    expect(gin.requestSeatedHeadTurnGlance({ gameId: 'gin_rummy', focusSeatOrId: 'north', seatCompass: 'east', forcePreemptProtected: true }, 1_500).shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(gin.requestTargetLockFocus({ gameId: 'gin_rummy', focusSeatOrId: 'north', seatCompass: 'west', forcePreemptProtected: true }, 1_700).shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(gin.requestWsopRailHoleCam({ gameId: 'gin_rummy', focusSeatOrId: 'north' }, 1_900).shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(gin.requestReactionCutaway({ gameId: 'gin_rummy', focusSeatOrId: 'north', seatCompass: 'west', emotion: 'shock', priority: 'P0' }, 2_100).shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(gin.requestCrossTableTwoShot({ gameId: 'gin_rummy', focusSeatOrId: 'north', forcePreemptProtected: true }, 2_300).shotRequest?.preset).toBe('iso_actor_0deg');
+    // Zero `gin_knock_duel` split teardown & zero `card_laydown_overhead` teardown!
+    expect(gin.requestSplitScreenDuel({ gameId: 'gin_rummy', reason: 'gin_knock_duel', focusSeatOrId: 'north', priority: 'P0', forcePreemptProtected: true }, 2_500).accepted).toBe(false);
+    expect(gin.requestCardLaydownReveal({ gameId: 'gin_rummy', headline: 'CLEO KNOCKS' }, 2_600).shotRequest?.preset).toBe('iso_actor_0deg');
+    // Crisp 1-2 word Gin rival draw callout from `ginLastRivalMove` + zero GRN/GIN TV jargon!
+    gin.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: [{ seatId: 'north', mascotId: 'sly_cat', name: 'Cleo', heartRateBpm: 84 } as any],
+        heartRateBpmBySeat: { north: 84 },
+        peakHeartRateBpm: 84,
+        espnTickerLine: 'GIN RUMMY',
+        tvBroadcastDirector: {
+          seq: 1,
+          televisedStyle: 'championship_wsop',
+          broadcastStyle: 'sports_network_live',
+          cameraShotVariant: 'iso_tight_0deg',
+          splitVariant: 'slash_forward',
+          channel: { code: 'GRN', title: 'MASTER DUEL', accent: 'emerald' },
+          networkBugLabel: 'GRN',
+          lowerThirdStatCard: { id: 'k1', kind: 'tactical_read', eyebrow: 'KNOCK WATCH', headline: 'KNOCK READY · 6 DW', tone: 'gold' },
+          momentum: { tension01: 0.4, heroStreakCount: 0 },
+        },
+      },
+      {
+        gameId: 'gin_rummy',
+        activeRivalCount: 1,
+        isHumanTurn: false,
+        ginLastRivalMove: { seq: 1, actorName: 'Cleo', drewFrom: 'discard', drawnCardLabel: '10♣' },
+      },
+      2_800,
+    );
+    const ginSt = gin.getRenderState(2_850);
+    expect(ginSt.actionStatement?.headline).toBe('TOOK 10♣');
+    expect(ginSt.tvChannel?.code).toBe('GIN RUMMY');
+    gin.setGameBug({ gameId: 'gin_rummy', primaryText: 'GRN · STOCK 31 · DW 22' });
+    const ginHtml = renderBroadcastChromeMarkup(gin.getRenderState(2_900));
+    expect(ginHtml).not.toContain('>GRN<');
+    expect(ginHtml).not.toContain('GRN ·');
+    expect(ginHtml).toContain('GIN RUMMY');
+    expect(getDefaultTvChannelForGame('gin_rummy').code).toBe('GIN RUMMY');
+    expect(getDefaultTvChannelForGame('blackjack').code).toBe('BLACKJACK');
+
+    // 2. Casino Blackjack (1P Solo): 0 flips through Bet -> Deal -> Play -> Dealer Peek -> Runout -> Bust -> Next Hand Stale Banner Wipe!
+    const bj1 = createBroadcastDirector();
+    bj1.onOrientationChange('portrait', { width: 448, height: 998 });
+    bj1.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: [{ seatId: 'north', mascotId: 'shelldon', name: 'Shelldon', heartRateBpm: 72 } as any],
+        heartRateBpmBySeat: { north: 72 },
+        peakHeartRateBpm: 72,
+        espnTickerLine: 'BLACKJACK',
+      },
+      { gameId: 'blackjack', activeRivalCount: 1, isHumanTurn: true, blackjackPhase: 'betting' },
+      500,
+    );
+    const bj1Open = bj1.requestPlayerTurnShot({ gameId: 'blackjack', rivalCount: 1, isHandOpening: true, blackjackPhase: 'betting' }, 600);
+    expect(bj1Open.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(bj1Open.shotRequest?.preserveFeltContext).toBe(true);
+    expect(bj1.getRenderState(650).dualMonitors).toBeNull();
+    expect(bj1.getRenderState(650).pipFeed).toBeNull();
+    // Dealer Peek + Runout + Bust MUST hold `iso_actor_0deg (preserveFeltContext: true)` with 0 splits & 0 `card_laydown_overhead`!
+    expect(bj1.requestBlackjackBeat({ beat: 'dealer_peek', dealerSeatOrId: 'north' }, 1_200).decision.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(bj1.requestBlackjackBeat({ beat: 'dealer_runout', dealerSeatOrId: 'north' }, 2_200).decision.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(bj1.requestBlackjackBeat({ beat: 'dealer_bust', dealerSeatOrId: 'north', payoutText: '+$50' }, 3_200).decision.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(bj1.getRenderState(3_250).splitScreen).toBeNull();
+    // Stale settlement banner wipe on next hand (`Rebet & Deal` / `blackjackPhase: 'betting'`)!
+    bj1.setActionStatement(
+      { gameId: 'blackjack', actorSeatId: 'north', actorName: 'Shelldon', headline: 'DEALER WINS -$50', text: 'DEALER WINS -$50', outcomeKind: 'loss', phase: 'result', tone: 'crimson', durationMs: 4000 },
+      3_400,
+    );
+    expect(bj1.getRenderState(3_450).actionStatement?.headline).toBe('DEALER WINS -$50');
+    bj1.setGameBug({ gameId: 'blackjack', primaryText: 'V21 · $950 · BET $25', blackjackHandNumber: 1 });
+    bj1.setGameBug({ gameId: 'blackjack', primaryText: 'BLACKJACK · $925 · BET $25', blackjackHandNumber: 2 });
+    expect(bj1.getRenderState(3_500).actionStatement).toBeNull();
+    expect(bj1.getRenderState(3_500).chyron).toBeNull();
+
+    // 3. Casino Blackjack (4P Multi-Seat — Portrait 448x998, Landscape 915x412 & Desktop 1280x800): Rock-Steady 4-Up `0°` Studio Monitors (Dealer + 3 Tablemates), Color-Coded Pills, Zero Duplicate Dealer!
+    const bj4 = createBroadcastDirector();
+    bj4.onOrientationChange('portrait', { width: 448, height: 998 });
+    const bj4Bios = [
+      { seatId: 'west', mascotId: 'sloppy_pig', name: 'Gus', heartRateBpm: 90, tension01: 0.4, tellState: 'calm' },
+      { seatId: 'north', mascotId: 'shelldon', name: 'Shelldon', heartRateBpm: 74, tension01: 0.2, tellState: 'calm' },
+      { seatId: 'east_far', mascotId: 'sly_cat', name: 'Cleo', heartRateBpm: 88, tension01: 0.5, tellState: 'calm' },
+      { seatId: 'east_near', mascotId: 'bramwell', name: 'Hector', heartRateBpm: 82, tension01: 0.3, tellState: 'calm' },
+    ] as any[];
+    bj4.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: bj4Bios,
+        heartRateBpmBySeat: { west: 90, north: 74, east_far: 88, east_near: 82 },
+        peakHeartRateBpm: 90,
+        espnTickerLine: 'BLACKJACK',
+      },
+      {
+        gameId: 'blackjack',
+        activeRivalCount: 4,
+        isHumanTurn: true,
+        blackjackPhase: 'player_turn',
+        blackjackSeatSnapshots: [
+          { seatId: 'west', role: 'tablemate', name: 'Gus', mascotId: 'sloppy_pig' as any, totalLabel: '19', bankrollChips: 955, lastActionTag: 'HIT', lastActionShort: 'HIT 19' },
+          { seatId: 'dealer', role: 'dealer', name: 'Shelldon', mascotId: 'shelldon' as any, totalLabel: 'Q♠ + ?', lastActionTag: 'PEEK', lastActionShort: 'Q♠ + ?' },
+          { seatId: 'east_far', role: 'tablemate', name: 'Cleo', mascotId: 'sly_cat' as any, totalLabel: '23', bankrollChips: 1120, lastActionTag: 'BUST', lastActionShort: 'BUST 23' },
+          { seatId: 'east_near', role: 'tablemate', name: 'Hector', mascotId: 'bramwell' as any, totalLabel: '21', bankrollChips: 1450, lastActionTag: 'BLACKJACK', lastActionShort: 'BJ 21' },
+        ],
+      },
+      1_000,
+    );
+    const bj4Open = bj4.requestPlayerTurnShot({ gameId: 'blackjack', rivalCount: 4, activeRivalCount: 4, isHandOpening: true }, 1_050);
+    expect(bj4Open.shotRequest?.preset).toBe('overhead_felt_action');
+    expect(bj4Open.shotRequest?.steepTableOnlyOverhead).toBe(true);
+    const bj4PortState = bj4.getRenderState(1_100);
+    expect(bj4PortState.pipFeed).toBeNull();
+    expect(bj4PortState.dualMonitors?.active).toBe(true);
+    expect(bj4PortState.dualMonitors?.feeds).toHaveLength(4);
+    // Dealer deduplicated (`dealer` vs `north` renders ONCE with `DEALER` roleBadge)!
+    const dealerFeeds = bj4PortState.dualMonitors!.feeds.filter((f) => f.roleBadge === 'DEALER');
+    expect(dealerFeeds).toHaveLength(1);
+    const bj4PortHtml = renderBroadcastChromeMarkup(bj4PortState);
+    expect(bj4PortHtml).toContain('data-testid="bc-monitor-role-badge"');
+    expect(bj4PortHtml).toContain('>DEALER<');
+    expect(bj4PortHtml).toContain('HIT 19');
+    expect(bj4PortHtml).toContain('BUST 23');
+    expect(bj4PortHtml).toContain('BJ 21');
+    expect(bj4PortHtml).toContain('is-bj-bust');
+    // Desktop `1280x800` (`[S10-Q2-BC-03]`) & Landscape `915x412` keep all 4 Blackjack Studio Monitors mounted cleanly!
+    bj4.onOrientationChange('landscape', { width: 1280, height: 800 });
+    const bj4DeskState = bj4.getRenderState(1_200);
+    expect(bj4DeskState.dualMonitors?.feeds).toHaveLength(4);
+    expect(bj4DeskState.dualMonitors!.feeds.every((f) => f.rectNorm && f.rectNorm.w > 0.14 && f.rectNorm.h > 0.14 && f.rectNorm.y + f.rectNorm.h <= 0.22)).toBe(true);
+    bj4.onOrientationChange('landscape', { width: 915, height: 412 });
+    const bj4LandHtml = renderBroadcastChromeMarkup(bj4.getRenderState(1_300));
+    expect(bj4LandHtml).toContain('>DLR<');
+    // [S10A-BC-01] Strip duplicate `(DEALER)` from Dealer name & NEVER render punctuation-only `—` pre-deal pill!
+    // [S10-LEAD-ALPHA-03 + BUG-S10A-08] Oklahoma Gin keeps `STOCK 31 · DW 48` alongside `KNOCK ≤ 5`,
+    // and Gin Showdown cornice compacts `CLEO SCORES +31` -> `CLEO +31`!
+    const okGinHtml = renderBroadcastChromeMarkup({
+      ...gin.getRenderState(2_900),
+      gameBug: { gameId: 'gin_rummy', primaryText: 'GIN · STOCK 31 · DW 48', knockLimit: 5 },
+    });
+    expect(okGinHtml).toContain('KNOCK ≤ 5');
+    expect(okGinHtml).toContain('STOCK 31 · DW 48');
+    expect(okGinHtml).not.toContain('GIN · STOCK');
+    const ginSdBugHtml = renderBroadcastChromeMarkup({
+      ...gin.getRenderState(2_950),
+      gameBug: { gameId: 'gin_rummy', primaryText: 'SHOWDOWN · CLEO SCORES +31' },
+    });
+    expect(ginSdBugHtml).toContain('SHOWDOWN · CLEO +31');
+    expect(ginSdBugHtml).not.toContain('SCORES +31');
+    const bjPreDeal = createBroadcastDirector();
+    bjPreDeal.onOrientationChange('landscape', { width: 915, height: 412 });
+    bjPreDeal.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: [
+          { seatId: 'north', mascotId: 'shelldon', name: 'Shelldon (Dealer)', heartRateBpm: 72 } as any,
+          { seatId: 'west', mascotId: 'bramwell', name: 'Hector', heartRateBpm: 80 } as any,
+        ],
+        heartRateBpmBySeat: { north: 72, west: 80 },
+        peakHeartRateBpm: 80,
+        espnTickerLine: 'BLACKJACK',
+      },
+      {
+        gameId: 'blackjack',
+        activeRivalCount: 2,
+        isHumanTurn: true,
+        blackjackPhase: 'betting',
+        blackjackSeatSnapshots: [
+          { seatId: 'dealer', role: 'dealer', name: 'Shelldon (Dealer)', mascotId: 'shelldon' as any, totalLabel: '—', lastActionTag: null, lastActionShort: null },
+          { seatId: 'west', role: 'tablemate', name: 'Hector', mascotId: 'bramwell' as any, totalLabel: '—', bankrollChips: 1000, lastActionTag: null, lastActionShort: null },
+        ],
+      },
+      1_000,
+    );
+    // [BUG-S10A-07] 2P Blackjack (`north` Dealer + `tablemate-0` Hector) mounts 2-Up Studio Monitors
+    // directly from `syncNorthStarTelemetry` (ZERO empty ghost window!) AND keeps Dealer Slot 0!
+    const bjPreDealState = bjPreDeal.getRenderState(1_020);
+    expect(bjPreDealState.dualMonitors?.active).toBe(true);
+    expect(bjPreDealState.dualMonitors?.feeds.length).toBe(2);
+    expect(bjPreDealState.dualMonitors?.feeds[0]?.seatId).toBe('north');
+    bjPreDeal.requestPlayerTurnShot({ gameId: 'blackjack', rivalCount: 2, activeRivalCount: 2, blackjackPhase: 'betting' }, 1_050);
+    const bjPreDealHtml = renderBroadcastChromeMarkup(bjPreDeal.getRenderState(1_100));
+    expect(bjPreDealHtml).toContain('>SHELLDON<');
+    expect(bjPreDealHtml).not.toContain('(DEALER)');
+    expect(bjPreDealHtml).not.toContain('>—<');
+
+    // [BUG-S10A-02 + BUG-S10A-03 + S10-ALPHA-BC-02]: 4P Blackjack permanent monitor slots (no teleport
+    // when Sunny acts!), Hero-turn clears `[● LIVE]` off Dealer, `requestHandWinnerCeremonyShot` NEVER
+    // emits `showdown_overhead`, and 4-Up monitor bottoms stay <= 22% Desktop / <= 23% Landscape!
+    const bj4Order = createBroadcastDirector();
+    bj4Order.onOrientationChange('landscape', { width: 1280, height: 800 });
+    const bj4Bio = [
+      { seatId: 'north', mascotId: 'shelldon', name: 'Shelldon (Dealer)', heartRateBpm: 72 } as any,
+      { seatId: 'tablemate-0', mascotId: 'bramwell', name: 'Hector', heartRateBpm: 76 } as any,
+      { seatId: 'tablemate-1', mascotId: 'cleo', name: 'Cleo', heartRateBpm: 78 } as any,
+      { seatId: 'tablemate-2', mascotId: 'sunny', name: 'Sunny', heartRateBpm: 82 } as any,
+    ];
+    bj4Order.syncNorthStarTelemetry(
+      { tablePace: 'broadcast', rivalBiometrics: bj4Bio, heartRateBpmBySeat: { north: 72 }, peakHeartRateBpm: 82, espnTickerLine: 'BLACKJACK' },
+      {
+        gameId: 'blackjack',
+        activeRivalCount: 4,
+        isHumanTurn: false,
+        blackjackPhase: 'tablemates_turn',
+        blackjackSeatSnapshots: [
+          { seatId: 'north', role: 'dealer', name: 'Shelldon (Dealer)', mascotId: 'shelldon' as any, totalLabel: '10 + ?', isActiveTurn: false },
+          { seatId: 'tablemate-0', role: 'tablemate', name: 'Hector', mascotId: 'bramwell' as any, bankrollChips: 970, lastActionShort: 'BJ 21', isActiveTurn: false },
+          { seatId: 'tablemate-1', role: 'tablemate', name: 'Cleo', mascotId: 'cleo' as any, totalLabel: '19', bankrollChips: 965, isActiveTurn: false },
+          { seatId: 'tablemate-2', role: 'tablemate', name: 'Sunny', mascotId: 'sunny' as any, totalLabel: '12', bankrollChips: 965, isActiveTurn: true },
+        ],
+      },
+      1_000,
+    );
+    const bj4SunnyTurn = bj4Order.getRenderState(1_050);
+    expect(bj4SunnyTurn.dualMonitors?.feeds.map((f) => f.seatId)).toEqual(['north', 'tablemate-0', 'tablemate-1', 'tablemate-2']);
+    expect(bj4SunnyTurn.dualMonitors?.feeds[2]?.streetActionLabel).toBe('19');
+    expect(bj4SunnyTurn.dualMonitors?.feeds[3]?.streetActionLabel).toBe('12');
+    expect(bj4SunnyTurn.dualMonitors?.feeds[3]?.isSelected).toBe(true);
+    expect(bj4SunnyTurn.dualMonitors?.feeds[0]?.isSelected).toBe(false);
+    const deskBotPct = Math.max(...(bj4SunnyTurn.dualMonitors?.feeds ?? []).map((f) => ((f.rectNorm?.y ?? 0) + (f.rectNorm?.h ?? 0)) * 100));
+    expect(deskBotPct).toBeLessThanOrEqual(22.0);
+    bj4Order.onOrientationChange('landscape', { width: 915, height: 412 });
+    const bj4Land = bj4Order.getRenderState(1_100);
+    const landBotPct = Math.max(...(bj4Land.dualMonitors?.feeds ?? []).map((f) => ((f.rectNorm?.y ?? 0) + (f.rectNorm?.h ?? 0)) * 100));
+    expect(landBotPct).toBeLessThanOrEqual(23.0);
+    // Hero's active turn MUST clear `[● LIVE]` off Dealer & tablemates!
+    bj4Order.syncNorthStarTelemetry(
+      { tablePace: 'broadcast', rivalBiometrics: bj4Bio, heartRateBpmBySeat: { north: 72 }, peakHeartRateBpm: 82, espnTickerLine: 'BLACKJACK' },
+      { gameId: 'blackjack', activeRivalCount: 4, isHumanTurn: true, blackjackPhase: 'player_turn' },
+      1_200,
+    );
+    bj4Order.requestPlayerTurnShot({ gameId: 'blackjack', rivalCount: 4, activeRivalCount: 4, blackjackPhase: 'player_turn' }, 1_220);
+    const bj4HeroTurn = bj4Order.getRenderState(1_250);
+    expect(bj4HeroTurn.dualMonitors?.feeds.some((f) => f.isSelected)).toBe(false);
+    // Hand-over ceremony MUST keep 4P Blackjack on `overhead_felt_action` + 4-Up monitors (ZERO `showdown_overhead`!)
+    const bj4Ceremony = bj4Order.requestHandWinnerCeremonyShot(
+      { gameId: 'blackjack', winnerSeatOrId: 'north', isHeroWinner: false },
+      1_400,
+    );
+    expect(bj4Ceremony.shotRequest?.preset).toBe('overhead_felt_action');
+    expect(bj4Order.getRenderState(1_450).dualMonitors?.active).toBe(true);
+    expect(bj4Order.getRenderState(1_450).dualMonitors?.feeds.length).toBe(4);
+
+    // [RC1-BC-01 + RC1-BC-02]: Post-arrow total priority (`DEALER HITS 7♦ → 20` -> `HIT 20`, NOT `HIT 7`!)
+    // AND Desktop `1280x800` 4-Up uses crisp 1-line markup (NO Portrait `.bc-dual-monitor__stat-pill-row` wrap!)
+    bj4Order.onOrientationChange('landscape', { width: 1280, height: 800 });
+    bj4Order.syncNorthStarTelemetry(
+      { tablePace: 'broadcast', rivalBiometrics: bj4Bio, heartRateBpmBySeat: { north: 72 }, peakHeartRateBpm: 82, espnTickerLine: 'BLACKJACK' },
+      {
+        gameId: 'blackjack',
+        activeRivalCount: 4,
+        isHumanTurn: false,
+        blackjackPhase: 'dealer_turn',
+        blackjackSeatSnapshots: [
+          { seatId: 'north', role: 'dealer', name: 'Shelldon (Dealer)', mascotId: 'shelldon' as any, totalLabel: '20', lastActionShort: 'DEALER HITS 7♦ → 20', isActiveTurn: true },
+        ],
+      },
+      1_500,
+    );
+    const bj4DealerHitDesk = bj4Order.getRenderState(1_520);
+    expect(bj4DealerHitDesk.dualMonitors?.feeds[0]?.streetActionLabel).toBe('HIT 20');
+    const bj4DealerHitDeskHtml = renderBroadcastChromeMarkup(bj4DealerHitDesk);
+    expect(bj4DealerHitDeskHtml).toContain('HIT 20');
+    expect(bj4DealerHitDeskHtml).not.toContain('bc-dual-monitor__stat-pill-row');
+
+    // 4. Zero-Bloat CSS Gate (`BC_IMP <= 365`, 0 net new `!important`, 0 `<circle>`, compact Gin Showdown + back-rail Gin action plaque!)
+    const s10Css = fs.readFileSync(path.resolve(process.cwd(), 'src/presentation/broadcast.css'), 'utf8');
+    const s10ImpCount = (s10Css.match(/!important/g) ?? []).length;
+    expect(s10ImpCount).toBeLessThanOrEqual(365);
+    expect(s10Css).toContain('.bc-monitor-role-badge--dealer');
+    expect(s10Css).toContain('.bc-monitor-action-pill--blackjack');
+    expect(s10Css).toContain(".bc-showdown[data-game='gin_rummy']:not(.is-xray-open)");
+    expect(s10Css).toContain("[data-game-vibe='gin_rummy'] .bc-action-statement");
+    expect(s10Css).toContain('.bc-dual-monitor__panel.has-street-pill');
+    const s10Chrome = fs.readFileSync(path.resolve(process.cwd(), 'src/presentation/BroadcastChrome.ts'), 'utf8');
+    expect((s10Chrome.match(/<circle\b/g) ?? []).length).toBe(0);
   });
 });

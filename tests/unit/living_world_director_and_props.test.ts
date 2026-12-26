@@ -507,11 +507,11 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     const discardPivot = rig.root.getObjectByName('BlackjackDiscardPivot');
     expect(shoePivot).toBeDefined();
     expect(discardPivot).toBeDefined();
-    expect(shoePivot!.position.x).toBeCloseTo(0.210, 3);
-    expect(shoePivot!.position.z).toBeCloseTo(-0.180, 3);
+    expect(shoePivot!.position.x).toBeCloseTo(0.246, 3);
+    expect(shoePivot!.position.z).toBeCloseTo(-0.192, 3);
     expect(shoePivot!.rotation.y).toBeCloseTo(-0.24, 3);
-    expect(discardPivot!.position.x).toBeCloseTo(-0.210, 3);
-    expect(discardPivot!.position.z).toBeCloseTo(-0.180, 3);
+    expect(discardPivot!.position.x).toBeCloseTo(-0.246, 3);
+    expect(discardPivot!.position.z).toBeCloseTo(-0.192, 3);
     expect(discardPivot!.rotation.y).toBeCloseTo(0.24, 3);
     const shoeWedge = rig.root.getObjectByName('shoe_card_wedge');
     const discardStack = rig.root.getObjectByName('discard_stack');
@@ -1168,7 +1168,8 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(mgr.getLiveRivalFanModifiers().has('r-n')).toBe(false);
     mgr.triggerDirectorAction('north', 'toss_play', 650);
     const northMod = mgr.getLiveRivalFanModifiers().get('r-n');
-    expect(northMod).toEqual({ shiftX: 0.092, shiftY: -0.008, shiftZ: 0.068, spreadMult: 0.54 });
+    // Stage 10 Paw-Sandwich Protection (`gin_classic_cpu_turn_t1000ms.png`): multi-card (>=3) fans stay locked inside paws on toss_play w/ gentle +5mm flick!
+    expect(northMod).toEqual({ shiftX: 0, shiftY: 0.004, shiftZ: 0.005, spreadMult: 1 });
 
     // 14f. Verify CSS stylesheet stays present and non-empty (Presentation pod owns exact UI chrome rules)
     const css = fs.readFileSync(path.join(ROOT, 'src/styles/app.css'), 'utf8');
@@ -5435,7 +5436,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     cards.syncVisualState(dummyVisual, cam);
     expect(cards.hasActiveFlights()).toBe(true);
     expect(pbRig.getActiveChipTossCount()).toBeGreaterThanOrEqual(8); // Double-down twin slide + 3:2 payout!
-    expect(pbRig.getBlackjackShoeMouthWorldPos()).toEqual([0.176, 0.024, -0.084]);
+    expect(pbRig.getBlackjackShoeMouthWorldPos()).toEqual([0.212, 0.024, -0.096]);
 
     // Hand-end discard sweep into smoked acrylic tray!
     cards.triggerBlackjackDiscardSweep();
@@ -5535,7 +5536,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     pbRig.dispose();
     const poolSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardInstancedPool.ts'), 'utf8');
     expect(poolSrc).toContain('pos.y <= 0.024 && flightScale > 0.12');
-    expect(poolSrc).toContain('? -0.128');
+    expect(poolSrc).toContain(': -0.128');
     expect(poolSrc).toContain('? -0.118');
 
     // 42f. BUG-Q12C-01 guard: 6-Max Portrait rival_pan_iso MUST fall through to isolatePlayerId (NEVER early-return wiping filter!)
@@ -6483,7 +6484,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     // EMERG-P0-OM-05A & 05B: Departing rival pair cards stay flat + +3.6cm forward ahead of held fan (zero Z-fighting shards)
     // and human deal flights scale tightly to HAND_DEPTH_SCALE (zero giant A♥/Q♠ clipping left screen edge)
     expect(poolSrc).toContain('let rivalFanDepartFlatten = 0;');
-    expect(poolSrc).toContain('const frontClear = (1.0 - THREE.MathUtils.smoothstep(p, 0.30, 0.55)) * 0.036;');
+    expect(poolSrc).toContain('const frontClear = (1.0 - THREE.MathUtils.smoothstep(p, 0.30, 0.55)) * 0.046;');
     expect(poolSrc).toContain('const fastScaleEase = Math.pow(p, 0.42);');
 
     // EMERG-P1-C8-04 + EMERG-P1-GF-L915-06 + GFX-P0-05: Portrait/Short-Landscape Crazy Eights & Go Fish clearance + War center tap zone
@@ -6668,7 +6669,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(poolSrc).toContain('public triggerPondDrawWishFlash(');
     expect(poolSrc).toContain('isGoFishPondToRival');
     expect(poolSrc).toContain('isGoldApexFlash');
-    expect(poolSrc).toContain('const winnerMonAnchor = isHumanWin ? null : this.resolveMonitorWorldAnchor(amv.beat.winnerId);');
+    expect(poolSrc).toContain('const winnerMonAnchor = isHumanWin ? null : this.resolveMonitorWorldAnchor(laydownBeat.winnerId);');
     // Behavioral proof: CPU-vs-CPU Go Fish flight resolves directly to unprojected monitor bezel anchors (never 'human'!)
     const gfScene = new THREE.Scene();
     const gfPool = new CardInstancedPool(gfScene, 1);
@@ -6806,5 +6807,96 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     );
     expect(checkRig.triggerSeatMicroReaction('cpu-check', 'poker_check_tap')).toBe(true);
     checkRig.dispose();
+  });
+
+  it('53. Stage 10 Gin Rummy + Casino Blackjack Rock-Steady 0% Side-View, Paw-Sandwich Safety, Z-Band Disjointness & Critic Closures', () => {
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    const propsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/props/PokerBlackjackPropsRig.ts'), 'utf8');
+    const poolSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardInstancedPool.ts'), 'utf8');
+    const rigSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/partners/LivingPartnerRig.ts'), 'utf8');
+    const indoorSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/IndoorLivingWorld.ts'), 'utf8');
+    const atlasSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardAtlasComposer.ts'), 'utf8');
+
+    // 53a. Rock-Steady Gin Rummy + Blackjack camera locks & human hand persistence (`p0_02_gin2p_p448_mid.png` + `bj_1p_active_play`):
+    expect(stageSrc).toContain('const isPortraitGin2pCpuTurn =');
+    expect(stageSrc).toContain('const isMobLandGin02b =');
+    expect(stageSrc).toContain('const isMobLandBj02b =');
+    expect(stageSrc).toContain('const isPortraitBjHeroTurn =');
+    expect(stageSrc).toContain("activeGameId === 'gin_rummy' ||");
+    expect(stageSrc).toContain('!params.hasDualMonitors');
+
+    // 53b. Auditor `gin_classic_cpu_turn_t1000ms.png` Cleo paw-sandwich & diagonal card-edge tear kill:
+    expect(rigSrc).toContain('if (inNorthTuckBurst && (slot.isStage3NativeHero || slot.handCount >= 3))');
+    expect(rigSrc).toContain("(slot.v3ActionBurstKey === 'toss_play' && slot.handCount <= 0)");
+
+    // 53c. Gin Rummy Landscape hand clearance (`0.838`), 11-card Stock/Discard lift (`-0.148`), meld separation (`1.24`), Snatch vs Stock Pull & Layoff flights:
+    expect(poolSrc).toContain("const landYFrac = this.lastVisualState?.gameId === 'gin_rummy' ? 0.838 : 0.815;");
+    expect(poolSrc).toContain('state.humanHand.length >= 11');
+    expect(poolSrc).toContain('? -0.148');
+    expect(poolSrc).toContain(': minStepForHitTarget * 1.34');
+    expect(poolSrc).toContain('const isGinGroupBoundary = isGinRow && !sameGroup;');
+    expect(poolSrc).toContain('isGinDiscardSnatch');
+    expect(poolSrc).toContain('isGinLayoffFlight');
+
+    // 53d. Blackjack Shoe/Discard `±0.246` + 7-card Dealer spread clearance + coplanar hole-card notch kill (`[S10-CRITIC2-GFX-02]`),
+    // Band 2 vs Band 3 Split disjointness, Dealer chip exclusion zone, `'bj_push'`, & Surrender dim (`[S10-BJ-03]`):
+    expect(propsSrc).toContain('shoePivot.position.set(0.246, 0.0, -0.192);');
+    expect(propsSrc).toContain('discardPivot.position.set(-0.246, 0.0, -0.192);');
+    expect(propsSrc).toContain('private avoidBlackjackDealerAndCardZones(');
+    expect(propsSrc).toContain('bj_push: {');
+    expect(propsSrc).toContain('state.blackjackPushSeq');
+    expect(poolSrc).toContain('const dealerTiltX = 0.042;');
+    expect(poolSrc).toContain('const doublePeelEase = isFaceDownDouble');
+    expect(poolSrc).toContain('const isSurrenderedTm = Boolean(');
+
+    // 53e. Conservatory floor-flames clamp (`y >= -0.70`) & Portrait suppression (`[S10-CRITIC-GFX-02]`),
+    // Velvet/Pullman fog-blob & streak removal (`[S10-CRITIC2-GFX-04]`), Edo & Oaxaca 4-Color Diamonds (`[S10-CRITIC2-GFX-05]`),
+    // Gin newly-drawn card lock (`[S10-CRITIC2-GFX-03b]`), 4P BJ 16.4cm west_far/west_near separation (`[S10-ALPHA-GFX-01]`),
+    // Hector 4-Up wide-short trunk lift, & 4P Landscape BJ below-monitor overhead (`alpha_bj4p_04_l998`)!
+    expect(indoorSrc).toContain('pos.y = max(-0.70, pos.y + stretchY);');
+    expect(indoorSrc).toContain('float wideOnly = 1.0 - step(0.5, uPortraitVista);');
+    expect(indoorSrc).toContain('float totalSconce = 0.0;');
+    expect(indoorSrc).toContain('float sconceBloom = 0.0;');
+    expect(atlasSrc).toContain("const isOaxaca = dir.includes('oaxaca_loteria');");
+    expect(atlasSrc).toContain('const isWarmVermilionDeck = isEdo || isOaxaca;');
+    expect(poolSrc).toContain("const baseZ = isPortrait ? (isFar ? -0.092 : 0.072) : (isFar ? -0.090 : 0.078);");
+    expect(poolSrc).toContain('const dedupedTablemates = resolvedTablemates.map(');
+    expect(poolSrc).toContain("if (activeGameId === 'gin_rummy') {\n            stateLift = -0.002;");
+    expect(stageSrc).toContain("const isHectorWideShort = isWideShortMonitor && studioAnchor.mascotId === 'bramwell';");
+    expect(stageSrc).toContain("if (params.pokerBlackjackMode === 'blackjack' && params.hasDualMonitors && viewportClass === 'mobile_landscape')");
+    expect(stageSrc).toContain('const suppressBeatCameraCue =');
+    expect(stageSrc).toContain('const bjDeskOffFrac = THREE.MathUtils.clamp(');
+    expect(stageSrc).toContain("if (this.activePokerBlackjackMode === 'blackjack') {");
+    expect(stageSrc).toContain("to: 'dealer_tray'");
+    expect(propsSrc).toContain("(this.activeMode === 'blackjack' && epNorm === 'north')");
+    expect(propsSrc).toContain('const isBjCardCrossingFlight =');
+    expect(propsSrc).toContain('if (Math.abs(x) <= 0.148 && z >= 0.010 && z <= 0.142)');
+    expect(poolSrc).toContain('const anyHostSpotlight =');
+    expect(poolSrc).toContain('0.0032 +');
+    expect(poolSrc).toContain('state.ginShowdownSequence?.defenderLayoffs');
+
+    // 53f. Behavioral verification: Portrait 2-hand BJ Split stays strictly clear of Band 2 Tablemates AND `bj_push` fires cleanly!
+    const split2Port = PokerBlackjackPropsRig.getBlackjackSplitLanePositions(2, true);
+    expect(split2Port.length).toBe(2);
+    expect(Math.abs(split2Port[0][0])).toBeCloseTo(0.106, 3);
+    expect(split2Port[0][2]).toBeGreaterThanOrEqual(0.10);
+    const bjPushRig = new PokerBlackjackPropsRig(new THREE.Scene(), new GLTFLoader(), 1);
+    bjPushRig.setWorldId('velvet_club');
+    bjPushRig.setPortraitScale(true);
+    bjPushRig.syncVisualState({
+      mode: 'blackjack',
+      blackjackSplitHands: [
+        { handIndex: 0, cards: [{ id: 's-10', suit: 'spades', rank: 10 }], betChips: 50, isActive: true },
+      ],
+    });
+    bjPushRig.syncVisualState({
+      mode: 'blackjack',
+      blackjackSplitHands: [
+        { handIndex: 0, cards: [{ id: 's-10', suit: 'spades', rank: 10 }], betChips: 50, isActive: true },
+      ],
+      blackjackPushSeq: 1,
+    });
+    expect(bjPushRig.getActiveChipTossCount()).toBeGreaterThan(0);
+    bjPushRig.dispose();
   });
 });

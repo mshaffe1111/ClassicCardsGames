@@ -588,10 +588,14 @@ function createAquariumLivingGeometry(): THREE.BufferGeometry {
 function createConservatoryLivingGeometry(): THREE.BufferGeometry {
   const b = createBuilder();
 
-  // 1. Cross-fading leaping hearth flames pinned FLUSH (zOffset = 0.04..0.05m) directly above the charred oak logs inside the dark limestone firebox!
-  //    Flush depth + ray-projected firebox clipping guarantees ZERO flame detachment onto the walnut bookcase even on steep topdown views!
-  const [fx0, fy0] = vistaUvToWorld(0.104, 0.032, 0.04, CONSERVATORY_Y_BOT, CONSERVATORY_Y_SPAN);
-  const [fx1, fy1] = vistaUvToWorld(0.268, 0.298, 0.04, CONSERVATORY_Y_BOT, CONSERVATORY_Y_SPAN);
+  // 1. Cross-fading leaping hearth flames pinned FLUSH (zOffset = 0.04..0.05m) STRICTLY ABOVE the -0.74m floor
+  //    inside the Wide limestone firebox (u=0.125..0.245, y >= -0.70m -> ZERO flames burning on the wooden floor!).
+  //    Portrait mode (`uPortraitVista > 0.5`) suppresses these Wide-mapped quads in the vertex shader since the
+  //    Conservatory panorama shader already animates live crackling firelight directly inside Portrait's firebox!
+  const [fx0, rawFy0] = vistaUvToWorld(0.125, 0.068, 0.04, CONSERVATORY_Y_BOT, CONSERVATORY_Y_SPAN);
+  const [fx1, rawFy1] = vistaUvToWorld(0.245, 0.272, 0.04, CONSERVATORY_Y_BOT, CONSERVATORY_Y_SPAN);
+  const fy0 = Math.max(-0.70, rawFy0);
+  const fy1 = Math.max(fy0 + 0.14, rawFy1);
   appendSubdividedPatch(b, {
     x0: fx0,
     x1: fx1,
@@ -1634,13 +1638,9 @@ export class IndoorLivingWorld {
                  texture2D(uFlankLeftMap, flUv - vec2(0.0, fDuv.y), 0.0).rgb
                );
                float isVelvetFlankBoost = step(abs(uIndoorMode - 5.0), 0.4);
-               float flSharpGain = mix(1.05, 1.78, isVelvetFlankBoost);
-               fL = clamp(fL + clamp((fL - fLAvg) * flSharpGain, vec3(-0.09), vec3(0.28)), vec3(0.0), vec3(1.5));
-               if (isVelvetFlankBoost > 0.5) {
-                 float vRibL = 0.92 + 0.08 * sin(uL * 95.0) + 0.05 * sin(uL * 210.0 + vFlank * 32.0);
-                 float vBeadL = 1.0 - smoothstep(0.006, 0.016, abs(fract(uL * 5.0) - 0.5));
-                 fL = fL * vRibL + vec3(0.045, 0.032, 0.014) * vBeadL;
-               }
+               float flSharpGain = mix(1.05, 1.48, isVelvetFlankBoost);
+               fL = clamp(fL + clamp((fL - fLAvg) * flSharpGain, vec3(-0.08), vec3(0.22)), vec3(0.0), vec3(1.5));
+               // Stage 10 [S10-CRITIC2-GFX-04]: Removed procedural vBeadL/vRibL gold stripes over Velvet Club bookshelves!
                if (isKitchenFlank > 0.5) {
                  fL *= vec3(1.03, 1.01, 0.96);
                }
@@ -1661,13 +1661,9 @@ export class IndoorLivingWorld {
                  texture2D(uFlankRightMap, frUv - vec2(0.0, fDuv.y), 0.0).rgb
                );
                float isVelvetFlankBoostR = step(abs(uIndoorMode - 5.0), 0.4);
-               float frSharpGain = mix(1.05, 1.78, isVelvetFlankBoostR);
-               fR = clamp(fR + clamp((fR - fRAvg) * frSharpGain, vec3(-0.09), vec3(0.28)), vec3(0.0), vec3(1.5));
-               if (isVelvetFlankBoostR > 0.5) {
-                 float vRibR = 0.92 + 0.08 * sin(uR * 95.0) + 0.05 * sin(uR * 210.0 + vFlank * 32.0);
-                 float vBeadR = 1.0 - smoothstep(0.006, 0.016, abs(fract(uR * 5.0) - 0.5));
-                 fR = fR * vRibR + vec3(0.045, 0.032, 0.014) * vBeadR;
-               }
+               float frSharpGain = mix(1.05, 1.48, isVelvetFlankBoostR);
+               fR = clamp(fR + clamp((fR - fRAvg) * frSharpGain, vec3(-0.08), vec3(0.22)), vec3(0.0), vec3(1.5));
+               // Stage 10 [S10-CRITIC2-GFX-04]: Removed procedural vBeadR/vRibR gold stripes over Velvet Club walnut paneling!
                col = mix(col, fR, wR);
              }
            }
@@ -1969,13 +1965,9 @@ export class IndoorLivingWorld {
               rainLayer = clamp((rainAcc + diagonalWindowGlint) * (1.0 + sigGlassHit * 0.55) * winM, 0.0, 0.14);
             }
 
-            // 2. Warm Art-Deco frosted wall-sconce volumetric bloom + soft downward brass-lamp air cone (strictly outside glass!)
-            float dSc = length((vec2(u, v) - vec2(0.213, 0.577)) * vec2(1.5, 1.0));
-            float sconceHalo = pow(max(0.0, 1.0 - smoothstep(0.02, 0.22, dSc)), 1.8) * (0.86 + 0.14 * sin(uTime * 2.1)) * 0.22;
-            // Subtle warm volumetric air cone fanning downward from the glowing Art-Deco sconce & right cabin rail
-            float coneX = (u - 0.213) / max(0.18, 0.66 - v);
-            float sconceBeam = exp(-coneX * coneX * 2.4) * smoothstep(0.14, 0.56, v) * (1.0 - smoothstep(0.56, 0.68, v)) * (1.0 - winM) * 0.11;
-            float totalSconce = sconceHalo + sconceBeam;
+            // 2. Stage 10 [S10-CRITIC2-GFX-04] KILLER: Removed orphaned legacy (0.213, 0.577) sconceHalo fog blob & diagonal sconceBeam
+            //    that floated over the rebuilt Pullman vista wood/window! Keep crisp exterior window rain & passing signal glints 100% pure!
+            float totalSconce = 0.0;
 
             float totalA = clamp(rainLayer * uMoodA.y + totalSconce * uMoodB.x, 0.0, 0.68);
             if (totalA < 0.008) discard;
@@ -1988,15 +1980,11 @@ export class IndoorLivingWorld {
             gl_FragColor = vec4(finalCol, totalA);
           } else if (abs(uMode - 5.0) < 0.4) {
             // MIDNIGHT JAZZ & VELVET PARLOR (Asymmetric 1920s Manhattan Lounge):
-            // 1. Soft HDR warm amber Art-Deco alabaster sconce halation + diagonal jazz-haze light shafts on left library wall & right pillar!
-            float dScL = length((vec2(u, v) - vec2(0.236, 0.562)) * vec2(1.6, 1.0));
-            float dScR = length((vec2(u, v) - vec2(0.828, 0.562)) * vec2(1.7, 0.95));
-            float sconceBloom = max(
-              pow(max(0.0, 1.0 - smoothstep(0.02, 0.19, dScL)), 1.8),
-              pow(max(0.0, 1.0 - smoothstep(0.02, 0.18, dScR)), 1.8)
-            ) * (0.86 + 0.14 * sin(uTime * 1.7)) * 0.22;
-            float jazzConeL = exp(-pow((u - 0.236 - (0.562 - v) * 0.18) / 0.085, 2.0)) * smoothstep(0.16, 0.54, v) * (1.0 - smoothstep(0.56, 0.68, v)) * 0.09;
-            float jazzConeR = exp(-pow((u - 0.828 + (0.562 - v) * 0.18) / 0.085, 2.0)) * smoothstep(0.16, 0.54, v) * (1.0 - smoothstep(0.56, 0.68, v)) * 0.09;
+            // 1. Stage 10 [S10-CRITIC2-GFX-04] KILLER: Removed orphaned legacy sconceBloom fog blobs (0.236/0.828) & diagonal jazzConeL/R streaks
+            //    that floated across empty mahogany bookshelves & walls!
+            float sconceBloom = 0.0;
+            float jazzConeL = 0.0;
+            float jazzConeR = 0.0;
 
             // 2. Calm cool indigo twilight mist strictly inside the 2 asymmetric Manhattan bay windows (ZERO polka-dots / ZERO loud wave slabs!)
             float vcWin = atmVelvetWindowMask(u, v);
@@ -2047,6 +2035,7 @@ export class IndoorLivingWorld {
         uMantaPos: this.mantaPosUniform,
         uMantaFacing: this.mantaFacingUniform,
         uMoodA: this.moodAUniform,
+        uPortraitVista: this.portraitVistaUniform,
       },
       vertexShader: `
         attribute vec2 aLocal;
@@ -2056,6 +2045,7 @@ export class IndoorLivingWorld {
         uniform float uTime;
         uniform vec3 uMantaPos;
         uniform float uMantaFacing;
+        uniform float uPortraitVista;
 
         varying vec2 vUv;
         varying vec2 vLocal;
@@ -2175,17 +2165,21 @@ export class IndoorLivingWorld {
             vAlphaMul = 0.62 * envB;
             vTint = vec3(0.58, 1.18, 1.32);
           } else if (aPropKind < 20.5) {
-            // 20 (Conservatory): Cross-fading, organically leaping hearth flames pinned above charred oak logs!
+            // 20 (Conservatory): Cross-fading, organically leaping hearth flames pinned STRICTLY inside Wide firebox (y >= -0.70m)!
+            // Stage 10 [S10-CRITIC-GFX-02] Producer-flagged floor-flames KILLER:
+            // Suppress Wide-mapped firebox quads in Portrait (uPortraitVista > 0.5) where firebox sits at different UV/Y
+            // (Portrait vista shader already renders live flickering hearth firelight inside Portrait's firebox!) and clamp y >= -0.70m!
             float layerIdx = aPropParam.x;
             float ph = aPropParam.y;
             float tipWeight = pow(clamp(aLocal.y, 0.0, 1.0), 1.15);
-            float lickX = sin(uTime * 8.4 - aLocal.y * 6.8 + ph * 2.3) * 0.028 * tipWeight
-                        + cos(uTime * 13.2 - aLocal.y * 9.5 + layerIdx * 1.7) * 0.012 * tipWeight;
-            float stretchY = sin(uTime * 7.2 + ph * 1.9) * 0.026 * tipWeight;
+            float lickX = sin(uTime * 8.4 - aLocal.y * 6.8 + ph * 2.3) * 0.022 * tipWeight
+                        + cos(uTime * 13.2 - aLocal.y * 9.5 + layerIdx * 1.7) * 0.010 * tipWeight;
+            float stretchY = sin(uTime * 7.2 + ph * 1.9) * 0.022 * tipWeight;
             pos.x += lickX;
-            pos.y += stretchY;
+            pos.y = max(-0.70, pos.y + stretchY);
             float cross = 0.5 + 0.5 * sin(uTime * 5.8 + ph * 2.0);
-            vAlphaMul = mix(0.48, 1.0, layerIdx < 0.5 ? cross : (1.0 - cross)) * aPropParam.w;
+            float wideOnly = 1.0 - step(0.5, uPortraitVista);
+            vAlphaMul = mix(0.48, 1.0, layerIdx < 0.5 ? cross : (1.0 - cross)) * aPropParam.w * wideOnly;
             vTint = vec3(1.18, 0.96, 0.72);
           } else if (aPropKind < 21.5) {
             // 21 (Conservatory): Wind-swaying sunlit overhanging Boston fern & parlor palm fronds (pinned at top aLocal.y=1!)

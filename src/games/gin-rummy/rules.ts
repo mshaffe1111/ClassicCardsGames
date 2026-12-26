@@ -824,9 +824,14 @@ function dealGinHand(
   const stock = [...remainingStock];
   const openingUpcard = stock.pop()!;
 
-  // Straight Gin Only house rule forces knockLimit = 0 (only 0-deadwood Gin / Big Gin allowed!)
-  // Oklahoma Gin: Ace upcard requires Gin (0 deadwood); Spades double hand points!
-  const knockLimit = config.straightGinOnly
+  // Oklahoma Gin ALWAYS derives knockLimit from the opening upcard (Ace = 0 Gin Only, 2..10 = face value, J/Q/K = 10;
+  // Spades double hand points!) — never let a leftover `straightGinOnly` toggle from Standard Gin override Oklahoma!
+  const effectiveStraightGinOnly = config.mode !== 'oklahoma' && Boolean(config.straightGinOnly);
+  const resolvedConfig: GinRummyConfig =
+    config.mode === 'oklahoma' && config.straightGinOnly
+      ? { ...config, straightGinOnly: false }
+      : config;
+  const knockLimit = effectiveStraightGinOnly
     ? 0
     : config.mode === 'oklahoma'
       ? openingUpcard.rank === 14
@@ -836,14 +841,14 @@ function dealGinHand(
   const scoreMultiplier = config.mode === 'oklahoma' && openingUpcard.suit === 'spades' ? 2 : 1;
 
   const upLabel = `${getRankShortLabel(openingUpcard.rank)}${getSuitSymbol(openingUpcard.suit)}`;
-  const okNote = config.straightGinOnly
+  const okNote = effectiveStraightGinOnly
     ? ` • Straight Gin Only (0 DW)${scoreMultiplier === 2 ? ' • 2× SPADES!' : ''}`
     : config.mode === 'oklahoma'
       ? `${knockLimit === 0 ? ' • Oklahoma GIN ONLY (0 DW)' : ` • Oklahoma Knock ≤ ${knockLimit}`}${scoreMultiplier === 2 ? ' • 2× SPADES!' : ''}`
       : ' • Knock ≤ 10';
 
   return {
-    config,
+    config: resolvedConfig,
     handNumber,
     turnNumber: 1,
     phase: 'drawing',

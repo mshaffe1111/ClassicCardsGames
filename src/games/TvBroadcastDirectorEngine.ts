@@ -62,12 +62,12 @@ export const TV_SPLIT_VARIANTS_ORDER: readonly TvSplitVariant[] = [
 
 export const TV_CHANNEL_IDENTITIES: Readonly<Record<GameId, TvChannelIdentity>> = {
   poker_holdem: { code: "HOLD'EM", title: "TEXAS HOLD'EM LIVE", accent: 'gold' },
-  blackjack: { code: 'V21', title: 'HIGH-LIMIT TWENTY-ONE', accent: 'emerald' },
+  blackjack: { code: 'BLACKJACK', title: 'HIGH-LIMIT TWENTY-ONE', accent: 'emerald' },
   go_fish: { code: 'GFTV', title: 'GO FISH SHOWDOWN', accent: 'cobalt' },
   classic_war: { code: 'WBN', title: 'WAR ROOM LIVE', accent: 'crimson' },
   old_maid: { code: 'OMTV', title: 'OLD MAID PRESSURE', accent: 'crimson' },
   hearts: { code: 'HTV', title: 'HEARTS CHAMPIONSHIP', accent: 'crimson' },
-  gin_rummy: { code: 'GRN', title: 'GIN MASTERS LIVE', accent: 'emerald' },
+  gin_rummy: { code: 'GIN RUMMY', title: 'GIN MASTERS LIVE', accent: 'emerald' },
   crazy_eights: { code: 'C8TV', title: 'COUNTDOWN CLUB LIVE', accent: 'gold' },
 };
 
@@ -295,6 +295,8 @@ export interface TvBroadcastDirectorInput {
     stockCount: number;
     heroDeadwoodPts: number;
     knockLimit: number;
+    isOklahoma?: boolean;
+    isSpadeDouble?: boolean;
     justKnockedOrUndercut?: boolean;
     topDiscardLabel?: string;
     heroScore?: number;
@@ -1303,12 +1305,16 @@ function buildLowerThirdStatCard(input: TvBroadcastDirectorInput): TvLowerThirdS
       });
     }
     if (gc.topDiscardLabel) {
+      const okLimitStr = gc.knockLimit === 0 ? 'GIN ONLY' : `KNOCK ≤ ${gc.knockLimit}`;
+      const okHeadline = gc.isOklahoma
+        ? `OKLAHOMA ${gc.topDiscardLabel} · ${okLimitStr}${gc.isSpadeDouble ? ' · 2×♠' : ''}`
+        : `TOP DISCARD ${gc.topDiscardLabel} · ${okLimitStr}`;
       candidates.push({
         id: `lt-${input.seq}-gindisc`,
         kind: 'milestone_stat',
-        eyebrow: 'UPCARD WATCH',
-        headline: clampTvText(`TOP DISCARD ${gc.topDiscardLabel} · KNOCK ≤ ${gc.knockLimit}`, 36),
-        tone: 'gold',
+        eyebrow: gc.isOklahoma ? 'OKLAHOMA STAKES' : 'UPCARD WATCH',
+        headline: clampTvText(okHeadline, 36),
+        tone: gc.isSpadeDouble ? 'emerald' : 'gold',
       });
     }
     if (

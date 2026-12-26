@@ -1183,17 +1183,11 @@ function resolvePrimaryActionBlade(
       };
     }
     if (stagedEntry && stagedEntry.isPlayable) {
-      const act =
-        visual.selectedCardId === stagedEntry.card.id && visual.selectedActionLabel
-          ? visual.selectedActionLabel
-          : `Discard ${formatCardBadge(stagedEntry.card)}`;
-      return {
-        label: `${act} ▸`,
-        compactLabel: `${act} ▸`,
-        enabled: true,
-        armed: true,
-        onTrigger: (cb) => cb.onHandCard(stagedEntry.card.id),
-      };
+      const gh = visual.ginHud;
+      const baseAct = visual.selectedCardId === stagedEntry.card.id && visual.selectedActionLabel ? visual.selectedActionLabel : `Discard ${formatCardBadge(stagedEntry.card)}`;
+      const act = gh?.canGinAfterDiscard ? `${baseAct} → GIN!` : gh?.canKnockAfterDiscard && typeof gh.projectedDeadwoodAfterDiscard === 'number' ? `${baseAct} → DW ${gh.projectedDeadwoodAfterDiscard} · KNOCK!` : typeof gh?.projectedDeadwoodAfterDiscard === 'number' ? `${baseAct} → DW ${gh.projectedDeadwoodAfterDiscard}` : baseAct;
+      const cmp = gh?.canGinAfterDiscard ? `${baseAct} → GIN!` : typeof gh?.projectedDeadwoodAfterDiscard === 'number' ? `${baseAct} → DW ${gh.projectedDeadwoodAfterDiscard}` : baseAct;
+      return { label: `${act} ▸`, compactLabel: `${cmp} ▸`, enabled: true, armed: true, onTrigger: (cb) => (cb.onCommitHandCard ?? cb.onHandCard)(stagedEntry.card.id) };
     }
     if (hoverPreview && hoverPreview.canCommit) {
       return {
@@ -1201,7 +1195,7 @@ function resolvePrimaryActionBlade(
         compactLabel: `${hoverPreview.actionLabel} ▸`,
         enabled: true,
         armed: true,
-        onTrigger: (cb) => cb.onHandCard(hoverPreview.cardId),
+        onTrigger: (cb) => (cb.onCommitHandCard ?? cb.onHandCard)(hoverPreview.cardId),
       };
     }
     if (
@@ -1216,7 +1210,7 @@ function resolvePrimaryActionBlade(
         compactLabel: `${selAct} ▸`,
         enabled: true,
         armed: true,
-        onTrigger: (cb) => cb.onHandCard(selId),
+        onTrigger: (cb) => (cb.onCommitHandCard ?? cb.onHandCard)(selId),
       };
     }
     if (visual.coin.enabled) {
@@ -1694,15 +1688,23 @@ function resolveWhisperPillContent(
       /^Target locked:/i.test(ephemeralFeedback.reason.trim())
     )
   ) {
+    const rawRej = ephemeralFeedback.reason;
+    const compactRej = visual.gameId === 'gin_rummy' && /cannot discard|just picked|same turn/i.test(rawRej)
+      ? rawRej.replace(/^Cannot discard\s+([^\s—-]+).*$/i, "Can't re-discard $1 on the same turn")
+      : rawRej;
     return {
-      text: ephemeralFeedback.reason,
+      text: compactRej,
       isRejection: ephemeralFeedback.tone !== 'status',
       cardId: ephemeralFeedback.cardId,
     };
   }
   if (visual.lastRejection && Date.now() - visual.lastRejection.timestamp < 4800) {
+    const rawLast = visual.lastRejection.reason;
+    const compactLast = visual.gameId === 'gin_rummy' && /cannot discard|just picked|same turn/i.test(rawLast)
+      ? rawLast.replace(/^Cannot discard\s+([^\s—-]+).*$/i, "Can't re-discard $1 on the same turn")
+      : rawLast;
     return {
-      text: visual.lastRejection.reason,
+      text: compactLast,
       isRejection: true,
       cardId: visual.lastRejection.cardId,
     };
@@ -2032,7 +2034,7 @@ export function renderParlorTableChrome(
           ${isPokerStareDownArmed ? `data-staredown-armed="1" data-staredown-target="${esc(rival.playerId)}"` : ''}
           ${isDropTarget ? `data-drop-rival="${esc(rival.playerId)}"` : ''}
           ${isGoFishLocked ? 'data-gofish-locked-target="1"' : ''}
-          aria-label="${esc(rival.name)} (${seatKey6Max} seat${isGoFishLocked ? ', target locked to ask' : ''}${isPokerStareDownArmed ? ', tap to stare down' : ''}): ${esc(stat.text)}"
+          aria-label="${esc(rival.name)} (${seatKey6Max.startsWith('west') ? 'Left' : seatKey6Max.startsWith('east') ? 'Right' : 'Across'} seat${isGoFishLocked ? ', target locked to ask' : ''}${isPokerStareDownArmed ? ', tap to stare down' : ''}): ${esc(stat.text)}"
         >
           <span class="seat-medallion__plate ${isBrightVenue ? 'is-bright-venue' : ''} ${isGoFishLocked ? 'is-gofish-locked' : ''} ${rival.isFolded ? 'is-folded' : ''}"${isBrightVenue ? ` style="${brightPlateScrimCss}"` : ''}>
             <span class="seat-medallion__turn-dot" aria-hidden="true"></span>
@@ -2356,16 +2358,7 @@ export function renderParlorTableChrome(
     visual.gameId === 'gin_rummy' && visual.coin.enabled && !primaryIsGinKnock;
   const isPureGin = visual.coin.topLabel === 'GIN!';
   const ginKnockHtml = showGinKnockTarget
-    ? `
-      <button
-        type="button"
-        class="console-tactical-chip console-tactical-chip--knock"
-        data-drop-knock="1"
-        data-testid="gin-knock-drop-target"
-      >
-        <span>${isPureGin ? 'Declare GIN! (+25)' : `Knock • ${esc(visual.coin.subLabel)}`}</span>
-      </button>
-    `
+    ? `<button type="button" class="console-tactical-chip console-tactical-chip--knock is-gin-knock-glow" data-drop-knock="1" data-testid="gin-knock-drop-target"><span>${isPureGin ? 'Declare GIN! (+25)' : `Knock • ${esc(visual.coin.subLabel)}`}</span></button>`
     : '';
 
   const showHookToggle =
@@ -3081,7 +3074,7 @@ export function renderParlorTableChrome(
     return `
       <div class="bj-wager-dock" data-testid="bj-wager-dock" role="region" aria-label="Blackjack Wager">
         <div class="bj-bet-readout">
-          <span class="bj-bet-readout__bet" data-testid="bj-bet-amount">Bet ${fmtChips(bjHud.currentBet)}${sideActive ? ` + ${fmtChips(bjHud.sideBet21Plus3Chips)} (21+3)` : ''}</span>
+          <span class="bj-bet-readout__bet" data-testid="bj-bet-amount">Bet ${fmtChips(bjHud.currentBet)}${sideActive ? ` + ${fmtChips(bjHud.sideBet21Plus3Chips)} = ${fmtChips(bjHud.currentBet + currentSideChips)}` : ''}</span>
           <span class="bj-bet-readout__bank" data-testid="bj-bankroll">Bank ${fmtChips(bjHud.bankroll)}</span>
         </div>
         ${sideBetRowHtml}
@@ -3106,7 +3099,7 @@ export function renderParlorTableChrome(
             .join('')}
         </div>
         <div class="bj-wager-controls">
-          <button type="button" class="bj-btn bj-btn--clear" data-bj-action="clear" data-testid="bj-btn-clear" ${!bjHud.canPlaceBet || (bjHud.currentBet <= bjHud.minBet && currentSideChips <= 0) ? 'disabled' : ''}>Clear</button>
+          <button type="button" class="bj-btn bj-btn--clear" data-bj-action="clear" data-testid="bj-btn-clear" ${!bjHud.canPlaceBet || (bjHud.currentBet <= 0 && currentSideChips <= 0) ? 'disabled' : ''}>Clear</button>
           ${
             hasExplicitRebetDeal
               ? `<button type="button" class="bj-btn bj-btn--rebet-deal" data-bj-action="rebet-deal" data-testid="bj-btn-rebet-deal">${esc(rebetDealLabel)}</button>`
@@ -3157,92 +3150,49 @@ export function renderParlorTableChrome(
     if (!bjHud.playerHandTotals || bjHud.playerHandTotals.length === 0) return '';
     const isSplit = bjHud.playerHandTotals.length > 1;
     const bjSnapTablemates = visual.blackjackBroadcastSnapshot?.tablemates ?? [];
+    const bjSeatTablemates = bjSnapTablemates.length > 0 ? [] : (bjHud.seatSnapshots ?? []).filter((s) => s.role === 'tablemate');
     const tablemateBadgesHtml =
-      bjHud.phase !== 'dealer_peek' && bjSnapTablemates.length > 0
-        ? `
-          <div class="bj-tablemate-totals-row" data-testid="bj-tablemate-totals-row">
-            ${bjSnapTablemates
-              .map((tm) => {
-                const h = tm.hands?.[0];
-                const totText = h
-                  ? h.isNaturalBlackjack
-                    ? 'BJ 21'
-                    : h.status === 'busted' || h.total > 21
-                      ? `${h.total} BUST`
-                      : `${h.isSoft ? 'Soft ' : ''}${h.total}`
-                  : '';
-                const outText =
-                  bjHud.phase === 'hand_over' && h?.outcome
-                    ? h.outcome === 'win' || h.outcome === 'blackjack'
-                      ? ' · WIN'
-                      : h.outcome === 'push'
-                        ? ' · PUSH'
-                        : h.outcome === 'surrender'
-                          ? ' · SURR'
-                          : ' · LOSE'
-                    : '';
-                const outcomeCls =
-                  bjHud.phase === 'hand_over' && h?.outcome
-                    ? h.outcome === 'win' || h.outcome === 'blackjack'
-                      ? 'is-win'
-                      : h.outcome === 'push'
-                        ? 'is-push'
-                        : 'is-loss'
-                    : '';
-                const label = `${compactName(tm.name)}${totText ? ` · ${totText}` : ''}${outText}`;
-                return `<span class="bj-tablemate-pill ${outcomeCls}" data-testid="bj-tablemate-total-${esc(tm.seatId)}">${esc(label)}</span>`;
-              })
-              .join('')}
-          </div>
-        `
+      bjHud.phase !== 'dealer_peek' && (bjSnapTablemates.length > 0 || bjSeatTablemates.length > 0)
+        ? `<div class="bj-tablemate-totals-row" data-testid="bj-tablemate-totals-row">${
+            bjSnapTablemates.length > 0
+              ? bjSnapTablemates.map((tm) => {
+                  const h = tm.hands?.[0];
+                  const totText = h ? (h.isNaturalBlackjack ? 'BJ 21' : h.status === 'busted' || h.total > 21 ? `${h.total} BUST` : `${h.isSoft ? 'Soft ' : ''}${h.total}`) : '';
+                  const outText = bjHud.phase === 'hand_over' && h?.outcome ? (h.outcome === 'win' || h.outcome === 'blackjack' ? ' · WIN' : h.outcome === 'push' ? ' · PUSH' : h.outcome === 'surrender' ? ' · SURR' : ' · LOSE') : '';
+                  const outcomeCls = bjHud.phase === 'hand_over' && h?.outcome ? (h.outcome === 'win' || h.outcome === 'blackjack' ? 'is-win' : h.outcome === 'push' ? 'is-push' : 'is-loss') : '';
+                  return `<span class="bj-tablemate-pill ${outcomeCls}" data-testid="bj-tablemate-total-${esc(tm.seatId)}">${esc(`${compactName(tm.name)}${totText ? ` · ${totText}` : ''}${outText}`)}</span>`;
+                }).join('')
+              : bjSeatTablemates.map((s) => {
+                  const o = s.outcome ?? '';
+                  const outText = bjHud.phase === 'hand_over' && o ? (o === 'win' || o === 'blackjack' ? ' · WIN' : o === 'push' ? ' · PUSH' : o === 'surrender' ? ' · SURR' : ' · LOSE') : '';
+                  const outcomeCls = bjHud.phase === 'hand_over' && o ? (o === 'win' || o === 'blackjack' ? 'is-win' : o === 'push' ? 'is-push' : 'is-loss') : '';
+                  return `<span class="bj-tablemate-pill ${outcomeCls}" data-testid="bj-tablemate-total-${esc(s.seatId)}">${esc(`${compactName(s.name)}${s.totalLabel ? ` · ${s.totalLabel}` : ''}${outText}`)}</span>`;
+                }).join('')
+          }</div>`
         : '';
-    const compactDealerVs = !isSplit && bjHud.phase !== 'dealer_peek'
-      ? resolveCompactBjDealerVsLabel(bjHud.dealerTotalLabel)
-      : '';
-    const bjVsDealerHtml = compactDealerVs
-      ? `<span class="bj-vs-dealer-chip" data-testid="bj-vs-dealer-pill"><span class="bj-vs-dealer-chip__vs">vs</span><span class="bj-vs-dealer-chip__dealer">DEALER ${renderInlineCardTokensHtml(esc(compactDealerVs))}</span></span>`
-      : '';
-    return `
-      ${tablemateBadgesHtml}
-      <div class="bj-player-totals-row" data-testid="bj-player-totals-row" style="display:flex;align-items:center;justify-content:center;gap:8px;pointer-events:none;">
-        ${bjHud.playerHandTotals
-          .map((ht) => {
-            const cls = resolveBjTotalModifierClasses(
-              ht.totalLabel,
-              ht.status,
-              ht.outcome,
-              isSplit && ht.isActive,
-            );
-            const prefix = isSplit ? `H${ht.handIndex + 1} · ` : '';
-            const payoutSuffix =
-              bjHud.phase === 'hand_over' && typeof ht.netPayoutChips === 'number'
-                ? Math.abs(ht.netPayoutChips) < 0.004
-                  ? ' · PUSH'
-                  : ht.netPayoutChips > 0
-                    ? ` · +${formatCasinoChips(ht.netPayoutChips)}`
-                    : ` · -${formatCasinoChips(Math.abs(ht.netPayoutChips))}`
-                : '';
-            return `<span class="${cls}" data-testid="bj-player-total-${ht.handIndex}" data-hand-index="${ht.handIndex}">${esc(`${prefix}${ht.totalLabel}${payoutSuffix}`)}</span>`;
-          })
-          .join('')}
-        ${bjVsDealerHtml}
-      </div>
-    `;
+    const compactDealerVs = bjHud.phase !== 'dealer_peek' ? (bjHud.dealerCompactTotalLabel?.trim() || resolveCompactBjDealerVsLabel(bjHud.dealerTotalLabel)) : '';
+    const bjVsDealerHtml = compactDealerVs ? `<span class="bj-vs-dealer-chip" data-testid="bj-vs-dealer-pill"><span class="bj-vs-dealer-chip__vs">vs</span><span class="bj-vs-dealer-chip__dealer">DEALER ${renderInlineCardTokensHtml(esc(compactDealerVs))}</span></span>` : '';
+    const activeSplitPos = Math.max(0, bjHud.playerHandTotals.findIndex((ht) => ht.isActive));
+    const bjSplitSpotlightHtml = isSplit && bjHud.phase === 'player_turn' ? `<div class="bj-split-spotlight-badge" data-testid="bj-split-spotlight">▸ HAND ${activeSplitPos + 1} OF ${bjHud.playerHandTotals.length}</div>` : '';
+    return `${tablemateBadgesHtml}${bjSplitSpotlightHtml}<div class="bj-player-totals-row" data-testid="bj-player-totals-row" style="display:flex;align-items:center;justify-content:center;gap:8px;pointer-events:none;">${bjHud.playerHandTotals
+      .map((ht) => {
+        const rawTot = ht.isSoft && !/soft|bj|bust|21/i.test(ht.totalLabel) ? `Soft ${ht.totalLabel}` : ht.totalLabel;
+        const baseCls = resolveBjTotalModifierClasses(rawTot, ht.status, ht.outcome, isSplit && ht.isActive);
+        const cls = isSplit && !ht.isActive && bjHud.phase === 'player_turn' ? `${baseCls} bj-hand-total--inactive-split` : baseCls;
+        const prefix = isSplit ? `${ht.handBadgeLabel ?? `H${ht.handIndex + 1}`} · ` : '';
+        const payoutSuffix = bjHud.phase === 'hand_over' && typeof ht.netPayoutChips === 'number' ? (Math.abs(ht.netPayoutChips) < 0.004 ? ' · PUSH' : ht.netPayoutChips > 0 ? ` · +${formatCasinoChips(ht.netPayoutChips)}` : ` · -${formatCasinoChips(Math.abs(ht.netPayoutChips))}`) : '';
+        return `<span class="${cls}" data-testid="bj-player-total-${ht.handIndex}" data-hand-index="${ht.handIndex}">${esc(`${prefix}${rawTot}${payoutSuffix}`)}</span>`;
+      })
+      .join('')}${bjVsDealerHtml}</div>`;
   })();
 
   const bjDealerTotalBadgeHtml = (() => {
     if (!bjHud || bjHud.phase === 'betting' || activePopover !== null) return '';
-    if (showdownActive && bjHud.phase !== 'hand_over' && bjHud.phase !== 'dealer_peek') {
-      return '';
-    }
+    if (showdownActive && bjHud.phase !== 'hand_over' && bjHud.phase !== 'dealer_peek') return '';
     const liveDealerText = formatDealerLiveBadgeText(bjHud.dealerTotalLabel);
     if (!liveDealerText) return '';
     const cls = resolveBjTotalModifierClasses(bjHud.dealerTotalLabel);
-    return `
-      <div class="bj-dealer-total-anchor" data-testid="bj-dealer-total-anchor">
-        <span class="${cls}" data-testid="bj-dealer-total">${esc(liveDealerText)}</span>
-      </div>
-    `;
+    return `<div class="bj-dealer-total-anchor" data-testid="bj-dealer-total-anchor"><span class="${cls}" data-testid="bj-dealer-total">${esc(liveDealerText)}</span></div>`;
   })();
 
   const pokerHeroSeatFolded = Boolean(
@@ -4192,7 +4142,7 @@ export function renderParlorTableChrome(
       (!tr.seatGroups || tr.seatGroups.length === 0) && hasAnyMemoryChips
         ? `
           <div class="parlor-popover__section">
-            <div class="parlor-popover__section-title">Ask &amp; Card Memory</div>
+            <div class="parlor-popover__section-title">${visual.gameId === 'gin_rummy' ? 'Cards Out &amp; Discard History' : 'Ask &amp; Card Memory'}</div>
             <div class="pairs-seat-groups-list">
               ${
                 visual.humanHud?.rankChips?.length
@@ -4282,41 +4232,15 @@ export function renderParlorTableChrome(
               : fallbackSeatChipsHtml
           }
 
-          ${
-            tr.rankGrid && tr.rankGrid.length > 0
-              ? `
-                <div class="parlor-popover__section">
-                  <div class="parlor-popover__section-title">13-Rank Deduction Board (A–K)</div>
-                  <div class="pairs-rank-grid" data-testid="pairs-rank-grid">
-                    ${tr.rankGrid.map(renderRankCell).join('')}
-                  </div>
-                </div>
-              `
-              : ''
-          }
-
-          ${
-            tr.discardGraveyard && tr.discardGraveyard.length > 0
-              ? `
-                <div class="parlor-popover__section">
-                  <div class="parlor-popover__section-title">Discard History &amp; Pickups</div>
-                  <div class="pairs-graveyard-list">
-                    ${tr.discardGraveyard
-                      .slice(0, 14)
-                      .map(
-                        (g) => `
-                          <div class="pairs-graveyard-row ${g.takenByRival ? 'is-rival-take' : g.isTop ? 'is-top' : ''}">
-                            ${renderCardChipHtml(g.card, useFourColor)}
-                            <span>${esc(g.statusLabel)}</span>
-                          </div>
-                        `,
-                      )
-                      .join('')}
-                  </div>
-                </div>
-              `
-              : ''
-          }
+          ${(() => {
+            const rankSec = tr.rankGrid && tr.rankGrid.length > 0
+              ? `<div class="parlor-popover__section"><div class="parlor-popover__section-title">13-Rank Deduction Board (A–K)</div><div class="pairs-rank-grid" data-testid="pairs-rank-grid">${tr.rankGrid.map(renderRankCell).join('')}</div></div>`
+              : '';
+            const graveSec = tr.discardGraveyard && tr.discardGraveyard.length > 0
+              ? `<div class="parlor-popover__section"><div class="parlor-popover__section-title">Discard History &amp; Pickups</div><div class="pairs-graveyard-list">${tr.discardGraveyard.slice(0, 14).map((g) => `<div class="pairs-graveyard-row ${g.takenByRival ? 'is-rival-take' : g.isTop ? 'is-top' : ''}">${renderCardChipHtml(g.card, useFourColor)}<span>${esc(g.statusLabel)}</span></div>`).join('')}</div></div>`
+              : '';
+            return visual.gameId === 'gin_rummy' ? `${graveSec}${rankSec}` : `${rankSec}${graveSec}`;
+          })()}
 
           ${
             tr.recentNotes && tr.recentNotes.length > 0
@@ -4688,9 +4612,12 @@ export function renderParlorTableChrome(
         return `WAR · ${rnd}${humanCardCnt}–${oppCardCnt}`;
       }
       case 'gin_rummy': {
-        const stockCnt = visual.pond.count ?? 0;
-        const dw = ginDeadwood ? ` · DW ${ginDeadwood.points}` : '';
-        return `GIN · STOCK ${stockCnt}${dw}`;
+        const gh = visual.ginHud;
+        const stockCnt = gh?.stockRemaining ?? visual.pond.count ?? 0;
+        const dwPts = gh?.humanDeadwoodPts ?? ginDeadwood?.points;
+        const dw = typeof dwPts === 'number' ? ` · DW ${dwPts}` : '';
+        const okTag = gh?.mode === 'oklahoma' ? ` · ${gh.knockLimit === 0 ? 'GIN ONLY' : `≤${gh.knockLimit}`}${gh.isSpadeDouble ? ' ♠×2' : ''}` : '';
+        return `GIN · STOCK ${stockCnt}${dw}${okTag}`;
       }
       case 'old_maid': {
         const pairCnt = trackerBadgeCount > 0 ? trackerBadgeCount : 0;
@@ -4716,7 +4643,7 @@ export function renderParlorTableChrome(
       }
       case 'blackjack':
         return visual.blackjackHud
-          ? `BLACKJACK · BET ${formatCasinoChips(visual.blackjackHud.currentBet)}`
+          ? `BLACKJACK · ${formatCasinoChips(visual.blackjackHud.bankroll)} · BET ${formatCasinoChips(visual.blackjackHud.currentBet)}${visual.blackjackHud.sideBet21Plus3Chips > 0 ? ` +${formatCasinoChips(visual.blackjackHud.sideBet21Plus3Chips)}` : ''}`
           : 'BLACKJACK';
       case 'poker_holdem':
         return visual.pokerHud
@@ -4844,11 +4771,11 @@ export function renderParlorTableChrome(
       hearts: 'HTV',
       go_fish: 'GFTV',
       old_maid: 'OMTV',
-      gin_rummy: 'GRN',
+      gin_rummy: 'GIN RUMMY',
       crazy_eights: 'C8TV',
     };
     const rawNetworkBug = tvDir?.channel?.code || networkBugMap[visual.gameId] || 'LIVE';
-    const networkBug = rawNetworkBug.replace(/\b(?:WSOC|WSOP)\b/gi, "HOLD'EM");
+    const networkBug = rawNetworkBug.replace(/\b(?:WSOC|WSOP)\b/gi, "HOLD'EM").replace(/\bGRN\b/gi, 'GIN RUMMY');
     const ginProgressPct = ginDeadwood
       ? Math.max(8, Math.min(100, Math.round(((40 - Math.min(40, ginDeadwood.points)) / 40) * 100)))
       : 0;
@@ -5204,21 +5131,48 @@ export function renderParlorTableChrome(
         return `${askRibbonHtml}${targetStripHtml}`;
       })()}
 
+      ${(() => {
+        if (visual.gameId !== 'gin_rummy' || visual.phase !== 'playing' || showdownActive || activePopover !== null) return '';
+        const gh = visual.ginHud;
+        const rawTurnSum = (gh?.lastRivalTurnSummary ?? '').trim();
+        const turnSum = rawTurnSum
+          .replace(/\s+drew Stock\s*[·•]\s*discarded\s+/i, ': Stock → ')
+          .replace(/\s+took\s+/i, ': ')
+          .replace(/\s*[·•]\s*discarded\s+/i, ' → ')
+          .replace(/\s+drew Stock$/i, ': Stock');
+        const pickChips = turnSum
+          ? ''
+          : (gh?.lastRivalPickMemory ?? [])
+              .slice(-2)
+              .map((c) => renderInlineCardTokensHtml(esc(formatCardBadge(c))))
+              .join('');
+        if (!turnSum && !pickChips) return '';
+        return `<div class="gin-memory-bar" data-testid="gin-memory-bar" role="status">${turnSum ? `<span class="gin-memory-bar__text">${renderInlineCardTokensHtml(esc(turnSum))}</span>` : ''}${pickChips ? `<span class="gin-memory-bar__picks" aria-label="Rival snatched discards">${pickChips}</span>` : ''}</div>`;
+      })()}
+
       <div class="table-above-hand-stack">
         ${(() => {
-          if (visual.gameId !== 'go_fish' || visual.phase !== 'playing' || showdownActive || activePopover !== null || Boolean(visual.pendingGoFishReply) || Boolean(state.stagedCard)) return '';
+          if (visual.gameId === 'gin_rummy' && visual.phase === 'playing' && !showdownActive && activePopover === null) {
+            const gh = visual.ginHud;
+            const upCard = visual.centerCards.find((cc) => cc.isClickable && cc.clickActionId === 'gin_draw_discard');
+            const isGinDrawNow = Boolean(visual.isHumanTurn && (gh?.phase === 'drawing' || visual.ginFirstUpcardOption?.canPass || upCard));
+            const drawBarHtml = isGinDrawNow
+              ? `<div class="gin-draw-bar" data-testid="gin-draw-action-bar" role="group" aria-label="Gin Draw Actions">${upCard ? `<button type="button" class="gin-draw-btn gin-draw-btn--upcard ${gh?.upcardExtendsMeld ? 'is-meld-match' : ''}" data-gin-take-upcard="1" data-testid="gin-btn-take-upcard">Take ${renderInlineCardTokensHtml(esc(formatCardBadge(upCard.card)))}${gh?.upcardExtendsMeld ? ' · Meld!' : ' ▸'}</button>` : ''}${!visual.ginFirstUpcardOption?.canPass && visual.pond.isClickable ? `<button type="button" class="gin-draw-btn gin-draw-btn--stock" data-gin-draw-stock="1" data-testid="gin-btn-draw-stock">Draw Stock</button>` : ''}</div>`
+              : '';
+            return `${drawBarHtml}${whisperHtml}`;
+          }
+          if (visual.gameId !== 'go_fish' || visual.phase !== 'playing' || showdownActive || activePopover !== null || Boolean(visual.pendingGoFishReply) || Boolean(state.stagedCard)) return whisperHtml;
           const gfMon = visual.northStarTelemetry?.goFishMonitor;
           const pondCnt = visual.pond.count ?? 0;
           const pondAlertState = gfMon?.pondRemainingAlert ?? (pondCnt <= 0 ? 'POND_EMPTY' : pondCnt <= 3 ? 'LAST_CARDS' : pondCnt <= 8 ? 'LOW_POND' : null);
           const pondAlertLabel = pondAlertState === 'POND_EMPTY' ? 'POND EMPTY · FINAL PLAY' : pondAlertState === 'LAST_CARDS' || pondAlertState === 'LOW_POND' ? `LAST ${pondCnt} IN POND!` : '';
           const rawLastAsk = (gfMon?.lastPublicAskSummary ?? '').trim();
           const fallbackLastAsk = rawLastAsk || visual.rivals.filter((r) => !isRivalSeatDeparted(visual, r)).map((r) => { const rk = r.lastAskedRank ?? r.lastSoughtRanks?.[0]; return rk ? `${firstWordName(r.name)} sought ${getRankShortLabel(rk)}s` : ''; }).filter(Boolean).slice(0, 2).join(' · ');
-          if (!pondAlertLabel && !fallbackLastAsk) return '';
+          if (!pondAlertLabel && !fallbackLastAsk) return whisperHtml;
           const pondBadgeHtml = pondAlertLabel ? `<span class="gofish-memory-bar__pond-alert ${pondAlertState === 'POND_EMPTY' ? 'is-empty' : 'is-low'}" data-testid="gofish-pond-alert" data-pond-alert="${esc(pondAlertState ?? '')}">${esc(pondAlertLabel)}</span>` : '';
           const memoryTextHtml = fallbackLastAsk ? `<span class="gofish-memory-bar__ask" data-testid="gofish-last-ask-text">${esc(fallbackLastAsk)}</span>` : '';
-          return `<div class="gofish-memory-bar ${pondAlertLabel ? 'has-pond-alert' : ''}" data-testid="gofish-memory-bar" role="status">${pondBadgeHtml}${memoryTextHtml}</div>`;
+          return `<div class="gofish-memory-bar ${pondAlertLabel ? 'has-pond-alert' : ''}" data-testid="gofish-memory-bar" role="status">${pondBadgeHtml}${memoryTextHtml}</div>${whisperHtml}`;
         })()}
-        ${whisperHtml}
       </div>
 
       ${casinoDockHtml}
@@ -5392,7 +5346,7 @@ export function renderParlorTableChrome(
 
         <button
           type="button"
-          class="console-primary-blade ${primaryCta.variant === 'secondary' ? 'parlor-btn--secondary' : ''} ${primaryCta.armed ? 'is-armed' : ''} ${showPrimaryCta ? '' : 'is-idle-hidden'}"
+          class="console-primary-blade ${primaryCta.variant === 'secondary' ? 'parlor-btn--secondary' : ''} ${primaryCta.armed ? 'is-armed' : ''} ${primaryIsGinKnock ? 'is-gin-knock-glow' : ''} ${showPrimaryCta ? '' : 'is-idle-hidden'}"
           data-console-primary="1"
           data-testid="console-primary-cta"
           data-cta-variant="${primaryCta.variant ?? 'primary'}"
@@ -5577,12 +5531,10 @@ export function renderParlorTableChrome(
 
   uiRoot.querySelector('[data-drop-knock]')?.addEventListener('click', callbacks.onPrimaryCoin);
   uiRoot.querySelector('[data-hook-toggle]')?.addEventListener('click', callbacks.onPrimaryCoin);
-  uiRoot
-    .querySelector('[data-gin-pass-upcard]')
-    ?.addEventListener('click', () => (callbacks.onGinPassUpcard ?? callbacks.onPond)());
-  uiRoot
-    .querySelector('[data-testid="sr-gin-pass-upcard"]')
-    ?.addEventListener('click', () => (callbacks.onGinPassUpcard ?? callbacks.onPond)());
+  uiRoot.querySelector('[data-gin-pass-upcard]')?.addEventListener('click', () => (callbacks.onGinPassUpcard ?? callbacks.onPond)());
+  uiRoot.querySelector('[data-testid="sr-gin-pass-upcard"]')?.addEventListener('click', () => (callbacks.onGinPassUpcard ?? callbacks.onPond)());
+  uiRoot.querySelector('[data-gin-take-upcard]')?.addEventListener('click', () => callbacks.onCenterCard('gin_draw_discard'));
+  uiRoot.querySelector('[data-gin-draw-stock]')?.addEventListener('click', callbacks.onPond);
 
   uiRoot.querySelector('[data-console-sort]')?.addEventListener('click', callbacks.onCycleSort);
   uiRoot
@@ -6147,7 +6099,7 @@ export function renderParlorTableChrome(
       btn.addEventListener('click', () => {
         const denom = Number(btn.dataset.bjChip);
         if (!Number.isFinite(denom) || denom <= 0) return;
-        const nextBet = Math.min(maxAllowed, Math.max(bjHud.minBet, bjHud.currentBet + denom));
+        const nextBet = Math.min(maxAllowed, bjHud.currentBet + denom);
         callbacks.onBlackjackPlaceBet?.(nextBet);
       });
     });
@@ -6155,7 +6107,7 @@ export function renderParlorTableChrome(
       btn.addEventListener('click', () => {
         const act = btn.dataset.bjAction;
         if (act === 'clear') {
-          callbacks.onBlackjackPlaceBet?.(bjHud.minBet);
+          callbacks.onBlackjackPlaceBet?.(0);
           if ((bjHud.sideBet21Plus3Chips ?? 0) > 0) {
             callbacks.onBlackjackPlaceSideBet?.(0);
           }
@@ -6696,13 +6648,8 @@ export function syncLiveCameraProjectionChrome(
           : 0;
       const isCompactPortraitHeight = vh <= 700;
       const isWarTacticalHand = state.visual.gameId === 'classic_war' && validHandRects.length > 0;
-      const defaultLedgerBottomPx =
-        state.visual.gameId === 'classic_war' && ctaVisible && !isWarTacticalHand
-          ? 54
-          : isCompactPortraitHeight
-            ? 46
-            : 52;
-      const minLedgerBottomFloor = isWarTacticalHand ? 44 : isCompactPortraitHeight ? 46 : 50;
+      const defaultLedgerBottomPx = state.visual.gameId === 'gin_rummy' ? 48 : state.visual.gameId === 'classic_war' && ctaVisible && !isWarTacticalHand ? 54 : isCompactPortraitHeight ? 46 : 52;
+      const minLedgerBottomFloor = state.visual.gameId === 'gin_rummy' ? 48 : isWarTacticalHand ? 44 : isCompactPortraitHeight ? 46 : 50;
       const handBottomClearPx =
         state.visual.gameId === 'classic_war' && ctaVisible && !isWarTacticalHand
           ? defaultLedgerBottomPx
@@ -10346,23 +10293,37 @@ export function syncLiveCameraProjectionChrome(
         Math.ceil(entry.item.anchor.getBoundingClientRect().width || 0),
       );
       const rightSafetyPad = isPortraitView ? Math.max(edgeMarginX, 10) : edgeMarginX;
+      const isLandscapeGinNorth = state.visual.gameId === 'gin_rummy' && !isPortraitView && vh < 540 && entry.item.compass === 'north';
+      const isSoloBjNorth =
+        state.visual.gameId === 'blackjack' &&
+        entry.item.compass === 'north' &&
+        (state.visual.blackjackHud?.phase === 'hand_over' || state.visual.blackjackHud?.phase === 'betting');
+      const rawLeft = isLandscapeGinNorth
+        ? Math.max(Math.round(vw * 0.56), vw - rightSafetyPad - 134 - liveAnchorW)
+        : isSoloBjNorth && isPortraitView && entry.top > safeInsets.top + 96
+          ? vw - rightSafetyPad - liveAnchorW
+          : Math.round(entry.left);
       const clampedLeft = Math.max(
         edgeMarginX,
-        Math.min(vw - rightSafetyPad - liveAnchorW, Math.round(entry.left)),
+        Math.min(vw - rightSafetyPad - liveAnchorW, rawLeft),
       );
-      const finalTop = isCorniceDocked
-        ? Math.round(entry.top)
-        : isTopdownNorth(entry.item.compass)
-          ? Math.max(48, Math.min(76, Math.round(entry.top)))
-          : is4PlusLandscapeCasino && entry.item.compass === 'north'
-            ? Math.max(
-                minTop,
-                Math.min(
-                  Math.max(minTop, landscapeNorthMaxBottom - entry.item.visualH),
-                  Math.round(entry.top),
-                ),
-              )
-            : entry.top;
+      const finalTop = isLandscapeGinNorth
+        ? Math.max(6, safeInsets.top + 8)
+        : isCorniceDocked
+          ? Math.round(entry.top)
+          : isTopdownNorth(entry.item.compass)
+            ? Math.max(48, Math.min(76, Math.round(entry.top)))
+            : is4PlusLandscapeCasino && entry.item.compass === 'north'
+              ? Math.max(
+                  minTop,
+                  Math.min(
+                    Math.max(minTop, landscapeNorthMaxBottom - entry.item.visualH),
+                    Math.round(entry.top),
+                  ),
+                )
+              : isSoloBjNorth
+                ? Math.max(minTop, Math.min(safeInsets.top + (isPortraitView ? 64 : 52), Math.round(entry.top)))
+                : entry.top;
       entry.item.anchor.style.left = `${clampedLeft}px`;
       entry.item.anchor.style.top = `${finalTop}px`;
       entry.item.anchor.style.right = 'auto';
@@ -11544,7 +11505,10 @@ export function syncLiveCameraProjectionChrome(
             }
           }
           const stHLand = Math.max(24, Math.ceil(aboveStack.getBoundingClientRect().height || 26));
-          if (maxHandBotLand > vh - 36) {
+          if (state.visual.gameId === 'gin_rummy') {
+            aboveStack.style.top = 'auto';
+            aboveStack.style.bottom = 'calc(50px + var(--safe-bottom, 0px))';
+          } else if (maxHandBotLand > vh - 36) {
             if (maxFeltBotLand > 0 && minHandTopLand - maxFeltBotLand >= stHLand + 4) {
               const valleyTop = maxFeltBotLand + 2;
               const valleyBot = minHandTopLand - 2;
@@ -11798,7 +11762,12 @@ export function syncLiveCameraProjectionChrome(
             return 0;
           })();
           const safeBottomFloorPx = Math.max(72, 76 + safeInsets.bottom, ledgerFloorPx);
-          const minTopAllowed = Math.max(84, Math.round(vh * 0.24), northMedBottom + 6, pipAvoidFloorY);
+          const minTopAllowed = Math.max(
+            state.visual.gameId === 'gin_rummy' ? Math.round(vh * 0.44) : 84,
+            Math.round(vh * 0.24),
+            northMedBottom + 6,
+            pipAvoidFloorY,
+          );
           const maxBottomPx = Math.max(safeBottomFloorPx, Math.round(vh - minTopAllowed - stackHeight));
           const isRejectionWhisperNow = Boolean(whisperPill?.classList.contains('is-rejection'));
           const twoTierMinBottomPx = isDenseTwoTierHand && !isRejectionWhisperNow ? Math.round(vh * 0.305) : safeBottomFloorPx;
@@ -11919,15 +11888,19 @@ export function syncLiveCameraProjectionChrome(
               centerOverlappingHand.length > 0
                 ? Math.min(...centerOverlappingHand.map((hr) => hr.top))
                 : minHandY;
+            const ginHandFloorY = minHandY > 0 && centerHandMinY > 0 ? Math.min(minHandY, centerHandMinY) : centerHandMinY || minHandY;
             if (
               state.visual.gameId === 'gin_rummy' &&
-              centerHandMinY > 0 &&
+              ginHandFloorY > 0 &&
               maxFeltBottom > 0 &&
-              centerHandMinY - maxFeltBottom >= stackHeight + 4
+              ginHandFloorY - maxFeltBottom >= stackHeight + 4
             ) {
-              const ginValleyTop = maxFeltBottom + 4;
-              const ginValleyBot = centerHandMinY - 4;
-              chosenTop = Math.round((ginValleyTop + ginValleyBot - stackHeight) * 0.5);
+              const ginValleyTop = maxFeltBottom + 2;
+              const ginValleyBot = ginHandFloorY - 10;
+              chosenTop = Math.max(
+                minTopAllowed,
+                Math.min(ginValleyBot - stackHeight, Math.round((ginValleyTop + Math.max(ginValleyTop, ginValleyBot - stackHeight)) * 0.5)),
+              );
             } else if (
               state.visual.gameId === 'crazy_eights' &&
               (() => {
@@ -12715,10 +12688,10 @@ export function syncLiveCameraProjectionChrome(
         const bjTotalsHeightLive = bjPlayerTotalsLive
           ? Math.max(24, Math.ceil(bjPlayerTotalsLive.getBoundingClientRect().height || bjPlayerTotalsLive.offsetHeight || 26))
           : 0;
-        const bjTotalsBottomLand = bjInsBarLive ? 14 + bjInsHeightLive + 8 : 10;
+        const bjTotalsBottomLand = bjInsBarLive ? 54 + bjInsHeightLive + 8 : 54;
         const bjPeelBottomLand = bjPlayerTotalsLive
           ? bjTotalsBottomLand + bjTotalsHeightLive + 8
-          : 14;
+          : 56;
         const bjHudLive = state.visual.gameId === 'blackjack' ? state.visual.blackjackHud : undefined;
         const isBjDealerPeekLand = Boolean(
           state.visual.gameId === 'blackjack' &&
@@ -12766,12 +12739,18 @@ export function syncLiveCameraProjectionChrome(
               ? Math.min(Math.round(vw * 0.44), ledgerRightLand + 12)
               : basePeekLeft844
             : Math.max(ledgerRightLand + 14, Math.max(364, Math.round(vw * 0.38)));
+        const bjActionDockLive = casinoDockEl.querySelector<HTMLElement>('[data-testid="bj-action-dock"]');
+        const bjActionDockRect = bjActionDockLive && !bjActionDockLive.hidden ? bjActionDockLive.getBoundingClientRect() : null;
+        const bjActionDockVisibleLand = Boolean(bjActionDockRect && bjActionDockRect.width > 10 && bjActionDockRect.left > 120);
         const bjCenteredLeftLand = Math.round(vw * 0.5 - bjTotalsWLand * 0.5);
+        const isLeftHandedLand = typeof document !== 'undefined' && document.body?.dataset.handedness === 'left';
         const bjTotalsExplicitLeftLand = isBjDealerPeekLand
           ? bjPeekLeftLand
-          : ledgerRightLand > 0 && bjCenteredLeftLand < ledgerRightLand + 14
-            ? ledgerRightLand + 14
-            : undefined;
+          : bjActionDockVisibleLand
+            ? (isLeftHandedLand ? Math.max(12, vw - safeInsets.right - bjTotalsWLand - 14) : Math.max(12, safeInsets.left + 14))
+            : ledgerRightLand > 0 && bjCenteredLeftLand < ledgerRightLand + 14
+              ? ledgerRightLand + 14
+              : undefined;
         const pokerRankElLand = casinoDockEl.querySelector<HTMLElement>('[data-testid="poker-hand-rank-pill"]');
         const pokerRankWLand = Math.ceil(pokerRankElLand?.getBoundingClientRect().width || pokerRankElLand?.offsetWidth || 96);
         const pokerRankCenteredLeftLand = Math.round(vw * 0.5 - pokerRankWLand * 0.5);
@@ -12795,15 +12774,15 @@ export function syncLiveCameraProjectionChrome(
               ? { leftPx: bjTotalsExplicitLeftLand }
               : {}),
           },
-          { selector: '[data-testid="bj-insurance-bar"]', bottomPx: 14 },
+          { selector: '[data-testid="bj-insurance-bar"]', bottomPx: 54 },
           { selector: '[data-testid="poker-sweat-whisper"]', bottomPx: pokerSweatBottomLand },
           { selector: '[data-testid="bj-peel-whisper"]', bottomPx: bjPeelBottomLand },
           { selector: '[data-testid="poker-staredown-hint"]', bottomPx: 52 },
           { selector: '[data-testid="poker-free-check-whisper"]', bottomPx: 54 },
           { selector: '[data-testid="poker-showdown-vs"]', bottomPx: 52 },
           { selector: '[data-testid="poker-rabbit-result"]', bottomPx: 62 },
-          { selector: '[data-testid="bj-dealer-bust-banner"]', bottomPx: 8 },
-          { selector: '[data-testid="hand-outcome-ceremony"]', bottomPx: 8 },
+          { selector: '[data-testid="bj-dealer-bust-banner"]', bottomPx: 54 },
+          { selector: '[data-testid="hand-outcome-ceremony"]', bottomPx: state.visual.gameId === 'blackjack' ? 108 : 54 },
           { selector: '[data-testid="poker-spectator-callout"]', bottomPx: 58 },
           { selector: '[data-testid="bj-sidebet-win-burst"]', bottomPx: 56 },
           { selector: '[data-testid="bj-cut-card-whisper"]', bottomPx: 62 },
@@ -12812,6 +12791,7 @@ export function syncLiveCameraProjectionChrome(
           const el = casinoDockEl.querySelector<HTMLElement>(item.selector);
           if (!el) continue;
           el.style.position = 'fixed';
+          el.style.top = 'auto';
           if (typeof item.leftPx === 'number') {
             el.style.left = `${item.leftPx}px`;
             el.style.transform = 'none';
@@ -12849,7 +12829,10 @@ export function syncLiveCameraProjectionChrome(
           });
       } else {
         casinoDockEl.style.position = 'fixed';
-        casinoDockEl.style.inset = 'auto 0 calc(12px + var(--safe-bottom, env(safe-area-inset-bottom, 0px))) 0';
+        casinoDockEl.style.inset =
+          state.visual.gameId === 'blackjack'
+            ? 'auto 0 calc(60px + var(--safe-bottom, env(safe-area-inset-bottom, 0px))) 0'
+            : 'auto 0 calc(12px + var(--safe-bottom, env(safe-area-inset-bottom, 0px))) 0';
         casinoDockEl.style.display = 'flex';
         casinoDockEl.style.flexDirection = 'column';
         casinoDockEl.style.alignItems = 'center';

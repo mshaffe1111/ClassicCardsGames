@@ -3972,14 +3972,27 @@ export class LivingPartnerRigManager {
         });
         continue;
       }
-      // Stage 8 [LEAD-S8A-05]: Hold'em `poker_check` & idle `null` bursts keep cupped hands on `north_base.webp`
-      // — ONLY fire `spreadMult: 0.54` tuck burst on explicit `toss_play` / `reach_draw` (NEVER `poker_check` or `null`, which hid Gus's 2 cards!).
+      // Stage 8 [LEAD-S8A-05] + Stage 10 Auditor `gin_classic_cpu_turn_t1000ms.png` PAW-SANDWICH KILLER:
+      // NEVER jerk/crush a Stage-3 Native Hero's (`north_base.webp`) or multi-card (`handCount >= 3`) fan +9.2cm sideways
+      // (`spreadMult: 0.54`), which sheared Cleo's 10-card Gin fan off her paws with diagonal white card-edge tears!
+      // Instead, keep the fan 100% locked inside both Layer-3 gripping paws with a crisp subtle +5mm flick impulse!
       const inNorthTuckBurst =
         isRearBust &&
         inActiveBurst &&
         (burstKey === 'toss_play' || burstKey === 'reach_draw');
+      if (inNorthTuckBurst && (slot.isStage3NativeHero || slot.handCount >= 3)) {
+        mods.set(slot.playerId, {
+          shiftX: 0,
+          shiftY: (burstKey === 'toss_play' ? 0.004 : -0.003) + bodyShiftY,
+          shiftZ: (burstKey === 'toss_play' ? 0.005 : 0.003) + bodyShiftZ,
+          spreadMult: 1.0,
+        });
+        continue;
+      }
       const isActionQuadActive =
         isRearBust &&
+        !slot.isStage3NativeHero &&
+        slot.handCount < 3 &&
         slot.v3ActiveQuadKey.startsWith('A:') &&
         !this.blackjackDealerActive &&
         !(this.pokerNorthCupActive && slot.v3ActiveQuadKey === 'A:0,1') &&
@@ -6550,12 +6563,15 @@ export class LivingPartnerRigManager {
           // Keep Layer-3 front gripping paw cap LOCKED onto held cards across ALL 10 mascots whenever `slot.handCount > 0`
           // (including `poker_check`, `poker_bet`, `poker_peek` & live reaction frames!) so cards NEVER float without paws!
           // Hide Layer-3 ONLY when hand is empty, Blackjack Dealer is active, or an explicit fold/win/throw burst is playing!
+          // Stage 10 Auditor `gin_classic_cpu_turn_t1000ms.png` KILLER:
+          // NEVER hide Layer-3 gripping paws during `toss_play` while `slot.handCount > 0` (caused Cleo's left paw to vanish
+          // mid-discard while still holding 10 cards!). Only hide on true hands-off folds/cheers (`poker_fold`/`win_cheer`)!
           const isEmptyHandActionBurst =
             slot.v3ActionBurstKey !== null &&
             this.latestElapsedSec < slot.v3ActionBurstUntilSec &&
-            (slot.v3ActionBurstKey === 'toss_play' ||
-              slot.v3ActionBurstKey === 'poker_fold' ||
-              slot.v3ActionBurstKey === 'win_cheer');
+            (slot.v3ActionBurstKey === 'poker_fold' ||
+              slot.v3ActionBurstKey === 'win_cheer' ||
+              (slot.v3ActionBurstKey === 'toss_play' && slot.handCount <= 0));
           const isNonHoldActionQuad = slot.v3ActiveQuadKey === 'A:1,0';
           const hideStaticGripCap =
             slot.handCount <= 0 ||

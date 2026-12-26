@@ -4887,7 +4887,7 @@ html body .bc-layer[data-zero-word-salad='true'] .bc-banter { display: none; }
 }
 .bc-layer .bc-dual-monitor.is-studio-strip .bc-dual-monitor__panel,
 .bc-layer .bc-dual-monitor--triple .bc-dual-monitor__panel {
-  max-height: 23% !important;
+  max-height: 23%;
   padding: 4px 3px 4px;
   gap: 1px;
 }
@@ -6545,13 +6545,18 @@ html body .bc-layer[data-orientation='landscape'] .bc-dual-monitors[data-monitor
   background: linear-gradient(180deg, rgba(13, 50, 38, 0.95) 0%, rgba(7, 30, 23, 0.98) 100%);
   border: 1.5px solid rgba(219, 178, 94, 0.72);
   box-shadow: inset 0 1px 8px rgba(0, 0, 0, 0.58), 0 2px 10px rgba(0, 0, 0, 0.45);
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
 }
 .bc-layer .bc-showdown-spark__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   margin-bottom: 3px;
+  max-width: 100%;
 }
 .bc-layer .bc-showdown-spark__title {
   font-family: var(--font-sans, system-ui, sans-serif);
@@ -6822,7 +6827,7 @@ html body #broadcast-root .bc-layer .bc-chyron__badge { font-size: 20px; font-we
 .bc-layer .bc-chyron__detail { font-size: 15px; font-weight: 700; }
 html body:has([data-testid='bc-action-statement']) .turn-whisper-pill,
 html body[data-hero-action-plaque='active'] .turn-whisper-pill,
-html body[data-hero-action-plaque='active']:not(:has([data-testid='bc-dual-monitors'])) .seat-medallion-anchor {
+html body[data-hero-action-plaque='active']:not(:has([data-testid='bc-dual-monitors'])):not(:has(.bc-layer[data-game-vibe='gin_rummy'])) .seat-medallion-anchor {
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;
@@ -7537,14 +7542,14 @@ html body #broadcast-root .bc-layer[data-orientation='portrait'][data-pip-active
 .bc-layer[data-orientation='portrait'] .bc-dual-monitor.is-studio-strip .bc-dual-monitor__panel.has-street-pill {
   padding: 4px 5px 4px;
 }
-.bc-layer[data-orientation='portrait'] .bc-dual-monitor__meta-row.has-street-pill {
+.bc-layer[data-orientation='portrait']:not([data-viewport-class='desktop']) .bc-dual-monitor__meta-row.has-street-pill {
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
 }
-html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-dual-monitors[data-monitor-count='4'] .bc-dual-monitor__meta-row.has-street-pill,
-html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-dual-monitors[data-monitor-count='5'] .bc-dual-monitor__meta-row.has-street-pill {
+html body #broadcast-root .bc-layer[data-orientation='portrait']:not([data-viewport-class='desktop']) .bc-dual-monitors[data-monitor-count='4'] .bc-dual-monitor__meta-row.has-street-pill,
+html body #broadcast-root .bc-layer[data-orientation='portrait']:not([data-viewport-class='desktop']) .bc-dual-monitors[data-monitor-count='5'] .bc-dual-monitor__meta-row.has-street-pill {
   flex-direction: column;
   align-items: center;
   gap: 1px;
@@ -7563,4 +7568,182 @@ html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-dual-monito
 }
 .bc-layer[data-orientation='landscape'][data-game-vibe='go_fish'] .bc-dual-monitor:not(.is-studio-strip) .bc-dual-monitor__ask-btn {
   padding: 1px 4px;
+}
+/* Stage 10 [S10-Q3 / gm_02 / S10-CRITIC-BC-01/02 / S10-Q2-BC-01]: ZERO new priority overrides */
+.bc-layer[data-orientation='portrait'] .bc-dual-monitor.is-studio-strip .bc-dual-monitor__panel.has-street-pill {
+  height: auto;
+  max-height: 46%;
+}
+.bc-layer .bc-dual-monitor.is-bj-bust .bc-dual-monitor__window {
+  border-color: rgba(248, 113, 113, 0.62);
+  filter: brightness(0.70) saturate(0.75);
+}
+.bc-layer .bc-monitor-role-badge--dealer {
+  background: rgba(120, 28, 36, 0.94);
+  border-color: rgba(246, 213, 122, 0.84);
+  color: #fef3c7;
+}
+.bc-layer .bc-monitor-action-pill--hit,
+.bc-layer .bc-monitor-action-pill--win {
+  background: rgba(11, 61, 43, 0.95);
+  border: 1px solid rgba(74, 222, 128, 0.78);
+  color: #bbf7d0;
+}
+.bc-layer .bc-monitor-action-pill--stand,
+.bc-layer .bc-monitor-action-pill--push {
+  background: rgba(24, 33, 50, 0.94);
+  border: 1px solid rgba(148, 163, 184, 0.65);
+  color: #e2e8f0;
+}
+.bc-layer .bc-monitor-action-pill--double,
+.bc-layer .bc-monitor-action-pill--dealer {
+  background: rgba(71, 49, 10, 0.96);
+  border: 1px solid rgba(246, 213, 122, 0.85);
+  color: #fef08a;
+}
+.bc-layer .bc-monitor-action-pill--split {
+  background: rgba(15, 42, 74, 0.95);
+  border: 1px solid rgba(125, 211, 252, 0.80);
+  color: #e0f2fe;
+}
+.bc-layer .bc-monitor-action-pill--blackjack {
+  background: linear-gradient(180deg, rgba(161, 98, 7, 0.98) 0%, rgba(113, 63, 18, 0.98) 100%);
+  border: 1px solid #fef08a;
+  color: #fef9c3;
+}
+.bc-layer .bc-monitor-action-pill--bust {
+  background: rgba(112, 18, 32, 0.96);
+  border: 1px solid rgba(251, 113, 133, 0.88);
+  color: #ffe4e6;
+}
+.bc-layer .bc-monitor-action-pill--lose {
+  background: rgba(58, 22, 30, 0.92);
+  border: 1px solid rgba(248, 113, 113, 0.56);
+  color: #fecaca;
+}
+/* [S10-CRITIC-BC-01]: Compact Gin Rummy Showdown lower-rail dock (Portrait <= 142px & Landscape unclipped) keeping laid 3D melds & deadwood 100% uncovered! */
+.bc-layer .bc-showdown[data-game='gin_rummy']:not(.is-xray-open) {
+  max-height: 146px;
+  max-width: min(760px, calc(100vw - 20px));
+  padding: 5px 10px 6px;
+  box-sizing: border-box;
+}
+.bc-layer .bc-showdown[data-game='gin_rummy']:not(.is-xray-open) .bc-showdown__dock {
+  padding: 2px 4px;
+  gap: 3px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.bc-layer .bc-showdown[data-game='gin_rummy']:not(.is-xray-open) .bc-showdown-spark,
+.bc-layer .bc-showdown[data-game='gin_rummy']:not(.is-xray-open) .bc-showdown__standings,
+.bc-layer .bc-showdown[data-game='gin_rummy']:not(.is-xray-open) .bc-showdown__tape-read,
+.bc-layer .bc-showdown[data-game='gin_rummy']:not(.is-xray-open) .bc-showdown__career-row,
+.bc-layer .bc-showdown[data-game='gin_rummy']:not(.is-xray-open) .bc-showdown__sub,
+.bc-layer .bc-showdown[data-game='gin_rummy']:not(.is-xray-open) .bc-showdown__highlight,
+.bc-layer .bc-showdown[data-game='gin_rummy']:not(.is-xray-open) .bc-showdown__beat-skip,
+.bc-layer .bc-showdown[data-game='gin_rummy']:not(.is-xray-open) .bc-showdown__cards-strip,
+.bc-layer .bc-showdown[data-game='gin_rummy']:not(.is-xray-open) .bc-showdown__cards {
+  display: none;
+}
+.bc-layer .bc-showdown[data-game='gin_rummy']:not(.is-xray-open) .bc-showdown__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.bc-layer .bc-showdown[data-game='gin_rummy']:not(.is-xray-open) .bc-showdown__actions .bc-blade--deal {
+  order: -1;
+  flex: 1 0 100%;
+  min-height: 34px;
+  padding: 5px 12px;
+}
+.bc-layer .bc-showdown[data-game='gin_rummy']:not(.is-xray-open) .bc-showdown__actions .bc-blade:not(.bc-blade--deal) {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 28px;
+  padding: 4px 5px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.bc-layer .bc-showdown .bc-showdown__actions {
+  flex-wrap: wrap;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+/* [S10-CRITIC-BC-02 / S10-Q2-BC-01]: Anchor Gin Rummy rival action/meld plaque cleanly along walnut back-rail (Portrait) or open left wing (Landscape) — 0px over Cleo's forehead/nameplate AND 0px over Hero's 11 cards! */
+html body #broadcast-root .bc-layer[data-orientation='portrait'][data-game-vibe='gin_rummy'] .bc-action-statement,
+html body #broadcast-root .bc-layer[data-orientation='portrait'][data-game-vibe='gin_rummy'] .bc-chyron {
+  top: 52.5%;
+  bottom: auto;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  max-width: min(368px, calc(100vw - 24px));
+}
+html body #broadcast-root .bc-layer[data-orientation='landscape'][data-game-vibe='gin_rummy'] .bc-action-statement,
+html body #broadcast-root .bc-layer[data-orientation='landscape'][data-game-vibe='gin_rummy'] .bc-chyron {
+  top: calc(var(--bc-cornice-bottom, 44px) + 18px);
+  bottom: auto;
+  left: calc(16px + var(--bc-safe-left, 0px));
+  right: auto;
+  margin-inline: 0;
+  max-width: min(310px, calc(36vw - 20px));
+}
+/* [S10-BJ-09]: Keep Blackjack `DOUBLE DOWN!` / `DEALER PEEK` chyron cleanly BELOW top cornice & monitors (0px cornice clash!) */
+html body #broadcast-root .bc-layer[data-orientation='portrait'][data-dual-monitors='false'][data-game-vibe='blackjack'] .bc-chyron {
+  top: calc(var(--bc-cornice-bottom, 98px) + 6px);
+}
+html body #broadcast-root .bc-layer[data-orientation='portrait'][data-dual-monitors='true'][data-game-vibe='blackjack'] .bc-chyron {
+  top: calc(var(--bc-monitors-bottom, 30.5%) + 8px);
+}
+html body #broadcast-root .bc-layer[data-orientation='landscape'][data-game-vibe='blackjack'] .bc-chyron {
+  top: calc(var(--bc-cornice-bottom, 44px) + 12px);
+  left: calc(16px + var(--bc-safe-left, 0px));
+  right: auto;
+  margin-inline: 0;
+  max-width: min(320px, calc(38vw - 20px));
+}
+/* Stage 10 Phase 1B [S10-ALPHA-BC-02 / BUG-S10A-01 / BUG-S10A-04]: ZERO new priority overrides */
+.bc-layer[data-viewport-class='desktop'] .bc-dual-monitors[data-monitor-count='4'] .bc-dual-monitor.is-studio-strip .bc-dual-monitor__panel {
+  padding: 3px 6px;
+  min-height: 22px;
+}
+.bc-layer[data-viewport-class='desktop'] .bc-dual-monitors[data-monitor-count='4'] .bc-dual-monitor.is-studio-strip .bc-dual-monitor__meta-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'][data-game-vibe='blackjack'] .bc-action-statement,
+html body #broadcast-root .bc-layer[data-viewport-class='desktop'][data-dual-monitors='true'][data-game-vibe='blackjack'] .bc-action-statement {
+  top: calc(var(--bc-monitors-bottom, 22.5%) + 6px);
+  left: calc(10px + var(--bc-safe-left, 0px));
+  right: auto;
+  margin-inline: 0;
+  max-width: min(350px, 44vw);
+  padding: 3px 11px;
+}
+.bc-layer[data-orientation='landscape'][data-dual-monitors='true'][data-game-vibe='blackjack'] .bc-action-statement__text,
+.bc-layer[data-viewport-class='desktop'][data-dual-monitors='true'][data-game-vibe='blackjack'] .bc-action-statement__text {
+  font-size: 14.5px;
+  white-space: nowrap;
+}
+html body #broadcast-root .bc-layer[data-orientation='landscape'][data-game-vibe='gin_rummy'] .bc-tv-stat-card {
+  top: calc(var(--bc-cornice-bottom, 44px) + 6px);
+  left: calc(10px + var(--bc-safe-left, 0px));
+  right: auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  max-width: min(210px, 24vw);
+  padding: 4px 9px 4px 11px;
+}
+html body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .table-hot-streak-badge {
+  top: calc(var(--bc-monitors-bottom, 23%) + 8px);
+  right: calc(10px + var(--bc-safe-right, 0px));
+  left: auto;
 }

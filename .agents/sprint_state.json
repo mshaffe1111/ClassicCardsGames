@@ -1,13 +1,13 @@
 {
   "mode": "PARKED",
-  "wave": "STAGE 9 COMPLETE — ROCK-STEADY CAMERA & PHYSICAL STORYTELLING GOLD MASTER SHIPPED (20261226-195324-g4)",
-  "waveName": "STAGE 9 — ROCK-STEADY CAMERA & PHYSICAL STORYTELLING (HOLD'EM + GO FISH)",
-  "startedAtIso": "2026-12-26T18:30:00Z",
-  "deadlineIso": "2026-12-26T20:00:00Z",
-  "targetPriceTier": "$30+ AAA Flagship 2-Game Dial-In (Texas Hold'em 2P/4P/6-Max + Go Fish 2P/3P: Zero Routine Camera Flips, Physical Card/Chip Storytelling, Unmistakable Computer Comprehension)",
-  "goldMasterBuildId": "20261226-195324-g4",
-  "baselineBuildId": "20261223-004845-g4",
+  "wave": "STAGE 10 — ROCK-STEADY 0% SIDE-VIEW CAMERA, PHYSICAL CARD/CHIP STORYTELLING & MISSING SOUL FOR GIN RUMMY + BLACKJACK (GOLD MASTER 20261226-212624-g4 SHIPPED)",
+  "waveName": "STAGE 10 — ROCK-STEADY CAMERA & PHYSICAL STORYTELLING (GIN RUMMY + BLACKJACK)",
+  "startedAtIso": "2026-12-26T20:05:00Z",
+  "deadlineIso": "2026-12-26T21:35:00Z",
+  "targetPriceTier": "$30+ AAA Flagship 2-Game Dial-In (Gin Rummy 2P + Casino Blackjack 1P/2P/3P/4P: Zero Routine Camera Flips, 0% Side-View in TV Broadcast, Physical Card/Chip/Shoe/Meld Storytelling, Unmistakable Computer & Dealer Comprehension)",
+  "goldMasterBuildId": "20261226-212624-g4",
+  "baselineBuildId": "20261226-195324-g4",
   "northStarPlates": "docs/north_star_benchmarks/ (01b-09 + Portrait-First 10-22, ZERO CIRCLES)",
   "frozenPods": [],
-  "notes": "Stage 9 Gold Master 20261226-195324-g4 shipped on time at 3:00 PM EST: 0 routine camera/monitor flips across Hold'em 2P/4P/6-Max & Go Fish 2P/3P, 0% side-views in TV Broadcast, physical bezel-break chips/mucks/Pond-lifts/1-by-1 Showdown flips, 176/176 Audio SHA-256 parity + deferred chip_pot_sweep + live poker_hand_upgrade.mp3, 4/4 North Star Gate V2 PASS, 47/47 Vitest PASS, -39 net !important. Studio PARKED cleanly awaiting Producer Stage 10 direction."
+  "notes": "Stage 10 Gold Master 20261226-212624-g4 shipped on time! TSC=0, 48/48 Vitest (814/814 PASS), 176/176 Audio PASS + bit-exact SHA-256 parity (15.00 MB, 0 voices, 0 action music, 0.0000 leak), 4/4 North Star Gate V2 PASS, APP_IMP=3,035 (-97 net!), BC_IMP=364 (-1 net!), NON_AUDIO_MB=34.873, API_LEAKS=0. Studio PARKED cleanly awaiting Producer Stage 11 directive."
 }

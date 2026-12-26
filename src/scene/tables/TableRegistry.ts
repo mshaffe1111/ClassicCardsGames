@@ -2812,12 +2812,13 @@ export class WorldTableStageController {
   }
 
   /**
-   * [CAND3-P0-03 / BUG-S3-C3-05] Aligns North Star 03c PullmanDiscardTray strictly under Gin/Crazy Eights discard piles
-   * (Portrait z=-0.128, Landscape z=-0.036) and hides it cleanly on Go Fish, Poker, Blackjack, War, Hearts & Old Maid!
+   * [CAND3-P0-03 / BUG-S3-C3-05] + Stage 10 `[S10-GFX-01]` Short-Landscape Gin Clearance:
+   * Aligns North Star 03c PullmanDiscardTray strictly under Gin/Crazy Eights discard piles
+   * (Portrait z=-0.128, Short-Landscape z=-0.106, Desktop z=-0.036) and hides it cleanly on Go Fish, Poker, Blackjack, War, Hearts & Old Maid!
    */
-  public setPullmanDiscardTrayPose(visible: boolean, isPortrait: boolean): void {
+  public setPullmanDiscardTrayPose(visible: boolean, isPortrait: boolean, isShortLandscape = false): void {
     this.pullmanDiscardTrayVisible = Boolean(visible);
-    this.pullmanDiscardTrayTargetZ = isPortrait ? -0.128 : -0.036;
+    this.pullmanDiscardTrayTargetZ = isPortrait ? -0.128 : isShortLandscape ? -0.106 : -0.036;
     this.applyTableDecorativePropsVisibility();
   }
 

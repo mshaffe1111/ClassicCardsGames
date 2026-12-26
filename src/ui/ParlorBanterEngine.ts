@@ -560,6 +560,84 @@ const POKER_ALLIN_BY_MASCOT: Readonly<Record<MascotId, string>> = {
   chameleon: 'Full stack in. Read my eyes.',
 };
 
+const GIN_SNATCH_BY_MASCOT: Readonly<Record<MascotId, string>> = {
+  mochi: 'Don’t mind if I take that.',
+  barnaby: 'Ooh! Free snack off the discard!',
+  vesper: 'You tossed that? Adorable.',
+  pip: 'Yoink! Straight into my meld!',
+  aldous: 'Been waiting three turns for that.',
+  bramwell: 'That discard just cost you.',
+  rocco: 'MINE! Thanks for the gift wrap!',
+  clover: 'Ooh, I actually needed that one!',
+  peacock: 'Exactly the missing piece. Bravo.',
+  chameleon: 'Just what I hoped you’d drop.',
+};
+
+const GIN_HUMAN_PICKUP_BY_MASCOT: Readonly<Record<MascotId, string>> = {
+  mochi: 'You’re welcome. Won’t happen twice.',
+  barnaby: 'Hey! I hoped nobody saw that!',
+  vesper: 'Take it. Watch what I hold back.',
+  pip: 'No! Give that card back!',
+  aldous: 'Noted. Changing what I feed you.',
+  bramwell: 'Logged that pickup. Adjusting now.',
+  rocco: 'WAIT—did I just gift-wrap a meld?!',
+  clover: 'Oh nice! Glad that helped you!',
+  peacock: 'Keep the souvenir. Act Two is mine.',
+  chameleon: 'Interesting grab. Now I know.',
+};
+
+const GIN_UNDERCUT_BY_MASCOT: Readonly<Record<MascotId, string>> = {
+  mochi: 'Knocked too early. Undercut!',
+  barnaby: 'SURPRISE! Undercut steals the hand!',
+  vesper: 'You knocked into a trap. Undercut.',
+  pip: 'HEIST COMPLETE! Undercut!',
+  aldous: 'Patience beats haste. Undercut.',
+  bramwell: 'Undercut! Math favored defense.',
+  rocco: 'BOOM! Undercut out of nowhere!',
+  clover: 'Wait—that actually undercut?!',
+  peacock: 'Plot twist of the night—Undercut!',
+  chameleon: 'Waited quietly. Undercut.',
+};
+
+const BJ_NATURAL_21_BY_MASCOT: Readonly<Record<MascotId, string>> = {
+  mochi: 'Natural 21. Pay it and deal.',
+  barnaby: 'TWENTY-ONE! Right off the top!',
+  vesper: 'Blackjack in two. Pure elegance.',
+  pip: 'Natural 21! Best two cards alive!',
+  aldous: 'Clean 21. No hitting required.',
+  bramwell: 'Natural 21—textbook off the shoe.',
+  rocco: 'BAM! Instant 21—no sweat!',
+  clover: 'Yes, Blackjack! What a deal!',
+  peacock: 'Front-row Natural 21! Encore!',
+  chameleon: 'Instant 21. Barely blinked.',
+};
+
+const BJ_DEALER_BUST_BY_MASCOT: Readonly<Record<MascotId, string>> = {
+  mochi: 'House overdrew. Pay the rail.',
+  barnaby: 'BOOM! House busted—drinks on me!',
+  vesper: 'The house got greedy. Pay up.',
+  pip: 'Dealer bust! Clear the whole rack!',
+  aldous: 'Standing pat beat the house again.',
+  bramwell: 'Bust odds paid right on schedule.',
+  rocco: 'HOUSE DOWN! Pay the whole table!',
+  clover: 'Yes! Everyone beats the house!',
+  peacock: 'Dealer bows out! Applause, please!',
+  chameleon: 'Read that house bust from a mile.',
+};
+
+const BJ_DOUBLE_BY_MASCOT: Readonly<Record<MascotId, string>> = {
+  mochi: 'Double down. Show one good card.',
+  barnaby: 'DOUBLE IT! Go big or go home!',
+  vesper: 'Doubling here? Bold taste.',
+  pip: 'Double down! Bring a ten!',
+  aldous: 'Prime double spot. One clean card.',
+  bramwell: 'Positive-EV double. Smart line.',
+  rocco: 'DOUBLE DOWN! Peel it slow!',
+  clover: 'Ooh, double down! Good luck!',
+  peacock: 'Double the drama—peel in style!',
+  chameleon: 'Heavy double. Watching that peel.',
+};
+
 function buildGoFishHitByMascot(mascot: MascotId, rankPlural: string): string {
   switch (mascot) {
     case 'mochi': return `Hand over those ${rankPlural}.`;
@@ -678,18 +756,40 @@ function buildTriggerCue(ctx: BanterContext, uSeed: number): { text: string; ton
     case 'poker_slow_roll':
       return { text: 'Slow-roll pause—flip the nuts!', tone: 'neutral' };
     case 'blackjack_natural_21':
-      return { text: 'Natural 21 right off the top!', tone: 'celebration' };
+      return {
+        text: BJ_NATURAL_21_BY_MASCOT[ctx.speakerMascot] ?? 'Natural 21 right off the top!',
+        tone: 'celebration',
+      };
     case 'blackjack_dealer_bust':
-      return { text: 'Dealer busted! Table collects!', tone: 'celebration' };
+      return {
+        text: BJ_DEALER_BUST_BY_MASCOT[ctx.speakerMascot] ?? 'Dealer busted! Table collects!',
+        tone: 'celebration',
+      };
     case 'blackjack_bold_double':
-      return { text: 'Bold Double Down—big card incoming!', tone: 'positive' };
+      return {
+        text: BJ_DOUBLE_BY_MASCOT[ctx.speakerMascot] ?? 'Bold Double Down—big card incoming!',
+        tone: 'positive',
+      };
     case 'blackjack_split_action':
       return { text: 'Split pairs—two hands in play!', tone: 'positive' };
     case 'blackjack_table_bust':
       return { text: 'Tough draw over 21. Next shoe!', tone: 'warning' };
+    case 'gin_snatch_upcard':
+      return {
+        text: GIN_SNATCH_BY_MASCOT[ctx.speakerMascot] ?? 'Taking that right off the top.',
+        tone: 'positive',
+      };
+    case 'gin_human_pickup':
+      return {
+        text: GIN_HUMAN_PICKUP_BY_MASCOT[ctx.speakerMascot] ?? 'Noted. Adjusting my next discard.',
+        tone: 'warning',
+      };
     case 'gin_undercut_shock':
     case 'gin_undercut':
-      return { text: 'Undercut! Defender flips the hand!', tone: 'celebration' };
+      return {
+        text: GIN_UNDERCUT_BY_MASCOT[ctx.speakerMascot] ?? 'Undercut! Defender flips the hand!',
+        tone: 'celebration',
+      };
     case 'gin_knock_or_gin':
     case 'gin_knock':
     case 'gin_human_knock_or_gin':

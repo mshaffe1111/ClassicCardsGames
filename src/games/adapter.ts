@@ -30,6 +30,7 @@ import type {
   CrazyEightsStockRecycleBeat,
   DirectorBeatPhase,
   FeltGhostSlipSpec,
+  GinShowdownRevealBeat,
   GinShowdownSequence,
   GoFishHandoverBeat,
   HandOutcomeCeremonySpec,
@@ -610,6 +611,8 @@ export interface VisualRivalSeat {
   lastActionAmount?: number;
   /** Stage 9 persistent street-scoped Hold'em action pill (cleared cleanly on new street; keeps FOLD & ALL-IN). */
   streetLastAction?: PokerStreetLastActionSpec | null;
+  /** Stage 10 typed Blackjack seat action/settlement tag for Rock-Steady Studio Monitors (cleared per hand). */
+  blackjackLastActionTag?: BlackjackSeatActionTag | null;
   /** Session count of caught bluffs on this rival (inline "Caught bluffing ×2" read badge). */
   caughtBluffCount?: number;
   /** Live text-free physical chip push tell style (never leaks hidden cards!). */
@@ -1055,6 +1058,144 @@ export interface PokerHudTelemetry {
   lastFoldMuck?: PokerFoldMuckEvent | null;
 }
 
+export type GinRivalMoveKind =
+  | 'draw_stock'
+  | 'draw_discard'
+  | 'discard'
+  | 'pass_upcard'
+  | 'knock'
+  | 'gin'
+  | 'big_gin'
+  | 'wall_draw';
+
+export interface GinRivalMoveEvent {
+  seq: number;
+  actorId: string;
+  actorName: string;
+  kind: GinRivalMoveKind;
+  /** Strictly null on blind `draw_stock` — ZERO hidden-hand leaks! */
+  card: Card | null;
+  label: string;
+  isPublicDiscardSnatch: boolean;
+}
+
+export interface GinLayoffFlightVisual {
+  seq: number;
+  card: Card;
+  fromSeat: string;
+  targetMeldIndex: number;
+}
+
+export interface GinHudTelemetry {
+  phase: 'drawing' | 'discarding' | 'hand_over' | 'match_over';
+  mode: 'standard' | 'oklahoma';
+  handNumber: number;
+  targetScore: number;
+  knockLimit: number;
+  isSpadeDouble: boolean;
+  scoreMultiplier: number;
+  stockRemaining: number;
+  cardsUntilWall: number;
+  wallAlert: 'none' | 'low' | 'critical' | 'wall';
+  humanDeadwoodPts: number;
+  deadwoodDelta: number;
+  projectedDeadwoodAfterDiscard?: number | null;
+  canKnockAfterDiscard?: boolean;
+  canGinAfterDiscard?: boolean;
+  knockReady: boolean;
+  ginReady: boolean;
+  bigGinReady: boolean;
+  meldCount: number;
+  /** Ordered array of card ID arrays for each formed Hero meld (drives 3D clasps/glows). */
+  meldGroups: string[][];
+  /** True when the face-up top Discard card immediately forms or extends a Hero meld. */
+  upcardExtendsMeld: boolean;
+  meldJustCompleted: boolean;
+  meldCompletedSeq: number;
+  newlyFormedMeldCardIds: string[];
+  newlyFormedMeldKind?: 'set' | 'run' | null;
+  lastRivalMove?: GinRivalMoveEvent | null;
+  /** Crisp single-line rival turn summary (e.g. "Cleo took 7♥ • discarded K♣"), cleared on new hand. */
+  lastRivalTurnSummary?: string | null;
+  /** Pure public-only history of face-up Discard cards rival actually snatched this hand (zero hidden cards!). */
+  lastRivalPickMemory: Card[];
+  showdownRevealQueue?: GinShowdownRevealBeat[] | null;
+  totalRevealDurationMs?: number;
+  rockSteadyStage: boolean;
+}
+
+export type BlackjackSeatActionTag =
+  | 'BET'
+  | 'HIT'
+  | 'STAND'
+  | 'DOUBLE'
+  | 'SPLIT'
+  | 'SURRENDER'
+  | 'INSURANCE'
+  | 'NO_INSURANCE'
+  | 'EVEN_MONEY'
+  | 'BUST'
+  | 'BLACKJACK'
+  | 'PEEK'
+  | 'REVEAL'
+  | 'WIN'
+  | 'LOSS'
+  | 'PUSH';
+
+export type BlackjackDealerRevealStep = 'hidden' | 'hole_flip' | 'hitting' | 'settled';
+
+export interface BlackjackSeatSnapshot {
+  seatId: string;
+  role: 'dealer' | 'human' | 'tablemate';
+  name: string;
+  mascotId?: MascotId;
+  isActiveTurn: boolean;
+  totalLabel: string;
+  isSoft: boolean;
+  betChips: number;
+  bankrollChips?: number;
+  lastActionTag: BlackjackSeatActionTag | null;
+  lastActionShort: string | null;
+  outcome?: string | null;
+  netPayoutChips?: number | null;
+  handsCount: number;
+  activeHandIndex: number;
+}
+
+export interface BlackjackCardFlightEvent {
+  seq: number;
+  from: 'shoe';
+  toSeatId: 'dealer' | 'human' | string;
+  handIndex: number;
+  /** Strictly null when face-down (Dealer hole card or unpeeled Double-Down card). */
+  card: Card | null;
+  faceUp: boolean;
+  isDoublePeel?: boolean;
+  isDealerHoleFlip?: boolean;
+}
+
+export type BlackjackChipSettlementKind =
+  | 'blackjack_3to2'
+  | 'blackjack_6to5'
+  | 'win_1to1'
+  | 'push'
+  | 'loss'
+  | 'bust'
+  | 'surrender'
+  | 'insurance_win'
+  | 'side_bet_21plus3';
+
+export interface BlackjackChipSettlementEvent {
+  seq: number;
+  handNumber: number;
+  kind: BlackjackChipSettlementKind;
+  from: 'house' | 'south' | 'split_pot';
+  to: 'south' | 'house';
+  amountChips: number;
+  netPayoutChips: number;
+  headline: string;
+}
+
 export interface BlackjackHudHandTotal {
   handIndex: 0 | 1 | 2 | 3;
   totalLabel: string;
@@ -1063,6 +1204,14 @@ export interface BlackjackHudHandTotal {
   outcome?: string;
   netPayoutChips?: number;
   isActive: boolean;
+  /** Stage 10 additive: true when total includes an active 11-point Ace (`Soft 17`, `Soft 18`). */
+  isSoft?: boolean;
+  /** Stage 10 additive: compact Split hand badge (`'H1' | 'H2' | 'H3' | 'H4'`). */
+  handBadgeLabel?: string;
+  /** Stage 10 additive: card count in this hand box. */
+  cardsCount?: number;
+  isDoubled?: boolean;
+  isNaturalBlackjack?: boolean;
 }
 
 export interface BlackjackHudTelemetry {
@@ -1116,6 +1265,22 @@ export interface BlackjackHudTelemetry {
   /** Optional House Dealer mascot host (defaults to "House Dealer"). */
   dealerMascotId?: MascotId;
   dealerName: string;
+  /** Stage 10 Rock-Steady Stage lock (`true` on routine turns, `false` only on genuine climaxes). */
+  rockSteadyStage?: boolean;
+  /** Stage 10 progressive compact Dealer total (`"10 + ?"` / `"A + ?"` -> `"Soft 17"` / `"16"` -> `"24 BUST"` / `"BJ 21"`). */
+  dealerCompactTotalLabel?: string;
+  dealerIsSoft?: boolean;
+  /** Stage 10 step-by-step Dealer reveal state (`hidden` -> `hole_flip` -> `hitting` -> `settled`). */
+  dealerRevealStep?: BlackjackDealerRevealStep;
+  dealerCardsVisibleCount?: number;
+  /** Stage 10 ordered per-seat action & settlement snapshots (Dealer + Hero + Tablemates, cleared cleanly per hand). */
+  seatSnapshots?: BlackjackSeatSnapshot[];
+  /** Stage 10 monotonic shoe-to-box card flight event (null face-down cards). */
+  lastCardFlight?: BlackjackCardFlightEvent | null;
+  /** Stage 10 monotonic chip settlement event (`3:2`, `6:5`, `1:1`, `push`, `loss`, `surrender`, `21+3`). */
+  lastChipSettlement?: BlackjackChipSettlementEvent | null;
+  /** Stage 10 fire-once monotonic counter incrementing ONLY when a `21+3` side bet wins on deal. */
+  sideBetCelebrationSeq?: number;
 }
 
 export interface TableSceneVisualState {
@@ -1271,6 +1436,14 @@ export interface TableSceneVisualState {
   humanFormedMelds?: Array<{ kind: 'set' | 'run'; cardIds: string[] }>;
   /** Gin Rummy: live unmelded deadwood card IDs in Human's hand (exact complement of humanFormedMelds). */
   humanDeadwoodCardIds?: string[];
+  /** Stage 10 Graphics 1:1 mirror: flat card IDs inside formed Hero melds. */
+  ginMeldCardIds?: string[];
+  /** Stage 10 Graphics 1:1 mirror: grouped Hero meld card IDs. */
+  ginMeldGroups?: string[][];
+  /** Stage 10 Graphics 1:1 mirror: true when top Discard upcard completes or extends a Hero meld. */
+  ginUpcardExtendsMeld?: boolean;
+  /** Stage 10 Graphics 1:1 mirror: defender layoff card flight cues at Knock showdown. */
+  ginLayoffFlights?: GinLayoffFlightVisual[];
   /** True ONLY when Crazy Eights' current suit change was declared by an actual Wild 8 (false after normal plays). */
   crazyEightsWildDeclared?: boolean;
   lastCompletedTrick?: LastCompletedTrick | null;
@@ -1309,6 +1482,8 @@ export interface TableSceneVisualState {
   pokerHud?: PokerHudTelemetry | null;
   /** Live Casino Blackjack HUD telemetry (shoe, dealer total/peek beat, split hands, legal actions, bankroll). */
   blackjackHud?: BlackjackHudTelemetry | null;
+  /** Stage 10 Live Gin Rummy HUD telemetry (meld ignition, deadwood countdown, rival pick memory, showdown reveal queue). */
+  ginHud?: GinHudTelemetry | null;
   /** Full canonical Hold'em broadcast snapshot (side pots, honest all-in runout equities, X-Ray confessions). */
   pokerBroadcastSnapshot?: PokerBroadcastSnapshot | null;
   /** Full canonical Blackjack broadcast snapshot (shoe telemetry, tablemates, dealer bust %). */

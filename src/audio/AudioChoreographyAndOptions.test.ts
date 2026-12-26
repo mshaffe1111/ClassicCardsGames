@@ -1628,8 +1628,8 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       await engine.playBlackjackShoeHit(1, 'north');
       await engine.playBlackjackShoeHit(2, 'east_near');
       const hitRates = harness.sources.slice(srcBeforeHits).map((s) => s.playbackRate.value);
-      expect(hitRates.length).toBe(3);
-      expect(hitRates[2]).toBeGreaterThan(hitRates[0] + 0.02);
+      expect(hitRates.length).toBe(6); // Stage 10: 3 shoe pan-sweep slides + 3 felt-landing snaps!
+      expect(hitRates[4]).toBeGreaterThan(hitRates[0] + 0.02);
 
       // 5. Own Music Mode 0.0000 zero-leak across ALL cinema tension/reveal APIs
       engine.setOwnMusicMode(true);
@@ -3341,6 +3341,162 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       expect(engine.getBroadcastMixState().silenceDropActive).toBe(false);
       expect(engine.getBroadcastMixState().musicTargetGain).toBe(0);
 
+      engine.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('29. Stage 10 Gin Rummy & Casino Blackjack Storytelling: Draw Discrimination, Meld Glint, Knock/Layoff, Shoe-to-Box Pan-Sweep, Zero-Action Dealer Peek, Double Peel & 5-Way Deduped Outcomes', async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = installWebAudioHarness({ sampleRate: 48000 });
+      const fetched: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          fetched.push(String(url));
+          return { ok: true, arrayBuffer: async () => harness.makeDurationBytes(0.9) };
+        }),
+      );
+
+      const engine = createAudioEngine({ musicVolume: 0.58, ambienceVolume: 0.36, sfxVolume: 0.85, ownMusicMode: false });
+      await engine.unlock();
+
+      // 29A. Gin Rummy Draw Discrimination: Discard Snatch (+0.12 -> west) vs Blind Stock Pull (-0.14 -> east)
+      const pStartDiscard = harness.panners.length;
+      await engine.playGinDrawAction('discard_snatch', 'west');
+      expect(
+        harness.panners.slice(pStartDiscard).some(
+          (p) =>
+            p.pan.calls.some((c) => c.method === 'setValueAtTime' && Math.abs((c.value ?? 0) - 0.12) < 0.02) &&
+            p.pan.calls.some((c) => c.method === 'linearRampToValueAtTime' && Math.abs((c.value ?? 0) - -0.32) < 0.02),
+        ),
+      ).toBe(true);
+
+      const pStartStock = harness.panners.length;
+      await engine.playGinDrawAction('stock_pull', 'east');
+      expect(
+        harness.panners.slice(pStartStock).some(
+          (p) =>
+            p.pan.calls.some((c) => c.method === 'setValueAtTime' && Math.abs((c.value ?? 0) - -0.14) < 0.02) &&
+            p.pan.calls.some((c) => c.method === 'linearRampToValueAtTime' && Math.abs((c.value ?? 0) - 0.32) < 0.02),
+        ),
+      ).toBe(true);
+
+      // 29B. Gin Meld Complete (rotates gin_meld_glint & gin_meld_glint_02, debounced 240ms) + Knock Rap + Layoff Flight + Count Tick
+      fetched.length = 0;
+      await engine.playGinMeldComplete('meld', 'south');
+      expect(fetched.some((u) => u.includes('gin_meld_glint'))).toBe(true);
+      const srcAfterMeld = harness.sources.length;
+      await engine.playGinMeldComplete('knock_ready', 'south'); // debounced within 240ms
+      expect(harness.sources.length).toBe(srcAfterMeld);
+      vi.advanceTimersByTime(300);
+      await engine.playGinMeldComplete('gin_ready', 'south');
+      expect(fetched.some((u) => u.includes('gin_meld_glint_02.mp3'))).toBe(true);
+
+      fetched.length = 0;
+      await engine.playGinKnockRap(true, 'north');
+      expect(engine.getBroadcastMixState().silenceDropActive).toBe(true);
+      expect(fetched.some((u) => u.includes('poker_check_tap'))).toBe(true);
+      expect(fetched.some((u) => u.includes('cedar_book_thump'))).toBe(true);
+      vi.advanceTimersByTime(260);
+
+      const pStartLayoff = harness.panners.length;
+      await engine.playGinLayoffFlight(0, 2, 'west', 'east');
+      expect(
+        harness.panners.slice(pStartLayoff).some(
+          (p) =>
+            p.pan.calls.some((c) => c.method === 'setValueAtTime' && Math.abs((c.value ?? 0) - -0.32) < 0.02) &&
+            p.pan.calls.some((c) => c.method === 'linearRampToValueAtTime' && Math.abs((c.value ?? 0) - 0.32) < 0.02),
+        ),
+      ).toBe(true);
+
+      const srcStartTick = harness.sources.length;
+      await engine.playGinMeldCountTick(2, true, 'north');
+      expect(harness.sources.length - srcStartTick).toBe(2);
+
+      // 29C. Blackjack Shoe-to-Box Pan-Sweep (+0.34 -> west -0.32) + +138ms felt-landing snap
+      fetched.length = 0;
+      const srcStartShoe = harness.sources.length;
+      const pStartShoe = harness.panners.length;
+      await engine.playBlackjackShoeHit(1, 'west');
+      expect(fetched.some((u) => u.includes('blackjack_shoe_slide'))).toBe(true);
+      const shoeSources = harness.sources.slice(srcStartShoe);
+      expect(shoeSources.length).toBe(2);
+      expect(shoeSources[1].startArgs[0][0]).toBeGreaterThan(shoeSources[0].startArgs[0][0] + 0.10);
+      expect(
+        harness.panners.slice(pStartShoe).some(
+          (p) =>
+            p.pan.calls.some((c) => c.method === 'setValueAtTime' && Math.abs((c.value ?? 0) - 0.34) < 0.02) &&
+            p.pan.calls.some((c) => c.method === 'linearRampToValueAtTime' && Math.abs((c.value ?? 0) - -0.32) < 0.02),
+        ),
+      ).toBe(true);
+
+      // 29D. Blackjack Dealer Peek uses pure physical foley (ZERO blackjack_dealer_peek_suspense.mp3 action music!)
+      fetched.length = 0;
+      await engine.playBlackjackDealerPeek('peek_lift', 'north');
+      expect(fetched.some((u) => u.includes('poker_hole_squeeze.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('blackjack_dealer_peek_suspense'))).toBe(false);
+      expect(engine.getBroadcastMixState().silenceDropActive).toBe(true);
+      vi.advanceTimersByTime(260);
+      await engine.playBlackjackDealerPeek('hole_flip', 'north');
+
+      // 29E. Double-Down Corner Peel unlocks poker_hole_squeeze.mp3 + Split divergent L/R pan-sweep + Double 250ms drop
+      const bjFresh = createAudioEngine({ musicVolume: 0.58, ambienceVolume: 0.36, sfxVolume: 0.85, ownMusicMode: false });
+      await bjFresh.unlock();
+      fetched.length = 0;
+      await bjFresh.updateCardSqueezeProgress(0.16, 0.5, 'blackjack_double');
+      expect(fetched.some((u) => u.includes('poker_hole_squeeze.mp3'))).toBe(true);
+      bjFresh.endCardSqueeze();
+
+      const pStartSplit = harness.panners.length;
+      await bjFresh.playBlackjackAction('split', 'south');
+      const splitPanners = harness.panners.slice(pStartSplit);
+      expect(splitPanners.some((p) => p.pan.calls.some((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 0) < -0.1))).toBe(true);
+      expect(splitPanners.some((p) => p.pan.calls.some((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 0) > 0.1))).toBe(true);
+
+      await bjFresh.playBlackjackAction('double', 'east');
+      expect(bjFresh.getBroadcastMixState().silenceDropActive).toBe(true);
+      vi.advanceTimersByTime(260);
+
+      // 29F. Unmistakable 5-Way Blackjack Outcomes + Ceramic Chips (NO scorepad_pencil!) + Zero Dealer-Bust Double-Fire!
+      bjFresh.setActiveGame('blackjack');
+      fetched.length = 0;
+      await bjFresh.playHandOutcomeSting('win_hand');
+      expect(fetched.some((u) => u.includes('chip_pot_sweep.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('scorepad_pencil'))).toBe(false);
+
+      vi.advanceTimersByTime(300);
+      fetched.length = 0;
+      const srcBeforeBust = harness.sources.length;
+      await bjFresh.playHandOutcomeSting('win_hand', { isDealerBust: true });
+      expect(fetched.some((u) => u.includes('blackjack_dealer_bust.mp3'))).toBe(true);
+      const srcAfterBust = harness.sources.length;
+      await bjFresh.playBlackjackDealerBustTableCelebrate(); // deduped within 650ms!
+      expect(harness.sources.length).toBe(srcAfterBust);
+      expect(srcAfterBust).toBeGreaterThan(srcBeforeBust);
+
+      vi.advanceTimersByTime(700);
+      fetched.length = 0;
+      await bjFresh.playHandOutcomeSting('win_hand', { isNatural21: true });
+      expect(fetched.some((u) => u.includes('blackjack_natural_21.mp3'))).toBe(true);
+
+      vi.advanceTimersByTime(300);
+      fetched.length = 0;
+      await bjFresh.playHandOutcomeSting('push_hand');
+      expect(fetched.some((u) => u.includes('hand_push_cadence.mp3'))).toBe(true);
+
+      // [S10-AUD-ALPHA-02] Mechanical 240ms anti-stack dedupe on chip_pot_sweep (zero 1ms double-rake in 4P Blackjack!)
+      vi.advanceTimersByTime(400);
+      const srcBeforeSweep = harness.sources.length;
+      await bjFresh.play('chip_pot_sweep');
+      const srcAfterFirstSweep = harness.sources.length;
+      expect(srcAfterFirstSweep).toBeGreaterThan(srcBeforeSweep);
+      await bjFresh.play('chip_pot_sweep'); // suppressed within 240ms!
+      expect(harness.sources.length).toBe(srcAfterFirstSweep);
+
+      bjFresh.dispose();
       engine.dispose();
     } finally {
       vi.useRealTimers();

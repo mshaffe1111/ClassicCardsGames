@@ -1617,7 +1617,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     okGinVis.scorepad.subtitle = 'Knock ≤ 6 • 2×♠ • Deadwood 24';
     expect(shouldShowLiveBroadcastGameBug(okGinVis)).toBe(true);
     const okBug = buildBroadcastGameBug(okGinVis);
-    expect(okBug.primaryText).toBe('Knock ≤ 6');
+    expect(okBug.primaryText).toMatch(/^STOCK \d+ · DW \d+$/);
     expect(okBug.knockLimit).toBe(6);
     expect(okBug.doubleSpades).toBe(true);
     expect(okBug.secondaryText).toBeUndefined();
@@ -1900,7 +1900,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     okStraightVis.scorepad.gameTitle = 'Oklahoma Gin';
     okStraightVis.scorepad.subtitle = 'Straight Gin (0 DW) • 2×♠ • Deadwood 28';
     const okStraightBug = buildBroadcastGameBug(okStraightVis);
-    expect(okStraightBug.primaryText).toBe('Knock ≤ 0 (Gin)');
+    expect(okStraightBug.primaryText).toMatch(/^STOCK \d+ · DW \d+$/);
     expect(okStraightBug.knockLimit).toBe(0);
     expect(okStraightBug.doubleSpades).toBe(true);
     expect(okStraightBug.secondaryText).toBeUndefined();
@@ -2742,6 +2742,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     w4Stub.clearCardLandingTimer = vi.fn();
     w4Stub.clearReactionCutawayTimers = vi.fn();
     w4Stub.syncBodyCameraPresetDataset = vi.fn();
+    w4Stub.syncDirectorMultiFeeds = vi.fn();
     w4Stub.renderBroadcastHud = vi.fn();
     w4Stub.audioEngine = {
       play: vi.fn().mockResolvedValue(undefined),
@@ -2774,14 +2775,27 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     };
     const w4GinVis = makeController('gin_rummy', { playerCount: 2 }).getVisualState();
     w4Stub.controller = { getVisualState: () => w4GinVis, getSeats: () => [] };
-    const turnDec = (
+    (
       w4Stub.requestBroadcastPlayerTurnShot as (
         v: typeof w4GinVis,
         open: boolean,
       ) => ReturnType<typeof w4Dir.requestPlayerTurnShot> | null
     ).call(w4Stub, w4GinVis, true);
+    // Stage 10 Rock-Steady Gin Rummy locks straight onto `iso_actor_0deg` (preserveFeltContext: true)
+    expect(activePresetNow).toBe('iso_actor_0deg');
+    const w4C8Vis = makeController('crazy_eights', { playerCount: 2 }).getVisualState();
+    w4Stub.config = { gameId: 'crazy_eights', playerCount: 2, variantId: 'classic' };
+    w4Stub.controller = { getVisualState: () => w4C8Vis, getSeats: () => [] };
+    const turnDec = (
+      w4Stub.requestBroadcastPlayerTurnShot as (
+        v: typeof w4C8Vis,
+        open: boolean,
+      ) => ReturnType<typeof w4Dir.requestPlayerTurnShot> | null
+    ).call(w4Stub, w4C8Vis, true);
     expect(turnDec?.accepted).toBe(true);
     expect(['player_ots', 'side_duel_angle', 'master_establishing', 'iso_actor_0deg', 'overhead_felt_action']).toContain(activePresetNow);
+    w4Stub.config = { gameId: 'gin_rummy', playerCount: 2, variantId: 'oklahoma' };
+    w4Stub.controller = { getVisualState: () => w4GinVis, getSeats: () => [] };
 
     // Tapping a card while on `player_ots`/`side_duel_angle` MUST preserve the player angle (ZERO `releaseCamera`!)
     (w4Stub.notifyPlayerCameraYield as () => void).call(w4Stub);
@@ -2877,7 +2891,8 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
       ginDeadwood: { points: 0, status: 'gin', badgeLabel: 'GIN!' },
     };
     (w4Stub.syncBroadcastVisualTelemetry as (v: typeof ginDuelVis) => void).call(w4Stub, ginDuelVis);
-    expect(splitShots.some((s) => s.preset === 'split_screen_duel' && s.splitMode === 'rival_vs_felt')).toBe(true);
+    // Stage 10 Rock-Steady Camera Law: routine mid-hand Gin stays rock-steady (zero mid-hand split-screen hijack!)
+    expect(splitShots.some((s) => s.preset === 'split_screen_duel')).toBe(false);
 
     // 1v1 Go Fish high-stakes Hook ask -> `rival_vs_felt` 3D Split-Screen!
     const gf1v1Dir = createBroadcastDirector();
@@ -3875,7 +3890,7 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     host.querySelector<HTMLButtonElement>('[data-testid="bj-chip-100"]')!.click();
     expect(cbs.onBlackjackPlaceBet).toHaveBeenCalledWith(125);
     host.querySelector<HTMLButtonElement>('[data-testid="bj-btn-clear"]')!.click();
-    expect(cbs.onBlackjackPlaceBet).toHaveBeenCalledWith(5);
+    expect(cbs.onBlackjackPlaceBet).toHaveBeenCalledWith(0);
     host.querySelector<HTMLButtonElement>('[data-testid="bj-btn-deal"]')!.click();
     expect(cbs.onBlackjackDeal).toHaveBeenCalledWith(25);
 
@@ -6669,7 +6684,7 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     const clearBtn = host.querySelector<HTMLButtonElement>('[data-testid="bj-btn-clear"]')!;
     expect(clearBtn.disabled).toBe(false);
     clearBtn.click();
-    expect(bjCbs.onBlackjackPlaceBet).toHaveBeenCalledWith(5);
+    expect(bjCbs.onBlackjackPlaceBet).toHaveBeenCalledWith(0);
     expect(bjCbs.onBlackjackPlaceSideBet).toHaveBeenCalledWith(0);
 
     // Post-hand instant rebet: `.bj-btn--double-rebet` + `New Bet` button + hand_over payout suffix `+$37.50`!
@@ -13835,6 +13850,185 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
         expect(img.getAttribute('src') ?? '').not.toContain('north_base.webp');
       }
       expect(appCss).toContain('.gofish-target-chip.is-selected .gofish-target-chip__name');
+    } finally {
+      resetCasinoChromeTransientState();
+      host.remove();
+    }
+  });
+
+  it('P35. Stage 10 Gin Rummy 2P + Casino Blackjack 1P-4P Storytelling, Split Spotlight, Dual-Monitor Hygiene & Critic/Auditor P0 Closures', () => {
+    const appCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+    const chromeSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ParlorTableChrome.ts'), 'utf8');
+    const foliosSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ParlorFolios.ts'), 'utf8');
+
+    // 1. Strict Stage 10 Zero-New-!important & Line Budgets
+    const impCount = (appCss.match(/!important/g) ?? []).length;
+    expect(impCount).toBeLessThanOrEqual(3132);
+    expect(appCss.split('\n').length).toBeLessThan(23000);
+    expect(chromeSrc.split('\n').length).toBeLessThan(14000);
+
+    // 2. CSS structural locks (Landscape/Desktop single-row BJ lift, Dual-Monitor hygiene, Landscape BJ ceremony top:auto, Gin Showdown 36dvh)
+    expect(appCss).toContain("body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='blackjack'] .seat-edge-cue");
+    expect(appCss).toContain("body #ui-root .parlor-table-chrome[data-game='blackjack']:has([data-testid='bj-vs-dealer-pill']) .bj-dealer-total-anchor");
+    expect(appCss).toContain("body #ui-root .parlor-table-chrome[data-game='blackjack'] .casino-dock-anchor.is-bj-hand-over .bj-tablemate-totals-row");
+    expect(appCss).toContain("body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .table-above-hand-stack { top: auto; bottom: calc(50px + var(--safe-bottom, 0px)); }");
+    expect(appCss).toContain("body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .gin-draw-bar { position: static; gap: 6px; }");
+    expect(appCss).toContain("body #broadcast-root .bc-showdown[data-game='gin_rummy']:not(.is-xray-open)");
+    expect(appCss).toContain("body #ui-root .parlor-table-chrome .parlor-utility-tray .console-tool-btn--top-rail[data-console-pairs='1'] .console-tool-btn__badge");
+    expect(foliosSrc).toContain("if (opts?.variantId === 'oklahoma') return '';");
+    expect(foliosSrc).toContain("hideBlackjackDealerRow: cfg.gameId === 'blackjack'");
+    // Phase 1B Locks: Zero duplicate Gin helper pill, Surrender fit, single-box BJ settlement, Career Win% decided denominator, & friendly seat aria-labels
+    expect(appCss).toContain("body #ui-root .parlor-table-chrome[data-game='gin_rummy']:has([data-testid='gin-draw-action-bar']) .turn-whisper-pill:not(.is-rejection) { display: none; }");
+    expect(appCss).toContain("body #ui-root .parlor-table-chrome[data-game='blackjack'] .casino-dock-anchor.is-bj-hand-over:has([data-testid='hand-outcome-ceremony']) .bj-player-totals-row { display: none; }");
+    expect(appCss).toContain("top: 148px !important;");
+    expect(foliosSrc).toContain("const decided = gs.wins + gs.losses;");
+    expect(chromeSrc).toContain("seatKey6Max.startsWith('west') ? 'Left'");
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    try {
+      setViewport(448, 998);
+      // 3. Gin Rummy 2P Oklahoma: GIN RUMMY tag (no GRN), Oklahoma KNOCK <= 7 + ♠×2, gin-memory-bar, 1-tap Take Upcard & Draw Stock, and Discard DW Preview!
+      const ginCtrl = makeController('gin_rummy', { variantId: 'oklahoma', playerCount: 2, opponents: ['vesper'], seed: 1001 });
+      const ginVis = ginCtrl.getVisualState();
+      ginVis.phase = 'playing';
+      ginVis.isHumanTurn = true;
+      ginVis.ginFirstUpcardOption = undefined;
+      ginVis.pond.isClickable = true;
+      ginVis.centerCards = [
+        {
+          id: 'gin-up',
+          card: { id: 'spades-7', suit: 'spades', rank: 7 },
+          x: 0.14,
+          z: 0,
+          faceUp: true,
+          rotationY: 0,
+          isClickable: true,
+          clickActionId: 'gin_draw_discard',
+        },
+      ];
+      ginVis.ginHud = {
+        phase: 'drawing',
+        mode: 'oklahoma',
+        handNumber: 1,
+        targetScore: 100,
+        knockLimit: 7,
+        isSpadeDouble: true,
+        scoreMultiplier: 2,
+        stockRemaining: 29,
+        cardsUntilWall: 27,
+        wallAlert: 'none',
+        humanDeadwoodPts: 24,
+        deadwoodDelta: -4,
+        knockReady: false,
+        ginReady: false,
+        bigGinReady: false,
+        meldCount: 1,
+        meldGroups: [],
+        upcardExtendsMeld: true,
+        meldJustCompleted: false,
+        meldCompletedSeq: 0,
+        newlyFormedMeldCardIds: [],
+        lastRivalTurnSummary: 'Cleo took 7♥ • discarded Q♣',
+        lastRivalPickMemory: [{ id: 'hearts-7', suit: 'hearts', rank: 7 }],
+        rockSteadyStage: true,
+      };
+      let centerActionCalled = '';
+      let pondCalled = 0;
+      const ginCb = {
+        ...makeNoopCallbacks(),
+        onCenterCard: (id: string) => {
+          centerActionCalled = id;
+        },
+        onPond: () => {
+          pondCalled += 1;
+        },
+      };
+      renderParlorTableChrome(
+        host,
+        {
+          visual: ginVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        ginCb,
+      );
+      expect(host.querySelector('[data-testid="cornice-network-tag"]')?.textContent?.trim()).toBe('GIN RUMMY');
+      expect(host.querySelector('.parlor-top-cornice__title')?.textContent).toContain('≤7');
+      expect(host.querySelector('.parlor-top-cornice__title')?.textContent).toContain('♠×2');
+      expect(host.querySelector('[data-testid="gin-memory-bar"]')?.textContent).toContain('Cleo: 7♥ → Q♣');
+      expect(host.querySelector('[data-testid="gin-memory-bar"] .gin-memory-bar__picks')).toBeNull();
+      const takeBtn = host.querySelector<HTMLButtonElement>('[data-testid="gin-btn-take-upcard"]');
+      const stockBtn = host.querySelector<HTMLButtonElement>('[data-testid="gin-btn-draw-stock"]');
+      expect(takeBtn?.classList.contains('is-meld-match')).toBe(true);
+      expect(stockBtn).toBeTruthy();
+      takeBtn?.click();
+      stockBtn?.click();
+      expect(centerActionCalled).toBe('gin_draw_discard');
+      expect(pondCalled).toBe(1);
+
+      // Discard phase live projected deadwood preview (`Discard K♣ → DW 6 · KNOCK! ▸`)
+      ginVis.ginHud.phase = 'discarding';
+      ginVis.ginHud.projectedDeadwoodAfterDiscard = 6;
+      ginVis.ginHud.canKnockAfterDiscard = true;
+      ginVis.pond.isClickable = false;
+      ginVis.centerCards = [];
+      const firstHand = ginVis.humanHand[0];
+      firstHand.isPlayable = true;
+      renderParlorTableChrome(
+        host,
+        {
+          visual: ginVis,
+          stagedCard: { cardId: firstHand.card.id, clickKey: firstHand.clickKey },
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        ginCb,
+      );
+      expect(host.querySelector('[data-testid="console-primary-cta"]')?.textContent).toContain('→ DW 6 · KNOCK!');
+
+      // 4. Blackjack Split Active-Hand Spotlight (`▸ HAND 1 OF 2`) + `vs DEALER` preserved + Explicit Soft 17 + Cornice Side-Bet!
+      const bjCtrl = makeController('blackjack', { playerCount: 4, seed: 1002 });
+      const bjVis = bjCtrl.getVisualState();
+      if (bjVis.blackjackHud) {
+        bjVis.blackjackHud.phase = 'player_turn';
+        bjVis.blackjackHud.currentBet = 25;
+        bjVis.blackjackHud.sideBet21Plus3Chips = 5;
+        bjVis.blackjackHud.dealerCompactTotalLabel = '10 + ?';
+        bjVis.blackjackHud.activeSplitHandIndex = 0;
+        bjVis.blackjackHud.playerHandTotals = [
+          { handIndex: 0, totalLabel: '17', isSoft: true, handBadgeLabel: 'H1', betChips: 25, status: 'playing', isActive: true },
+          { handIndex: 1, totalLabel: '14', isSoft: false, handBadgeLabel: 'H2', betChips: 25, status: 'playing', isActive: false },
+        ];
+      }
+      renderParlorTableChrome(
+        host,
+        {
+          visual: bjVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      expect(host.querySelector('[data-testid="bj-split-spotlight"]')?.textContent).toBe('▸ HAND 1 OF 2');
+      expect(host.querySelector('[data-testid="bj-vs-dealer-pill"]')?.textContent).toContain('DEALER 10 + ?');
+      expect(host.querySelector('[data-testid="bj-player-total-0"]')?.textContent).toContain('H1 · Soft 17');
+      expect(host.querySelector('[data-testid="bj-player-total-1"]')?.classList.contains('bj-hand-total--inactive-split')).toBe(true);
+      expect(host.querySelector('.parlor-top-cornice__title')?.textContent).toContain('+$5');
     } finally {
       resetCasinoChromeTransientState();
       host.remove();

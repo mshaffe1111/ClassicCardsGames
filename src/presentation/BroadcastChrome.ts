@@ -933,7 +933,13 @@ function renderGameBugMarkup(
   }
 
   const sanitizeVisibleWsop = (raw: string): string =>
-    raw.replace(/\bWSOP\b/gi, "HOLD'EM").replace(/\bWSOC\b/gi, "HOLD'EM");
+    raw
+      .replace(/\bWSOP\b/gi, "HOLD'EM")
+      .replace(/\bWSOC\b/gi, "HOLD'EM")
+      .replace(/\bGRN\b/g, 'GIN RUMMY')
+      .replace(/\bGIN\s+TV\b/gi, 'GIN RUMMY')
+      .replace(/\bV21\b/g, 'BLACKJACK')
+      .replace(/\bVIP\s*21\b/gi, 'BLACKJACK');
   const isNonTvGameBugMode =
     state.cameraViewMode === 'classic_seated' || state.cameraViewMode === 'head_turn_pov';
   const stripNonTvNetworkPrefix = (raw: string): string =>
@@ -943,10 +949,14 @@ function renderGameBugMarkup(
   const rawPrimaryText =
     stripNonTvNetworkPrefix(String(bug.primaryText ?? '').trim()) ||
     (bug.gameId === 'classic_war' ? 'CLASSIC WAR' : '');
+  const compactGinShowdownBug = (raw: string): string =>
+    bug.gameId === 'gin_rummy'
+      ? raw.replace(/\bSCORES?\s+([+-]?\d+)\b/gi, '$1').replace(/\bWINS?\s+([+-]?\d+)\b/gi, '$1')
+      : raw;
   const displayPrimaryText =
     bug.gameId === 'crazy_eights' && bug.alertText
       ? rawPrimaryText.replace(/^(?:ACTIVE|WILD)\s+SUIT:\s*/i, '')
-      : rawPrimaryText;
+      : compactGinShowdownBug(rawPrimaryText);
 
   const oklahomaKnockHtml =
     bug.gameId === 'gin_rummy' && typeof bug.knockLimit === 'number'
@@ -968,13 +978,21 @@ function renderGameBugMarkup(
       : '';
 
   const hasVariantPrefix = Boolean(oklahomaKnockHtml || doubleSpadesHtml);
+  const strippedGinPrimary =
+    hasVariantPrefix && bug.gameId === 'gin_rummy'
+      ? displayPrimaryText
+          .replace(/^(?:GIN\s+RUMMY|GIN|OKLAHOMA(?:\s+GIN)?)\s*[·•:\-]\s*/i, '')
+          .replace(/^KNOCK\s*(?:<=|≤)\s*\d+\s*(?:[·•:\-]\s*)?/i, '')
+          .trim()
+      : displayPrimaryText;
   const suppressRedundantGinPrimary =
     hasVariantPrefix &&
-    (!displayPrimaryText || /^gin\b|^oklahoma\b|^knock\b/i.test(displayPrimaryText.trim()));
+    (!strippedGinPrimary || /^(?:gin(?:\s+rummy)?|oklahoma(?:\s+gin)?|knock\s*(?:<=|≤)\s*\d+)$/i.test(strippedGinPrimary));
+  const finalPrimaryText = bug.gameId === 'gin_rummy' && hasVariantPrefix ? strippedGinPrimary : displayPrimaryText;
   const primaryTextHtml =
     bug.gameId === 'crazy_eights'
-      ? esc(displayPrimaryText).replace(/([♥♦])/g, '<span class="bc-game-bug__suit-red">$1</span>')
-      : esc(displayPrimaryText);
+      ? esc(finalPrimaryText).replace(/([♥♦])/g, '<span class="bc-game-bug__suit-red">$1</span>')
+      : esc(finalPrimaryText);
 
   return `
     ${vignetteHtml}
@@ -1001,7 +1019,7 @@ function renderGameBugMarkup(
       ${turnDirHtml ? ` <span class="bc-game-bug__sep" aria-hidden="true">•</span> ${turnDirHtml}` : ''}
       ${
         bug.alertText
-          ? `${bug.gameId === 'crazy_eights' ? ' <span class="bc-game-bug__sep" aria-hidden="true">•</span> ' : ' '}<span class="bc-game-bug__alert">${esc(bug.alertText)}</span>`
+          ? `${bug.gameId === 'crazy_eights' ? ' <span class="bc-game-bug__sep" aria-hidden="true">•</span> ' : ' '}<span class="bc-game-bug__alert">${esc(compactGinShowdownBug(bug.alertText))}</span>`
           : ''
       }
       ${
@@ -3053,7 +3071,11 @@ function renderDualMonitorsMarkup(
         y: Math.max(rawRect.y, fb.y),
       };
       resolvedRects.push(rect);
-      const feedName = String(feed.name ?? 'Rival').trim() || 'Rival';
+      const rawFeedName = String(feed.name ?? 'Rival').trim() || 'Rival';
+      const feedName =
+        feed.roleBadge === 'DEALER'
+          ? rawFeedName.replace(/\s*\(dealer\)\s*/gi, '').trim() || rawFeedName
+          : rawFeedName;
       const isCpuGoFishLocked = Boolean(dual.gameId === 'go_fish' && dual.isCpuTurnActive);
       const canAsk = Boolean(
         !isGoFishPondWait &&
@@ -3122,13 +3144,20 @@ function renderDualMonitorsMarkup(
       const streetPillKind = feed.streetActionKind ?? null;
       const rawStreetPillLabel = String(feed.streetActionLabel ?? '').trim().toUpperCase();
       const useCompactPillNotation = Boolean(isUltraCompactFiveUp || isCompactLandscape);
+      const isBlackjackMonitor = dual.gameId === 'blackjack';
+      const dedupedBjPillLabel =
+        isBlackjackMonitor && feed.roleBadge === 'DEALER'
+          ? rawStreetPillLabel.replace(/^DEALER\s+/i, '').trim() || rawStreetPillLabel
+          : rawStreetPillLabel;
       const compactStreetPillLabel = useCompactPillNotation
-        ? rawStreetPillLabel
+        ? dedupedBjPillLabel
             .replace(/^(?:RAISE|BET)\s+(\$[\d,]+)$/i, '+$1')
             .replace(/^CALL\s+(\$[\d,]+)$/i, 'C $1')
-        : rawStreetPillLabel;
+            .replace(/^STAND\s+(\d+)$/i, 'ST $1')
+            .replace(/^DOUBLE$/i, '2×')
+        : dedupedBjPillLabel;
       const hasFooterStreetActionPill = Boolean(
-        dual.gameId === 'poker_holdem' &&
+        (dual.gameId === 'poker_holdem' || dual.gameId === 'blackjack') &&
           isStudioStrip &&
           !isShowdownStrip &&
           streetPillKind &&
@@ -3137,8 +3166,8 @@ function renderDualMonitorsMarkup(
           !feed.isAllIn,
       );
       if (hasFooterStreetActionPill && cleanedStat) {
-        // Stage 9 RC2 [S9-RC-BC-01]: Keep chip stack ALWAYS visible while stripping duplicate action text
-        // AND compacting >= $1,000 -> `$9.4k` on narrow 5-Up & compact Landscape 3-Up so ZERO names/stacks clip!
+        // Stage 9/10 [S9-RC-BC-01]: Keep chip stack ALWAYS visible while stripping duplicate action text
+        // AND compacting >= $1,000 -> `$9.4k` on narrow 5-Up & compact Landscape so ZERO names/stacks clip!
         const stackOnlyMatch = cleanedStat.match(/\$[\d,]+/);
         if (stackOnlyMatch) {
           const numericStack = Number(stackOnlyMatch[0].replace(/[^0-9]/g, ''));
@@ -3146,6 +3175,8 @@ function renderDualMonitorsMarkup(
             useCompactPillNotation && Number.isFinite(numericStack) && numericStack >= 1000
               ? `$${Number((numericStack / 1000).toFixed(numericStack % 1000 === 0 ? 0 : 1))}k`
               : stackOnlyMatch[0];
+        } else if (isBlackjackMonitor) {
+          cleanedStat = '';
         } else {
           cleanedStat = cleanedStat
             .replace(/(?:\s*[·•]\s*)?\b(?:RAISE|BET|CALL)\s*\$[\d,]+\b/gi, '')
@@ -3175,6 +3206,7 @@ function renderDualMonitorsMarkup(
       }
       const compactStat = cleanedStat;
       const foldCls = feed.isFolded ? ' is-folded' : '';
+      const bjBustCls = isBlackjackMonitor && streetPillKind === 'bust' ? ' is-bj-bust' : '';
       const allInCls = feed.isAllIn ? ' is-all-in' : '';
       const dangerCls = feed.isDanger ? ' is-danger' : '';
       const thinkingCls = feed.isThinking && !feed.isFolded ? ' is-thinking' : '';
@@ -3197,9 +3229,16 @@ function renderDualMonitorsMarkup(
             ? `<span class="bc-temp-badge bc-temp-badge--ice" data-testid="bc-monitor-temperament">${BC_FROST_ICON_SVG}<span>${esc(tempLabelIce)}</span></span>`
             : '';
       const foldBadgeLabel = isNarrowTightTile || feedCount >= 4 ? 'FOLD' : 'FOLDED';
+      const isDesktopMonitorLayout = Boolean(
+        state.tableCam.viewportWidth >= 900 && state.tableCam.viewportHeight >= 600,
+      );
+      const roleBadgeDisplay =
+        feed.roleBadge === 'DEALER' && (isCompactLandscape || isUltraCompactFiveUp || (isDesktopMonitorLayout && feedCount >= 4))
+          ? 'DLR'
+          : (feed.roleBadge ?? '');
       const roleBadgeHtml =
         feed.roleBadge && !feed.isFolded
-          ? `<span class="bc-monitor-role-badge bc-monitor-role-badge--${esc(feed.roleBadge.toLowerCase())}" data-testid="bc-monitor-role-badge">${esc(feed.roleBadge)}</span>`
+          ? `<span class="bc-monitor-role-badge bc-monitor-role-badge--${esc(feed.roleBadge.toLowerCase())}" data-testid="bc-monitor-role-badge">${esc(roleBadgeDisplay)}</span>`
           : '';
       // Stage 9 RC2 [RC-CATCH-01]: Never show `✴ LOCKED` / `TILT` alongside `D`/`SB`/`BB`, at Showdown, or alongside a street action pill (kills `LEO [BB] [✴ LOCKED]`!)
       const tempBadgeHtmlSafe =
@@ -3232,7 +3271,7 @@ function renderDualMonitorsMarkup(
       const loupeCls = isCornerLoupes ? ' bc-dual-monitor--corner-loupe' : '';
       return `
         <div
-          class="bc-dual-monitor${isTriple ? ' bc-dual-monitor--triple' : ''}${isShowdownStrip ? ' bc-dual-monitor--showdown' : ''}${loupeCls}${rzRoleCls}${isActiveSelected ? ' is-selected' : ''}${canAsk ? ' is-targetable' : ' is-disabled'}${isStudioStrip ? ' is-studio-strip' : ''}${isReactionStrip ? ' is-reaction-strip' : ''}${foldCls}${allInCls}${dangerCls}${thinkingCls}${dimmedIdleCls}${speakingCls}${shakingCls}${goldFlashCls}${stareDownCls}"
+          class="bc-dual-monitor${isTriple ? ' bc-dual-monitor--triple' : ''}${isShowdownStrip ? ' bc-dual-monitor--showdown' : ''}${loupeCls}${rzRoleCls}${isActiveSelected ? ' is-selected' : ''}${canAsk ? ' is-targetable' : ' is-disabled'}${isStudioStrip ? ' is-studio-strip' : ''}${isReactionStrip ? ' is-reaction-strip' : ''}${foldCls}${bjBustCls}${allInCls}${dangerCls}${thinkingCls}${dimmedIdleCls}${speakingCls}${shakingCls}${goldFlashCls}${stareDownCls}"
           data-testid="bc-dual-monitor-${idx}"
           data-seat-id="${esc(feed.seatId)}"
           data-mascot-id="${esc(feed.mascotId)}"
@@ -3258,7 +3297,7 @@ function renderDualMonitorsMarkup(
             <div class="bc-dual-monitor__panel${hasFooterStreetActionPill ? ' has-street-pill' : ''}">
               <div class="bc-dual-monitor__meta-row${hasFooterStreetActionPill ? ' has-street-pill' : ''}">
                 ${
-                  state.orientation === 'portrait' && hasFooterStreetActionPill && feedCount >= 4
+                  state.orientation === 'portrait' && !isDesktopMonitorLayout && hasFooterStreetActionPill && feedCount >= 4
                     ? `<span class="bc-dual-monitor__name-line">
                   <span class="bc-dual-monitor__name">${esc(feedName.toUpperCase())}</span>
                   ${roleBadgeHtml}
@@ -3267,7 +3306,7 @@ function renderDualMonitorsMarkup(
                   ${compactStat ? `<span class="bc-dual-monitor__stats">${tintRedSuitGlyphsHtml(compactStat)}</span>` : ''}
                   ${streetActionPillHtml}
                 </span>`
-                    : state.orientation === 'portrait' && hasFooterStreetActionPill
+                    : state.orientation === 'portrait' && !isDesktopMonitorLayout && hasFooterStreetActionPill
                       ? `<span class="bc-dual-monitor__name-line bc-dual-monitor__name-line--with-stat">
                   <span class="bc-dual-monitor__name">${esc(feedName.toUpperCase())}</span>
                   ${roleBadgeHtml}
@@ -3320,8 +3359,11 @@ function renderDualMonitorsMarkup(
     320,
     Math.round(state.tableCam.viewportHeight || (state.orientation === 'landscape' ? 448 : 998)),
   );
-  const bayPadTop = isCompactLandscape ? 4 : 6;
-  const bayPadBottom = isCompactLandscape ? 6 : 10;
+  const isDesktopViewportBay = Boolean(
+    state.tableCam.viewportWidth >= 900 && state.tableCam.viewportHeight >= 600,
+  );
+  const bayPadTop = isCompactLandscape ? 3 : isDesktopViewportBay ? 4 : 6;
+  const bayPadBottom = isCompactLandscape ? 3 : isDesktopViewportBay ? 5 : 10;
   const liveCorniceBottomPx =
     typeof document !== 'undefined'
       ? Math.round(document.querySelector<HTMLElement>('.parlor-top-cornice')?.getBoundingClientRect().bottom ?? 0)
@@ -3335,13 +3377,14 @@ function renderDualMonitorsMarkup(
           ? Math.round((liveInsets.safeTopPx ?? 0) + 46)
           : 0;
   const defaultBayTopPx = Math.max(0, Math.round(minY * bayVh) - bayPadTop);
-  const bayTopPx =
-    measuredCorniceBottom > 0 && measuredCorniceBottom <= Math.round(minY * bayVh)
+  const bayTopPx = isCompactLandscape
+    ? defaultBayTopPx
+    : measuredCorniceBottom > 0 && measuredCorniceBottom <= Math.round(minY * bayVh)
       ? Math.max(0, measuredCorniceBottom - 1)
       : defaultBayTopPx;
   const bayBottomPx = Math.min(bayVh, Math.round(maxY * bayVh) + bayPadBottom);
   const bayHeightPx = Math.max(1, bayBottomPx - bayTopPx);
-  const bayShadowH = isCompactLandscape ? 14 : 22;
+  const bayShadowH = isCompactLandscape ? 6 : isDesktopViewportBay ? 10 : 22;
   const bayCutoutRectsHtml = resolvedRects
     .map((r) => {
       const rx = (r.x * bayVw).toFixed(2);
@@ -3647,16 +3690,23 @@ function renderTvStatCardMarkup(
   const tone = statCard.tone ?? 'gold';
   const eyebrow = String(statCard.eyebrow ?? 'LIVE STAT').trim().toUpperCase();
   const rawNetTag = channelCode ? String(channelCode).trim().toUpperCase() : 'LIVE';
-  let netTag = rawNetTag === 'WSOC' || rawNetTag === 'WSOP' ? "HOLD'EM LIVE" : rawNetTag;
+  let netTag =
+    rawNetTag === 'WSOC' || rawNetTag === 'WSOP'
+      ? "HOLD'EM LIVE"
+      : rawNetTag === 'GRN' || rawNetTag === 'GIN TV'
+        ? 'GIN RUMMY'
+        : rawNetTag === 'V21' || rawNetTag === 'VIP 21'
+          ? 'BLACKJACK'
+          : rawNetTag;
   if ((netTag === 'WSOP' || netTag === "HOLD'EM LIVE") && gameId && gameId !== 'poker_holdem') {
     const fallbackByGame: Partial<Record<BroadcastGameBugState['gameId'], string>> = {
       classic_war: 'WBN',
-      blackjack: 'VIP 21',
+      blackjack: 'BLACKJACK',
       hearts: 'HRTS',
       go_fish: 'GFTV',
       old_maid: 'OMTV',
       crazy_eights: 'C8TV',
-      gin_rummy: 'GRN',
+      gin_rummy: 'GIN RUMMY',
     };
     netTag = fallbackByGame[gameId] ?? 'LIVE';
   }
@@ -4425,8 +4475,14 @@ export class BroadcastChrome {
     this.rootEl.dataset.monitorCount = String(dualRectEntries.length);
     if (monitorsBottomPct > 0) {
       this.rootEl.style.setProperty('--bc-monitors-bottom', `${monitorsBottomPct.toFixed(2)}%`);
+      if (typeof document !== 'undefined' && document.documentElement) {
+        document.documentElement.style.setProperty('--bc-monitors-bottom', `${monitorsBottomPct.toFixed(2)}%`);
+      }
     } else {
       this.rootEl.style.removeProperty('--bc-monitors-bottom');
+      if (typeof document !== 'undefined' && document.documentElement) {
+        document.documentElement.style.removeProperty('--bc-monitors-bottom');
+      }
     }
     if (typeof document !== 'undefined' && document.body) {
       if (dualActive) {
@@ -4496,7 +4552,7 @@ export class BroadcastChrome {
         ? `on:${state.orientation}|${state.tableCam.viewportWidth}x${state.tableCam.viewportHeight}|${dualFeedList.length}|${actionStmtActive ? 1 : 0}|${livePondWaitKey ? 1 : 0}|${state.dualMonitors.isCpuTurnActive ? 1 : 0}|${state.dualMonitors.activeThinkingSeatId ?? ''}|${state.dualMonitors.exchangeStripText ?? ''}|${state.dualMonitors.exchangeStripTone ?? ''}|${state.dualMonitors.fishedWishBanner ?? ''}|${state.dualMonitors.askArrow ? `${state.dualMonitors.askArrow.fromSeatId}>${state.dualMonitors.askArrow.toSeatId}:${state.dualMonitors.askArrow.rankLabel ?? ''}:${state.dualMonitors.askArrow.outcome}` : ''}|${state.dualMonitors.gameId}|${state.dualMonitors.mode ?? 'interactive_target'}|${state.dualMonitors.promptTitle}|${state.dualMonitors.promptSubtitle ?? ''}|${state.dualMonitors.tickerText ?? ''}|${dualFeedList
             .map((f, idx) => {
               const r = dualRectEntries[idx]?.rectNorm;
-              return `${f.seatId}:${f.mascotId}:${f.statLine}:${f.subtitle ?? ''}:${f.askButtonLabel}:${f.temperament ?? ''}:${f.memoryClue ?? ''}:${f.streetActionKind ?? ''}:${f.streetActionLabel ?? ''}:${f.speechBubbleText ?? ''}:${f.speechBubbleTone ?? ''}:${f.isTargetable ? 1 : 0}:${f.isSelected ? 1 : 0}:${f.isFolded ? 1 : 0}:${f.isAllIn ? 1 : 0}:${f.isDanger ? 1 : 0}:${f.isThinking ? 1 : 0}:${f.isSpeaking ? 1 : 0}:${f.isShaking ? 1 : 0}:${f.isGoldFlash ? 1 : 0}:${f.isStareDown ? 1 : 0}:${r ? `${r.x},${r.y},${r.w},${r.h}` : ''}`;
+              return `${f.seatId}:${f.mascotId}:${f.statLine}:${f.subtitle ?? ''}:${f.askButtonLabel}:${f.temperament ?? ''}:${f.memoryClue ?? ''}:${f.roleBadge ?? ''}:${f.streetActionKind ?? ''}:${f.streetActionLabel ?? ''}:${f.speechBubbleText ?? ''}:${f.speechBubbleTone ?? ''}:${f.isTargetable ? 1 : 0}:${f.isSelected ? 1 : 0}:${f.isFolded ? 1 : 0}:${f.isAllIn ? 1 : 0}:${f.isDanger ? 1 : 0}:${f.isThinking ? 1 : 0}:${f.isSpeaking ? 1 : 0}:${f.isShaking ? 1 : 0}:${f.isGoldFlash ? 1 : 0}:${f.isStareDown ? 1 : 0}:${r ? `${r.x},${r.y},${r.w},${r.h}` : ''}`;
             })
             .join(';')}`
         : 'off';
