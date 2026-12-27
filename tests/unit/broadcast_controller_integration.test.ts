@@ -7862,7 +7862,7 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       expect(seat1?.secondaryStatLabel).toBe('3 tricks (+4♥ +Q♠)');
       expect(seat1?.secondaryStatLabel).not.toContain('+17♥');
       expect(seat2?.secondaryStatLabel).toBe('2 tricks (+Q♠ -10♦)');
-      expect(hVis.diegeticPrompt).toContain('Void in ♣ — dump Q♠');
+      expect(hVis.diegeticPrompt).toMatch(/(?:Void in|No) ♣ — dump Q♠/);
       expect(hVis.diegeticPrompt).toContain('led 7♣');
 
       // 2. X-Ray Turning Point Integer Rounding Consistency (60.6 -> 95.4 => 61% → 95% (+34%) AND 34% swing, never 35%!)
@@ -8168,7 +8168,7 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       c8St.knownVoidSuits = { [c8St.players[1].id]: { diamonds: true } };
       const wildVoidHint = c8Ctrl.requestStructuredHint();
       expect(wildVoidHint.recommendedLabel).toContain('Diamonds');
-      expect(wildVoidHint.reason).toContain('void');
+      expect(wildVoidHint.reason).toMatch(/void|ran out of/i);
     });
 
     it('18. Wave 9 Lifecycle, Summary & War-Hint Precision (1-Card War & Blitz hints, Gin Hand-Winner vs Match Leader & Wall-Draw, Hearts Tie Leaders, Next-Hand Spotlight Wipe)', () => {

@@ -230,8 +230,8 @@ export const V3_GRIP_RIGS: Partial<Record<MascotId, V3GripRigSpec>> = {
     northFanWidthScale: 0.96,
   },
   bramwell: {
-    // Stage 3 C6 1024px sculpted full-body head-to-boot Hector (0.592, 0.428 West; 0.495, 0.842 North)
-    northGripUv: [0.495, 0.842],
+    // Stage 11 Phase 1B (Critic Hector palm grounding): seat North fan directly into cupped palms & curled trunk tip (v=0.864, width 1.32)
+    northGripUv: [0.495, 0.864],
     westGripUv: [0.592, 0.428],
     westFeetUv: [0.432, 0.929, 0.742, 0.925],
     westFullSeated: true,
@@ -241,7 +241,7 @@ export const V3_GRIP_RIGS: Partial<Record<MascotId, V3GripRigSpec>> = {
     westBendV: 0.640,
     westHipBottomV: 0.688,
     westFanWidthScale: 1.04,
-    northFanWidthScale: 1.50,
+    northFanWidthScale: 1.32,
   },
   clover: {
     // Stage 3 1024px sculpted Sunny: full-body seated West (jeans + boots, palm at 0.602, 0.427, hipBottomV 0.668) + 1024px North (0.490, 0.775)
@@ -1708,9 +1708,10 @@ export class LivingPartnerRigManager {
               float skinHighlightDamp = 1.0 - smoothstep(0.36, 0.72, baseLuma);
               vec3 aquaWarmFace = (vec3(1.24, 1.04, 0.82) * diffuseColor.rgb * (0.04 + 0.22 * lanternSide * lanternSide * skinHighlightDamp + westSeatBonus * 0.12) + vec3(1.06, 0.99, 0.92) * darkFurLift) * portraitFront * faceClarityMask;
 
-              // Bold warm 2700K caged-bulkhead lantern amber rim on viewer-right ear/cheek/denim shoulder (oblique & PiP safe!)
+              // Bold warm 2700K caged-bulkhead lantern amber rim on viewer-right ear/cheek/denim shoulder (oblique, PiP & bright golden fur safe!)
+              float warmFurRimDamp = 1.0 - smoothstep(0.30, 0.60, baseLuma) * 0.56;
               float rightLanternRim = pow(1.0 - ndotv, 1.75) * obliqueDamp * mix(1.0, 0.32, uV3StudioBroadcast) * smoothstep(-0.14, 0.66, dot(v3MacroN, lanternRightDir)) * aboveTable * solidAlphaMask * (1.0 - faceEyeSafe * 0.92);
-              vec3 warmBulkheadRim = vec3(1.52, 0.90, 0.34) * (diffuseColor.rgb * 1.12 + vec3(0.036, 0.018, 0.006) * furRimAlbedoGate) * rightLanternRim * (0.58 + 0.08 * uV3StudioBroadcast);
+              vec3 warmBulkheadRim = vec3(1.26, 0.88, 0.46) * (diffuseColor.rgb * 1.12 + vec3(0.036, 0.018, 0.006) * furRimAlbedoGate) * rightLanternRim * (0.54 + 0.08 * uV3StudioBroadcast) * warmFurRimDamp;
 
               // Crisp cyan tank backlight edge rim (clean silhouette separation; toned down in Monitors so NO milky blue fog smears across fur!)
               float causticPulse = 0.84 + 0.16 * sin(vV3WorldPos.x * 7.5 + vV3WorldPos.y * 9.0 + uV3Time * 1.45);
@@ -1746,7 +1747,7 @@ export class LivingPartnerRigManager {
               // Translucent warm coral-pink ear subsurface scattering on thin upper-head silhouettes (02b glowing pink pig ears!)
               float earThinMask = (1.0 - smoothstep(0.14, 0.48, ndDepth)) * (1.0 - smoothstep(0.24, 0.44, vV3SlotUv.y)) * smoothstep(0.12, 0.34, abs(vV3SlotUv.x - 0.5)) * hasBakedNd;
               float warmEarTone = smoothstep(0.02, 0.12, diffuseColor.r - diffuseColor.b * 0.55);
-              vec3 earSss = vec3(1.48, 0.58, 0.30) * (diffuseColor.rgb + vec3(0.090, 0.034, 0.016)) * earThinMask * (0.42 + 0.58 * warmEarTone) * (0.50 + 0.50 * max(opticalWrap, lanternSide)) * 0.58;
+              vec3 earSss = vec3(1.42, 0.58, 0.32) * (diffuseColor.rgb + vec3(0.080, 0.030, 0.014)) * earThinMask * (0.42 + 0.58 * warmEarTone) * (0.50 + 0.50 * max(opticalWrap, lanternSide)) * 0.54 * warmFurRimDamp;
               // Crisp pinpoint wet eye specular catchlight strictly on corneal glint
               float eyeBandMask = smoothstep(0.16, 0.24, vV3SlotUv.y) * (1.0 - smoothstep(0.35, 0.43, vV3SlotUv.y)) * (1.0 - smoothstep(0.20, 0.34, abs(vV3SlotUv.x - 0.5))) * aboveTable;
               vec3 halfEye = normalize(lanternRightDir + v3V);
@@ -1928,7 +1929,11 @@ export class LivingPartnerRigManager {
               float curFragLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
               float shadowRecMask = 1.0 - smoothstep(0.012, 0.16, curFragLuma);
               vec3 softBounceFloor = vec3(0.0032, 0.0035, 0.0040);
-              gl_FragColor.rgb += (beautyTint * diffuseColor.rgb * (0.038 + 0.078 * shadowRecMask) * beautyFacing * upperPortrait + softBounceFloor * shadowRecMask * (0.60 + 0.40 * aboveTable)) * solidAlphaMask;
+              // Stage 11 (step_90 underlit Hank in 915x412 3-Up Studio Monitors): warm albedo-locked studio key-fill
+              // strictly on dark/mid fur (baseLuma in 0.006..0.34 -> 0.0 on highlights so ZERO white-hair glow on Rocco/Gus!).
+              float monDarkFurFill = uV3StudioBroadcast * (1.0 - smoothstep(0.07, 0.34, baseLuma)) * smoothstep(0.006, 0.030, baseLuma) * upperPortrait;
+              vec3 monFillAdd = (beautyTint * diffuseColor.rgb * 0.30 + vec3(0.014, 0.013, 0.011)) * monDarkFurFill;
+              gl_FragColor.rgb += (beautyTint * diffuseColor.rgb * (0.038 + 0.078 * shadowRecMask) * beautyFacing * upperPortrait + softBounceFloor * shadowRecMask * (0.60 + 0.40 * aboveTable) + monFillAdd) * solidAlphaMask;
             }
             // Stage 5 C5 Superstar Pillar 1 (Plate 21 Clutch Golden Crown Rim) & Pillar 2 (Living Rival Temperament Shader: Tilted Rosy Flush vs Ice-Cold Steel Rim!)
             if (uV3ClutchLevel > 0.005) {

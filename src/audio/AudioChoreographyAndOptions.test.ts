@@ -2538,7 +2538,7 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       const srcBeforeWild = harness.sources.length;
       await engine.playMicroWinCelebration('crazy_eight_wild', { seatCompass: 'north' });
       expect(harness.sources.length).toBeGreaterThanOrEqual(srcBeforeWild + 2);
-      expect(fetched.some((u) => u.includes('crazy_eight_wild_swagger'))).toBe(false);
+      expect(fetched.some((u) => u.includes('crazy_eight_wild_swagger'))).toBe(true);
 
       fetched.length = 0;
       const srcBeforeMeldLock = harness.sources.length;
@@ -2998,10 +2998,6 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
         'poker_river_sweat.mp3',
         'blackjack_dealer_peek_suspense.mp3',
         'hot_streak_fanfare.mp3',
-        'qspade_shock.mp3',
-        'hearts_broken_sting.mp3',
-        'crazy_eight_wild_swagger.mp3',
-        'crazy_eight_wild_swagger_02.mp3',
         'old_maid_pair_lift.mp3',
         'old_maid_pair_lift_02.mp3',
         'war_tie_clash.mp3',
@@ -3604,6 +3600,161 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
         ),
       ).toBe(true);
       expect(harness.filters.slice(fBeforeHumanStock).some((f) => f.frequency.value <= 8700)).toBe(true);
+
+      engine.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('31. Stage 11 Hearts & Crazy Eights Storytelling: Reconnected Hero Stings, Shoot Moon Climax, Directional Pass-3, Weighted Trick Sweep, Crazy Eights 5 Verbs, Last-Card Alert & 0.0000 Own Music Leak', async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = installWebAudioHarness({ sampleRate: 48000 });
+      const fetched: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          fetched.push(String(url));
+          return { ok: true, arrayBuffer: async () => harness.makeDurationBytes(0.9) };
+        }),
+      );
+      const engine = createAudioEngine({
+        musicVolume: 0.58,
+        ambienceVolume: 0.36,
+        sfxVolume: 0.82,
+        ownMusicMode: false,
+      });
+      await engine.unlock();
+      engine.setActiveGame('hearts');
+
+      // 31A. Reconnected Stage 11 Hero Stings: hearts_broken, qspade (with 180ms pre-shock silence drop), rotating crazy_eight_wild, and elevated shoot_moon!
+      fetched.length = 0;
+      await engine.playMicroWinCelebration('hearts_broken', { seatCompass: 'west' });
+      expect(fetched.some((u) => u.includes('hearts_broken_sting.mp3'))).toBe(true);
+
+      vi.advanceTimersByTime(300);
+      fetched.length = 0;
+      await engine.playMicroWinCelebration('qspade', { seatCompass: 'east' });
+      expect(fetched.some((u) => u.includes('qspade_shock.mp3'))).toBe(true);
+      expect(engine.getBroadcastMixState().silenceDropActive).toBe(true);
+      vi.advanceTimersByTime(260);
+      expect(engine.getBroadcastMixState().silenceDropActive).toBe(false);
+
+      fetched.length = 0;
+      await engine.playShowdownStinger('shoot_moon');
+      expect(fetched.some((u) => u.includes('cedar_book_thump.wav'))).toBe(true);
+      expect(fetched.some((u) => u.includes('card_riffle_01.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('win_ceremony'))).toBe(true);
+      expect(fetched.some((u) => u.includes('cap_fanfare.mp3'))).toBe(false);
+      vi.advanceTimersByTime(300);
+
+      // Rotating crazy_eight_wild alternates between swagger & swagger_02
+      engine.setActiveGame('crazy_eights');
+      fetched.length = 0;
+      await engine.playCrazyEightsAction('wild_slam', 'north');
+      vi.advanceTimersByTime(220);
+      await engine.playCrazyEightsAction('wild_slam', 'west');
+      expect(fetched.some((u) => u.includes('crazy_eight_wild_swagger.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('crazy_eight_wild_swagger_02.mp3'))).toBe(true);
+
+      // 31B. Hearts Pass-3 Directional Stereo Sweeps ('left' -> -0.36, 'right' -> +0.36, 'across' -> -0.08..+0.08, 'hold' calm double tap)
+      const pBeforePassLeft = harness.panners.length;
+      const srcBeforePassLeft = harness.sources.length;
+      await engine.playHeartsPassExchange('left');
+      expect(harness.sources.length - srcBeforePassLeft).toBe(4);
+      expect(
+        harness.panners.slice(pBeforePassLeft).some(
+          (p) => p.pan.calls.some((c) => c.method === 'linearRampToValueAtTime' && Math.abs((c.value ?? 0) - -0.36) < 0.01),
+        ),
+      ).toBe(true);
+
+      vi.advanceTimersByTime(300);
+      const pBeforePassRight = harness.panners.length;
+      await engine.playHeartsPassExchange('right');
+      expect(
+        harness.panners.slice(pBeforePassRight).some(
+          (p) => p.pan.calls.some((c) => c.method === 'linearRampToValueAtTime' && Math.abs((c.value ?? 0) - 0.36) < 0.01),
+        ),
+      ).toBe(true);
+
+      vi.advanceTimersByTime(300);
+      const srcBeforeHold = harness.sources.length;
+      await engine.playHeartsPassExchange('hold');
+      expect(harness.sources.length - srcBeforeHold).toBe(2);
+
+      // 31C. Hearts Trick Sweep (clean 0-pt 2-layer vs weighted penalty 3-layer with book_thump center -> winner)
+      const pBeforeClean = harness.panners.length;
+      const srcBeforeClean = harness.sources.length;
+      await engine.playHeartsTrickSweep('west', 0);
+      expect(harness.sources.length - srcBeforeClean).toBe(2);
+      expect(
+        harness.panners.slice(pBeforeClean).some(
+          (p) =>
+            p.pan.calls.some((c) => c.method === 'setValueAtTime' && Math.abs(c.value ?? 99) < 0.01) &&
+            p.pan.calls.some((c) => c.method === 'linearRampToValueAtTime' && Math.abs((c.value ?? 0) - -0.32) < 0.01),
+        ),
+      ).toBe(true);
+
+      vi.advanceTimersByTime(220);
+      const tPenalty = harness.getTime();
+      const srcBeforePenalty = harness.sources.length;
+      await engine.playHeartsTrickSweep('east', 13);
+      const penaltySources = harness.sources.slice(srcBeforePenalty).filter((s) => !s.loop);
+      expect(penaltySources.length).toBe(3);
+      expect(penaltySources.some((s) => s.startArgs[0][0] >= tPenalty + 0.135)).toBe(true);
+
+      // 31D. Crazy Eights remaining verbs: play_match, suit_declared (loupe_chime), stock_draw (-0.14->seat 8.6kHz), stock_recycle (riffle)
+      const srcBeforeMatch = harness.sources.length;
+      await engine.playCrazyEightsAction('play_match', 'south');
+      expect(harness.sources.length - srcBeforeMatch).toBe(2);
+
+      fetched.length = 0;
+      await engine.playCrazyEightsAction('suit_declared', 'north');
+      expect(fetched.some((u) => u.includes('loupe_chime.mp3'))).toBe(true);
+
+      // [S11-AUD-ALPHA-01] Regression lock: wild_slam firing 2ms after suit_declared staggers swagger by +240ms (zero 6ms clash!)
+      vi.advanceTimersByTime(5);
+      const tPostSuit = harness.getTime();
+      const srcBeforeStagger = harness.sources.length;
+      await engine.playCrazyEightsAction('wild_slam', 'south');
+      const staggerSrc = harness.sources.slice(srcBeforeStagger).filter((s) => !s.loop);
+      expect(staggerSrc.length).toBe(1);
+      expect(staggerSrc[0].startArgs[0][0]).toBeGreaterThanOrEqual(tPostSuit + 0.22);
+
+      const pBeforeC8Draw = harness.panners.length;
+      const fBeforeC8Draw = harness.filters.length;
+      await engine.playCrazyEightsAction('stock_draw', 'east');
+      expect(
+        harness.panners.slice(pBeforeC8Draw).some(
+          (p) =>
+            p.pan.calls.some((c) => c.method === 'setValueAtTime' && Math.abs((c.value ?? 0) - -0.14) < 0.01) &&
+            p.pan.calls.some((c) => c.method === 'linearRampToValueAtTime' && Math.abs((c.value ?? 0) - 0.32) < 0.01),
+        ),
+      ).toBe(true);
+      expect(harness.filters.slice(fBeforeC8Draw).some((f) => f.frequency.value <= 8700)).toBe(true);
+
+      const srcBeforeRecycle = harness.sources.length;
+      const tRecycle = harness.getTime();
+      await engine.playCrazyEightsAction('stock_recycle');
+      const recycleSources = harness.sources.slice(srcBeforeRecycle).filter((s) => !s.loop);
+      expect(recycleSources.length).toBe(3);
+      expect(recycleSources.some((s) => s.startArgs[0][0] >= tRecycle + 0.30)).toBe(true);
+
+      // 31E. Zero-Action-Music Last-Card / Moon-Watch Alert (1200ms anti-spam cooldown + Own Music Mode 0.0000 leak!)
+      engine.setOwnMusicMode(true);
+      fetched.length = 0;
+      const srcBeforeAlert = harness.sources.length;
+      await engine.playLastCardAlert('west');
+      await engine.playLastCardAlert('west'); // deduped inside 1200ms window!
+      expect(harness.sources.length - srcBeforeAlert).toBe(3);
+      expect(fetched.some((u) => u.includes('brass_coin.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('/music/'))).toBe(false);
+      expect(fetched.some((u) => u.includes('tension_pulse'))).toBe(false);
+
+      vi.advanceTimersByTime(1250);
+      await engine.playLastCardAlert('east');
+      expect(harness.sources.length - srcBeforeAlert).toBe(6);
 
       engine.dispose();
     } finally {

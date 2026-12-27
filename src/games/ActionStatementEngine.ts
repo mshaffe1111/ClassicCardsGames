@@ -867,6 +867,8 @@ export function buildHeartsActionStatement(params: {
   winningCard?: Card;
   specialEvent?: 'PASS_EXCHANGE' | 'TRAM_CLAIM' | 'SHOOT_THE_MOON';
   passDirection?: 'left' | 'right' | 'across';
+  receivedFromName?: string;
+  receivedCardLabels?: string[];
 }): ActionStatementSpec {
   const actorU = cleanSpeakerUpper(params.actorName, 9);
   const isYou = params.actorSeatId === 'human';
@@ -906,10 +908,23 @@ export function buildHeartsActionStatement(params: {
   }
   if (params.specialEvent === 'PASS_EXCHANGE') {
     const dirU = (params.passDirection ?? 'left').toUpperCase();
+    const fromU = params.receivedFromName ? cleanSpeakerUpper(params.receivedFromName, 9) : '';
+    const cardsTxt =
+      params.receivedCardLabels && params.receivedCardLabels.length > 0
+        ? params.receivedCardLabels.slice(0, 3).join(' ')
+        : '';
+    const headline =
+      fromU && cardsTxt
+        ? `FROM ${fromU}: ${cardsTxt}`
+        : `PASSED 3 CARDS ${dirU}`;
     return createActionStatement({
       seq: params.seq,
       gameId: 'hearts',
-      headline: `PASSED 3 CARDS ${dirU}`,
+      headline,
+      inlineCardLabels:
+        params.receivedCardLabels && params.receivedCardLabels.length > 0
+          ? params.receivedCardLabels.slice(0, 3)
+          : undefined,
       actorSeatId: params.actorSeatId,
       actorName: params.actorName,
       actorMascotId: params.actorMascotId,
@@ -919,8 +934,8 @@ export function buildHeartsActionStatement(params: {
       phase: 'action',
       tone: 'gold',
       triggerDiagonalSplit: false,
-      durationMs: 1850,
-      postActionHoldMs: 1550,
+      durationMs: 2200,
+      postActionHoldMs: 1650,
     });
   }
   if (params.trickWinnerName !== undefined) {
@@ -1071,10 +1086,18 @@ export function buildCrazyEightsActionStatement(params: {
   if (params.drawPenaltyStacked && params.drawPenaltyStacked >= 2 && params.card) {
     const cLabel = formatStatementCard(params.card);
     const verb = isYou ? 'PLAY' : 'PLAYS';
+    const victimU = params.targetName
+      ? params.targetName === 'You' || params.targetSeatId === 'human'
+        ? 'YOU'
+        : cleanSpeakerUpper(params.targetName, 9)
+      : '';
+    const penaltyClause = victimU
+      ? `${victimU} DRAW +${params.drawPenaltyStacked}!`
+      : `DRAW +${params.drawPenaltyStacked}!`;
     return createActionStatement({
       seq: params.seq,
       gameId: 'crazy_eights',
-      headline: `${actorU} ${verb} ${cLabel} · DRAW +${params.drawPenaltyStacked}!`,
+      headline: `${actorU} ${verb} ${cLabel} · ${penaltyClause}`,
       ...(oneCardLeft ? { responseHeadline: `${actorU}: 1 CARD LEFT!` } : {}),
       actorSeatId: params.actorSeatId,
       actorName: params.actorName,
@@ -1098,7 +1121,18 @@ export function buildCrazyEightsActionStatement(params: {
   ) {
     const cLabel = formatStatementCard(params.card);
     const verb = isYou ? 'PLAY' : 'PLAYS';
-    const tag = params.specialRule === 'QUEEN_SKIP' ? 'SKIP!' : 'REVERSE!';
+    const skipVictimU =
+      params.specialRule === 'QUEEN_SKIP' && params.targetName
+        ? params.targetName === 'You' || params.targetSeatId === 'human'
+          ? 'YOU'
+          : cleanSpeakerUpper(params.targetName, 9)
+        : '';
+    const tag =
+      params.specialRule === 'QUEEN_SKIP'
+        ? skipVictimU
+          ? `SKIPS ${skipVictimU}!`
+          : 'SKIP!'
+        : 'REVERSE!';
     return createActionStatement({
       seq: params.seq,
       gameId: 'crazy_eights',
@@ -1145,7 +1179,8 @@ export function buildCrazyEightsActionStatement(params: {
   }
   if (params.drewCardsCount && params.drewCardsCount > 0) {
     const verb = isYou ? 'DRAW' : 'DRAWS';
-    const noun = params.drewCardsCount === 1 ? '1' : `${params.drewCardsCount}`;
+    const isPenaltyBurst = params.drewCardsCount >= 2;
+    const noun = isPenaltyBurst ? `+${params.drewCardsCount}!` : '1';
     return createActionStatement({
       seq: params.seq,
       gameId: 'crazy_eights',
@@ -1153,9 +1188,9 @@ export function buildCrazyEightsActionStatement(params: {
       actorSeatId: params.actorSeatId,
       actorName: params.actorName,
       actorMascotId: params.actorMascotId,
-      outcomeKind: 'play',
+      outcomeKind: isPenaltyBurst ? 'special' : 'play',
       phase: 'action',
-      tone: 'cobalt',
+      tone: isPenaltyBurst ? 'crimson' : 'cobalt',
       triggerDiagonalSplit: false,
       durationMs: 1700,
       postActionHoldMs: 1500,

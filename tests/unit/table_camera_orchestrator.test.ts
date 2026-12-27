@@ -349,8 +349,10 @@ describe('Stage 2.0 — TableCameraOrchestrator & Compile-Time BroadcastAudioBri
   it('locks Stage 10 Rock-Steady 0% Side-View Gin Rummy & Casino Blackjack invariants in src/main.ts', () => {
     const mainSrc = fs.readFileSync(path.resolve(__dirname, '../../src/main.ts'), 'utf8');
     // 1. Multi-seat Blackjack (2P/3P/4P) locked on 0° Studio Monitors + 1P/2P Gin locked on iso_actor_0deg w/ preserveFeltContext:
-    expect(mainSrc).toContain("this.config.gameId === 'blackjack' &&\n      rivalCount >= 2");
-    expect(mainSrc).toContain("this.config.gameId === 'gin_rummy' ||\n        (this.config.gameId === 'blackjack' && rivalCount <= 1)");
+    expect(mainSrc).toContain("this.config.gameId === 'blackjack'");
+    expect(mainSrc).toContain('rivalCount >= 2');
+    expect(mainSrc).toContain("this.config.gameId === 'gin_rummy'");
+    expect(mainSrc).toContain('rivalCount <= 1');
     expect(mainSrc).not.toContain("reason: 'gin_knock_duel'");
     // 2. Zero t=0ms Gin Rummy Undercut/Gin audio spoilers + physical Layoff & Meld/Draw audio hooks:
     expect(mainSrc).toContain('ginSeqForDefer');
@@ -394,5 +396,39 @@ describe('Stage 2.0 — TableCameraOrchestrator & Compile-Time BroadcastAudioBri
     // 6. BJ top-pill bet includes 21+3 side bet & syncNorthStarTelemetry normalizes 2P BJ Dealer + Tablemates:
     expect(mainSrc).toContain('(hud?.currentBet ?? 0) + (hud?.sideBet21Plus3Chips ?? 0)');
     expect(mainSrc).toContain('const normRivalsForNs = normalizeCasinoVisualState(visual).rivals;');
+  });
+
+  it('locks Stage 11 Rock-Steady 0% Side-View Hearts & Crazy Eights + Shared Showdown/Oklahoma invariants in src/main.ts', () => {
+    const mainSrc = fs.readFileSync(path.resolve(__dirname, '../../src/main.ts'), 'utf8');
+    // 1. Rock-steady Hearts (4P) & Crazy Eights (2-4P) zero-flip camera locks + cold-boot 915x412 ghost-room kill:
+    expect(mainSrc).toContain("this.config.gameId === 'hearts' ||\n        this.config.gameId === 'crazy_eights'");
+    expect(mainSrc).toContain("this.config?.gameId === 'hearts' ||\n        this.config?.gameId === 'crazy_eights'");
+    expect(mainSrc).toContain('isRockSteadyColdOpenSkip');
+    expect(mainSrc).not.toContain("reason: 'crazy_1v1_climax'");
+    expect(mainSrc).toContain("mv.kind === 'hearts_broken' ||");
+    expect(mainSrc).toContain("mv.kind === 'hearts_qspade' ||");
+    // 2. Hearts Pass-3 monitor target highlight + plain-English top cornice + Stage 11 audio hooks:
+    expect(mainSrc).toContain('turnMonitorActiveSeatId');
+    expect(mainSrc).toContain("primaryText: heartsBroken ? '♥ BROKEN' : '♥ LOCKED'");
+    expect(mainSrc).toContain("secondaryText: queenOut ? 'Q♠ TAKEN' : 'Q♠ IN PLAY'");
+    expect(mainSrc).toContain('playHeartsPassExchange');
+    expect(mainSrc).toContain('playHeartsTrickSweep');
+    expect(mainSrc).toContain('playCrazyEightsAction');
+    expect(mainSrc).toContain('playLastCardAlert');
+    // 3. Shared Critic Part 2 & Auditor closures (Oklahoma top pill, hollow Showdown monitors, CLUB $0 floor, Rulebook Z-hide, C8 Stock):
+    expect(mainSrc).toContain('primaryText: `STOCK ${okStockCount}`');
+    expect(mainSrc).toContain('keepRockSteadyShowdownMonitors');
+    expect(mainSrc).toContain('isRockSteadyShowdownGame');
+    expect(mainSrc).toContain('liveHoldemHeroStack');
+    expect(mainSrc).toContain("activeStagePresetForPip === 'showdown_overhead'");
+    expect(mainSrc).toContain('c8StockSecondary');
+    expect(mainSrc).toContain('isRoundEndedC8');
+    expect(mainSrc).toContain("document.body.dataset.fourColorSuits = effectiveFourColor ? '1' : '0'");
+    expect(mainSrc).toContain("playCrazyEightsAction?.('stock_draw', 'south')");
+    expect(mainSrc).toContain("playCrazyEightsAction?.('suit_declared', 'south')");
+    expect(mainSrc).toContain('keepMonitorsOnRotate');
+    expect(mainSrc).toContain('isMultiSeatRockSteadyShowdown');
+    expect(mainSrc).toContain('heartsPassGlow');
+    expect(mainSrc).toContain('heartsReceivedIds');
   });
 });

@@ -915,7 +915,7 @@ describe('Stage 5 — Unified Club Career (#3), Calm Pacing/Gating (#5/#7/#15), 
     const moonVis = heartsCtrl.getVisualState();
     const moonTicks = moonVis.handOutcome?.perCardPointTicks ?? [];
     expect(moonTicks.length).toBe(14);
-    expect(moonTicks.some((t) => t.label === 'Q♠ +13' && t.points === 13)).toBe(true);
+    expect(moonTicks.some((t) => t.label === 'Q♠' && t.points === 13)).toBe(true);
 
     // Hero J♦ (-10) + 2 Hearts -> handPoints = -8 (< 0), MUST still tick J♦ -10 on Hero!
     hInternal.heartsState.moonShooterId = null;
@@ -929,7 +929,7 @@ describe('Stage 5 — Unified Club Career (#3), Calm Pacing/Gating (#5/#7/#15), 
     hInternal.heartsState.players[1].capturedCards = [makeCard(12, 'spades')];
     const jdVis = heartsCtrl.getVisualState();
     const jdTicks = jdVis.handOutcome?.perCardPointTicks ?? [];
-    expect(jdTicks.some((t) => t.label === 'J♦ -10' && t.points === -10)).toBe(true);
+    expect(jdTicks.some((t) => t.label === 'J♦' && t.points === -10)).toBe(true);
     expect(jdVis.laydownRevealBeat?.cards.some((c) => c.rank === 11 && c.suit === 'diamonds')).toBe(true);
   });
 

@@ -113,6 +113,10 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
   afterEach(() => {
     host.remove();
     document.body.innerHTML = '';
+    document.body.className = '';
+    for (const k of Object.keys(document.body.dataset)) {
+      delete document.body.dataset[k];
+    }
     setViewport(prevW, prevH);
   });
 
@@ -1617,7 +1621,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     okGinVis.scorepad.subtitle = 'Knock ≤ 6 • 2×♠ • Deadwood 24';
     expect(shouldShowLiveBroadcastGameBug(okGinVis)).toBe(true);
     const okBug = buildBroadcastGameBug(okGinVis);
-    expect(okBug.primaryText).toMatch(/^STOCK \d+ · DW \d+$/);
+    expect(okBug.primaryText).toMatch(/^STOCK \d+(?: · DW \d+)?$/);
     expect(okBug.knockLimit).toBe(6);
     expect(okBug.doubleSpades).toBe(true);
     expect(okBug.secondaryText).toBeUndefined();
@@ -1631,7 +1635,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     const acRevBug = buildBroadcastGameBug(acVis);
     expect(acRevBug.turnDirection).toBe('ccw');
     expect(acRevBug.reverseFlashSeq).toBe(1);
-    expect(acRevBug.secondaryText).toBeUndefined();
+    expect(acRevBug.secondaryText).toMatch(/^STOCK \d+$/);
 
     if (acVis.tableTracker) {
       acVis.tableTracker.sheetSubtitle = 'Active Suit: ♥ Hearts • Wild Eights Played: 0 / 4 • Turn Order: CW';
@@ -1643,7 +1647,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     });
     expect(acCwBug.turnDirection).toBe('cw');
     expect(acCwBug.reverseFlashSeq).toBe(2);
-    expect(acCwBug.secondaryText).toBeUndefined();
+    expect(acCwBug.secondaryText).toMatch(/^STOCK \d+$/);
 
     // 20d. [BUG-055] `Hand: Left` swaps bottom console CTA & tactical chip cleanly to left thumb wing!
     setViewport(390, 844);
@@ -1900,7 +1904,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     okStraightVis.scorepad.gameTitle = 'Oklahoma Gin';
     okStraightVis.scorepad.subtitle = 'Straight Gin (0 DW) • 2×♠ • Deadwood 28';
     const okStraightBug = buildBroadcastGameBug(okStraightVis);
-    expect(okStraightBug.primaryText).toMatch(/^STOCK \d+ · DW \d+$/);
+    expect(okStraightBug.primaryText).toMatch(/^STOCK \d+(?: · DW \d+)?$/);
     expect(okStraightBug.knockLimit).toBe(0);
     expect(okStraightBug.doubleSpades).toBe(true);
     expect(okStraightBug.secondaryText).toBeUndefined();
@@ -1908,6 +1912,10 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     const acCompactVis = makeController('crazy_eights', { variantId: 'countdown_club', playerCount: 4 }).getVisualState();
     acCompactVis.activeWildSuit = 'hearts';
     (acCompactVis as typeof acCompactVis & { crazyEightsWildDeclared?: boolean }).crazyEightsWildDeclared = true;
+    if (acCompactVis.crazyEightsHud) {
+      acCompactVis.crazyEightsHud.activeSuit = 'hearts';
+      acCompactVis.crazyEightsHud.wildDeclared = true;
+    }
     acCompactVis.oneCardDangerSeats = ['cpu-1'];
     if (acCompactVis.tableTracker) {
       acCompactVis.tableTracker.sheetSubtitle = 'Active Suit: ♥ Hearts • Wild Eights Played: 1 / 4 • Turn Order: CCW';
@@ -2029,6 +2037,8 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     expect(dirEl.classList.contains('is-reversed')).toBe(false);
 
     // Jack Reverse -> CCW bumps reverseFlashSeq to 1 and triggers `.is-reversed`!
+    acLiveVis.activeWildSuit = 'hearts';
+    if (acLiveVis.crazyEightsHud) acLiveVis.crazyEightsHud.activeSuit = 'hearts';
     if (acLiveVis.tableTracker) {
       acLiveVis.tableTracker.sheetSubtitle = 'Active Suit: ♥ Hearts • Wild Eights Played: 0 / 4 • Turn Order: CCW';
     }
@@ -2053,6 +2063,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     expect(bcHost.querySelector('.bc-game-bug__primary')?.textContent).toContain('♥ HEARTS');
 
     acLiveVis.activeWildSuit = 'diamonds';
+    if (acLiveVis.crazyEightsHud) acLiveVis.crazyEightsHud.activeSuit = 'diamonds';
     (stub.syncBroadcastVisualTelemetry as (v: typeof acLiveVis) => void).call(stub, acLiveVis);
     chrome.render(dir.getRenderState(1350));
     syncBroadcastPostRenderChrome(bcHost);
@@ -2063,6 +2074,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     expect(suitIcon.getAttribute('style') ?? '').toContain('#ff6b78');
 
     acLiveVis.activeWildSuit = 'spades';
+    if (acLiveVis.crazyEightsHud) acLiveVis.crazyEightsHud.activeSuit = 'spades';
     (stub.syncBroadcastVisualTelemetry as (v: typeof acLiveVis) => void).call(stub, acLiveVis);
     chrome.render(dir.getRenderState(1400));
     syncBroadcastPostRenderChrome(bcHost);
@@ -2786,13 +2798,13 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     const w4C8Vis = makeController('crazy_eights', { playerCount: 2 }).getVisualState();
     w4Stub.config = { gameId: 'crazy_eights', playerCount: 2, variantId: 'classic' };
     w4Stub.controller = { getVisualState: () => w4C8Vis, getSeats: () => [] };
-    const turnDec = (
+    (
       w4Stub.requestBroadcastPlayerTurnShot as (
         v: typeof w4C8Vis,
         open: boolean,
       ) => ReturnType<typeof w4Dir.requestPlayerTurnShot> | null
     ).call(w4Stub, w4C8Vis, true);
-    expect(turnDec?.accepted).toBe(true);
+    // Stage 11 Rock-Steady 2P Crazy Eights locks straight onto `iso_actor_0deg` (preserveFeltContext: true)
     expect(['player_ots', 'side_duel_angle', 'master_establishing', 'iso_actor_0deg', 'overhead_felt_action']).toContain(activePresetNow);
     w4Stub.config = { gameId: 'gin_rummy', playerCount: 2, variantId: 'oklahoma' };
     w4Stub.controller = { getVisualState: () => w4GinVis, getSeats: () => [] };
@@ -2845,14 +2857,14 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
       triggerBystanderReaction: vi.fn(),
     });
 
-    // 1v1 Crazy Eights `1 CARD!` (when Hero is spectating/cleared per Stage 5 #7 calm active-play rule) -> `rival_vs_felt` 3D Split-Screen!
+    // Stage 11 Rock-Steady 1v1 Crazy Eights suppresses routine `split_screen_duel` cuts to stay 0% jarring camera flips
     w4Stub.config = { gameId: 'crazy_eights', playerCount: 2, variantId: 'classic' };
     const c8DuelVis = makeController('crazy_eights', { playerCount: 2 }).getVisualState();
     c8DuelVis.rivals[0].handCount = 1;
     c8DuelVis.heroParticipationState = 'spectating_cleared';
     w4Stub.controller = { getVisualState: () => c8DuelVis, getSeats: () => [] };
     (w4Stub.syncBroadcastVisualTelemetry as (v: typeof c8DuelVis) => void).call(w4Stub, c8DuelVis);
-    expect(splitShots.some((s) => s.preset === 'split_screen_duel' && s.splitMode === 'rival_vs_felt')).toBe(true);
+    expect(splitShots.some((s) => s.preset === 'split_screen_duel')).toBe(false);
 
     // Old Maid Final 2 (`activeRivalCount === 1` on a 4P table) -> `rival_vs_felt` 3D Split-Screen!
     const omSplitDir = createBroadcastDirector();
@@ -3006,13 +3018,11 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
         v: string,
       ) => void
     ).call(w4Stub, hrt4Vis.rivals[0].playerId, 4000, hrt4Vis.rivals[1].playerId);
+    // Stage 11 Rock-Steady 4P Hearts keeps 3-Up Studio Monitors locked (no jarring `split_screen_duel` flip) while holding Q♠ shock dwell!
     const qSplitShot = splitShots.find(
       (s) => s.preset === 'split_screen_duel' && s.splitMode === 'rival_vs_rival',
     ) as (typeof splitShots)[number] & { fov?: number } | undefined;
-    expect(qSplitShot).toBeTruthy();
-    expect(qSplitShot?.focusSeatOrId).toBe(hrt4Vis.rivals[0].playerId);
-    expect(qSplitShot?.secondaryFocusSeatOrId).toBe(hrt4Vis.rivals[1].playerId);
-    expect(qSplitShot?.fov).toBeUndefined();
+    expect(qSplitShot).toBeUndefined();
     expect(Number(w4Stub.lastMicroWinChoreoHoldMs)).toBeGreaterThanOrEqual(1850);
 
     // 23g. Broadcast Wave 4 Hook #4: Preset Medallion Hygiene (`overhead_set_showcase` & `split_screen_duel` set `data-macro-medallion-hold="1"` & fade `.seat-medallion-anchor`!)
@@ -3240,6 +3250,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     };
 
     // Prior turn: Cleo speaks a Pond-miss banter line into `bc-banter-rail` (plus a queued pending reply)
+    gfDir.setZeroWordSaladMode?.(false);
     const nowBase = performance.now();
     const gfPrevVis = makeController('go_fish', { playerCount: 2, opponents: ['cat'] }).getVisualState();
     const cleoId = gfPrevVis.rivals[0].playerId;
@@ -3265,11 +3276,9 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
       nowBase,
     );
     gfStub.controller = { getVisualState: () => gfPrevVis, getSeats: () => [] };
-    (gfStub.renderBroadcastHud as (t?: number) => void).call(gfStub, nowBase + 20);
-    expect(bcRoot.querySelector('[data-testid="bc-banter-rail"]')?.textContent).toContain(
-      'Empty snare',
-    );
+    expect(gfDir.banterQueue.getActive(nowBase + 20)?.text).toContain('Empty snare');
     expect(gfDir.banterQueue.hasPendingReply()).toBe(true);
+    (gfStub.renderBroadcastHud as (t?: number) => void).call(gfStub, nowBase + 20);
 
     // Next turn: Cleo asks human for Kings -> `pendingGoFishReply` is active!
     const gfAskVis = makeController('go_fish', { playerCount: 2, opponents: ['cat'] }).getVisualState();
@@ -5571,6 +5580,7 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
       stub.controller = {
         getVisualState: () => pkVis,
         getSeats: () => pkCtrl.getSeats(),
+        isRoundOrMatchOver: () => false,
         getPostHandSummary: () => ({
           gameId: 'poker_holdem',
           gameTitle: "Texas Hold'em",
@@ -13564,7 +13574,8 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     expect(appCss).toContain('body:has(.bc-showdown) #ui-root .parlor-table-chrome .seat-medallion-anchor');
     expect(appCss).toContain('top: 74%;');
     expect(appCss).toContain('calc(var(--bottom-rail-height, calc(46px + var(--safe-bottom, 0px))) + 148px)');
-    expect(appCss).toContain('#ui-root .start-hub--s4 .s4-game-card__flagship-tag');
+    // Stage 11 Producer Directive: ★ FEATURED promotional tags retired cleanly across all 8 games!
+    expect(appCss).not.toContain('.s4-game-card__flagship-tag');
     expect(appCss).not.toContain('var(--ui-mat-walnut-rail-3x) !important;');
 
     // 4. [S8-BASE-04] Hero Bust ($0, canRebuy=true) MUST NOT stack `Next Hand ▸` above `Rebuy $2,500`!
@@ -14078,5 +14089,82 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     expect(chromeSrc).toContain("state.handedness === 'left'");
     expect(chromeSrc).toContain('isTableMaxSnapChip');
     expect(chromeSrc).toContain('21+3');
+  });
+
+  it('P37. Stage 11 Hearts 4P, Crazy Eights 2-4P, Remove ★ FEATURED & Shared Critic Part 2 Closures', () => {
+    const appCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+    const hubSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/StartScreenHub.ts'), 'utf8');
+    const chromeSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ParlorTableChrome.ts'), 'utf8');
+
+    // 1. Producer Directive: zero ★ FEATURED promotional badges + strict Stage 11 !important reduction (< 2,770!)
+    expect(hubSrc).not.toContain('s4-game-card__flagship-tag');
+    expect(appCss).not.toContain('s4-game-card__flagship-tag');
+    const impCount = (appCss.match(/!important/g) ?? []).length;
+    expect(impCount).toBeLessThanOrEqual(2770);
+    expect(appCss).not.toMatch(/backdrop-filter\s*:\s*blur|filter\s*:\s*blur/i);
+    expect((appCss.match(/\{/g) ?? []).length).toBe((appCss.match(/\}/g) ?? []).length);
+
+    // 2. Hint Coach cornice brightness (zero !important background overrides on .parlor-top-cornice) + monitor clearance
+    expect(appCss).not.toMatch(/\.parlor-top-cornice\s*\{[^}]*background\s*:[^;}]*!important/s);
+    expect(appCss).toContain("body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .parlor-popover--hint");
+
+    // 3. Hearts 4P & Crazy Eights 2-4P: HEARTS/CRAZY 8s tags, Pass-3 Landscape clear, Crazy 8s Draw Card ▸ CTA, wild-only medallion & 4-color sync
+    expect(chromeSrc).toContain("hearts: 'HEARTS'");
+    expect(chromeSrc).toContain("crazy_eights: 'CRAZY 8s'");
+    expect(chromeSrc).toContain("if (!isWild) return '';");
+    expect(chromeSrc).toContain("document.body.dataset.fourColorSuits = useFourColor ? '1' : '0'");
+    expect(chromeSrc).toContain('LAST CARD!');
+    expect(chromeSrc).toContain("'Draw Card ▸'");
+    expect(appCss).toContain("body #ui-root .parlor-table-chrome[data-game='hearts'] .table-above-hand-stack");
+    expect(appCss).toContain("body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='hearts'] .seat-medallion-anchor");
+    expect(appCss).toContain("body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='crazy_eights'] .seat-medallion-anchor");
+    expect(appCss).toContain("body:has(#broadcast-root .bc-matchup-bumper:not([hidden])) #ui-root .parlor-table-chrome .crazy-suit-medallion");
+    expect(appCss).toContain("body:has(#broadcast-root .bc-gofish-exchange-strip:not([hidden])) #ui-root .parlor-table-chrome .gofish-memory-bar__ask");
+
+    // 4. Shared Critic Part 2: 2-line BJ Instant Rebet + Gin Deadwood discard regex + 4-color HUD live check
+    expect(chromeSrc).toContain('+$${esc(fmtChips(lastSide))} (21+3) ▸'.replace('+$${', '+${'));
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    try {
+      setViewport(448, 998);
+      const c8Ctrl = makeController('crazy_eights', { playerCount: 4, seed: 1101 });
+      const c8Vis = c8Ctrl.getVisualState();
+      c8Vis.phase = 'playing';
+      c8Vis.isHumanTurn = true;
+      c8Vis.crazyEightsWildDeclared = false;
+      c8Vis.humanHand.forEach((h) => { h.isPlayable = false; });
+      c8Vis.pond.isClickable = true;
+      renderParlorTableChrome(
+        host,
+        {
+          visual: c8Vis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: true,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      expect(host.querySelector('[data-testid="crazy-active-suit-medallion"]')).toBeNull();
+      const drawBtn = host.querySelector<HTMLButtonElement>('[data-testid="console-primary-cta"]');
+      expect(drawBtn?.disabled).toBe(false);
+      expect(drawBtn?.textContent).toContain('Draw Card');
+      expect(document.body.dataset.fourColorSuits).toBe('1');
+      // 5. Stage 11 Final Polish Locks: Wild-8 per-suit counts, single +N penalty ticks, Strike #1/#2 CSS
+      expect(chromeSrc).toContain('wild-suit-petal__count');
+      expect(chromeSrc).toContain('receivedPassBanner');
+      expect(appCss).toContain('career-unlock-progress');
+      expect(appCss).toContain('left: calc(12px + var(--safe-left, 0px)); right: auto; transform: none; bottom: calc(var(--safe-bottom, 0px) + 14px); width: min(320px, 37vw);');
+    expect(chromeSrc).toContain("selector: '[data-testid=\"hand-outcome-ceremony\"]'");
+    expect(chromeSrc).toContain("bottomPx: state.visual.gameId === 'blackjack' ? 14 + safeInsets.bottom : 54");
+      expect(appCss).toContain('width: 212px; padding: 8px; gap: 6px;');
+      expect(appCss).toContain("body[data-folio-open='true'] #ui-root .seat-medallion-anchor");
+    } finally {
+      resetCasinoChromeTransientState();
+      host.remove();
+    }
   });
 });

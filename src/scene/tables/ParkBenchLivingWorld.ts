@@ -498,11 +498,12 @@ export class ParkBenchLivingWorld {
            float compressedX = signWx * (min(absWx, kneeStartX) + mix(1.45, 0.55, isParkPort) * softKnee);
            float rawParkU = 0.5 + compressedX / mix(13.60, 5.20, isParkPort);
            float clampedU = clamp(rawParkU, 0.012, 0.988);
-           // [BUG-S3-M8-01 + BUG-FC-01 KILLER]: Transition smoothly into painted 360° flank_left/flank_right (or world-space stone/pond/willow continuation)
-           // STRICTLY BEFORE rawParkU compresses on wide ±45° POV pans (absWx > 3.55 -> zero horizontal river/bridge barcode smearing!)
+           // [BUG-S3-M8-01 + BUG-FC-01 + Stage 11 step_81 Park Lake Vertical Seam KILLER]:
+           // Keep Start Screen / Park Bench main lake vista 100% seamless behind Glimmer & the 3-arch bridge
+           // (only feathering into painted 360° flanks cleanly past |pAz| > 0.62 rad wide / 0.48 rad portrait!).
            float parkEdgeBlend = max(
-             max(1.0 - smoothstep(0.06, 0.17, rawParkU), smoothstep(0.83, 0.94, rawParkU)),
-             smoothstep(mix(3.60, 1.90, isParkPort), mix(4.85, 2.55, isParkPort), absWx)
+             max(1.0 - smoothstep(0.025, 0.095, rawParkU), smoothstep(0.905, 0.975, rawParkU)),
+             smoothstep(mix(4.65, 2.35, isParkPort), mix(5.90, 3.05, isParkPort), absWx)
            );
 
            // Stage 4 Gold Master [C7-P0-BARCODE + BUG-S4-C6-04 FIX]:
@@ -531,13 +532,10 @@ export class ParkBenchLivingWorld {
            float windOff = sin(uVistaTime * 1.55 + clampedU * 32.0 + imgV * 10.0) * 0.0011 * willowBand;
 
            vec2 sampleUv = vec2(clamp(clampedU + waterOff.x + windOff, 0.003, 0.997), clamp(imgV + waterOff.y, 0.003, 0.997));
-           // Stage 4 C7 [BUG-S4-C5-10]: Swing Park 5-Up Studio Monitors wide across gazebo (flank_left), stone bridge, lagoon, willows & boathouse (flank_right) -> NCC < 0.45!
-           float monSpanMul = uStudioMonitorBackdrop > 0.5 ? 2.95 : 3.60;
+           // Stage 4 C7 + Stage 11 (step_81 / step_90): Keep Park 3-Up/5-Up Studio Monitors distinct without pulling flank seams into view!
+           float monSpanMul = uStudioMonitorBackdrop > 0.5 ? 2.15 : 3.60;
            float shiftedParkX = vOverlookWorld.x + uMonitorBackdropShift * monSpanMul;
-           // Stage 5 C2 [Exec Driver 15_6max_park_tv_l998 Mon2/Mon4 outer-10% horizontal clamp FIX]:
-           // Gently trim monitor U shift (0.42 -> 0.34) AND apply seamless mirrored-repeat wrap so extreme outer edges
-           // of CLEO (mon2) & GLIMMER (mon4) NEVER hit flat 0.003/0.997 horizontal clamp streaks!
-           float rawMonU = sampleUv.x + uMonitorBackdropShift * (uStudioMonitorBackdrop > 0.5 ? 0.34 : 0.24);
+           float rawMonU = sampleUv.x + uMonitorBackdropShift * (uStudioMonitorBackdrop > 0.5 ? 0.26 : 0.24);
            sampleUv.x = clamp(1.0 - abs(mod(rawMonU, 2.0) - 1.0), 0.003, 0.997);
            float dofLodBias = 0.0;
            vec3 col = texture2D(uOverlookMap, sampleUv, dofLodBias).rgb;
@@ -552,8 +550,8 @@ export class ParkBenchLivingWorld {
            // [BUG-S3-M8-01 / BUG-S3-C5-06 FIX]: When 360-deg painted Park flanks (flank_left.webp / flank_right.webp) are ready,
            // crossfade DIRECTLY from overlook_full/portrait into painted stone gazebo & balustrade flanks (ZERO procedural blur band behind Gus!).
            float pAz = atan(shiftedParkX, -vOverlookWorld.z);
-           float pFlankStart = mix(0.40, 0.34, isParkPort);
-           float pFlankEnd = mix(0.54, 0.48, isParkPort);
+           float pFlankStart = mix(0.62, 0.48, isParkPort);
+           float pFlankEnd = mix(0.96, 0.82, isParkPort);
            float hasPaintedFlank = pAz < 0.0 ? uFlankLeftReady : uFlankRightReady;
            if (parkEdgeBlend > 0.001 && hasPaintedFlank < 0.5) {
              float sideCoord = vOverlookWorld.x * 0.82 + vOverlookWorld.z * 0.58;
@@ -577,7 +575,7 @@ export class ParkBenchLivingWorld {
            // Remap pVFlank = 0.22 + clamp(rawV, 0..1) * 0.78 AND apply seamless mirrored-repeat wrap on uL/uR so extreme flanks NEVER clamp-streak!
            {
              float pVFlank = clamp(0.22 + clamp(rawV, 0.0, 1.0) * 0.78, 0.222, 0.992);
-             float pFlankEndSharp = mix(0.47, 0.43, isParkPort);
+             float pFlankEndSharp = mix(0.96, 0.82, isParkPort);
              if (uFlankLeftReady > 0.5 && pAz < -pFlankStart) {
                float wL = max(1.0 - smoothstep(-pFlankEndSharp, -pFlankStart, pAz), parkEdgeBlend);
                float rawUL = (pAz + 1.98) / 1.62;
@@ -660,6 +658,12 @@ export class ParkBenchLivingWorld {
              vec3 softZenithSky = vec3(0.32, 0.50, 0.66);
              vec3 upperSkyCol = mix(warmHorizonSky, softZenithSky, zenithT) + vec3(0.06, 0.055, 0.038) * pow(cloudWisp, 2.2) * (1.0 - zenithT * 0.55);
              col = mix(col, upperSkyCol, skyDomeT);
+           }
+
+           // Stage 11 (step_113 Start Screen CLASSIC wordmark contrast over sunlit Park canopy):
+           // Gently ground upper canopy band (imgV > 0.76) on Portrait Park without altering lower bridge/water or 04b Landscape!
+           if (isParkPort > 0.5 && uStudioMonitorBackdrop < 0.5) {
+             col *= mix(1.0, 0.84, smoothstep(0.76, 0.96, imgV));
            }
 
            // Stage 4 Studio Monitor / PiP / Diagonal-Split Figure-Ground Separation (rich golden-hour bokeh depth!)

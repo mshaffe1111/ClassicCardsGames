@@ -660,6 +660,8 @@ export interface PokerBlackjackVisualState {
   /** Interactive sideways 90-deg Blackjack Double-Down face-down peel state! */
   blackjackDoubleSqueeze?: BlackjackDoubleSqueezeVisualState | null;
   blackjackInsuranceActive?: boolean;
+  /** Stage 11 (`step_92`): Active 21+3 side-bet chips (`> 0` reveals the brushed-brass 21+3 diamond + live side-bet chip cleanly beside the gold bet circle; `0` hides empty diamond!). */
+  blackjackSideBet21Plus3Chips?: number;
   /** Monotonic Blackjack payout event driving physical 3D Dealer-to-Player winning clay chip flights (3:2 / 1:1 / loss rake)! */
   blackjackPayoutEvent?: BlackjackPayoutVisualEvent | null;
   /** Seats that busted out (`$0` in Poker) or cleared early (Old Maid): brief bust reaction then vacate seat cleanly! */

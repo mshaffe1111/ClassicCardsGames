@@ -149,15 +149,15 @@ const DAILY_FLAVORS: Readonly<Record<GameId, DailyGameFlavor>> = {
     variants: [
       {
         id: 'countdown_club',
-        label: 'Countdown Club',
+        label: 'Action Club',
         twistBadge: 'Skip • Reverse • Draw-2',
-        titles: ['Draw-2 Chain Gauntlet', 'Countdown Action Sprint', 'Wild Eight Action Table'],
+        titles: ['Draw-2 Chain Gauntlet', 'Action Club Sprint', 'Wild Eight Action Table'],
       },
       {
         id: 'classic',
-        label: 'Classic Shedding',
+        label: 'Classic Wild 8s',
         twistBadge: 'Classic Wild Eights',
-        titles: ['Wild Eight Express', 'Classic Shedding Sprint', 'Suit-Shift Showdown'],
+        titles: ['Wild Eight Express', 'Classic Eights Sprint', 'Suit-Shift Showdown'],
       },
     ],
     playerCounts: [2, 3, 4],

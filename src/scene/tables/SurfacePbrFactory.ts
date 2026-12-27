@@ -534,7 +534,11 @@ export class SurfacePbrLibrary {
   private readonly suppressTabletopPropAoUniform = { value: 0.0 };
   // Zero-draw-call Crazy Eights woven chalk baize suit watermark (0=none, 1=spades, 2=hearts, 3=diamonds, 4=clubs)
   private readonly baizeWatermarkSuitUniform = { value: 0.0 };
+  private readonly baizeWatermarkFourColorUniform = { value: 0.0 };
   private activeBaizeWatermarkSuit: Suit | null = null;
+  // Stage 11: Zero-draw-call Hearts Broken crimson-ruby felt perimeter vignette (0..1)
+  private readonly heartsBrokenPulseUniform = { value: 0.0 };
+  private targetHeartsBrokenPulse = 0.0;
   // Zero-draw-call damped Table-Cam / tactical inspect felt highlight bloom (0..1)
   private readonly feltTacticalBloomUniform = { value: 0.0 };
   private targetFeltTacticalBloom = 0.0;
@@ -645,6 +649,22 @@ export class SurfacePbrLibrary {
     return this.activeBaizeWatermarkSuit;
   }
 
+  public setFourColorSuits(enabled: boolean): void {
+    this.baizeWatermarkFourColorUniform.value = enabled ? 1.0 : 0.0;
+  }
+
+  public getFourColorSuits(): boolean {
+    return this.baizeWatermarkFourColorUniform.value > 0.5;
+  }
+
+  public setHeartsBroken(broken: boolean): void {
+    this.targetHeartsBrokenPulse = broken ? 1.0 : 0.0;
+  }
+
+  public getHeartsBrokenValue(): number {
+    return this.heartsBrokenPulseUniform.value;
+  }
+
   public setFeltTacticalBloom(active: boolean): void {
     this.targetFeltTacticalBloom = active ? 1.0 : 0.0;
   }
@@ -681,6 +701,11 @@ export class SurfacePbrLibrary {
     const cur = this.feltTacticalBloomUniform.value;
     const diff = this.targetFeltTacticalBloom - cur;
     this.feltTacticalBloomUniform.value = Math.abs(diff) < 0.002 ? this.targetFeltTacticalBloom : cur + diff * lerpA;
+
+    const curHb = this.heartsBrokenPulseUniform.value;
+    const diffHb = this.targetHeartsBrokenPulse - curHb;
+    this.heartsBrokenPulseUniform.value =
+      Math.abs(diffHb) < 0.002 ? this.targetHeartsBrokenPulse : curHb + diffHb * lerpA;
 
     if (this.feltImpactStrength > 0.001) {
       this.feltImpactAgeSec += dt;
@@ -720,6 +745,8 @@ export class SurfacePbrLibrary {
       shader.uniforms.uHideParkCornerProps = this.hideParkCornerPropsUniform;
       shader.uniforms.uSuppressTabletopPropAo = this.suppressTabletopPropAoUniform;
       shader.uniforms.uBaizeWatermarkSuit = this.baizeWatermarkSuitUniform;
+      shader.uniforms.uBaizeWatermarkFourColor = this.baizeWatermarkFourColorUniform;
+      shader.uniforms.uHeartsBrokenPulse = this.heartsBrokenPulseUniform;
       shader.uniforms.uFeltTacticalBloom = this.feltTacticalBloomUniform;
       shader.uniforms.uPebbledLeatherLoaded = this.pebbledLeatherLoadedUniform;
       shader.uniforms.uCuratedPlayfieldLoaded = this.curatedPlayfieldLoadedUniform;
@@ -752,6 +779,8 @@ export class SurfacePbrLibrary {
            uniform vec2 uHideParkCornerProps;
            uniform float uSuppressTabletopPropAo;
            uniform float uBaizeWatermarkSuit;
+           uniform float uBaizeWatermarkFourColor;
+           uniform float uHeartsBrokenPulse;
            uniform float uFeltTacticalBloom;
            uniform float uPebbledLeatherLoaded;
            uniform vec4 uCuratedPlayfieldLoaded;
@@ -800,9 +829,9 @@ export class SurfacePbrLibrary {
              return length(pa - ba * h);
            }
            float pfSuitWatermarkMask(vec2 xz, float suitCode) {
-             // Stage 7 [GFX-BUG-20A]: Remove giant blurry 38cm chalk white circle on Crazy Eights felt (ZERO CIRCLES + clean filigree!)
-             // Keep only a refined subtle woven-chalk suit sigil cleanly below the center playfield while the 3D Suit Medallion leads!
-             vec2 u = vec2(xz.x, -(xz.y - 0.232)) / 0.064;
+             // Stage 11: Refined woven-chalk suit sigil centered cleanly in open mid-felt (z=-0.012) completely clear of
+             // BOTH upper Stock/Discard (z=-0.12) AND Hero's foreground hand arc!
+             vec2 u = vec2(xz.x, -(xz.y + 0.012)) / 0.056;
              float rQ = length(u);
              if (rQ > 1.24) return 0.0;
              float dSuit = 1.0;
@@ -1360,11 +1389,36 @@ export class SurfacePbrLibrary {
                float wm = pfSuitWatermarkMask(pfXz, uBaizeWatermarkSuit);
                if (wm > 0.005) {
                  float chalkWeave = 0.82 + 0.18 * (sin(pfXz.x * 360.0) * sin(pfXz.y * 360.0) * 0.5 + 0.5);
-                 bool isRedSuit = (abs(uBaizeWatermarkSuit - 2.0) < 0.4 || abs(uBaizeWatermarkSuit - 3.0) < 0.4);
-                 vec3 chalkTint = isRedSuit ? vec3(1.0, 0.60, 0.50) : vec3(0.92, 0.96, 0.90);
-                 diffuseColor.rgb = mix(diffuseColor.rgb, chalkTint, wm * chalkWeave * 0.24 * pfUp);
-                 diffuseColor.rgb += chalkTint * wm * 0.03 * pfUp;
+                 vec3 chalkTint;
+                 if (uBaizeWatermarkFourColor > 0.5) {
+                   if (abs(uBaizeWatermarkSuit - 2.0) < 0.4) {
+                     chalkTint = vec3(1.0, 0.50, 0.46);
+                   } else if (abs(uBaizeWatermarkSuit - 3.0) < 0.4) {
+                     chalkTint = vec3(0.32, 0.66, 1.0);
+                   } else if (abs(uBaizeWatermarkSuit - 4.0) < 0.4) {
+                     chalkTint = vec3(0.32, 0.88, 0.56);
+                   } else {
+                     chalkTint = vec3(0.92, 0.96, 0.90);
+                   }
+                 } else {
+                   bool isRedSuit = (abs(uBaizeWatermarkSuit - 2.0) < 0.4 || abs(uBaizeWatermarkSuit - 3.0) < 0.4);
+                   chalkTint = isRedSuit ? vec3(1.0, 0.60, 0.50) : vec3(0.92, 0.96, 0.90);
+                 }
+                 // Stage 11 Phase 1B (Gameplay a05/a06/a07): Matte 3D 4-Color Suit Medallion cleanly shows active suit beside Discard;
+                 // silence redundant ghost chalk stamp on cedar wood & felt while keeping uniform/API parity.
+                 float chalkVis = 0.0;
+                 diffuseColor.rgb = mix(diffuseColor.rgb, chalkTint, wm * chalkWeave * 0.28 * pfUp * chalkVis);
+                 diffuseColor.rgb += chalkTint * wm * 0.036 * pfUp * chalkVis;
                }
+             }
+             if (uHeartsBrokenPulse > 0.005 && pfUp > 0.01) {
+               float rimR = smoothstep(0.16, 0.44, length(pfXz * vec2(0.88, 1.06)));
+               float hbBreath = 0.82 + 0.18 * sin(uDappleTime * 2.4);
+               diffuseColor.rgb = mix(
+                 diffuseColor.rgb,
+                 diffuseColor.rgb * vec3(1.14, 0.84, 0.86) + vec3(0.068, 0.008, 0.014),
+                 rimR * hbBreath * uHeartsBrokenPulse * 0.65 * pfUp
+               );
              }
              if (uFeltTacticalBloom > 0.005 && pfUp > 0.01) {
                float centerPool = 1.0 - smoothstep(0.18, 0.45, length(pfXz * vec2(0.86, 1.12)));

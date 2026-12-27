@@ -409,14 +409,8 @@ function createKitchenLivingGeometry(): THREE.BufferGeometry {
     });
   }
 
-  // 4. Crisp 8:30 AM sunlit dust motes sparkling delicately inside the left diagonal kitchen window beam (+0 draw calls!)
-  const kitchenMotes: Array<[number, number, number, number]> = [
-    [-0.28, 0.18, -0.24, 0.35],
-    [-0.19, 0.26, -0.21, 1.72],
-    [-0.33, 0.29, -0.27, 2.94],
-    [-0.14, 0.15, -0.18, 4.18],
-    [-0.24, 0.34, -0.26, 5.41],
-  ];
+  // 4. Stage 11 Producer P0 ("why do we have floating dots everywhere"): Purged ALL mid-air circular kitchenMotes!
+  const kitchenMotes: Array<[number, number, number, number]> = [];
   for (const [mx, my, mz, mph] of kitchenMotes) {
     const r = 0.0075;
     appendSubdividedPatch(b, {
@@ -549,15 +543,8 @@ function createAquariumLivingGeometry(): THREE.BufferGeometry {
     });
   }
 
-  // 6. Rising luminous pelagic micro-bubbles / abyssal plankton motes drifting gently upward inside the sunlit glass tank (+0 draw calls!)
-  const aqBubbles: Array<[number, number, number, number]> = [
-    [-0.46, -0.05, -2.35, 0.14],
-    [-0.22, 0.04, -2.36, 0.42],
-    [-0.08, -0.08, -2.35, 0.68],
-    [0.86, 0.06, -2.34, 0.89],
-    [-0.36, 0.12, -2.36, 0.27],
-    [0.98, 0.14, -2.34, 0.56],
-  ];
+  // 6. Stage 11 Producer P0 ("why do we have floating dots everywhere"): Purged ALL floating aqBubbles plankton dots!
+  const aqBubbles: Array<[number, number, number, number]> = [];
   for (const [bx, by, bz, bph] of aqBubbles) {
     const r = 0.011;
     appendSubdividedPatch(b, {
@@ -672,15 +659,8 @@ function createConservatoryLivingGeometry(): THREE.BufferGeometry {
     });
   }
 
-  // 5. Warm golden conservatory lantern & garden-beam air motes drifting gently around (+0.278, 0.12..0.32, -0.264) (+0 draw calls!)
-  const conservMotes: Array<[number, number, number, number]> = [
-    [0.25, 0.15, -0.24, 0.24],
-    [0.32, 0.22, -0.21, 1.56],
-    [0.19, 0.18, -0.20, 2.88],
-    [0.34, 0.28, -0.27, 4.10],
-    [0.22, 0.26, -0.28, 5.22],
-    [0.14, 0.20, -0.25, 0.94],
-  ];
+  // 5. Stage 11 Producer P0 ("why do we have floating dots everywhere"): Purged ALL floating conservMotes dots!
+  const conservMotes: Array<[number, number, number, number]> = [];
   for (const [mx, my, mz, mph] of conservMotes) {
     const r = 0.0082;
     appendSubdividedPatch(b, {
@@ -754,15 +734,8 @@ function createPullmanLivingGeometry(): THREE.BufferGeometry {
     });
   }
 
-  // Warm 3000K micro-dust motes drifting slowly through the right brass silk lamp cone (+0.16..+0.40, 0.10..0.34, -0.32..-0.14) (+0 draw calls!)
-  const lampMotes: Array<[number, number, number, number]> = [
-    [0.24, 0.17, -0.25, 0.12],
-    [0.31, 0.23, -0.22, 1.48],
-    [0.19, 0.13, -0.19, 2.75],
-    [0.35, 0.19, -0.28, 3.92],
-    [0.27, 0.28, -0.26, 4.84],
-    [0.22, 0.21, -0.29, 5.65],
-  ];
+  // Stage 11 Producer P0 ("why do we have floating dots everywhere"): Purged ALL floating Pullman lampMotes dots!
+  const lampMotes: Array<[number, number, number, number]> = [];
   for (const [mx, my, mz, mph] of lampMotes) {
     const r = 0.0085;
     appendSubdividedPatch(b, {
@@ -812,15 +785,8 @@ function createVelvetClubLivingGeometry(): THREE.BufferGeometry {
     });
   }
 
-  // Warm smoky-amber jazz-lounge candle air motes drifting gently above the Portrait-safe crystal votive (+0.218, 0.12..0.30, -0.202) (+0 draw calls!)
-  const velvetMotes: Array<[number, number, number, number]> = [
-    [0.19, 0.15, -0.18, 0.18],
-    [0.26, 0.21, -0.17, 1.42],
-    [0.15, 0.14, -0.15, 2.66],
-    [0.28, 0.25, -0.21, 3.88],
-    [0.21, 0.29, -0.20, 4.95],
-    [0.17, 0.20, -0.22, 5.82],
-  ];
+  // Stage 11 Producer P0 ("why do we have floating dots everywhere"): Purged ALL floating Velvet candle velvetMotes dots!
+  const velvetMotes: Array<[number, number, number, number]> = [];
   for (const [mx, my, mz, mph] of velvetMotes) {
     const r = 0.0082;
     appendSubdividedPatch(b, {
@@ -1013,14 +979,15 @@ export class IndoorLivingWorld {
            float isAqMode = step(abs(uIndoorMode - 2.0), 0.4);
            float isPortVista = step(0.5, uPortraitVista);
            float isPullmanPort = step(abs(uIndoorMode - 4.0), 0.4) * isPortVista;
-           // Stage 9 CRITIC-GFX-03 Pullman Vertical Window Splice Seam KILLER:
-           // On Portrait Pullman (uIndoorMode == 4.0) monitors, damp horizontal shift (0.42x) so absWx stays strictly inside the seamless
-           // Pullman carriage window span (NEVER crossing the flankBlend edge behind Gus/Cleo/Hank while keeping distinct views!).
-           float effMonitorShift = uMonitorBackdropShift * mix(1.0, 0.42, isPullmanPort);
+           // Stage 9 CRITIC-GFX-03 + Stage 11 (step_90 / step_218 915x412 3-Up/2-Up monitor horizontal smear KILLER):
+           // Damp horizontal shift on Portrait Pullman (0.42x) AND Wide Landscape Studio Monitors (0.34x), widen isotropic uSpanX,
+           // and use seamless mirrored-repeat wrap inside wide monitors so outer 15% edges NEVER clamp-smear horizontally!
+           float isWideMon = step(0.5, uStudioMonitorBackdrop) * (1.0 - isPortVista);
+           float effMonitorShift = uMonitorBackdropShift * mix(mix(1.0, 0.34, isWideMon), 0.42, isPullmanPort);
            float shiftedWx = vIndoorWorld.x + effMonitorShift;
            float absWx = abs(shiftedWx);
            float signWx = shiftedWx >= 0.0 ? 1.0 : -1.0;
-           float kneeStartX = mix(mix(2.32, 1.44, isAqMode), mix(1.18, 1.32, isPullmanPort), isPortVista);
+           float kneeStartX = mix(mix(2.32, 1.44, isAqMode) + isWideMon * 1.40, mix(1.18, 1.32, isPullmanPort), isPortVista);
            float excessX = max(0.0, absWx - kneeStartX);
            float exK = exp(-2.0 * excessX / mix(1.45, 0.88, max(isAqMode, isPortVista)));
            float softKnee = (1.0 - exK) / (1.0 + exK);
@@ -1036,19 +1003,20 @@ export class IndoorLivingWorld {
                          : mix(0.5, 0.538, isAqMode);
            float uSpanX = isPortVista > 0.5
                         ? (isAqMode > 0.5 ? 1.62 : 2.26)
-                        : mix(4.84, 2.76, isAqMode);
+                        : mix(mix(4.84, 5.85, isWideMon), mix(2.76, 3.65, isWideMon), isAqMode);
            float rawUnclampedU = uCenter + compressedX / uSpanX;
-           float uVista = clamp(rawUnclampedU, 0.005, maxU);
+           float wrappedWideU = clamp(1.0 - abs(mod(rawUnclampedU, 2.0) - 1.0), 0.006, 0.994);
+           float uVista = mix(clamp(rawUnclampedU, 0.005, maxU), wrappedWideU, isWideMon);
            // [CAND3-P0-01 / BUG-S3-C3-02 KILLER]: Transition into architectural room paneling STRICTLY BEFORE rawUnclampedU
            // EVER reaches [0.015..maxU-0.015] -> 100% ZERO horizontal barcode UV streaks behind West/East Iso, PiP, Split-Screen, or Dual Monitors!
            float edgeSoftW = mix(0.095, 0.055, isAqMode * (1.0 - isPortVista));
            float uEdgeClampBlend = max(
              1.0 - smoothstep(0.015, edgeSoftW, rawUnclampedU),
              smoothstep(maxU - edgeSoftW, maxU - 0.015, rawUnclampedU)
-           );
+           ) * (1.0 - isWideMon);
            float flankBlend = clamp(max(
              mix(
-               mix(smoothstep(2.04, 2.36, absWx), smoothstep(1.30, 1.44, absWx), isAqMode),
+               mix(smoothstep(2.04 + isWideMon * 1.35, 2.36 + isWideMon * 1.55, absWx), smoothstep(1.30 + isWideMon * 0.95, 1.44 + isWideMon * 1.15, absWx), isAqMode),
                mix(smoothstep(1.18, 1.38, absWx), smoothstep(1.28, 1.56, absWx), isPullmanPort),
                isPortVista
              ),
@@ -1142,8 +1110,8 @@ export class IndoorLivingWorld {
                * smoothstep(0.34, 0.84, imgV) * step(0.0, rawV);
              float sunBreath = 0.5 + 0.5 * sin(uIndoorTime * 0.65 + uVista * 2.2);
              float rayDiag = pow(0.5 + 0.5 * sin((uVista * 18.0 - imgV * 7.5) + uIndoorTime * 0.35), 3.0);
-             float dustCell = sin(uVista * 92.0 + uIndoorTime * 0.42) * cos((imgV - uIndoorTime * 0.022) * 78.0 + uVista * 14.0);
-             float sunMote = smoothstep(0.86, 0.99, dustCell) * winZone * smoothstep(0.40, 0.82, imgV);
+             // Stage 11 Producer P0 ("why do we have floating dots everywhere"): Zeroed procedural sunMote dust dots!
+             float sunMote = 0.0;
              col += vec3(0.064, 0.049, 0.023) * winZone * (0.45 + 0.42 * sunBreath + 0.25 * rayDiag) * uMoodA.w;
              col += vec3(0.18, 0.145, 0.085) * sunMote * uMoodA.w;
 
@@ -1448,12 +1416,10 @@ export class IndoorLivingWorld {
                float poleShadow = exp(-pow((uVista - poleU) / 0.015, 2.0)) * step(polePhase, 0.18) * 0.30;
                extCol = mix(extCol, vec3(0.025, 0.036, 0.056), pineMask * 0.62);
                extCol *= (1.0 - poleShadow);
-               // Stage 4 C7 [01_start_pullman_d1280 Ghost Ridge Killer]: Preserve crystalline frost filigree STRICTLY along
-               // the outer rounded window border/corners (nearGlassEdge) — NEVER 35% across mid-pane where old static snow peaks sat!
-               float nearGlassEdge = 1.0 - smoothstep(0.03, 0.34, winM);
-               float frostColLum = dot(col, vec3(0.299, 0.587, 0.114));
-               float frostKeep = smoothstep(0.46, 0.72, frostColLum) * nearGlassEdge;
-               extCol = mix(extCol, max(extCol, col * 1.04), frostKeep * 0.85);
+               // Stage 11 (Critic step_132_shot_2/3 Pullman upper window white diagonal frost smear KILLER):
+               // Keep the moving nocturnal Swiss Alps 100% pure crystal glass all the way to the beveled brass mullions!
+               float frostKeep = 0.0;
+               extCol = mix(extCol, max(extCol, col * 1.04), frostKeep);
                // Subtle warm glass-edge cabin tint reflection so moving Alps sit naturally behind beveled brass glass
                float glassEdgeShadow = smoothstep(0.02, 0.18, winM);
                extCol *= mix(0.80, 1.0, glassEdgeShadow);
@@ -2413,23 +2379,15 @@ export class IndoorLivingWorld {
             vec3 steamTip = abs(uMode - 1.0) < 0.4 ? vec3(1.06, 1.05, 1.03) : vec3(1.12, 1.02, 0.88);
             col = mix(steamBase, steamTip, strandA) * vTint;
           } else if (vKind > 34.5 && vKind < 35.5) {
-            // Pure procedural floating atmospheric dust motes tuned per venue (Pullman/Velvet/Conservatory warm 3000K lamp vs Kitchen crisp sunlit beam!)
-            float rd = length(vLocal - vec2(0.5));
-            float moteDot = 1.0 - smoothstep(0.06, 0.48, rd);
-            float moteCore = 1.0 - smoothstep(0.0, 0.22, rd);
-            alpha = clamp((moteDot * moteDot * 0.70 + moteCore * 0.34) * vAlphaMul, 0.0, 0.82);
-            if (alpha < 0.015) discard;
-            vec3 moteOuter = abs(uMode - 1.0) < 0.4 ? vec3(0.96, 0.98, 1.02) : vec3(1.35, 0.86, 0.34);
-            vec3 moteInner = abs(uMode - 1.0) < 0.4 ? vec3(1.45, 1.44, 1.38) : vec3(2.15, 1.85, 1.25);
-            col = mix(moteOuter, moteInner, moteCore) * vTint;
+            // Stage 11 Producer P0 ("why do we have floating dots everywhere"): Discard ALL mid-air circular mote quads!
+            discard;
           } else if (abs(uMode - 1.0) < 0.4) {
             if (vKind > 0.5 && vKind < 1.5) {
               // Strictly luminous backlit white morning vapor (never grey-brown chimney soot against cream beadboard!)
               col = vec3(0.98, 0.96, 0.92);
               alpha = clamp(alpha * 0.72, 0.0, 0.56);
             } else if (vKind > 1.5 && vKind < 2.5) {
-              // Lift backlit sunlit dandelion seed filaments warmly
-              col = mix(col, vec3(1.0, 0.96, 0.84), 0.38);
+              discard;
             }
           } else if (abs(uMode - 2.0) < 0.4) {
             // Strict camera-ray-projected Nautilus Aquarium 2-curved-arch glass bay occlusion mask:
@@ -2453,13 +2411,7 @@ export class IndoorLivingWorld {
             // BUG-NS-CIRCLED-01 FIX: Strict bottom curb cutoff (paneV >= 0.132) + solid pier masking
             float glassMask = clamp(bayMain + bayR, 0.0, 1.0) * smoothstep(0.128, 0.160, paneV) * noAqFlank;
             if (vKind > 13.5 && vKind < 14.5) {
-              // Pure procedural translucent pelagic micro-bubble / sunlit plankton speck strictly behind verdigris tank mullions!
-              float rd = length(vLocal - vec2(0.5));
-              float rimB = smoothstep(0.18, 0.36, rd) * (1.0 - smoothstep(0.36, 0.49, rd));
-              float coreB = 1.0 - smoothstep(0.0, 0.24, rd);
-              alpha = clamp((rimB * 0.72 + coreB * 0.42) * vAlphaMul * glassMask, 0.0, 0.78);
-              if (alpha < 0.015) discard;
-              col = mix(vec3(0.42, 0.92, 1.05), vec3(1.25, 1.42, 1.48), coreB) * vTint;
+              discard;
             } else {
               alpha *= glassMask;
               if (alpha < 0.015) discard;
@@ -2490,6 +2442,8 @@ export class IndoorLivingWorld {
               // Softly feather the right-anchored stem boundary (vLocal.x -> 1.0) so clipped fern edge never reads as a hard line
               alpha *= 1.0 - smoothstep(0.86, 1.0, vLocal.x);
               if (alpha < 0.015) discard;
+            } else if (vKind > 21.5 && vKind < 22.5) {
+              discard;
             } else if (vKind > 22.5 && vKind < 23.5) {
               // Tabletop hurricane lantern wick flame (Pass I fix!): unmistakable HDR luminous golden-amber teardrop flame + warm chimney aura!
               float tipSw = sin(uTime * 10.2 + vLocal.y * 5.0) * 0.065 * vLocal.y;
@@ -2530,13 +2484,7 @@ export class IndoorLivingWorld {
               if (alpha < 0.012) discard;
               col = mix(vec3(0.86, 0.78, 0.66), vec3(1.05, 0.95, 0.80), ribbonX) * vTint;
             } else if (vKind > 34.5 && vKind < 35.5) {
-              // Pure procedural warm 3000K golden floating air mote inside the Pullman brass silk lamp light cone!
-              float rd = length(vLocal - vec2(0.5));
-              float moteDot = 1.0 - smoothstep(0.06, 0.48, rd);
-              float moteCore = 1.0 - smoothstep(0.0, 0.22, rd);
-              alpha = clamp((moteDot * moteDot * 0.72 + moteCore * 0.35) * vAlphaMul, 0.0, 0.85);
-              if (alpha < 0.015) discard;
-              col = mix(vec3(1.35, 0.86, 0.34), vec3(2.15, 1.85, 1.25), moteCore) * vTint;
+              discard;
             } else {
               discard;
             }
@@ -2553,11 +2501,7 @@ export class IndoorLivingWorld {
               if (alpha < 0.015) discard;
               col = mix(col, vec3(1.0, 0.86, 0.54), 0.32);
             } else if (vKind > 40.5 && vKind < 41.5) {
-              // Luminous champagne-gold chandelier bokeh & fine dust motes (warm lift -> zero murky grey blobs!)
-              float luma = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
-              col = mix(vec3(0.95, 0.76, 0.38), vec3(1.18, 1.02, 0.68), smoothstep(0.25, 0.85, luma));
-              alpha *= smoothstep(0.18, 0.65, luma) * 0.72;
-              if (alpha < 0.015) discard;
+              discard;
             } else if (vKind > 41.5) {
               // Tabletop crystal votive candle flame: pure procedural luminous golden-amber teardrop core (zero muddy grey-brown sprite halo!)
               float tipSw = sin(uTime * 9.8 + vLocal.y * 5.2) * 0.07 * vLocal.y;

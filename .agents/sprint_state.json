@@ -1,19 +1,13 @@
 {
   "mode": "PARKED",
-  "wave": "STAGE 10 EXTENSION GOLD MASTER SHIPPED — ANTI-AI-SLOP MENUS, RAZOR-SHARP CARDS, ZERO CUTOFF NAMES & NEW-PLAYER CLARITY (20261226-223459-g4)",
-  "waveName": "STAGE 10 EXTENSION — SHIPPED (20261226-223459-g4)",
-  "startedAtIso": "2026-12-26T21:37:00Z",
-  "deadlineIso": "2026-12-26T22:50:00Z",
-  "targetPriceTier": "$30+ AAA Flagship — Zero AI-Slop Menus/Modals, Razor-Sharp Cards at Every Scale, Zero Cut-Off Rival Names, Crystal-Clear New-Player Onboarding Across All 4 Redone Games (Hold'em, Blackjack, Gin Rummy, Go Fish)",
-  "goldMasterBuildId": "20261226-223459-g4",
-  "baselineBuildId": "20261226-223459-g4",
+  "wave": "STAGE 11 — ROCK-STEADY 0% SIDE-VIEW HEARTS + CRAZY EIGHTS + SHARED SHOWDOWN/REGRESSION CLOSURES (SHIPPED — GOLD MASTER 20261227-002656-g4)",
+  "waveName": "STAGE 11 — HEARTS + CRAZY EIGHTS + SHARED SHOWDOWN CLOSURES",
+  "startedAtIso": "2026-12-26T23:01:00Z",
+  "deadlineIso": "2026-12-27T00:30:00Z",
+  "targetPriceTier": "$30+ AAA Flagship — Rock-Steady 0% Side-View Hearts (4P) & Crazy Eights (2-4P) + Shared Landscape Showdown/Result & Oklahoma Closures + Remove ★ FEATURED Badges",
+  "goldMasterBuildId": "20261227-002656-g4",
+  "baselineBuildId": "20261227-002656-g4",
   "northStarPlates": "docs/north_star_benchmarks/ (01b-09 + Portrait-First 10-22, ZERO CIRCLES)",
-  "frozenPods": [
-    "990a9287-ff38-41c2-b9a4-c7623e5eb914",
-    "b01840e6-ce91-4d7d-b3af-bcc807b39bd4",
-    "e769921b-c8a5-45d8-9fe6-bf331ea7e97f",
-    "7e20b448-5d25-4621-806a-18b01fad072a",
-    "086ef4f8-4f3e-4912-b2af-b061157d9713"
-  ],
-  "notes": "PRODUCER EXTENDED SPRINT (4:36 PM EST — 'Still finding some major issues', HOLD gh-pages deploy!): 4 Non-Negotiable Red-Team Pillars: (1) TEAR DOWN AI-SLOP MENUS — Start Page, Table Setup, Venues, Rivals, Decks, Club/Career/Trophies/Daily, Settings, Rulebooks, & Showdown modals (kill box soup, nested dark rounded SaaS cards, 915x412 Rivals row smash, sliced Decks, clipped Rulebooks, gibberish tuck boxes, bait-and-switch venue thumbnails, off-model portraits, crypto sparklines, generic icons); (2) RAZOR-SHARP CARDS AT ALL SCALES — kill smudgy/blurry corner indices on Go Fish 3P 915x412, Hold'em 4P 915x412, Gin, & Blackjack + kill court-card horizontal center weld bars; (3) ZERO CUT-OFF NAMES / GO FISH ASKING-STATE FIX — kill 'Target lo|ked', 'HA 6c·', 'G 7c', 'GU!', 'łANK', gold button over 3♥, & Hold'em 4P Showdown monitor drop; (4) NEW-PLAYER CLARITY across Hold'em, Blackjack, Gin Rummy, & Go Fish (Rulebooks, onboarding, jargon badges DW/21+3/S17/H17/0B/SB/BB/D, Hint coaches, honest win/loss explanations)."
+  "frozenPods": [],
+  "notes": "STAGE 11 GOLD MASTER SHIPPED (buildId=20261227-002656-g4, 6/8 games upgraded to rock-steady 0% side-view: Texas Hold'em, Go Fish, Gin Rummy, Blackjack, Hearts, Crazy Eights; Old Maid + Classic War remain for Stage 12). Unanimous Studio GO including Fenced Principal Auditor (b80bf3d8) GATE A + GATE B PASS [GO] (0 P0, 0 P1) & Brutal Code-Blind Critic (e953845e) 0 P0s. Hard gates: TSC=0, 50/50 Vitest (835/835 PASS), verify-audio 176/176 PASS + 176/176 SHA-256 disk/dist + 19/19 HTTP parity (15.02 MB, 0 voices, 0.0000 leak, unanimous 3-ear sign-off on all 5 venue ambiences + 14 SFX + 5 RC1 polish cues), 4/4 North Star Gate V2 PASS (failedChecks=0), NON_AUDIO_MB=34.746 <= 35.0, APP_IMP=2,667 (-146 net), BC_IMP=360 (-4 net), DIST_API_LEAKS=0."
 }

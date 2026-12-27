@@ -16,6 +16,7 @@ import {
   HAND_SCRUB_TICK_URLS,
   MASCOT_CHIME_URLS,
   MENU_UI_SFX_URLS,
+  MICRO_WIN_SFX_URLS,
   MICRO_WIN_SFX_VARIANTS,
   MUSIC_TRACKS,
   NORTH_STAR_BROADCAST_SFX_URLS,
@@ -54,6 +55,13 @@ export interface HoldemHandUpgradeOptions {
 }
 export type GinDrawActionKind = 'discard_snatch' | 'stock_pull';
 export type GinMeldCompleteTier = 'meld' | 'knock_ready' | 'gin_ready';
+export type HeartsPassDirection = 'left' | 'right' | 'across' | 'hold';
+export type CrazyEightsActionKind =
+  | 'play_match'
+  | 'wild_slam'
+  | 'suit_declared'
+  | 'stock_draw'
+  | 'stock_recycle';
 export type BlackjackDealerPeekStage = 'peek_lift' | 'no_bj_settle' | 'hole_flip';
 export type BlackjackActionKind = 'bet' | 'hit' | 'stand' | 'double' | 'split' | 'insurance' | 'bust';
 export type PlayerTableEmoteId = 'tap_felt' | 'tip_hat' | 'bluff_stare' | 'chip_riffle';
@@ -446,6 +454,12 @@ export class AudioEngine {
   private victoryCeremonyCursor = 0;
   private lossCadenceCursor = 0;
   private goFishBookChimeCursor = 0;
+  private wildEightSwaggerCursor = 0;
+  private lastHeartsPassAtMs = -Infinity;
+  private lastHeartsTrickSweepAtMs = -Infinity;
+  private lastLastCardAlertAtMs = -Infinity;
+  private lastCrazyEightsRecycleAtMs = -Infinity;
+  private lastCrazySuitDeclaredAtMs = -Infinity;
   private activeRailPassSource: AudioBufferSourceNode | null = null;
   private lastRailPassAtMs = -Infinity;
   private clutchModeLevel01 = 0;
@@ -1345,16 +1359,20 @@ export class AudioEngine {
         ], { duck: [0.42, 0.64, -3.8, 1.30, 0.48] });
         return;
       case 'shoot_moon':
+        this.triggerPreRevealSilenceDrop(220);
         await this.playLayers([
           { url: SFX_VARIANTS.book_thump[0], gain: 0.56, playbackRate: 0.94, sendToRoomTail: true },
-          { url: SFX_VARIANTS.card_riffle[0], delaySec: 0.024, gain: 0.44, playbackRate: 1.04, maxDurationSec: 0.36, sendToRoomTail: true },
-        ]);
+          { url: SFX_VARIANTS.card_riffle[0], delaySec: 0.030, gain: 0.48, playbackRate: 1.04, maxDurationSec: 0.38, sendToRoomTail: true },
+          { url: this.pickVictoryCeremonyUrl(true), delaySec: 0.115, gain: 0.82, playbackRate: 1.0 },
+        ], { duck: [0.42, 0.64, -3.4, 2.20, 0.52] });
+        if (this.isStudioCrowdEnabled()) void this.playBroadcastCrowdReaction('applause', 0.85);
         return;
       case 'queen_spades':
+        this.triggerPreRevealSilenceDrop(180);
         await this.playLayers([
-          { url: SURFACE_FOLEY_URLS.polished_slate.slap[0], gain: 0.62, playbackRate: 0.94, sendToRoomTail: true },
-          { url: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap), delaySec: 0.020, gain: 0.46, playbackRate: 0.92, pan: -0.12, sendToRoomTail: true },
-        ]);
+          { url: SURFACE_FOLEY_URLS.polished_slate.slap[0], gain: 0.60, playbackRate: 0.94, sendToRoomTail: true },
+          { url: MICRO_WIN_SFX_URLS.qspade, delaySec: 0.026, gain: 0.74, playbackRate: 1.0 },
+        ], { duck: [0.56, 0.76, -2.6, 1.25, 0.42] });
         return;
       case 'hook_win':
         await this.playLayers([
@@ -1966,9 +1984,47 @@ export class AudioEngine {
       return;
     }
 
+    if (kind === 'hearts_broken') {
+      await this.playLayers([
+        { url: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap), delaySec: 0, gain: 0.50, playbackRate: 1.04, pan, alwaysCreatePanner: Boolean(options?.seatCompass), sendToRoomTail: true },
+        { url: MICRO_WIN_SFX_URLS.hearts_broken, delaySec: 0.020, gain: 0.70, playbackRate: 1.0, pan: clampRange(pan * 0.45, -0.35, 0.35), alwaysCreatePanner: Boolean(options?.seatCompass) },
+      ], { duck: [0.66, 0.84, -2.0, 1.15, 0.38] });
+      return;
+    }
+
+    if (kind === 'qspade') {
+      this.triggerPreRevealSilenceDrop(180);
+      await this.playLayers([
+        { url: SURFACE_FOLEY_URLS.polished_slate.slap[0], delaySec: 0, gain: 0.58, playbackRate: 0.93, pan, alwaysCreatePanner: Boolean(options?.seatCompass), sendToRoomTail: true },
+        { url: MICRO_WIN_SFX_URLS.qspade, delaySec: 0.024, gain: 0.74, playbackRate: 1.0, pan: clampRange(pan * 0.45, -0.35, 0.35), alwaysCreatePanner: Boolean(options?.seatCompass) },
+      ], { duck: [0.56, 0.76, -2.6, 1.25, 0.42] });
+      return;
+    }
+
+    if (kind === 'crazy_eight_wild') {
+      const slapBank = SURFACE_FOLEY_URLS[this.resolveActiveSurface()] ?? SURFACE_FOLEY_URLS.wood_plank;
+      const wildPool = MICRO_WIN_SFX_VARIANTS.crazy_eight_wild ?? [MICRO_WIN_SFX_URLS.crazy_eight_wild];
+      const wildUrl = wildPool[this.wildEightSwaggerCursor % Math.max(1, wildPool.length)] ?? MICRO_WIN_SFX_URLS.crazy_eight_wild;
+      this.wildEightSwaggerCursor = (this.wildEightSwaggerCursor + 1) % Math.max(1, wildPool.length);
+      // [S11-AUD-ALPHA-01] If Human just locked a Wild-8 Suit (`suit_declared` loupe_chime) within 260ms,
+      // stagger the jazz swagger by +240ms so Suit Lock Sparkle -> Wild-8 Swagger reads as a clean 2-beat
+      // call-and-response instead of colliding at 6ms!
+      const suitJustDeclared = nowMs - this.lastCrazySuitDeclaredAtMs < 260;
+      const layers: QueuedLayerSpec[] = suitJustDeclared
+        ? [
+            { url: wildUrl, delaySec: 0.240, gain: 0.68, playbackRate: 1.0, pan: clampRange(pan * 0.45, -0.35, 0.35), alwaysCreatePanner: Boolean(options?.seatCompass) },
+          ]
+        : [
+            { url: slapBank.slap[0], delaySec: 0, gain: 0.56, playbackRate: 1.02, pan, alwaysCreatePanner: Boolean(options?.seatCompass), sendToRoomTail: true },
+            { url: wildUrl, delaySec: 0.018, gain: 0.68, playbackRate: 1.0, pan: clampRange(pan * 0.45, -0.35, 0.35), alwaysCreatePanner: Boolean(options?.seatCompass) },
+          ];
+      await this.playLayers(layers, { duck: [0.70, 0.86, -1.8, 1.05, 0.38] });
+      return;
+    }
+
     const slapBank = SURFACE_FOLEY_URLS[this.resolveActiveSurface()] ?? SURFACE_FOLEY_URLS.wood_plank;
     await this.playLayers([
-      { url: slapBank.slap[0], gain: 0.62, playbackRate: kind === 'qspade' ? 0.93 : 1.0, pan, alwaysCreatePanner: Boolean(options?.seatCompass), sendToRoomTail: true },
+      { url: slapBank.slap[0], gain: 0.62, playbackRate: 1.0, pan, alwaysCreatePanner: Boolean(options?.seatCompass), sendToRoomTail: true },
       { url: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap), delaySec: 0.022, gain: 0.48, playbackRate: 1.02, pan, alwaysCreatePanner: Boolean(options?.seatCompass), sendToRoomTail: true },
     ]);
   }
@@ -2266,6 +2322,136 @@ export class AudioEngine {
         delaySec: 0.115, gain: 0.54, playbackRate: clampRange(rate + 0.04, 0.96, 1.20),
         pan: toPan, alwaysCreatePanner: true, sendToRoomTail: true,
       },
+    ]);
+  }
+
+  /**
+   * Stage 11 Hearts Pass-3 Directional Stereo Sweep:
+   * Staggered 3-card outbound glide (`0 -> -0.36` Left, `0 -> +0.36` Right, `-0.08 -> +0.08` Across)
+   * + soft incoming arrival tuck (`+260ms`); `'hold'` plays a calm double walnut keeper-hand tap.
+   */
+  public async playHeartsPassExchange(direction: HeartsPassDirection): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const nowMs = nowPerfMs();
+    if (nowMs - this.lastHeartsPassAtMs < 260) return;
+    this.lastHeartsPassAtMs = nowMs;
+
+    if (direction === 'hold') {
+      await this.playLayers([
+        { url: SFX_VARIANTS.felt_tap[0], delaySec: 0, gain: 0.44, playbackRate: 1.0, sendToRoomTail: true },
+        { url: SFX_VARIANTS.book_thump[0], delaySec: 0.072, gain: 0.36, playbackRate: 1.05, sendToRoomTail: true },
+      ]);
+      return;
+    }
+
+    const fromPan = direction === 'across' ? -0.08 : 0;
+    const toPan = direction === 'left' ? -0.36 : direction === 'right' ? 0.36 : 0.08;
+    const arriveFromPan = direction === 'left' ? 0.34 : direction === 'right' ? -0.34 : 0;
+    await this.playLayers([
+      { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), delaySec: 0, gain: 0.54, playbackRate: 0.97, pan: fromPan, panEnd: toPan, panRampSec: 0.17, alwaysCreatePanner: true, sendToRoomTail: true },
+      { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), delaySec: 0.064, gain: 0.58, playbackRate: 1.02, pan: fromPan, panEnd: toPan, panRampSec: 0.17, alwaysCreatePanner: true, sendToRoomTail: true },
+      { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), delaySec: 0.128, gain: 0.62, playbackRate: 1.07, pan: fromPan, panEnd: toPan, panRampSec: 0.17, alwaysCreatePanner: true, sendToRoomTail: true },
+      { url: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap), delaySec: 0.265, gain: 0.50, playbackRate: 0.98, pan: arriveFromPan, panEnd: 0, panRampSec: 0.12, alwaysCreatePanner: true, sendToRoomTail: true },
+    ]);
+  }
+
+  /**
+   * Stage 11 Hearts Trick Sweep (Center `0 -> winnerCompass`):
+   * Brisk tidy slide on clean `0-pt` tricks vs. weighted felt gather + walnut settle on penalty tricks
+   * (`penaltyPoints > 0`, scaling heavier when capturing the Queen of Spades `>= 13 pts`).
+   */
+  public async playHeartsTrickSweep(winnerCompass: AnySeatCompass, penaltyPoints = 0): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const nowMs = nowPerfMs();
+    if (nowMs - this.lastHeartsTrickSweepAtMs < 180) return;
+    this.lastHeartsTrickSweepAtMs = nowMs;
+
+    const winnerPan = getSeatCompassPan(winnerCompass);
+    const pts = Math.max(0, Math.trunc(Number.isFinite(penaltyPoints) ? penaltyPoints : 0));
+    if (pts <= 0) {
+      await this.playLayers([
+        { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), delaySec: 0, gain: 0.58, playbackRate: 1.04, pan: 0, panEnd: winnerPan, panRampSec: 0.20, alwaysCreatePanner: true, sendToRoomTail: true },
+        { url: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap), delaySec: 0.115, gain: 0.44, playbackRate: 1.02, pan: winnerPan, alwaysCreatePanner: true, sendToRoomTail: true },
+      ]);
+      return;
+    }
+
+    const isHeavyQueen = pts >= 13;
+    await this.playLayers([
+      { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), delaySec: 0, gain: isHeavyQueen ? 0.68 : 0.62, playbackRate: isHeavyQueen ? 0.89 : 0.93, pan: 0, panEnd: winnerPan, panRampSec: 0.24, alwaysCreatePanner: true, sendToRoomTail: true },
+      { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), delaySec: 0.068, gain: 0.50, playbackRate: 0.91, pan: 0, panEnd: winnerPan, panRampSec: 0.22, lowpassHz: 9200, alwaysCreatePanner: true, sendToRoomTail: true },
+      { url: SFX_VARIANTS.book_thump[0], delaySec: 0.145, gain: isHeavyQueen ? 0.62 : 0.48, playbackRate: isHeavyQueen ? 0.92 : 0.98, pan: winnerPan, alwaysCreatePanner: true, sendToRoomTail: true },
+    ]);
+  }
+
+  /**
+   * Stage 11 Crazy Eights 5-Verb Tactile Storytelling:
+   * Distinct signatures for matching play, Wild-8 swagger slam, antique-brass Suit Declared lock,
+   * hushed Stock blind draw (`-0.14 -> seat`), and Discard-to-Stock reshuffle riffle!
+   */
+  public async playCrazyEightsAction(kind: CrazyEightsActionKind, seatCompass?: AnySeatCompass): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const pan = getSeatCompassPan(seatCompass);
+    const hasSeat = Boolean(seatCompass);
+    switch (kind) {
+      case 'play_match': {
+        const slapBank = SURFACE_FOLEY_URLS[this.resolveActiveSurface()] ?? SURFACE_FOLEY_URLS.wood_plank;
+        await this.playLayers([
+          { url: slapBank.slap[0], delaySec: 0, gain: 0.56, playbackRate: this.nextAntiRepeatPitchRate('c8:match', 0.30), pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+          { url: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap), delaySec: 0.016, gain: 0.42, playbackRate: 1.03, pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+        ]);
+        return;
+      }
+      case 'wild_slam':
+        await this.playMicroWinCelebration('crazy_eight_wild', { seatCompass });
+        return;
+      case 'suit_declared':
+        this.lastCrazySuitDeclaredAtMs = nowPerfMs();
+        await this.playLayers([
+          { url: SFX_VARIANTS.felt_tap[0], delaySec: 0, gain: 0.42, playbackRate: 1.04, pan: clampRange(pan * 0.45, -0.32, 0.32), alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+          { url: SFX_VARIANTS.loupe_chime[0], delaySec: 0.022, gain: 0.58, playbackRate: 1.04, pan: clampRange(pan * 0.45, -0.32, 0.32), alwaysCreatePanner: hasSeat },
+        ], { duck: [0.86, 0.94, -1.0, 0.55, 0.28] });
+        return;
+      case 'stock_draw':
+        await this.playLayers([
+          {
+            url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide),
+            delaySec: 0, gain: 0.58, playbackRate: this.nextAntiRepeatPitchRate('c8:stock', 0.22) * 0.93,
+            pan: -0.14, panEnd: pan, panRampSec: 0.17, lowpassHz: 8600, alwaysCreatePanner: true, sendToRoomTail: true,
+          },
+        ]);
+        return;
+      case 'stock_recycle': {
+        const nowMs = nowPerfMs();
+        if (nowMs - this.lastCrazyEightsRecycleAtMs < 350) return;
+        this.lastCrazyEightsRecycleAtMs = nowMs;
+        await this.playLayers([
+          { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), delaySec: 0, gain: 0.56, playbackRate: 0.96, pan: 0.14, panEnd: -0.14, panRampSec: 0.20, alwaysCreatePanner: true, sendToRoomTail: true },
+          { url: SFX_VARIANTS.card_riffle[0], delaySec: 0.110, gain: 0.68, playbackRate: 1.0, pan: -0.14, alwaysCreatePanner: true, sendToRoomTail: true },
+          { url: SFX_VARIANTS.book_thump[0], delaySec: 0.320, gain: 0.50, playbackRate: 1.02, pan: -0.14, alwaysCreatePanner: true, sendToRoomTail: true },
+        ]);
+        return;
+      }
+    }
+  }
+
+  /**
+   * Stage 11 Zero-Action-Music Tactile Alert (`LAST CARD!` in Crazy Eights & `MOON WATCH` in Hearts):
+   * Double walnut warning knock + delicate antique-brass detent that cuts cleanly through casual radio
+   * (works identically in Own Music Mode; `1200ms` anti-spam cooldown).
+   */
+  public async playLastCardAlert(seatCompass?: AnySeatCompass): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const nowMs = nowPerfMs();
+    if (nowMs - this.lastLastCardAlertAtMs < 1200) return;
+    this.lastLastCardAlertAtMs = nowMs;
+
+    const pan = getSeatCompassPan(seatCompass);
+    const hasSeat = Boolean(seatCompass);
+    await this.playLayers([
+      { url: SFX_VARIANTS.book_thump[0], delaySec: 0, gain: 0.48, playbackRate: 1.02, pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+      { url: SFX_VARIANTS.book_thump[0], delaySec: 0.095, gain: 0.52, playbackRate: 1.08, pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+      { url: SFX_VARIANTS.brass_coin[0], delaySec: 0.118, gain: 0.38, playbackRate: 1.06, pan: clampRange(pan * 0.5, -0.32, 0.32), alwaysCreatePanner: hasSeat, sendToRoomTail: true },
     ]);
   }
 

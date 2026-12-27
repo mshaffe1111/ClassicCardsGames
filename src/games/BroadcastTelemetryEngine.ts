@@ -6130,11 +6130,33 @@ export function buildGoFishBroadcastMonitorTelemetry(
   const safeOcean = Math.max(0, input.oceanCount);
   const pondRemainingAlert: GoFishPondRemainingAlert | null =
     safeOcean <= 0 ? 'POND_EMPTY' : safeOcean <= 3 ? 'LAST_CARDS' : safeOcean <= 8 ? 'LOW_POND' : null;
-  const resolvedPublicSummary = input.lastPublicAskSummary
+  const rawPublicSummary = input.lastPublicAskSummary
     ? stripEllipsis(input.lastPublicAskSummary)
     : input.lastAskSummary
       ? stripEllipsis(input.lastAskSummary)
       : undefined;
+  // Stage 11 Shared Closure: Suppress duplicate `lastPublicAskSummary` when the exact same
+  // exchange (same asker, target, and rank) is already actively shown by `activeAskBeat` or
+  // `pendingAskForHuman`, eliminating stacked duplicate `Hank → You: 2s — Go Fish!` strips!
+  const normSummary = (rawPublicSummary ?? '').toLowerCase();
+  const activeBeatDuplicatesPublicSummary = Boolean(
+    rawPublicSummary &&
+      input.activeAskBeat &&
+      normSummary.includes(input.activeAskBeat.askerName.toLowerCase()) &&
+      normSummary.includes(input.activeAskBeat.targetName.toLowerCase()) &&
+      normSummary.includes(formatBroadcastRankPlural(input.activeAskBeat.rank).toLowerCase()),
+  );
+  const pendingAskDuplicatesPublicSummary = Boolean(
+    rawPublicSummary &&
+      input.pendingAskForHuman &&
+      normSummary.includes(input.pendingAskForHuman.askerName.toLowerCase()) &&
+      normSummary.includes('you') &&
+      normSummary.includes(formatBroadcastRankPlural(input.pendingAskForHuman.rank).toLowerCase()),
+  );
+  const resolvedPublicSummary =
+    activeBeatDuplicatesPublicSummary || pendingAskDuplicatesPublicSummary
+      ? undefined
+      : rawPublicSummary;
 
   return {
     active: true,
@@ -6679,8 +6701,8 @@ export function buildRecommendedCameraBeat(
     }
   }
 
-  // Stage 9 & Stage 10 Rock-Steady Camera Law: Hold'em, Gin Rummy & Blackjack routine turns
-  // NEVER trigger routine diagonal_split, split_duel, or PiP flips — ONLY genuine climaxes!
+  // Stage 9, 10 & 11 Rock-Steady Camera Law: Hold'em, Gin Rummy, Blackjack, Hearts & Crazy Eights
+  // routine turns NEVER trigger diagonal_split, split_duel, PiP, or wide_rare flips — ONLY genuine climaxes!
   const isHoldemRoutineRockSteady =
     input.gameId === 'poker_holdem' && !input.pokerAllInSplit?.active && !input.isHandOver;
   const isGinRoutineRockSteady = input.gameId === 'gin_rummy' && !input.isHandOver;
@@ -6692,13 +6714,25 @@ export function buildRecommendedCameraBeat(
   );
   const isBlackjackRoutineRockSteady =
     input.gameId === 'blackjack' && !isBlackjackClimaxBeat;
+  const isHeartsRoutineRockSteady =
+    input.gameId === 'hearts' &&
+    !input.isHandOver &&
+    input.reason !== 'hearts_shoot_the_moon_climax';
+  const isCrazyEightsRoutineRockSteady =
+    input.gameId === 'crazy_eights' && !input.isHandOver;
   const isStage10RockSteadyRoutine =
-    isHoldemRoutineRockSteady || isGinRoutineRockSteady || isBlackjackRoutineRockSteady;
+    isHoldemRoutineRockSteady ||
+    isGinRoutineRockSteady ||
+    isBlackjackRoutineRockSteady ||
+    isHeartsRoutineRockSteady ||
+    isCrazyEightsRoutineRockSteady;
   const isRockSteadyStageGame =
     input.gameId === 'poker_holdem' ||
     input.gameId === 'go_fish' ||
     input.gameId === 'gin_rummy' ||
-    input.gameId === 'blackjack';
+    input.gameId === 'blackjack' ||
+    input.gameId === 'hearts' ||
+    input.gameId === 'crazy_eights';
   const allowDiagonalSplitNow =
     !isStage10RockSteadyRoutine &&
     (!isHeroActiveMidHand ||
@@ -6918,14 +6952,12 @@ export function buildRecommendedCameraBeat(
     };
   }
 
-  // 3. Cam D: Rare Brief Cold-Open Establishing Shot ONLY (capped <= 750ms, 0% mid-hand, BANNED on poker_holdem, gin_rummy & blackjack!)
+  // 3. Cam D: Rare Brief Cold-Open Establishing Shot ONLY (capped <= 750ms, 0% mid-hand, BANNED on all Rock-Steady Stage games!)
   if (
     input.isHandOpeningEstablish &&
     !input.isMidHand &&
     !input.isHandOver &&
-    input.gameId !== 'poker_holdem' &&
-    input.gameId !== 'gin_rummy' &&
-    input.gameId !== 'blackjack'
+    !isRockSteadyStageGame
   ) {
     return {
       kind: 'wide_rare',

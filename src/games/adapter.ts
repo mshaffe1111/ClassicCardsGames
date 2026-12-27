@@ -1283,6 +1283,163 @@ export interface BlackjackHudTelemetry {
   sideBetCelebrationSeq?: number;
 }
 
+export type HeartsPassDirectionLabel = 'PASS LEFT' | 'PASS RIGHT' | 'PASS ACROSS' | 'HOLD HAND';
+
+export interface HeartsSeatSnapshot {
+  seatId: string;
+  name: string;
+  mascotId?: MascotId;
+  compass: SeatCompass;
+  isHuman: boolean;
+  isActiveTurn: boolean;
+  matchScore: number;
+  handPenaltyPts: number;
+  tricksWonCount: number;
+  handCount: number;
+  isMoonThreat: boolean;
+  /** Strictly public: true ONLY after Q♠ is actually played & captured in a visible trick. */
+  hasQueenOfSpades: boolean;
+  /** Strictly public: true ONLY after J♦ is actually played & captured in a visible trick. */
+  hasJackOfDiamonds: boolean;
+  /** Strictly public: suits proven void from failing to follow suit on played tricks. */
+  voidSuits: Suit[];
+  /** Concise per-seat play tag (e.g. 'LEADS 2♣', 'PLAYS A♠', 'TAKES Q♠ +13', 'TAKES TRICK', 'BREAKS ♥'). */
+  lastActionTag: string | null;
+}
+
+export interface HeartsCompletedTrickSummary {
+  seq: number;
+  trickNumber: number;
+  winnerId: string;
+  winnerName: string;
+  winnerCompass: SeatCompass;
+  ledSuit: Suit;
+  winningCard: Card;
+  pointsInTrick: number;
+  rawPenaltyPoints: number;
+  hasQueenOfSpades: boolean;
+  hasJackOfDiamonds: boolean;
+  /** Plain-English broadcast summary of WHO won the trick & WHY (e.g. "Glimmer wins Trick 4 (Q♠ +13 pts!)"). */
+  reasonLine: string;
+  dwellMs: number;
+}
+
+export interface HeartsHudTelemetry {
+  rockSteadyStage: boolean;
+  phase: 'passing' | 'playing' | 'trick_hold' | 'hand_over' | 'match_over';
+  handNumber: number;
+  trickNumber: number;
+  targetLimit: number;
+  jackOfDiamondsEnabled: boolean;
+  passDirection: 'left' | 'right' | 'across' | 'hold';
+  passDirectionLabel: HeartsPassDirectionLabel;
+  passRecipientSeatId: string | null;
+  passRecipientName: string | null;
+  passSelectedCount: number;
+  passRequiredCount: number;
+  /** Pass-3 Arrival Reveal: exact card IDs received from neighbor after Pass-3 confirm (clears on Hero's first Trick-1 play). */
+  receivedPassCardIds: string[];
+  /** Pass-3 Arrival Reveal human-readable badges (e.g. `['K♣', '10♦', 'A♠']`). */
+  receivedPassLabels?: string[];
+  /** Pass-3 Arrival Reveal concise banner (e.g. `'RECEIVED FROM CAMILLE: K♣ 10♦ A♠'`). */
+  receivedPassBanner?: string | null;
+  receivedFromSeatId: string | null;
+  receivedFromName: string | null;
+  /** Complete 4-seat Hearts Round-End score ledger (hand delta + cumulative total + Q♠/J♦/Moon badge). */
+  roundScoreLedger?: Array<{
+    seatId: string;
+    name: string;
+    mascotId?: MascotId;
+    handDelta: number;
+    totalScore: number;
+    badge: string | null;
+  }>;
+  heartsBroken: boolean;
+  heartsJustBroken: boolean;
+  queenOfSpadesPlayed: boolean;
+  queenOfSpadesHolderName: string | null;
+  jackOfDiamondsPlayed: boolean;
+  ledSuit: Suit | null;
+  trickLeaderSeatId: string | null;
+  trickLeaderName: string | null;
+  trickHighCardLabel: string | null;
+  trickHighHolderSeatId: string | null;
+  trickHighHolderName: string | null;
+  moonThreatSeatId: string | null;
+  moonThreatName: string | null;
+  /** Plain-English top status pill (e.g. "PASS 3 LEFT → GLIMMER", "♥ LOCKED · Q♠ IN PLAY", "♥ BROKEN · Q♠ TAKEN"). */
+  topStatusLabel: string;
+  /** Honest Turn-0 & HUD stakes string (e.g. "HEARTS · TO 100" or "HEARTS · J♦ -10 · TO 50"). */
+  stakesLabel: string;
+  completedTrickSummary: HeartsCompletedTrickSummary | null;
+  seatSnapshots: HeartsSeatSnapshot[];
+}
+
+export interface CrazyEightsSeatSnapshot {
+  seatId: string;
+  name: string;
+  mascotId?: MascotId;
+  compass: SeatCompass;
+  isHuman: boolean;
+  isActiveTurn: boolean;
+  matchScore: number;
+  handCount: number;
+  isOneCardDanger: boolean;
+  /** Concise per-seat play tag (e.g. 'PLAYS 7♦', 'WILD 8 → ♥', 'DRAWS 1', 'DRAWS +2', 'SKIPPED!', 'REVERSES ↺', 'PASSES', 'LAST CARD!'). */
+  lastActionTag: string | null;
+}
+
+export type CrazyEightsLastMoveKind =
+  | 'play'
+  | 'wild_8'
+  | 'draw'
+  | 'draw_penalty'
+  | 'pass'
+  | 'skip'
+  | 'reverse';
+
+export interface CrazyEightsHudTelemetry {
+  rockSteadyStage: boolean;
+  phase: 'playing' | 'choosing_wild_suit' | 'hand_over' | 'match_over';
+  variantId: 'classic' | 'countdown_club';
+  isActionClub: boolean;
+  handNumber: number;
+  targetScore: number;
+  activeSuit: Suit;
+  activeSuitLabel: string;
+  activeSuitSymbol: string;
+  topDiscardLabel: string;
+  wildDeclared: boolean;
+  direction: 1 | -1;
+  directionLabel: 'CLOCKWISE' | 'REVERSED';
+  pendingDrawCount: number;
+  stockCount: number;
+  discardCount: number;
+  /** True when Hero has no legal play and must draw/pass from Stock (drives crisp `[Draw Card ▸]` CTA). */
+  mustDrawFromStock: boolean;
+  canPlayAnyCard: boolean;
+  /** Plain-English primary CTA label when Hero must draw/pass (e.g. "Draw Card ▸", "Draw +2 ▸", "Pass Turn ▸"). */
+  drawActionLabel: string | null;
+  /** Honest draw rule label ("Draw until playable" in Classic vs "Draw 1 card" in Action Club). */
+  drawRuleLabel: string;
+  /** Honest Turn-0 & HUD stakes string ("CLASSIC · WILD 8s · TO 100" vs "ACTION CLUB · +2 / SKIP / REV"). */
+  stakesLabel: string;
+  /** Clean top status pill (e.g. "♦ DIAMONDS" or "♣ CLUBS · +2 STACK"). */
+  topStatusLabel: string;
+  /** Seat IDs currently down to 1 card ("LAST CARD!"). */
+  oneCardWarningSeatIds: string[];
+  oneCardWarningNames: string[];
+  /** Monotonic stock-recycle riffle telemetry (discard reshuffled into stock). */
+  lastRecycleSeq: number;
+  lastRecycledCount: number;
+  /** Monotonic last draw/play move telemetry for 3D + monitor storytelling. */
+  lastMoveSeq: number;
+  lastMoveSeatId: string | null;
+  lastMoveKind: CrazyEightsLastMoveKind | null;
+  lastMoveSummary: string | null;
+  seatSnapshots: CrazyEightsSeatSnapshot[];
+}
+
 export interface TableSceneVisualState {
   gameId: GameId;
   worldId: CanonicalWorldId;
@@ -1484,6 +1641,10 @@ export interface TableSceneVisualState {
   blackjackHud?: BlackjackHudTelemetry | null;
   /** Stage 10 Live Gin Rummy HUD telemetry (meld ignition, deadwood countdown, rival pick memory, showdown reveal queue). */
   ginHud?: GinHudTelemetry | null;
+  /** Stage 11 Live Hearts (4P) HUD telemetry (Pass-3 arrival reveal, trick-winner reason, public Q♠/J♦/voids, rockSteadyStage). */
+  heartsHud?: HeartsHudTelemetry | null;
+  /** Stage 11 Live Crazy Eights (2P/3P/4P) HUD telemetry (honest Classic vs Action Club stakes, draw CTA, LAST CARD!, stock recycle). */
+  crazyEightsHud?: CrazyEightsHudTelemetry | null;
   /** Full canonical Hold'em broadcast snapshot (side pots, honest all-in runout equities, X-Ray confessions). */
   pokerBroadcastSnapshot?: PokerBroadcastSnapshot | null;
   /** Full canonical Blackjack broadcast snapshot (shoe telemetry, tablemates, dealer bust %). */

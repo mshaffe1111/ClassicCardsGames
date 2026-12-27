@@ -519,7 +519,7 @@ function dealHeartsHand(
     headline: passLabel,
     detail: isHold
       ? 'No passing this hand! Whoever holds 2♣ opens Trick 1.'
-      : `Tap 3 dangerous cards in your hand, then seal the Leather Pass Envelope to ${players[passTargetSeat].name}.`,
+      : `Tap 3 cards to unload (high Hearts or Q♠), then tap Pass 3 to send them to ${players[passTargetSeat].name}.`,
   };
 }
 
@@ -1221,15 +1221,27 @@ export function computeHeartsHint(state: HeartsState): {
       .map((c) => `${getRankShortLabel(c.rank)}${getSuitSymbol(c.suit)}`)
       .join(', ');
     const hasQueen = pickedCards.some((c) => c.id === QUEEN_OF_SPADES_ID);
-    const hasSpadeOrHeart = pickedCards.some((c) => c.suit === 'spades' || c.suit === 'hearts');
+    const hasHeart = pickedCards.some((c) => c.suit === 'hearts');
+    const hasHighSpade = pickedCards.some((c) => c.suit === 'spades' && c.rank >= 12);
+    const hasAnySpade = pickedCards.some((c) => c.suit === 'spades');
+    const hasSideSuit = pickedCards.some((c) => c.suit === 'clubs' || c.suit === 'diamonds');
+    const passReason = hasQueen
+      ? `Pass Q♠ (+13 penalty pts) and high danger cards (${pickedList}) — lowest score wins in Hearts!`
+      : hasHeart && hasHighSpade
+        ? `Pass high Hearts (+1 pt each) and high Spades (${pickedList}) so you avoid taking penalty tricks or Q♠!`
+        : hasHeart && hasSideSuit
+          ? `Pass high Hearts (+1 pt each) and high off-suit cards (${pickedList}) so you avoid winning penalty tricks!`
+          : hasHeart
+            ? `Pass high Hearts (${pickedList}) — each Heart is +1 penalty point, and lowest score wins!`
+            : hasHighSpade
+              ? `Pass high Spades (${pickedList}) so you do not get trapped winning the 13-point Q♠!`
+              : hasAnySpade && hasSideSuit
+                ? `Pass risky cards (${pickedList}) to avoid taking penalty tricks and empty a suit early!`
+                : `Pass high cards (${pickedList}) to empty a suit early — then you can safely dump Hearts or Q♠ later!`;
     return {
       cardIds: [...picks],
       tactic: 'pass',
-      reason: hasQueen
-        ? `Recommended Pass-3: ship Q♠ and high danger cards (${pickedList}) to stay safe.`
-        : hasSpadeOrHeart
-          ? `Recommended Pass-3: ship high danger cards (${pickedList}) to protect your low ducking cards.`
-          : `Recommended Pass-3: ship high minor cards (${pickedList}) to build an early void for dumping danger cards.`,
+      reason: passReason,
     };
   }
   if (canClaimRemainingHeartsTricks(state, 0)) {
@@ -1292,14 +1304,14 @@ export function computeHeartsHint(state: HeartsState): {
       return {
         cardIds: [pick.id],
         tactic: 'slough_queen',
-        reason: 'Prime opportunity — dump the dreaded Q♠ (+13 pts) off-suit onto this trick right now!',
+        reason: 'You are out of the led suit — dump Q♠ (+13 penalty pts) onto this trick right now!',
       };
     }
     if (highestSpadeInTrick > 12) {
       return {
         cardIds: [pick.id],
         tactic: 'slough_queen',
-        reason: 'Safe dump — K♠/A♠ already outranks Q♠, so slip the Queen (+13 pts) underneath right now!',
+        reason: 'Safe dump — K♠ or A♠ is already higher, so drop Q♠ (+13 penalty pts) onto someone else!',
       };
     }
     return {
@@ -1329,21 +1341,27 @@ export function computeHeartsHint(state: HeartsState): {
       return {
         cardIds: [pick.id],
         tactic: 'duck',
-        reason: `Duck safely with ${lbl} underneath ${winLbl} to dodge taking the trick.`,
+        reason: `Play ${lbl} underneath ${winLbl} so you avoid winning this trick (lowest score wins in Hearts).`,
       };
     }
     if (pick.suit !== leadSuit) {
+      const sloughReason =
+        pick.suit === 'hearts'
+          ? `No ${formatHeartsSuitLabel(leadSuit)} left — safely dump ${lbl} (+1 penalty pt) onto this trick so a rival takes it!`
+          : pick.rank >= 10
+            ? `No ${formatHeartsSuitLabel(leadSuit)} left — safely discard high ${lbl} onto this trick so a rival takes it!`
+            : `No ${formatHeartsSuitLabel(leadSuit)} left — safely discard ${lbl} onto this trick without winning it!`;
       return {
         cardIds: [pick.id],
         tactic: 'slough_danger',
-        reason: `Void in ${formatHeartsSuitLabel(leadSuit)} — slough high danger card ${lbl} safely off-suit!`,
+        reason: sloughReason,
       };
     }
     if (hasJackBonus && trickPenalty < 8 && pick.rank > highestLead.card.rank) {
       return {
         cardIds: [pick.id],
         tactic: 'capture_jack',
-        reason: `Overtake ${winLbl} with ${lbl} to capture the Jack of Diamonds (-10 bonus pts)!`,
+        reason: `Beat ${winLbl} with ${lbl} to win the Jack of Diamonds (-10 bonus pts)!`,
       };
     }
     if (state.currentTrick.length === 3 && trickPenalty === 0 && pick.rank > highestLead.card.rank) {
@@ -1353,8 +1371,8 @@ export function computeHeartsHint(state: HeartsState): {
         tactic: 'burn_high',
         reason:
           legal.length === 1
-            ? `Only ${onlySuitLbl} in hand (mandatory follow-suit) — zero penalty points in this trick, so high ${lbl} sheds safely with zero risk.`
-            : `Zero penalty points in this trick — safely shed high ${lbl} last-to-act with zero risk.`,
+            ? `Only ${onlySuitLbl} in hand (you must follow suit) — zero penalty points in this trick, so playing high ${lbl} is completely safe.`
+            : `Zero penalty points in this trick — safe to play high ${lbl} last without taking any Hearts.`,
       };
     }
   }
@@ -1371,12 +1389,12 @@ export function computeHeartsHint(state: HeartsState): {
     );
     const leadReason =
       pick.rank <= 6
-        ? `Lead low ${lbl} to probe safely while keeping ducking control.`
+        ? `Lead low ${lbl} so another seat wins the trick and you stay clear of penalty points.`
         : pick.rank >= 11
           ? moonThreatActive
-            ? `Lead ${lbl} aggressively to seize tempo and help break the Moon run.`
-            : `Lead ${lbl} to draw out higher cards while protecting your remaining hand.`
-          : `Lead ${lbl} to probe safely while keeping control.`;
+            ? `Lead ${lbl} now to take a trick and stop a rival from Shooting the Moon!`
+            : `Lead ${lbl} to draw out higher cards while keeping safer low cards in hand.`
+          : `Lead ${lbl} safely to stay in control without taking Hearts.`;
     return {
       cardIds: [pick.id],
       tactic: 'lead',

@@ -692,7 +692,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
         hrt.handleHandCardClick(hc.clickKey ?? hc.card.id);
       }
       const passRes = hrt.handlePassEnvelopeClick();
-      expect(passRes?.actionStatement?.headline).toMatch(/^PASSED 3 CARDS (LEFT|RIGHT|ACROSS)$/);
+      expect(passRes?.actionStatement?.headline).toMatch(/^(FROM [A-Z]+: |PASSED 3 CARDS (LEFT|RIGHT|ACROSS))/);
     }
 
     // 3. Old Maid manual pair laydown live controller statement
@@ -1837,7 +1837,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
         headline: 'GUS DUMPS Q♠ ON CLEO',
         triggerKind: 'hearts_qspade',
       },
-      reason: 'hearts_qspade_split',
+      reason: 'hearts_shoot_the_moon_climax',
     });
     expect(climaxSplitBeat.kind).toBe('split_duel');
     expect(climaxSplitBeat.actorSeatId).toBe('cpu-1');

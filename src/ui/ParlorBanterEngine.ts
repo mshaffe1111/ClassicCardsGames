@@ -638,6 +638,71 @@ const BJ_DOUBLE_BY_MASCOT: Readonly<Record<MascotId, string>> = {
   chameleon: 'Heavy double. Watching that peel.',
 };
 
+const HEARTS_BROKEN_BY_MASCOT: Readonly<Record<MascotId, string>> = {
+  mochi: 'Well. Somebody cracked the Hearts.',
+  barnaby: 'Hearts loose! Everybody guard up!',
+  vesper: 'Hearts open. Do try to keep up.',
+  pip: 'Hearts broke! Scatter the red ones!',
+  aldous: 'Hearts are open. No safe leads now.',
+  bramwell: 'Hearts broken. Count every suit now.',
+  rocco: 'HEARTS LOOSE! EVERYBODY DUCK!',
+  clover: 'Oh! Hearts are live now—watch out!',
+  peacock: 'Curtain up—Hearts are loose!',
+  chameleon: 'Hearts broken. Three pulse spikes.',
+};
+
+const HEARTS_MOON_BY_MASCOT: Readonly<Record<MascotId, string>> = {
+  mochi: 'Hold on—somebody’s chasing the Moon.',
+  barnaby: 'MOON ALERT! Stop that sweep!',
+  vesper: 'Shooting the Moon? Not on my table.',
+  pip: 'Moon run! Pinch one Heart—quick!',
+  aldous: 'Watch the Moon. Hold one high Heart.',
+  bramwell: 'Moon shot live. One Heart stops it.',
+  rocco: 'MOON SHOT LIVE! BREAK IT UP!',
+  clover: 'Wait—are they taking EVERY Heart?!',
+  peacock: 'A Moon bid! Pure high-wire drama!',
+  chameleon: 'Moon attempt detected. Denying it.',
+};
+
+const C8_WILD_EIGHT_BY_MASCOT: Readonly<Record<MascotId, string>> = {
+  mochi: 'Eight down. Suit changes now.',
+  barnaby: 'BOOM! Wild Eight wrecks the plan!',
+  vesper: 'An Eight. How terribly convenient.',
+  pip: 'Wild Eight! Mine to steer now!',
+  aldous: 'Well-timed Eight. New suit in play.',
+  bramwell: 'Wild Eight pivot. Updating odds.',
+  rocco: 'WILD EIGHT! FLIP THE TABLE!',
+  clover: 'Wild Eight! Hope I have that suit!',
+  peacock: 'A Wild Eight—behold the suit change!',
+  chameleon: 'Wild Eight shift. Adapting cleanly.',
+};
+
+const C8_DRAW_TWO_BY_MASCOT: Readonly<Record<MascotId, string>> = {
+  mochi: 'Draw Two on the felt. Stack or pay.',
+  barnaby: 'OUCH! Draw Two piling up fast!',
+  vesper: 'Two fresh cards for you. Enjoy.',
+  pip: 'Draw Two! Better hold another Two!',
+  aldous: 'Draw Two lands. Deflect if you can.',
+  bramwell: 'Penalty stack active. Check your Twos.',
+  rocco: 'DRAW TWO! STACK IT HIGHER!',
+  clover: 'Uh-oh! Draw Two—do I have a Two?!',
+  peacock: 'A dramatic Draw Two! Feel the heat!',
+  chameleon: 'Draw Two stacked. Watching the flinch.',
+};
+
+const C8_ONE_CARD_BY_MASCOT: Readonly<Record<MascotId, string>> = {
+  mochi: 'One card left. Somebody block ’em.',
+  barnaby: 'ONE CARD! Switch the suit—hurry!',
+  vesper: 'One card left? Not so fast.',
+  pip: 'Last card! Quick—change the suit!',
+  aldous: 'Down to one card. Play tight now.',
+  bramwell: 'One card left. Pivot suit right now.',
+  rocco: 'LAST CARD! HIT THE PANIC BUTTON!',
+  clover: 'One card left! Wait—don’t look at me!',
+  peacock: 'Final card in hand! Grand finale!',
+  chameleon: 'One card left. Reading the next suit.',
+};
+
 function buildGoFishHitByMascot(mascot: MascotId, rankPlural: string): string {
   switch (mascot) {
     case 'mochi': return `Hand over those ${rankPlural}.`;
@@ -706,9 +771,15 @@ function buildTriggerCue(ctx: BanterContext, uSeed: number): { text: string; ton
     case 'hearts_moon_shot':
     case 'hearts_moon_watch':
     case 'hearts_moon_threat':
-      return { text: 'Moon watch! Every penalty card is moving!', tone: 'celebration' };
+      return {
+        text: HEARTS_MOON_BY_MASCOT[ctx.speakerMascot] ?? 'Moon watch! Every penalty card is moving!',
+        tone: 'celebration',
+      };
     case 'hearts_broken':
-      return { text: 'Hearts are broken! No safe leads now.', tone: 'warning' };
+      return {
+        text: HEARTS_BROKEN_BY_MASCOT[ctx.speakerMascot] ?? 'Hearts are broken! No safe leads now.',
+        tone: 'warning',
+      };
     case 'hearts_jack_diamonds':
       return { text: 'Jack of Diamonds (-10) scooped clean!', tone: 'positive' };
     case 'gofish_ask_hit_human':
@@ -796,14 +867,26 @@ function buildTriggerCue(ctx: BanterContext, uSeed: number): { text: string; ton
       return { text: ctx.isGin ? 'Pure Gin! Zero deadwood!' : 'Knock on the wood! Count ’em!', tone: 'celebration' };
     case 'c8_wild_suit_shift':
     case 'crazy_human_wild_eight':
-      return { text: `Wild 8 flips the suit${suitSym ? ` to ${suitSym}` : ''}!`, tone: 'positive' };
+      return {
+        text:
+          suitSym
+            ? `${C8_WILD_EIGHT_BY_MASCOT[ctx.speakerMascot] ?? 'Wild 8 flips the suit!'} (${suitSym})`
+            : (C8_WILD_EIGHT_BY_MASCOT[ctx.speakerMascot] ?? 'Wild 8 flips the suit!'),
+        tone: 'positive',
+      };
     case 'c8_draw_two_attack':
     case 'crazy_human_draw_two':
-      return { text: 'Draw-Two stacked on the felt!', tone: 'warning' };
+      return {
+        text: C8_DRAW_TWO_BY_MASCOT[ctx.speakerMascot] ?? 'Draw-Two stacked on the felt!',
+        tone: 'warning',
+      };
     case 'c8_one_card_warning':
     case 'crazy_eights_one_card':
     case 'crazy_human_one_card':
-      return { text: 'One card left! Stop the run!', tone: 'warning' };
+      return {
+        text: C8_ONE_CARD_BY_MASCOT[ctx.speakerMascot] ?? 'One card left! Stop the run!',
+        tone: 'warning',
+      };
     case 'old_maid_caught':
       return {
         text: ctx.isClassicMode === false ? 'Stuck holding the lone Queen of Spades!' : 'Stuck holding the lone Queen!',
@@ -1336,14 +1419,14 @@ const RIVAL_CHAT_LINES: Readonly<Record<MascotId, Readonly<Record<PlayerChatCate
   barnaby: {
     brag: ['Hey, save some luck for me!', 'Bold brag—comeback starts now!'],
     congratulate: ['Haha, thanks pal! Good game!', 'Polite table—donuts on me!'],
-    tease: ['Ooh, spicy! Let’s see the cards!', 'Try bluffing me—I call anyway!'],
+    tease: ['Spicy talk! Let’s see the cards!', 'Try rattling me—never works!'],
     groan: ['Oof, felt that from over here!', 'Brutal bounce—next hand’s yours!'],
     table_talk: ['Deal fast before snacks get cold!', 'Best crew at any table!'],
   },
   vesper: {
     brag: ['Adorable bravado. Enjoy it briefly.', 'Gloat loud—makes the turn sweeter.'],
     congratulate: ['Civilized. Almost suspicious.', 'Rare manners. Accepted.'],
-    tease: ['Cute needle. Watch your own stack.', 'Mind games? My favorite sport.'],
+    tease: ['Cute needle. Watch your own cards.', 'Mind games? My favorite sport.'],
     groan: ['Variance is wonderfully cruel.', 'Painful beat. Do recover quickly.'],
     table_talk: ['Shuffle cleanly. Watching closely.', 'Fresh deal. Keep your tells hid.'],
   },
@@ -1485,11 +1568,26 @@ export function buildHeartsMidTrickQueenGasp(
   isHumanEatingOwnQueen: boolean,
   seed = 0,
 ): string {
-  const voice = VOICE_PROFILES[mascotId] ?? VOICE_PROFILES.mochi;
-  void voice;
-  const lines = isHumanEatingOwnQueen
-    ? ['Stuck keeping your own Q♠! Brutal!', 'Your own Q♠ came right back home!']
-    : ['Q♠ just hit the felt—duck!', 'Queen of Spades live—nobody touch it!'];
+  if (isHumanEatingOwnQueen) {
+    const ownLines = [
+      'Stuck keeping your own Q♠! Brutal!',
+      'Your own Q♠ came right back home!',
+    ];
+    return sanitizeTableCue(ownLines[safeIndex(toUint32(seed), ownLines.length)]);
+  }
+  const byMascot: Readonly<Record<MascotId, readonly [string, string]>> = {
+    mochi: ['Keep that Q♠ off my side.', 'Queen of Spades down—not mine.'],
+    barnaby: ['NOPE! Get that Q♠ away from me!', 'Queen of Spades live—pass it on!'],
+    vesper: ['The Queen arrives. How dreadful.', 'Q♠ on the felt. Mind your manners.'],
+    pip: ['Don’t you dare drop Q♠ on me!', 'Queen of Spades! Duck, everybody!'],
+    aldous: ['Stay low—the Queen just dropped.', 'Thirteen points loose on the felt.'],
+    bramwell: ['Q♠ is out. Thirteen points live.', 'Queen of Spades down—stay under.'],
+    rocco: ['SHE’S LOOSE! EVERYBODY RUN!', 'Q♠ HIT THE FELT! CHAOS TIME!'],
+    clover: ['Yikes—Queen of Spades! Please not me!', 'Uh-oh, Q♠! Hope I’m underneath!'],
+    peacock: ['The Queen makes her grand entrance!', 'Q♠ takes center stage—magnificent!'],
+    chameleon: ['Q♠ on the felt. Watching who eats it.', 'Thirteen points live. Staying clear.'],
+  };
+  const lines = byMascot[mascotId] ?? byMascot.mochi;
   return sanitizeTableCue(lines[safeIndex(toUint32(seed), lines.length)]);
 }
 

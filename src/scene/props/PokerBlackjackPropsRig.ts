@@ -457,13 +457,14 @@ function clampPuckInsidePlayfieldRing(
   // [BUG-S3-C4-WIDE-02] On rectangular Landscape 6-Max tables (Park Bench, Pullman, Kitchen, Velvet), allow full ±0.402m table width
   // with rounded-rectangle corner bevel so north-corner & flank pockets never squeeze back into Board/sibling pucks!
   if (!isRoundTable && !isPortrait) {
-    const cx = THREE.MathUtils.clamp(x, -0.402, 0.402);
-    // Stage 4 C7 [Gameplay c6_08 BB puck monitor-bezel clearance]: keep north-edge pucks cleanly south of 5-Up monitor bezels!
-    const cz = THREE.MathUtils.clamp(z, -0.236, 0.262);
+    // Stage 11 (`step_139` / `step_208` / `step_214` Hold'em D/SB/BB rail-perched puck KILLER):
+    // Keep rectangular Landscape pucks strictly inboard on inner planks/baize (`|x| <= 0.292m`, `z in [-0.218, +0.228]`)!
+    const cx = THREE.MathUtils.clamp(x, -0.292, 0.292);
+    const cz = THREE.MathUtils.clamp(z, -0.218, 0.228);
     return [cx, cz];
   }
-  const maxRx = isRoundTable ? 0.328 : 0.336;
-  const maxRz = isRoundTable ? 0.312 : 0.296;
+  const maxRx = isRoundTable ? (isPortrait ? 0.328 : 0.298) : 0.312;
+  const maxRz = isRoundTable ? (isPortrait ? 0.312 : 0.288) : 0.292;
   const centerZ = isRoundTable ? 0.0 : POKER_CHIP_ELLIPSE_BOUNDS.ellipseCenterZ;
   const cx = THREE.MathUtils.clamp(x, -maxRx, maxRx);
   const cz = THREE.MathUtils.clamp(z, -0.268, 0.262);
@@ -710,6 +711,7 @@ function drawBlackjackFeltInlayCanvas(
   handCount = 2,
   isPortrait = false,
   insuranceActive = false,
+  showSideBet21Plus3 = false,
 ): void {
   const width = canvas.width;
   const height = canvas.height;
@@ -844,9 +846,10 @@ function drawBlackjackFeltInlayCanvas(
     ctx.restore();
   });
 
-  // 3. Physical Felt Brushed-Brass "21+3" Side-Bet Diamond (STRICTLY single-hand Blackjack only — auto-hidden on 2..4 Split hands, 0px bankroll/card overlap, +0 extra draw calls!)
-  if (clampedCount === 1) {
-    const [dxW, dzW] = clampToInnerFeltEllipse(-0.112, 0.264);
+  // 3. Stage 11 (`step_92`): Brushed-Brass "21+3" Side-Bet Diamond — HIDDEN when no 21+3 side-bet is active
+  //    (kills half-clipped empty diamond behind the bottom bet dock!), and placed cleanly beside the gold circle above the dock when active!
+  if (clampedCount === 1 && showSideBet21Plus3) {
+    const [dxW, dzW] = clampToInnerFeltEllipse(isPortrait ? -0.108 : -0.128, isPortrait ? 0.208 : 0.215);
     const dCx = toPxX(dxW);
     const dCy = toPxY(dzW);
     const dHalf = 0.025 * scaleX;
@@ -858,7 +861,7 @@ function drawBlackjackFeltInlayCanvas(
     ctx.lineTo(0, dHalf);
     ctx.lineTo(-dHalf * 1.18, 0);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(223, 184, 92, 0.12)';
+    ctx.fillStyle = 'rgba(223, 184, 92, 0.16)';
     ctx.fill();
     ctx.strokeStyle = inkShadow;
     ctx.lineWidth = 4.5;
@@ -2719,11 +2722,12 @@ export class PokerBlackjackPropsRig {
       const splitCount = Math.max(1, Math.min(4, state.blackjackSplitHands?.length || 1));
       const isPortraitInlay = this.puckScale > 1.05;
       const insGlow = Boolean(state.blackjackInsuranceActive);
+      const hasActiveSideBet21Plus3 = Boolean((state.blackjackSideBet21Plus3Chips ?? 0) > 0);
       const activeIdx =
         state.blackjackSplitHands?.find((h) => h.isActive)?.handIndex ??
         (state.blackjackSplitHands ? state.blackjackSplitHands.findIndex((h) => h.isActive) : -1);
       const resolvedActive = activeIdx >= 0 ? activeIdx : null;
-      const inlaySig = `${resolvedActive ?? 'none'}:${splitCount}:${isPortraitInlay ? 'P' : 'L'}:${insGlow ? 'I1' : 'I0'}`;
+      const inlaySig = `${resolvedActive ?? 'none'}:${splitCount}:${isPortraitInlay ? 'P' : 'L'}:${insGlow ? 'I1' : 'I0'}:${hasActiveSideBet21Plus3 ? 'S1' : 'S0'}`;
       if (resolvedActive !== this.lastActiveBlackjackHandIdx || inlaySig !== this.lastBlackjackInlaySignature) {
         this.lastActiveBlackjackHandIdx = resolvedActive;
         this.lastBlackjackInlaySignature = inlaySig;
@@ -2734,6 +2738,7 @@ export class PokerBlackjackPropsRig {
           splitCount,
           isPortraitInlay,
           insGlow,
+          hasActiveSideBet21Plus3,
         );
         this.insuranceArcTex.needsUpdate = true;
       }
@@ -3121,25 +3126,32 @@ export class PokerBlackjackPropsRig {
       // Keep South active bet stack strictly outboard of South's 2 Hole Cards AND clear of South pucks;
       // in 4P Blackjack ([BUG-S3-WIDE-01 / BUG-S3-C5-01]), place West/East tablemate bet chips strictly south of dealt cards
       // (>= 6.5cm pure green felt clear of West/East dealt face-up cards at ±0.172/+0.062 Portrait, AND clear of discard tray/shoe)!
+      const isSoloBjTablemate = Boolean(
+        state.mode === 'blackjack' &&
+          state.blackjackTablemateHands &&
+          state.blackjackTablemateHands.length === 1,
+      );
       const p =
         state.mode === 'poker' && canon === 'south'
           ? (isPortraitPoker ? ([0.186, 0.0026, 0.148] as const) : ([0.228, 0.0026, 0.112] as const))
-          : state.mode === 'blackjack' && canon === 'west_far'
-            ? (isPortraitViewport ? ([-0.160, 0.0026, -0.004] as const) : ([-0.256, 0.0026, 0.008] as const))
-            : state.mode === 'blackjack' && canon === 'west_near'
-              ? (isPortraitViewport ? ([-0.166, 0.0026, 0.138] as const) : ([-0.238, 0.0026, 0.152] as const))
-              : state.mode === 'blackjack' && canon === 'east_far'
-                ? (isPortraitViewport ? ([0.160, 0.0026, -0.004] as const) : ([0.256, 0.0026, 0.008] as const))
-                : state.mode === 'blackjack' && canon === 'east_near'
-                  ? (isPortraitViewport ? ([0.166, 0.0026, 0.138] as const) : ([0.238, 0.0026, 0.152] as const))
-              : (pose?.betZonePos ?? pose?.handAnchorPos ?? ([0, 0.0026, -0.06] as const));
-      // Stage 5 C2 [Lead Defect G1 + Auditor BUG-S5-C1-01C FIX]:
-      // Keep Portrait Poker side-seat bet chips strictly inside viewport (|betX| <= 0.184m) AND strictly CLEAR of the
-      // 5-card River (z = -0.072m, bottom edge -0.022m): west_near/east_near bets sit in the clean open river below
-      // the board (z = +0.044m, >= 3.6cm clear below 9♦/A♣ AND >= 3.5cm above Hero's hole cards!), while far seats stay <= -0.228m!
+          : isSoloBjTablemate && isPortraitViewport && (canon === 'west_far' || canon === 'west_near')
+            ? ([-0.146, 0.0026, 0.056] as const)
+            : isSoloBjTablemate && isPortraitViewport && (canon === 'east_far' || canon === 'east_near')
+              ? ([0.146, 0.0026, 0.056] as const)
+              : state.mode === 'blackjack' && canon === 'west_far'
+                ? (isPortraitViewport ? ([-0.160, 0.0026, -0.004] as const) : ([-0.256, 0.0026, 0.008] as const))
+                : state.mode === 'blackjack' && canon === 'west_near'
+                  ? (isPortraitViewport ? ([-0.166, 0.0026, 0.138] as const) : ([-0.238, 0.0026, 0.152] as const))
+                  : state.mode === 'blackjack' && canon === 'east_far'
+                    ? (isPortraitViewport ? ([0.160, 0.0026, -0.004] as const) : ([0.256, 0.0026, 0.008] as const))
+                    : state.mode === 'blackjack' && canon === 'east_near'
+                      ? (isPortraitViewport ? ([0.166, 0.0026, 0.138] as const) : ([0.238, 0.0026, 0.152] as const))
+                      : (pose?.betZonePos ?? pose?.handAnchorPos ?? ([0, 0.0026, -0.06] as const));
+      // Stage 11 (`step_154` Hold'em 4P Portrait tidy blind/bet pockets): keep rival bet stacks tightly aligned inboard
+      // (`|betX| <= 0.156`, pre-flop north rail `z=-0.156` / post-flop open river `z=+0.052`, 1 column) so chips never scatter!
       const betX =
         isPortraitPoker && canon !== 'south'
-          ? Math.sign(p[0] || 1) * Math.min(Math.abs(p[0]), 0.174)
+          ? Math.sign(p[0] || 1) * Math.min(Math.abs(p[0]), 0.156)
           : p[0];
       const cz =
         isPortraitPoker && (canon === 'north' || canon === 'west_far' || canon === 'east_far')
@@ -3148,18 +3160,29 @@ export class PokerBlackjackPropsRig {
             ? Math.min(p[2], -0.236)
             : isPortraitPoker && (canon === 'west_near' || canon === 'east_near')
               ? hasCommunityBoardNow
-                ? 0.068
-                : 0.026
+                ? 0.052
+                : -0.156
               : isPortraitPoker && canon !== 'south' && p[2] > 0.04
                 ? Math.max(p[2], 0.148)
                 : p[2];
-      const maxBetChipsForSeat = state.mode === 'blackjack' && canon !== 'south' ? 4 : 10;
-      const maxBetColsForSeat = state.mode === 'blackjack' && canon !== 'south' ? 1 : 2;
+      const maxBetChipsForSeat = state.mode === 'blackjack' && canon !== 'south' ? 4 : isPortraitPoker ? 8 : 10;
+      const maxBetColsForSeat = (state.mode === 'blackjack' && canon !== 'south') || isPortraitPoker ? 1 : 2;
       emitChipCluster(betX, 0.0026, cz, betAmt, maxBetChipsForSeat, 700 + idx * 41, CHIP_RADIUS_M * 2.15, maxBetColsForSeat);
     });
 
+    // 1b1b. Stage 11 (`step_92`): Live 21+3 side-bet clay chip stack resting directly on the active 21+3 felt diamond!
+    if (
+      state.mode === 'blackjack' &&
+      (state.blackjackSideBet21Plus3Chips ?? 0) > 0 &&
+      Math.max(1, state.blackjackSplitHands?.length || 1) === 1
+    ) {
+      const [sxW, szW] = clampToInnerFeltEllipse(isPortraitViewport ? -0.108 : -0.128, isPortraitViewport ? 0.208 : 0.215);
+      emitChipCluster(sxW, 0.0026, szW, state.blackjackSideBet21Plus3Chips ?? 0, 5, 789, CHIP_RADIUS_M * 2.1, 1);
+    }
+
     // 1b2. Stage 10 Multi-Seat Blackjack Tablemate Wagers (`blackjackTablemateHands[].betChips` fallback when not in `seatBetChips`!)
     if (state.mode === 'blackjack' && state.blackjackTablemateHands && state.blackjackTablemateHands.length > 0) {
+      const isSoloBjTmFallback = state.blackjackTablemateHands.length === 1;
       const emittedSeatBetSet = new Set<SeatCompass6Max>(
         betEntries
           .filter(([, amt]) => (amt ?? 0) > 0)
@@ -3176,13 +3199,17 @@ export class PokerBlackjackPropsRig {
         }
         usedBjTmChipSlots.add(canon);
         const spot: readonly [number, number] =
-          canon === 'west_far'
-            ? (isPortraitViewport ? [-0.160, -0.004] : [-0.256, 0.008])
-            : canon === 'west_near'
-              ? (isPortraitViewport ? [-0.166, 0.138] : [-0.238, 0.152])
-              : canon === 'east_far'
-                ? (isPortraitViewport ? [0.160, -0.004] : [0.256, 0.008])
-                : (isPortraitViewport ? [0.166, 0.138] : [0.238, 0.152]);
+          isSoloBjTmFallback && isPortraitViewport && (canon === 'west_far' || canon === 'west_near')
+            ? [-0.146, 0.056]
+            : isSoloBjTmFallback && isPortraitViewport && (canon === 'east_far' || canon === 'east_near')
+              ? [0.146, 0.056]
+              : canon === 'west_far'
+                ? (isPortraitViewport ? [-0.160, -0.004] : [-0.256, 0.008])
+                : canon === 'west_near'
+                  ? (isPortraitViewport ? [-0.166, 0.138] : [-0.238, 0.152])
+                  : canon === 'east_far'
+                    ? (isPortraitViewport ? [0.160, -0.004] : [0.256, 0.008])
+                    : (isPortraitViewport ? [0.166, 0.138] : [0.238, 0.152]);
         emitChipCluster(spot[0], 0.0026, spot[1], tmBet, 4, 830 + tmIdx * 31, CHIP_RADIUS_M * 2.15, 1);
       });
     }
@@ -3256,8 +3283,8 @@ export class PokerBlackjackPropsRig {
         // STRICTLY ABOVE puck-on-puck (7200) & chip overlap (3800) so pucks NEVER jump into the 5-card Community Board!
         penalty += 7600;
       }
-      // Stage 8 [S8-BASE-06]: Landscape 6-Max 1.28x Hero hole cards span |x| <= 0.252m; pad heroHalfW cleanly per table geometry!
-      const heroHalfW = (isPortraitPuck ? 0.136 : isRoundTable ? 0.252 : 0.274) + puckRadiusM;
+      // Stage 8 + Stage 11 (`step_139`): Rectangular Landscape Hero hole cards span |x| <= 0.19m -> heroHalfW = 0.218 keeps South [D] at ±0.268m zero-penalty & firmly inboard!
+      const heroHalfW = (isPortraitPuck ? 0.136 : isRoundTable ? 0.252 : 0.218) + puckRadiusM;
       if (Math.abs(cx) < heroHalfW && cz > 0.072 - puckRadiusM && cz < 0.345 + puckRadiusM) {
         // STRICTLY ABOVE puck-on-puck (7200) & chip overlap (3800) so South BB/SB/D NEVER lands on Hero's hole cards!
         penalty += 7800;
@@ -3304,22 +3331,19 @@ export class PokerBlackjackPropsRig {
       let rawPx = basePos[0] + offsetX;
       let rawPz = basePos[2] + offsetZ;
       if (canonicalSeat === 'south') {
-        // Stage 5 C4 + Stage 8 [S8-BASE-06]: Keep Portrait South [D]/[SB] inside |x| <= 0.174m, Round Landscape at (±0.286, 0.146),
-        // and Rectangular 6-Max Landscape cleanly outboard at (±0.314, 0.178) well clear of 10♦!
+        // Stage 5 C4 + Stage 8 + Stage 11 (`step_139` / Test #44): Portrait South [D]/[SB] inside |x| <= 0.174m,
+        // Round & Rectangular 6-Max Landscape cleanly inboard at ±0.278m, z=0.192 (0.094m clear of South bet stack at 0.228/0.112,
+        // 100% clear of Hero hole cards |x|<=0.195, AND firmly inboard of wood rails <= 0.292m!).
         rawPx = isPortraitPuck
           ? (offsetX < -0.02 ? -0.174 : 0.174)
-          : isRoundTable
-            ? (offsetX < -0.02 ? -0.286 : 0.286)
-            : (offsetX < -0.02 ? -0.314 : 0.314);
-        // Stage 9 Alpha (`s9_11` Landscape 6-Max `[D]` puck behind red `Fold` button):
-        // Lift Landscape South `[D]` puck northward (`0.108` rect / `0.116` round) cleanly above `Fold` while staying `±0.314m` outboard of `K♠`/`10♦`!
-        rawPz = isPortraitPuck ? 0.176 : isRoundTable ? 0.116 : 0.108;
+          : (offsetX < -0.02 ? -0.278 : 0.278);
+        rawPz = isPortraitPuck ? 0.176 : isRoundTable ? 0.142 : 0.192;
       } else if (canonicalSeat === 'north') {
         rawPx = offsetX < -0.02 ? -0.174 : offsetX > 0.02 ? -0.074 : -0.174;
         rawPz = offsetX < -0.02 ? -0.234 : offsetX > 0.02 ? -0.258 : -0.234;
       } else if (canonicalSeat === 'west_near' || canonicalSeat === 'east_near') {
         const sideSign = canonicalSeat === 'west_near' ? -1 : 1;
-        rawPx = sideSign * (isPortraitPuck ? 0.174 : isRoundTable ? 0.225 : 0.368);
+        rawPx = sideSign * (isPortraitPuck ? 0.174 : isRoundTable ? 0.225 : 0.278);
         rawPz = isPortraitPuck ? -0.222 : isRoundTable ? -0.215 : -0.165;
       } else if (canonicalSeat === 'west_far' || canonicalSeat === 'east_far') {
         const sideSign = canonicalSeat === 'west_far' ? -1 : 1;
@@ -3350,6 +3374,10 @@ export class PokerBlackjackPropsRig {
         [0.185 - anchorPx, -0.218 - anchorPz],
         [-0.275 - anchorPx, 0.135 - anchorPz],
         [0.275 - anchorPx, 0.135 - anchorPz],
+        [-0.278 - anchorPx, 0.192 - anchorPz],
+        [0.278 - anchorPx, 0.192 - anchorPz],
+        [-0.278 - anchorPx, 0.102 - anchorPz],
+        [0.278 - anchorPx, 0.102 - anchorPz],
         // Wide Landscape 6-Max non-touching north & flank perimeter pockets strictly clear of Community Board & sibling pucks!
         [-0.310 - anchorPx, -0.236 - anchorPz],
         [0.310 - anchorPx, -0.236 - anchorPz],

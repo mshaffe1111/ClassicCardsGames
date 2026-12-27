@@ -54,8 +54,8 @@ export const GAMES_CATALOG: readonly GameCatalogEntry[] = [
     playerCounts: '2P / 3P / 4P',
     supportedPlayerCounts: [2, 3, 4],
     hookSummary:
-      'Race to empty your hand by matching the discard pile’s suit or rank—drop Wild 8s anytime to call a new suit, and chain Skip Queens, Reverse Jacks, and Draw-2 Deuces in Countdown Club. First empty hand scores rivals’ leftover cards.',
-    plannedModes: ['Countdown Club (Skip/Reverse/Draw-2)', 'Classic Shedding'],
+      'Race to empty your hand by matching the discard pile’s suit or rank—drop Wild 8s anytime to call a new suit, and chain Skip Queens, Reverse Jacks, and Draw-2 Twos in Action Club. First empty hand scores rivals’ leftover cards.',
+    plannedModes: ['Classic Wild 8s', 'Action Club (Skip/Reverse/Draw-2)'],
     targetMilestone: 'Now Playing',
     accentColor: '#C88D2A',
     charmLabel: 'Brass Lucky-8 Top',
@@ -94,7 +94,7 @@ export const GAMES_CATALOG: readonly GameCatalogEntry[] = [
     id: 'hearts',
     numberBadge: '06',
     title: 'Hearts',
-    tagline: 'Leather Pass-3 envelope intrigue, dodging Q♠ & Shooting the Moon',
+    tagline: 'Pass-3 strategy, dodging Hearts (+1) & Q♠ (+13), and Shooting the Moon',
     status: 'playable',
     playerCounts: '4P',
     supportedPlayerCounts: [4],
@@ -877,7 +877,7 @@ export const ACHIEVEMENTS_CATALOG: readonly AchievementDef[] = [
   {
     id: 'crazy_draw_deflector',
     title: 'Stack Breaker',
-    description: 'Deflect a rival Draw-2 attack with another 2 in Countdown Club.',
+    description: 'Deflect a rival Draw-2 attack with another 2 in Action Club.',
     icon: 'zap',
     gameId: 'crazy_eights',
     tier: 'silver',
@@ -1320,7 +1320,7 @@ export interface CanonicalRulebookChapter {
  * zero false "corner-peel" or hardcoded S17/H17 contradictions.
  */
 export const BEGINNER_RULEBOOK_CHAPTERS: Readonly<
-  Record<'go_fish' | 'gin_rummy' | 'poker_holdem' | 'blackjack', CanonicalRulebookChapter>
+  Record<'go_fish' | 'gin_rummy' | 'poker_holdem' | 'blackjack' | 'hearts' | 'crazy_eights', CanonicalRulebookChapter>
 > = {
   go_fish: {
     specs: '2–3 Players · 52 Cards · Classic 4-Card Books & Club Mode',
@@ -1389,7 +1389,7 @@ export const BEGINNER_RULEBOOK_CHAPTERS: Readonly<
       {
         num: '03',
         heading: 'How to Play Your Turn',
-        body: 'Every turn has two simple steps:',
+        body: 'Every turn has three simple steps:',
         items: [
           '1. DRAW 1 card — either take the face-up top Discard card or draw a hidden card from the Stock deck.',
           '2. DISCARD 1 card — tap any card in your hand to toss it onto the Discard tray (you cannot immediately toss back the exact Discard card you just picked up).',
@@ -1506,6 +1506,103 @@ export const BEGINNER_RULEBOOK_CHAPTERS: Readonly<
         num: '06',
         heading: 'Controls & Tips',
         body: 'Tap Clear to zero your bet before staking a big chip, toggle 21+3 before dealing if you want the side bet, and tap Hint anytime for Vegas Basic Strategy guidance.',
+      },
+    ],
+  },
+  hearts: {
+    specs: '4 Players · 52 Cards · Classic Pass-3 & Jack of Diamonds',
+    tagline: 'Avoid taking Hearts (+1) and the Queen of Spades (+13) — lowest score wins!',
+    sections: [
+      {
+        num: '01',
+        heading: 'Goal & Penalty Cards',
+        body: 'In Hearts, the LOWEST score wins when any player reaches the match limit (50 / 100 / 150 pts). Try to avoid winning tricks that contain penalty cards:',
+        items: [
+          'Every Heart ([2♥]–[A♥]) counts as +1 penalty point.',
+          'The Queen of Spades ([Q♠]) counts as a massive +13 penalty points!',
+          'Optional Jack of Diamonds ([J♦]) mode (Table Setup): capturing [J♦] subtracts -10 bonus points from your score!',
+        ],
+      },
+      {
+        num: '02',
+        heading: 'Deal & 4-Way Pass-3',
+        body: 'All 52 cards are dealt evenly (13 cards each). Before Trick 1, choose 3 cards to pass to a neighbor (usually high Hearts, [Q♠], or high Spades): Hand 1 passes Left, Hand 2 passes Right, Hand 3 passes Across, and Hand 4 is a Hold (no pass).',
+      },
+      {
+        num: '03',
+        heading: 'How to Play Each Trick',
+        body: 'Play 13 tricks per hand:',
+        items: [
+          'Whoever holds the Two of Clubs ([2♣]) ALWAYS leads Trick 1.',
+          'You MUST follow the led suit if you hold any card of that suit. The highest card of the led suit wins the trick and leads the next one.',
+          'Out of the led suit? You may discard ANY legal card — the classic moment to drop [Q♠] or high Hearts onto a rival!',
+        ],
+      },
+      {
+        num: '04',
+        heading: 'Trick-1 Safety, Breaking Hearts & Shoot the Moon',
+        body: 'Three signature rules shape every hand:',
+        items: [
+          'Trick-1 Safety: No Heart or [Q♠] may be played on Trick 1 (unless your hand has nothing else).',
+          'Breaking Hearts: You cannot lead a Heart until someone discards a Heart off-suit on an earlier trick (or you hold only Hearts).',
+          'Shoot the Moon: If one player captures ALL 13 Hearts plus [Q♠] (all 26 penalty points), every rival takes +26 pts instead (or the shooter subtracts -26 to survive!).',
+        ],
+      },
+      {
+        num: '05',
+        heading: 'Scoring & Winning',
+        body: 'After all 13 tricks finish, each player adds their penalty points to their match total. As soon as anyone hits the match limit, the player with the lowest total score wins!',
+      },
+      {
+        num: '06',
+        heading: 'Controls & Tips',
+        body: 'During Passing, tap 3 cards and hit Pass 3 — the 3 cards sent to you glow briefly so you can spot them immediately. During play, tap any bright legal card once to play it right onto the trick (dimmed cards cannot be played yet), and tap Hint anytime for plain-English advice.',
+      },
+    ],
+  },
+  crazy_eights: {
+    specs: '2–4 Players · 52 Cards · Classic Wild 8s & Action Club',
+    tagline: 'Match the active suit or rank, drop any Wild 8 to change suits, and empty your hand first!',
+    sections: [
+      {
+        num: '01',
+        heading: 'Goal',
+        body: 'Be the first player to play every card from your hand. When you empty your hand, you score points for every card still left in your rivals’ hands.',
+      },
+      {
+        num: '02',
+        heading: 'Deal & Starter Card',
+        body: 'In 2-player games each seat starts with 7 cards (5 cards in 3–4 player games). One card flips face-up from the Stock deck to start the center Discard pile (if an 8 flips first, it is tucked back into Stock and redrawn).',
+      },
+      {
+        num: '03',
+        heading: 'How to Play Your Turn',
+        body: 'On your turn, play a legal card or draw from Stock:',
+        items: [
+          'Play any card that matches EITHER the active Suit OR the Rank of the top discard card.',
+          'Play ANY Eight ([8♠], [8♥], [8♦], [8♣]) at any time as a Wild Card, then tap one of the 4 suit medallions to name the new active suit!',
+          'No legal play? Tap Draw Card (or the Stock deck). In Classic mode you draw until you find a playable card; in Action Club you draw 1 card and either play it or pass.',
+          'Empty Stock: If the Stock deck runs out, the center discard pile automatically reshuffles into a fresh Stock deck!',
+        ],
+      },
+      {
+        num: '04',
+        heading: 'Classic Mode vs. Action Club (Table Setup)',
+        body: 'Pick pure Classic or high-tempo Action Club before dealing:',
+        items: [
+          'Classic Wild 8s: Only 8s are special (Wild Suit change), and you draw until you pull a playable card.',
+          'Action Club: Twos ([2♥]) force the next player to Draw +2 (and can be stacked with another 2 for +4 / +6!), Queens ([Q♠]) Skip the next player, and Jacks ([J♦]) Reverse turn direction (giving you an extra turn in 2-player!).',
+        ],
+      },
+      {
+        num: '05',
+        heading: 'Scoring & Winning',
+        body: 'When a player empties their hand (watch for the LAST CARD! warning), they earn points for every card trapped in rivals’ hands: any 8 = 50 pts, Face cards ([K♠][Q♥][J♣]) = 10 pts, Aces ([A♦]) = 1 pt, and 2–10 = face value. First player to reach the match target (50 / 100 / 200 pts) wins!',
+      },
+      {
+        num: '06',
+        heading: 'Controls & Tips',
+        body: 'Bright cards are legal right now; dimmed cards cannot be played on the current suit or rank. Tap any legal card once to play it immediately, tap Draw Card (or Stock) whenever you have no match, and save an 8 to escape tough suits or clear a 50-point risk!',
       },
     ],
   },

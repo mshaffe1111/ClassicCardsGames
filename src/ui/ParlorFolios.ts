@@ -306,7 +306,7 @@ interface RuleDiagramStep {
 function renderRulebookDiagramHtml(gameId: GameId): string {
   const miniCard = (c: RuleDiagramCard): string => {
     if (c.tone === 'back') {
-      return `<span class="rule-mini-card rule-mini-card--back" aria-hidden="true">❖</span>`;
+      return `<span class="rule-mini-card rule-mini-card--back" aria-hidden="true"></span>`;
     }
     const cls =
       c.tone === 'ruby'
@@ -314,7 +314,16 @@ function renderRulebookDiagramHtml(gameId: GameId): string {
         : c.tone === 'gold'
           ? 'rule-mini-card--gold'
           : 'rule-mini-card--ink';
-    return `<span class="rule-mini-card ${cls}">${esc(c.label)}</span>`;
+    const suitAttr = c.label.includes('♦')
+      ? ' data-suit="diamonds"'
+      : c.label.includes('♣')
+        ? ' data-suit="clubs"'
+        : c.label.includes('♥')
+          ? ' data-suit="hearts"'
+          : c.label.includes('♠')
+            ? ' data-suit="spades"'
+            : '';
+    return `<span class="rule-mini-card ${cls}"${suitAttr}>${esc(c.label)}</span>`;
   };
 
   let steps: RuleDiagramStep[];
@@ -343,8 +352,8 @@ function renderRulebookDiagramHtml(gameId: GameId): string {
     case 'crazy_eights':
       steps = [
         { caption: 'Match Suit/Rank', cards: [{ label: '5♥', tone: 'ruby' }, { label: '9♥', tone: 'ruby' }] },
-        { caption: 'Drop Any 8', cards: [{ label: '8♦', tone: 'gold' }], outcome: 'Wild Suit!' },
-        { caption: 'Action Club', cards: [{ label: '2♠' }, { label: 'Q♥', tone: 'ruby' }], outcome: '+2 / Skip' },
+        { caption: 'Any 8 Is Wild', cards: [{ label: '8♦', tone: 'ruby' }], outcome: 'Pick New Suit!' },
+        { caption: 'Action Club', cards: [{ label: '2♠' }, { label: 'Q♥', tone: 'ruby' }, { label: 'J♣' }], outcome: '+2 / Skip / Rev' },
       ];
       break;
     case 'old_maid':
@@ -541,47 +550,6 @@ const COMPLETE_RULEBOOK: Readonly<Record<GameId, CompleteRulebookChapter>> = {
       },
     ],
   },
-  crazy_eights: {
-    specs: '2–4 Players · 52 Cards · Wild Eights & Action Club',
-    tagline: 'Match the suit or rank, drop an 8 to hijack the table, and empty your hand first.',
-    sections: [
-      {
-        num: '01',
-        heading: 'Goal',
-        body: 'Be the first player to play every card from your hand. When you go out, you score points for all cards still trapped in your rivals’ hands.',
-      },
-      {
-        num: '02',
-        heading: 'Setup & Deal',
-        body: 'In 2-player games each seat gets 7 cards (5 cards in 3–4 player games). One starter card flips face-up to launch the discard pile (a starter [8♠] is buried back into stock).',
-      },
-      {
-        num: '03',
-        heading: 'On Your Turn',
-        body: 'Play any legal card onto the center pile:',
-        items: [
-          'Match either the active Suit or the Rank of the top discard card — or drop ANY 8 at any time.',
-          'Play an 8 ([8♥], [8♠], [8♦], [8♣]) to summon the 4-Suit Brass Medallions and declare the new active suit!',
-          'No playable card? Tap the Stock pile to draw (Draw-Until-Playable in Classic, or 1-Draw & Pass in Action Club).',
-        ],
-      },
-      {
-        num: '04',
-        heading: 'Special Rules & Variations',
-        body: 'Classic Wild Eights keeps only 8s special. Countdown Action Club spices up the table with stackable Draw-2 Twos ([2♥]), Queen Skips ([Q♠]), and Jack Reverses ([J♦]).',
-      },
-      {
-        num: '05',
-        heading: 'Scoring & Winning',
-        body: 'Cards left in rivals’ hands score: any 8 = 50 pts, [K♠]/[Q♥]/[J♣] = 10 pts, [A♦] = 1 pt, and 2–10 = face value. First player to reach the match target (50 / 100 / 200 pts) wins!',
-      },
-      {
-        num: '06',
-        heading: 'Touch & Table Controls',
-        body: 'Unplayable cards tuck slightly lower so legal plays stand out immediately. Tap a card to lift it and tap again (or flick up) to play it onto the felt.',
-      },
-    ],
-  },
   old_maid: {
     specs: '2–4 Players · 51 Cards · Pure Blind & Tell-Hunter',
     tagline: 'Pair off every rank fast, read your neighbor’s poker face, and dodge the lone Queen.',
@@ -624,52 +592,6 @@ const COMPLETE_RULEBOOK: Readonly<Record<GameId, CompleteRulebookChapter>> = {
         num: '06',
         heading: 'Touch & Table Controls',
         body: 'Tap directly on any face-down card in your neighbor’s fanned hand to pluck it. Tap Mix Hand anytime to shuffle your held cards and throw off rivals!',
-      },
-    ],
-  },
-  hearts: {
-    specs: '4 Players · 52 Cards · Classic Pass-3 & Jack of Diamonds',
-    tagline: 'Dodge every Heart and the dreaded Queen of Spades — or take all 26 to Shoot the Moon!',
-    sections: [
-      {
-        num: '01',
-        heading: 'Goal',
-        body: 'Finish with the LOWEST total score when any player hits the match limit (50 / 100 / 150 pts). Every Heart ([♥]) costs +1 penalty point, and the Queen of Spades ([Q♠]) costs a devastating +13 points!',
-      },
-      {
-        num: '02',
-        heading: 'Setup & 4-Way Pass',
-        body: 'All 52 cards are dealt (13 each). Before Trick 1, select 3 cards to pass: Hand 1 passes Left, Hand 2 Right, Hand 3 Across, and Hand 4 is a Hold (no pass).',
-      },
-      {
-        num: '03',
-        heading: 'On Your Turn',
-        body: 'Play 13 tricks per hand following classic trick-taking discipline:',
-        items: [
-          'The holder of the Two of Clubs ([2♣]) ALWAYS leads Trick 1.',
-          'You MUST follow the led suit if you hold any card of that suit; highest card of the led suit wins the trick and leads next.',
-          'Void in the led suit? You may discard any card — the classic moment to dump [Q♠] or high Hearts onto a rival!',
-        ],
-      },
-      {
-        num: '04',
-        heading: 'Breaking Hearts & Shooting the Moon',
-        body: 'Master the three signature rules of Hearts:',
-        items: [
-          'Trick-1 Safety: No Heart or [Q♠] may be played on Trick 1 (unless your hand contains only penalty cards).',
-          'Breaking Hearts: You cannot lead a Heart until Hearts have been "broken" by someone discarding a Heart on an earlier trick (or if you hold only Hearts).',
-          'Shoot the Moon: Capture ALL 13 Hearts + [Q♠] (26 pts) in one hand to blast every rival with +26 pts (or subtract -26 from yourself to survive!).',
-        ],
-      },
-      {
-        num: '05',
-        heading: 'Scoring & Jack of Diamonds',
-        body: 'Each Heart = +1 pt, [Q♠] = +13 pts. Enable the optional Jack of Diamonds ([J♦]) ruleset so capturing [J♦] awards a thrilling -10 pt bonus!',
-      },
-      {
-        num: '06',
-        heading: 'Touch & Table Controls',
-        body: 'During Passing, tap 3 cards and hit Pass 3. During play, illegal cards tuck down subtly; tap a legal card to stage it and tap/flick up to play onto the trick.',
       },
     ],
   },
@@ -1973,8 +1895,9 @@ function pickRandomSeatSlots(needed: number): Array<MascotId | null> {
 function renderSeatSlotsBarHtml(
   seatSlots: Array<MascotId | null>,
   focusedSlotIdx: number,
-  opts?: { compact?: boolean },
+  opts?: { compact?: boolean; allowVacate?: boolean },
 ): string {
+  const allowVacate = opts?.allowVacate !== false;
   const singleCls = seatSlots.length === 1 ? ' setup-seat-slots--single' : '';
   const cls = (opts?.compact ? 'setup-seat-slots setup-seat-slots--compact' : 'setup-seat-slots') + singleCls;
   const shortNum = seatSlots.length >= 4;
@@ -2000,7 +1923,7 @@ function renderSeatSlotsBarHtml(
                     <span class="setup-seat-slot__tap">TAP</span>
                   </span>
                   <span class="setup-seat-slot__num">${seatLabel}</span>
-                  <span class="setup-seat-slot__empty-lbl">Empty</span>
+                  <span class="setup-seat-slot__empty-lbl">Pick Below</span>
                 </button>
               </div>
             `;
@@ -2037,14 +1960,18 @@ function renderSeatSlotsBarHtml(
                 </span>
                 <span class="setup-seat-slot__name">${esc(mascot.name)}</span>
               </button>
-              <button
+              ${
+                allowVacate
+                  ? `<button
                 type="button"
                 class="setup-seat-slot__clear"
                 data-clear-seat="${idx}"
                 data-testid="seat-slot-clear-${idx}"
                 aria-label="Remove ${esc(mascot.name)} from Seat ${idx + 1}"
                 title="Remove from Seat ${idx + 1}"
-              >×</button>
+              >×</button>`
+                  : ''
+              }
             </div>
           `;
         })
@@ -2467,12 +2394,12 @@ export function renderParlorFolioModal(
       const TROPHY_FILTERS: ReadonlyArray<{ id: GameId | 'all' | 'club'; label: string; pip?: string }> = [
         { id: 'all', label: 'All' },
         { id: 'poker_holdem', label: 'Hold’em', pip: '♠' },
-        { id: 'blackjack', label: '21', pip: '♠' },
-        { id: 'classic_war', label: 'War', pip: '♠' },
+        { id: 'blackjack', label: 'Blackjack', pip: '21' },
+        { id: 'classic_war', label: 'War', pip: '⚔' },
         { id: 'go_fish', label: 'Go Fish', pip: '♣' },
-        { id: 'crazy_eights', label: 'Eights', pip: '♦' },
-        { id: 'old_maid', label: 'Maid', pip: '♠' },
-        { id: 'gin_rummy', label: 'Gin', pip: '♥' },
+        { id: 'crazy_eights', label: 'Eights', pip: '8' },
+        { id: 'old_maid', label: 'Maid', pip: 'Q' },
+        { id: 'gin_rummy', label: 'Gin', pip: '♦' },
         { id: 'hearts', label: 'Hearts', pip: '♥' },
         { id: 'club', label: 'Club', pip: '★' },
       ];
@@ -2545,7 +2472,7 @@ export function renderParlorFolioModal(
               ${streakDays
                 .map(
                   (d, idx) =>
-                    `<span class="daily-day-mark ${d.completed ? 'is-done' : ''} ${idx === streakDays.length - 1 ? 'is-today' : ''}" data-testid="daily-pill-${d.dayNumber}" title="${esc(`${d.dayShort} ${d.dayNumber} · ${d.gameTitle}`)}" aria-label="${esc(`${d.dayShort} ${d.dayNumber}: ${d.gameTitle}${d.completed ? ' (Completed)' : ''}`)}"><span class="daily-day-mark__wk">${esc(d.dayShort)}</span><span class="daily-day-mark__num">${d.dayNumber}${d.completed ? ' ★' : ''}</span></span>`,
+                    `<span class="daily-day-mark ${d.completed ? 'is-done' : ''} ${idx === streakDays.length - 1 ? 'is-today' : ''}" data-testid="daily-pill-${d.dayNumber}" title="${esc(`${d.dayShort} ${d.dayNumber} · ${d.gameTitle}`)}" aria-label="${esc(`${d.dayShort} ${d.dayNumber}: ${d.gameTitle}${d.completed ? ' (Completed)' : ''}`)}"><span class="daily-day-mark__wk">${esc(d.dayShort)}</span><span class="daily-day-mark__num">${d.dayNumber}</span><span class="daily-day-mark__status" aria-hidden="true">${d.completed ? '✓' : idx === streakDays.length - 1 ? '◆' : '·'}</span></span>`,
                 )
                 .join('')}
             </div>
@@ -2658,23 +2585,38 @@ export function renderParlorFolioModal(
                 </div>
               </div>
               <div class="career-tour-bar">
-                <div class="career-tour-bar__meta">
-                  <span>Tour Stop ${careerSnap.tourIndex + 1}/6</span>
-                  ${(() => {
-                    const saveBosses =
-                      save.career?.defeatedVenueBosses ??
-                      careerSnap.defeatedVenueBosses ??
-                      [];
-                    const bossCount = Array.isArray(saveBosses) ? Math.min(6, saveBosses.length) : 0;
-                    const nextStr =
-                      careerSnap.nextTourStopName && careerSnap.nextTourTarget !== null
-                        ? `Next: ${esc(careerSnap.nextTourStopName.replace(/\s+(?:Regular|Amateur|Shark|Contender|High-Roller|VIP|Legend|Classic|Express|Gallery|Lounge)$/i, ''))} (${esc(fmtCareerChips(careerSnap.nextTourTarget))})`
-                        : '★ Tour Grand Champion';
-                    return `<span>♛ ${bossCount}/6 Bosses · ${nextStr}</span>`;
-                  })()}
-                </div>
-                <div class="career-tour-boss-hint">Defeat each room’s Boss mascot to earn their crown.</div>
-                <div class="career-tour-bar__track"><div class="career-tour-bar__fill" style="width:${Math.round(careerSnap.tourProgress01 * 100)}%;"></div></div>
+                ${(() => {
+                  const saveBosses =
+                    save.career?.defeatedVenueBosses ??
+                    careerSnap.defeatedVenueBosses ??
+                    [];
+                  const bossCount = Array.isArray(saveBosses) ? Math.min(6, saveBosses.length) : 0;
+                  const pctUnlock = Math.round(careerSnap.tourProgress01 * 100);
+                  const nextRoomClean = careerSnap.nextTourStopName
+                    ? careerSnap.nextTourStopName.replace(
+                        /\s+(?:Regular|Amateur|Shark|Contender|High-Roller|VIP|Legend|Classic|Express|Gallery|Lounge)$/i,
+                        '',
+                      )
+                    : '';
+                  const nextUnlockLabel =
+                    nextRoomClean && careerSnap.nextTourTarget !== null
+                      ? `Next Room Unlock · ${esc(nextRoomClean)} (${esc(fmtCareerChips(careerSnap.lifetimeEarnings))} / ${esc(fmtCareerChips(careerSnap.nextTourTarget))})`
+                      : '★ All 6 Club Rooms Unlocked';
+                  return `
+                    <div class="career-unlock-progress">
+                      <div class="career-tour-bar__meta">
+                        <span>${nextUnlockLabel}</span>
+                        <span>${pctUnlock}%</span>
+                      </div>
+                      <div class="career-tour-bar__track"><div class="career-tour-bar__fill" style="width:${pctUnlock}%;"></div></div>
+                    </div>
+                    <div class="career-boss-tour-head">
+                      <span>6-Room Boss Tour · Stop ${careerSnap.tourIndex + 1}/6</span>
+                      <span>♛ ${bossCount}/6 Bosses</span>
+                    </div>
+                    <div class="career-tour-boss-hint">Defeat each room’s Boss mascot to earn their crown.</div>
+                  `;
+                })()}
                 <div class="career-tour-stops" data-testid="career-tour-stops">
                   ${(() => {
                     const defeatedSet = new Set<string>(
@@ -2682,7 +2624,7 @@ export function renderParlorFolioModal(
                         careerSnap.defeatedVenueBosses ??
                         [],
                     );
-                    const stopNames = ['Park', 'Kitchen', 'Reef', 'Salon', 'Pullman', 'Club'];
+                    const stopNames = ['Park', 'Kitchen', 'Aquarium', 'Conservatory', 'Pullman', 'Velvet'];
                     return careerSnap.allTourStops
                       .map((st) => {
                         const shortStop = stopNames[st.index] ?? `Stop ${st.index + 1}`;
@@ -3913,6 +3855,7 @@ export function renderParlorFolioModal(
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-set-four-color]').forEach((b) => {
       b.addEventListener('click', () => {
         const wantFour = b.dataset.setFourColor === '1';
+        if (typeof document !== 'undefined') document.body.dataset.fourColorSuits = wantFour ? '1' : '0';
         applyGameplayOpt({ fourColorSuitMode: wantFour });
       });
     });
@@ -4881,11 +4824,12 @@ export function renderPregameSetupModal(
             <span class="setup-section-head__title">Table Seats <span class="setup-section-head__count">${setupSeatSlots.filter((s) => s !== null).length}/${neededSeats}</span></span>
             <button type="button" class="setup-randomize-btn" data-setup-randomize="1" data-testid="setup-randomize-seats">↻ Randomize</button>
           </div>
-          ${renderSeatSlotsBarHtml(setupSeatSlots, setupFocusedSlotIdx, { compact: true })}
-          <div class="setup-cast-strip" data-tray-scroll-x="1" data-testid="setup-cast-strip" aria-label="Tap animal to assign or remove">
+          ${renderSeatSlotsBarHtml(setupSeatSlots, setupFocusedSlotIdx, { compact: true, allowVacate: cfg.gameId !== 'hearts' })}
+          <div class="setup-cast-strip" data-tray-scroll-x="1" data-testid="setup-cast-strip" aria-label="Tap animal to assign or swap">
             ${MASCOTS_CATALOG.map((m) => {
               const seatIdx = setupSeatSlots.indexOf(m.id);
               const isSeated = seatIdx >= 0;
+              const canVacateSetupSeat = cfg.gameId !== 'hearts';
               const cameoFallback = getMascotCameoFallbackDataUri(m.name, m.accentColor);
               const cameoImg = resolveOfflineSafeImgSrc(
                 withAssetVersion(resolvePublicAssetUrl(m.artPath)),
@@ -4898,11 +4842,11 @@ export function renderPregameSetupModal(
                   data-setup-pick-rival="${m.id}"
                   data-testid="setup-rival-${m.id}"
                   aria-pressed="${isSeated ? 'true' : 'false'}"
-                  aria-label="${esc(m.name)}${isSeated ? ` (Seat ${seatIdx + 1} — tap to deselect)` : ` (tap to place in Seat ${setupFocusedSlotIdx + 1})`}"
+                  aria-label="${esc(m.name)}${isSeated ? ` (Seat ${seatIdx + 1}${canVacateSetupSeat ? ' — tap to deselect' : ' — tap to focus'})` : ` (tap to place in Seat ${setupFocusedSlotIdx + 1})`}"
                 >
                   <span class="setup-cast-chip__img-wrap">
                     <img class="setup-cast-chip__img" src="${esc(cameoImg.src)}" data-fallback-src="${esc(cameoFallback)}" loading="eager" decoding="sync" alt="${esc(m.name)}" />
-                    ${isSeated ? `<span class="setup-cast-chip__badge">S${seatIdx + 1} ×</span>` : ''}
+                    ${isSeated ? `<span class="setup-cast-chip__badge">S${seatIdx + 1}${canVacateSetupSeat ? ' ×' : ''}</span>` : ''}
                   </span>
                   <span class="setup-cast-chip__name">${esc(m.name)}</span>
                 </button>
@@ -5179,6 +5123,8 @@ export function renderPregameSetupModal(
       };
       if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
         window.requestAnimationFrame(() => {
+          const setupSheet = modalRoot.querySelector<HTMLElement>('.spatial-hairline-sheet--unified-setup');
+          if (setupSheet) setupSheet.scrollTop = 0;
           centerSelectedInStrip('[data-testid="setup-venue-strip"]');
           centerSelectedInStrip('[data-testid="setup-deck-strip"]');
         });
@@ -5196,9 +5142,14 @@ export function renderPregameSetupModal(
         if (neededSeats <= 0) return;
         const existingIdx = setupSeatSlots.indexOf(pid);
         if (existingIdx >= 0) {
-          // TRUE TAP-TO-DESELECT: vacates that exact seat & focuses it!
-          setupSeatSlots[existingIdx] = null;
-          setupFocusedSlotIdx = existingIdx;
+          if (cfg.gameId === 'hearts') {
+            // Fixed-4P Hearts requires 3 rivals: tapping a seated rival focuses their slot for 1-tap swap!
+            setupFocusedSlotIdx = existingIdx;
+          } else {
+            // TRUE TAP-TO-DESELECT: vacates that exact seat & focuses it!
+            setupSeatSlots[existingIdx] = null;
+            setupFocusedSlotIdx = existingIdx;
+          }
         } else {
           const firstEmpty = setupSeatSlots.indexOf(null);
           const targetIdx =

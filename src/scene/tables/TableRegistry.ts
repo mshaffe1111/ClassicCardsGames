@@ -2197,6 +2197,7 @@ export class WorldTableStageController {
       depthWrite: false,
     });
     this.particles = new THREE.Points(pGeom, pMat);
+    this.particles.visible = false;
     this.root.add(this.particles);
 
     this.pebbleCanvas.width = 128;
@@ -3033,7 +3034,9 @@ export class WorldTableStageController {
 
   public setParticleScale(scale: number): void {
     this.particleScale = Math.max(0, Math.min(1, scale));
-    this.particles.visible = !this.isLivingWorldActive() && this.particleScale > 0.05;
+    // Stage 11 Producer P0 live catch ("why do we have floating dots everywhere"):
+    // Permanently disable floating circular mid-air dust/mote/snow/sparkle dots across ALL 6 venues!
+    this.particles.visible = false;
   }
 
   public setAtmosphereMood(mood: ResolvedAtmosphereMood): void {
@@ -3112,7 +3115,7 @@ export class WorldTableStageController {
       this.backdropMesh.visible = !isAnyLiving;
       this.beamMesh.visible = !isAnyLiving;
       this.tableAmbianceMesh.visible = !isAnyLiving;
-      this.particles.visible = !isAnyLiving && this.particleScale > 0.05;
+      this.particles.visible = false;
       if (isPark) {
         this.tableSteamModeUniform.value = 0;
         this.desiredTableSteamVisible = false;
@@ -3755,7 +3758,9 @@ export class WorldTableStageController {
     if (this.activeCoachHint !== cleanCoach) {
       this.activeCoachHint = cleanCoach;
     }
-    this.loupeHaloMesh.visible = Boolean(cleanCoach) && Boolean(this.tableModelRoot?.visible);
+    // Stage 11 (`step_26/36` unlabelled ghost gold ring on Hearts Park bench KILLER):
+    // `brass_loupe` diegetic prop was permanently retired in Stage 8 -> NEVER show orphaned loupeHaloMesh ring on felt!
+    this.loupeHaloMesh.visible = false;
 
     const activeText = cleanCoach ?? cleanPrompt;
     if (!activeText || !this.tableModelRoot?.visible) {
@@ -4216,7 +4221,11 @@ export class WorldTableStageController {
     const right = this.tableModelRoot.getObjectByName('SeatBack_Right');
     const leaf6Max = this.tableModelRoot.getObjectByName('TableLeaf_6Max');
     const wings6Max = this.tableModelRoot.getObjectByName('SeatBack_6MaxWings');
-    const hideAllChairs = isLobby || this.overheadChairHide || this.isolateChairCompass === 'none';
+    const isoCompass = this.isolateChairCompass;
+    // Stage 11 Phase 1B (Critic Escalation #2 Shelldon/Hector missing chairs):
+    // Explicit Studio Monitor / Iso seat isolation (`isoCompass === 'north'/'west'/'east'`) MUST override `overheadChairHide`
+    // AND render `SeatBack_Center` even in 3P games (`occupiedSeats.north === false`) when Studio Front renders a rival at North!
+    const hideAllChairs = isLobby || (this.overheadChairHide && isoCompass === null) || isoCompass === 'none';
     const isLivingV3World =
       this.activeWorldId === 'park_bench' ||
       this.activeWorldId === 'kitchen_morning' ||
@@ -4228,7 +4237,6 @@ export class WorldTableStageController {
     if (hideAllChairs) {
       this.activeSeatCountOverride = null;
     }
-    const isoCompass = this.isolateChairCompass;
     // Only show extra 6-Max wing chairs (NW/NE/SW/SE) when >= 4 rivals occupy them (or no explicit <4 seat constraint is active)
     // AND NOT isolated to North-only Portrait Master / Split-Screen single-seat pass!
     const show6MaxWings =
@@ -4244,8 +4252,8 @@ export class WorldTableStageController {
         : this.activeSeatCountOverride === null || this.activeSeatCountOverride >= 4);
     const hasNorthOccupant =
       !hideAllChairs &&
-      (isoCompass === null || isoCompass === 'north') &&
-      (this.occupiedSeats ? this.occupiedSeats.north : rivalCount === 1 || rivalCount >= 3);
+      (isoCompass === 'north' ||
+        (isoCompass === null && (this.occupiedSeats ? this.occupiedSeats.north : rivalCount === 1 || rivalCount >= 3)));
     // [BUG-S3-C3-PIP-CHAIR FIX]: Explicit PiP/Monitor/Split-Screen seat isolation (`isoCompass !== null`) MUST override
     // `portraitNorthChairOnly` so Sunny/Gus/Cleo side-seat chairs NEVER pop out during Portrait PiP frames!
     const hasWestOccupant =
@@ -4412,8 +4420,22 @@ export class WorldTableStageController {
       const baseY = this.seatBackBaseY.get('SeatBack_Center') ?? 0;
       const baseZ = this.seatBackBaseZ.get('SeatBack_Center') ?? -0.58;
       const parkChairScale = this.activeWorldId === 'park_bench' ? 1.08 : 1.0;
-      // BUG-041: Narrow North chair slightly behind Hector's wide shoulders so headrest corners never poke behind his ears!
-      const mascotWidthScale = northMascot === 'bramwell' ? 0.84 : 1.0;
+      // Stage 11 Phase 1B (Critic step_234/239/243 Shelldon & Hector invisible chairs):
+      // Kitchen (maxY=8236, x=+-7373) & Velvet (x=+-7536) chairs are ~19% narrower/shorter than Aquarium and were hidden behind wide shoulders;
+      // scale generously behind Shelldon (aldous) & Hector (bramwell) so sculpted chair backs ground EVERY rival cleanly!
+      const venueChairScaleX =
+        this.activeWorldId === 'kitchen_morning'
+          ? 1.14
+          : this.activeWorldId === 'velvet_club'
+            ? 1.09
+            : parkChairScale;
+      const venueChairScaleY =
+        this.activeWorldId === 'kitchen_morning'
+          ? 1.12
+          : this.activeWorldId === 'velvet_club'
+            ? 1.07
+            : parkChairScale;
+      const mascotWidthScale = northMascot === 'aldous' ? 1.10 : northMascot === 'bramwell' ? 1.06 : 1.0;
       // BUG-036 / BUG-041 / BUG-065: Snug SeatBack_Center closely behind North rival (~4.5cm cushion depth instead of 11-16cm air gap!)
       // while preserving Beau's wide peacock tail clearance (-0.118m on Park Bench cedar slats, -0.082m indoors!) & Hector (-0.018m)!
       const mascotBackClearanceZ =
@@ -4424,8 +4446,8 @@ export class WorldTableStageController {
           : northMascot === 'bramwell'
             ? -0.018
             : 0.0;
-      center.scale.set(parkChairScale * mascotWidthScale, yScale * parkChairScale, 1.0);
-      center.position.y = FLOOR_Y + (baseY - FLOOR_Y) * yScale * parkChairScale;
+      center.scale.set(venueChairScaleX * mascotWidthScale, yScale * venueChairScaleY, 1.0);
+      center.position.y = FLOOR_Y + (baseY - FLOOR_Y) * yScale * venueChairScaleY;
       // Snug SeatBack_Center flush behind North rival per venue table depth (closes 6.2cm of floating parallax gap!)
       if (isLivingV3World) {
         const venueCenterChairZ =
@@ -4536,6 +4558,18 @@ export class WorldTableStageController {
 
   public getCrazyEightsBaizeWatermark(): Suit | null {
     return this.pbrLibrary.getCrazyEightsBaizeWatermark();
+  }
+
+  public setFourColorSuits(enabled: boolean): void {
+    this.pbrLibrary.setFourColorSuits(enabled);
+  }
+
+  public setHeartsBroken(broken: boolean): void {
+    this.pbrLibrary.setHeartsBroken(broken);
+  }
+
+  public getHeartsBrokenValue(): number {
+    return this.pbrLibrary.getHeartsBrokenValue();
   }
 
   public setFeltTacticalBloom(active: boolean): void {

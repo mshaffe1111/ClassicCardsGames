@@ -363,10 +363,10 @@ describe('CardAtlasComposer & CardInstancedPool — Borders, Separation, Dimming
       // Soft drop-shadow underlay renders 1 shadow instance per overlapping hand card
       expect(priv.handShadowMesh.count).toBe(6);
 
-      // Unplayable card 0 uses subtle warm ivory shadow tint [0.90, 0.88, 0.85] (zero muddy gray!); playable card 1 stays bright [1, 1, 1]
-      expect(priv.handTintAttr.getX(0)).toBeCloseTo(0.90, 2);
-      expect(priv.handTintAttr.getY(0)).toBeCloseTo(0.88, 2);
-      expect(priv.handTintAttr.getZ(0)).toBeCloseTo(0.85, 2);
+      // Stage 11 (`[S11-C8-06]` / `[S11-HRT-08]`): Unplayable card 0 uses unmistakable muted parchment tint [0.64, 0.62, 0.60]; playable card 1 stays bright [1, 1, 1]
+      expect(priv.handTintAttr.getX(0)).toBeCloseTo(0.64, 2);
+      expect(priv.handTintAttr.getY(0)).toBeCloseTo(0.62, 2);
+      expect(priv.handTintAttr.getZ(0)).toBeCloseTo(0.60, 2);
 
       expect(priv.handTintAttr.getX(1)).toBeCloseTo(1.0, 2);
       expect(priv.handTintAttr.getY(1)).toBeCloseTo(1.0, 2);
@@ -798,11 +798,11 @@ describe('CardAtlasComposer & CardInstancedPool — Borders, Separation, Dimming
         activeCardFrameMesh: THREE.InstancedMesh;
       };
 
-      // Hovered dimmed card 2 keeps its subtle warm ivory shadow tint [0.90, 0.88, 0.85] and stays quietly tucked
+      // Hovered dimmed card 2 keeps its unmistakable muted parchment tint [0.64, 0.62, 0.60] and stays quietly tucked
       // without falsely popping up or showing a playable highlight frame!
-      expect(priv.handTintAttr.getX(2)).toBeCloseTo(0.90, 2);
-      expect(priv.handTintAttr.getY(2)).toBeCloseTo(0.88, 2);
-      expect(priv.handTintAttr.getZ(2)).toBeCloseTo(0.85, 2);
+      expect(priv.handTintAttr.getX(2)).toBeCloseTo(0.64, 2);
+      expect(priv.handTintAttr.getY(2)).toBeCloseTo(0.62, 2);
+      expect(priv.handTintAttr.getZ(2)).toBeCloseTo(0.60, 2);
       expect(priv.activeCardFrameMesh.count).toBe(0);
       expect(hovBounds[2].minY).toBeGreaterThanOrEqual(restBounds[2].minY - 2);
       expect(hovBounds[3].minX).toBeGreaterThanOrEqual(restBounds[3].minX - 2);

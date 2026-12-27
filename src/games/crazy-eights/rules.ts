@@ -637,8 +637,8 @@ export function computeCrazyEightsHint(state: CrazyEightsState): {
     return {
       recommendedSuit: s,
       reason: exploitsVoid
-        ? `Call ${getSuitSymbol(s)} ${formatSuitTitle(s)} — ${nextPlayer.name} is publicly void there!`
-        : `Call ${getSuitSymbol(s)} ${formatSuitTitle(s)} — your strongest remaining suit!`,
+        ? `Call ${getSuitSymbol(s)} ${formatSuitTitle(s)} — ${nextPlayer.name} ran out of that suit earlier and may have to draw!`
+        : `Call ${getSuitSymbol(s)} ${formatSuitTitle(s)} — your strongest remaining suit in hand!`,
     };
   }
   const view: CrazyEightsCpuPublicView = {
@@ -659,10 +659,10 @@ export function computeCrazyEightsHint(state: CrazyEightsState): {
     return {
       reason:
         state.pendingDrawCount > 0
-          ? `No 2 to deflect — tap the Stock Pile to draw ${state.pendingDrawCount} cards.`
+          ? `No 2 to deflect — tap Draw +${state.pendingDrawCount} (or the Stock deck) to draw ${state.pendingDrawCount} cards.`
           : isUnlimitedDraw
-            ? `No matching ${getSuitSymbol(state.activeSuit)} or rank — tap the Stock Pile to draw until you find a playable card.`
-            : `No matching ${getSuitSymbol(state.activeSuit)} or rank — tap the Stock Pile to draw 1 card (auto-passes if unplayable).`,
+            ? `No matching ${getSuitSymbol(state.activeSuit)} or rank — tap Draw Card (or Stock) to draw until you find a playable card.`
+            : `No matching ${getSuitSymbol(state.activeSuit)} or rank — tap Draw Card (or Stock) to draw 1 card (auto-passes if unplayable).`,
     };
   }
   if (act.type === 'PLAY_CARD') {
@@ -709,9 +709,13 @@ export function computeCrazyEightsHint(state: CrazyEightsState): {
         };
       }
     }
+    const pts = getCrazyEightsCardPenalty(card);
     return {
       cardId: card.id,
-      reason: `Play ${badge} to shed ${getCrazyEightsCardPenalty(card)} penalty pts while keeping your strongest suit line.`,
+      reason:
+        pts >= 10
+          ? `Play ${badge} to dump a heavy ${pts}-pt card while keeping your strongest suit options open.`
+          : `Play ${badge} (${pts} pts) to shed a card and keep your strongest suit options open.`,
     };
   }
   return { reason: 'Tap a highlighted card in your hand.' };

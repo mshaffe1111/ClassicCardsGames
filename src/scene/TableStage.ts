@@ -2972,6 +2972,12 @@ export class ParlorTableStage implements TableStage {
   private lastActionHighlightSig = '';
   private lastThinkingTurnRivalId = '';
   private lastMicroVictoryJuiceSig = '';
+  // Stage 11: Hearts & Crazy Eights live 3D storytelling trackers
+  private lastCrazyEightsRecycleSeq = 0;
+  private lastHeartsBrokenFeltState = false;
+  private lastHeartsDramaRippleSig = '';
+  private lastHeartsPassArrivalSig = '';
+  private lastSyncedBjSideBet21Plus3 = -1;
   // Stage 8 #1 Priority: Live Poker & Go Fish gaze/reaction transition trackers
   private lastPokerCommunityCount = 0;
   private readonly lastPokerSeatBets = new Map<string, number>();
@@ -3740,6 +3746,7 @@ export class ParlorTableStage implements TableStage {
     if (options.fourColorSuits !== undefined) {
       this.fourColorSuits = Boolean(options.fourColorSuits);
       this.cardPool?.setFourColorSuits(this.fourColorSuits);
+      this.worldController?.setFourColorSuits(this.fourColorSuits);
     }
     if (options.partnerPreviewId !== undefined) {
       this.lobbyPreviewMascotId = options.partnerPreviewId;
@@ -3971,7 +3978,7 @@ export class ParlorTableStage implements TableStage {
     this.worldController.setActiveSeatCount(seatBackRivalCount);
     this.worldController.syncSeatBackVisibility(seatBackRivalCount, isPortrait0, false);
     this.worldController.setPullmanDiscardTrayPose(
-      state.gameId === 'gin_rummy' || state.gameId === 'crazy_eights',
+      state.gameId === 'gin_rummy',
       isPortrait0,
       !isPortrait0 && h0 < 520,
     );
@@ -3986,7 +3993,7 @@ export class ParlorTableStage implements TableStage {
       this.worldController.setActiveSeatCount(seatBackRivalCount);
       this.worldController.syncSeatBackVisibility(seatBackRivalCount, isPortrait, false);
       this.worldController.setPullmanDiscardTrayPose(
-        state.gameId === 'gin_rummy' || state.gameId === 'crazy_eights',
+        state.gameId === 'gin_rummy',
         isPortrait,
         !isPortrait && h < 520,
       );
@@ -4025,10 +4032,10 @@ export class ParlorTableStage implements TableStage {
       const is6MaxActive = this.tableLayoutMode === 'poker_6max' || state.rivals.length >= 4;
       const hasWestFar = is6MaxActive && seatPoses.some((sp) => sp.compass6Max === 'west_far');
       const hasEastFar = is6MaxActive && seatPoses.some((sp) => sp.compass6Max === 'east_far');
-      // On narrow Portrait Park Bench, hide the far-left (-0.31m) compass/notepad prop cleanly so it never slices in half at x=0!
+      // On narrow Portrait Park Bench, hide BOTH far-left (-0.31m) compass/notepad AND far-right (+0.31m) green mug/thermos cleanly so zero props slice off screen edges (`step_60`, `step_113`)!
       this.worldController.setHideParkCornerProps(
         hasWestFar || (canonicalWorld === 'park_bench' && isPortrait),
-        hasEastFar,
+        hasEastFar || (canonicalWorld === 'park_bench' && isPortrait),
       );
       this.clearPartnerCoasterBudgetSuppression();
       this.cardPool.setRivalHandAnchors(this.rivalAnchors);
@@ -4113,7 +4120,11 @@ export class ParlorTableStage implements TableStage {
             }
           }
           else if (mv.kind === 'old_maid_pair') this.triggerImpactMicroJuice('pair');
-          else if (mv.kind === 'hearts_qspade' || mv.kind === 'hearts_broken') this.triggerImpactMicroJuice('hearts_queen');
+          else if (mv.kind === 'hearts_qspade' || mv.kind === 'hearts_broken') {
+            this.triggerImpactMicroJuice('hearts_queen');
+            this.worldController?.triggerFeltImpactRipple(0, -0.06, 1.55, 0.18, 0.24, 0.92);
+            this.worldController?.triggerTabletopSlamImpulse(0.75);
+          }
           else if (mv.kind === 'wild_eight_slam') this.triggerImpactMicroJuice('wild_eight');
           else if (mv.kind === 'war_royal_clash' || mv.kind === 'war_near_miss') this.triggerImpactMicroJuice('war_clash');
           const mvCardIds: string[] =
@@ -4184,6 +4195,87 @@ export class ParlorTableStage implements TableStage {
       } else {
         this.lastClutchSlowMoCardId = '';
         this.lastClutchPotSweepSig = '';
+      }
+      // Stage 11: Live Hearts (`heartsHud`) & Crazy Eights (`crazyEightsHud`) 3D Physical Storytelling!
+      const s11State = state as TableSceneVisualState & {
+        heartsBroken?: boolean;
+        heartsHud?: {
+          receivedPassCardIds?: string[];
+          heartsBroken?: boolean;
+          heartsJustBroken?: boolean;
+          queenOfSpadesPlayed?: boolean;
+          completedTrickSummary?: { seq?: number; hasQueenOfSpades?: boolean } | null;
+        } | null;
+        crazyEightsHud?: {
+          activeSuit?: Suit | null;
+          lastRecycleSeq?: number;
+          oneCardWarningSeatIds?: string[];
+        } | null;
+      };
+      if (state.gameId === 'hearts') {
+        const heartsBrokenNow = Boolean(s11State.heartsHud?.heartsBroken || s11State.heartsBroken);
+        if (heartsBrokenNow !== this.lastHeartsBrokenFeltState) {
+          this.lastHeartsBrokenFeltState = heartsBrokenNow;
+          this.worldController?.setHeartsBroken(heartsBrokenNow);
+        }
+        const hbJust = Boolean(s11State.heartsHud?.heartsJustBroken);
+        const qsJust = Boolean(s11State.heartsHud?.queenOfSpadesPlayed || s11State.heartsHud?.completedTrickSummary?.hasQueenOfSpades);
+        const dramaSig = `${hbJust ? 'HB' : ''}|${qsJust ? 'QS' : ''}|${s11State.heartsHud?.completedTrickSummary?.seq ?? 0}`;
+        if ((hbJust || qsJust) && dramaSig !== this.lastHeartsDramaRippleSig) {
+          this.lastHeartsDramaRippleSig = dramaSig;
+          this.worldController?.triggerFeltImpactRipple(0, -0.06, 1.55, 0.18, 0.24, 0.92);
+          this.worldController?.triggerTabletopSlamImpulse(qsJust ? 0.82 : 0.64);
+        }
+        const passArrIds = s11State.heartsHud?.receivedPassCardIds ?? [];
+        if (passArrIds.length > 0) {
+          const arrSig = passArrIds.join(',');
+          if (arrSig !== this.lastHeartsPassArrivalSig) {
+            this.lastHeartsPassArrivalSig = arrSig;
+            this.highlightRecentCardIds(passArrIds, { durationMs: 2200, tone: 'gold' });
+          }
+        } else if (state.phase === 'passing_cards') {
+          this.lastHeartsPassArrivalSig = '';
+        }
+      } else {
+        if (this.lastHeartsBrokenFeltState) {
+          this.lastHeartsBrokenFeltState = false;
+          this.worldController?.setHeartsBroken(false);
+        }
+        this.lastHeartsDramaRippleSig = '';
+        this.lastHeartsPassArrivalSig = '';
+      }
+      if (state.gameId === 'crazy_eights') {
+        const c8Hud = s11State.crazyEightsHud;
+        if (c8Hud?.activeSuit && this.worldController?.getCrazyEightsBaizeWatermark() !== c8Hud.activeSuit) {
+          this.setCrazyEightsBaizeWatermark(c8Hud.activeSuit);
+        }
+        if (typeof c8Hud?.lastRecycleSeq === 'number' && c8Hud.lastRecycleSeq > this.lastCrazyEightsRecycleSeq) {
+          this.lastCrazyEightsRecycleSeq = c8Hud.lastRecycleSeq;
+          this.cardPool?.triggerRiffleShuffleCut(640);
+        }
+        const lowCardWarning = Boolean(
+          c8Hud?.oneCardWarningSeatIds?.includes('human') && state.humanHand.length === 1,
+        );
+        if (lowCardWarning && state.humanHand[0]) {
+          this.setHighlightedHeroCardIds([state.humanHand[0].card.id]);
+        }
+      } else {
+        this.lastCrazyEightsRecycleSeq = 0;
+      }
+      // Stage 11 (`step_178_shot_1` BJ 21+3 side-bet call-order sync): re-sync PokerBlackjackPropsRig whenever blackjackHud.sideBet21Plus3Chips changes!
+      if (state.gameId === 'blackjack' && this.lastPokerBlackjackState?.mode === 'blackjack') {
+        const liveSb =
+          (state as TableSceneVisualState & { blackjackHud?: { sideBet21Plus3Chips?: number } }).blackjackHud
+            ?.sideBet21Plus3Chips ?? 0;
+        if (liveSb !== this.lastSyncedBjSideBet21Plus3) {
+          this.lastSyncedBjSideBet21Plus3 = liveSb;
+          this.pokerBlackjackRig?.syncVisualState({
+            ...this.lastPokerBlackjackState,
+            blackjackSideBet21Plus3Chips: liveSb,
+          });
+        }
+      } else {
+        this.lastSyncedBjSideBet21Plus3 = -1;
       }
       this.cardPool.setRivalFanModifiers(this.partnerManager.getLiveRivalFanModifiers());
       this.cardPool.setRivalFidgetStates(this.partnerManager.getLiveRivalFidgetStates());
@@ -4537,8 +4629,18 @@ export class ParlorTableStage implements TableStage {
       isPortraitViewport = cw / ch < 0.85;
       this.pokerBlackjackRig?.setPortraitScale(isPortraitViewport);
     }
-    this.pokerBlackjackRig?.syncVisualState(state);
-    this.cardPool?.syncPokerBlackjackVisuals(state);
+    // Stage 11 (`step_92`): Forward live Blackjack 21+3 side-bet amount so empty unbet felt diamond stays cleanly hidden!
+    const liveSideBet21Plus3 =
+      state?.mode === 'blackjack' && state.blackjackSideBet21Plus3Chips === undefined
+        ? ((this.lastVisualState as (TableSceneVisualState & { blackjackHud?: { sideBet21Plus3Chips?: number } }) | null)
+            ?.blackjackHud?.sideBet21Plus3Chips ?? 0)
+        : state?.blackjackSideBet21Plus3Chips;
+    const effectivePbState =
+      state && state.mode === 'blackjack' && state.blackjackSideBet21Plus3Chips === undefined
+        ? { ...state, blackjackSideBet21Plus3Chips: liveSideBet21Plus3 }
+        : state;
+    this.pokerBlackjackRig?.syncVisualState(effectivePbState);
+    this.cardPool?.syncPokerBlackjackVisuals(effectivePbState);
     // Hide decorative venue tabletop props (lanterns, candle flames, cups, call-bells, mugs, thermos, watch)
     // during BOTH Poker AND Blackjack so chips, pucks, community cards & dealing shoe sit cleanly on open felt!
     this.worldController?.setTableDecorativePropsVisible(
@@ -8888,28 +8990,28 @@ export class ParlorTableStage implements TableStage {
         canonW === 'conservatory_hearth';
       if (isPortrait) {
         if (isRoundVenue) {
-          // Stage 4 Wave 4.5 (`[BUG-S4-Q6-03]` Velvet Hold'em + Conservatory Hearts fix): Tighter round-table Overhead
-          // (y=1.26, z=0.67, fov=46.5) trims ~12-15% exposed bottom floor & dark table legs while keeping [SB]/[BB]/[D] & River unclipped!
-          basePose.position.set(0.0, 1.26, 0.67);
-          basePose.target.set(0.0, 0.0, -0.04);
-          effFov = 46.5;
-          const targetNorthRailNorm = THREE.MathUtils.clamp(maxMonBottomNorm + 0.004, 0.312, 0.368);
-          effectiveViewOffsetPx = -Math.round((targetNorthRailNorm - 0.280) * h);
-        } else {
-          // Rectangular tables (Park Hearts, Pullman Old Maid, Kitchen Crazy 8s): dock north rail flush right under 2-Up/3-Up monitors
-          // and trim far-corner picnic bench slivers (`06_hearts`) & black Kitchen table legs (`09_crazy8s`) cleanly off-screen!
-          basePose.position.set(0.0, 1.20, 0.64);
+          // Stage 11: Slightly tighter round-table Overhead trims exposed floor corners while keeping 4-card Hearts cross & Hold'em River wide open!
+          basePose.position.set(0.0, 1.22, 0.64);
           basePose.target.set(0.0, 0.0, -0.04);
           effFov = 45.5;
-          // At y=1.20, z=0.64, fov=45.5, offY=0 -> northRail(-0.39) projects to ~25.2% vh!
-          const targetNorthRailNorm = THREE.MathUtils.clamp(maxMonBottomNorm - 0.014, 0.294, 0.356);
-          effectiveViewOffsetPx = -Math.round((targetNorthRailNorm - 0.252) * h);
+          const targetNorthRailNorm = THREE.MathUtils.clamp(maxMonBottomNorm + 0.002, 0.308, 0.362);
+          effectiveViewOffsetPx = -Math.round((targetNorthRailNorm - 0.276) * h);
+        } else {
+          // Stage 11 (`p0_03` Pullman top/bottom carpet stripe KILLER): pull rectangular 3-Up Portrait Overhead tighter
+          // (`y=1.12, z=0.58, fov=43.5`) so wooden top rail docks flush under monitors with zero bare carpet strips!
+          basePose.position.set(0.0, 1.12, 0.58);
+          basePose.target.set(0.0, 0.0, -0.036);
+          effFov = 43.5;
+          const targetNorthRailNorm = THREE.MathUtils.clamp(maxMonBottomNorm - 0.018, 0.285, 0.348);
+          effectiveViewOffsetPx = -Math.round((targetNorthRailNorm - 0.236) * h);
         }
       } else if (w > h && h <= 500) {
         // Stage 10 `[S10-ALPHA-GFX-02]` (`15_bj4p_l915.png` & `alpha_bj4p_04_l998.png` Dealer Top-50% Crop KILLER):
         // On Landscape multi-seat Blackjack with 2-Up..4-Up Studio Monitors, elevate & shift downward (-11..15% h)
         // so 100% of Dealer's cards, Discard Tray, Shoe, separated Tablemates & Hero cards sit cleanly BELOW the top monitor strip!
         const isMultiSeatLandscapePoker = this.activePokerBlackjackMode === 'poker';
+        const isLandscapeHeartsOrCrazy8 =
+          this.lastVisualState?.gameId === 'hearts' || this.lastVisualState?.gameId === 'crazy_eights';
         if (this.activePokerBlackjackMode === 'blackjack') {
           // Stage 10E Phase 1B (`16_bj4p_l915.png` & Auditor `[S10E-A-05]` `31_bj4p_active_l915.png`):
           // Pull gently back (`1.16, 0.58, fov=43.0`) & shift downward (`7.8%..11.2%`) cleanly below the 100px 4-Up bay
@@ -8928,10 +9030,22 @@ export class ParlorTableStage implements TableStage {
           effFov = 43.5;
           const pkLandOffFrac = THREE.MathUtils.clamp(maxMonBottomNorm - 0.140, 0.072, 0.108);
           effectiveViewOffsetPx = -Math.round(pkLandOffFrac * h);
+        } else if (isLandscapeHeartsOrCrazy8) {
+          // Stage 11 Phase 1B (`a07_crazy8_4p_club_l915` 3-Up monitor bezel slicing top-left 4♣ of Stock/Discard KILLER!):
+          // Pull gently back (`1.12, 0.55, fov=42.0`) & shift cleanly downward (`8.2%..11.8%`) so 100% of Stock, Discard (4♣),
+          // 3D Suit Medallion & 4-card Hearts Compass Cross sit cleanly BELOW the 3-Up Studio Monitor bar!
+          const isLandC8 = this.lastVisualState?.gameId === 'crazy_eights';
+          basePose.position.set(0.0, isLandC8 ? 1.12 : 1.06, isLandC8 ? 0.55 : 0.52);
+          basePose.target.set(0.0, 0.0, isLandC8 ? -0.042 : -0.012);
+          effFov = isLandC8 ? 42.0 : 41.5;
+          const hcLandOffFrac = isLandC8
+            ? THREE.MathUtils.clamp(maxMonBottomNorm - 0.125, 0.082, 0.118)
+            : THREE.MathUtils.clamp(maxMonBottomNorm - 0.145, 0.068, 0.105);
+          effectiveViewOffsetPx = -Math.round(hcLandOffFrac * h);
         } else {
           // Stage 10 Extension [S10E-GFX-03] (`09_gofish3p_l915.png` 65% empty Park/Pullman floor + tiny postage-stamp table KILLER):
-          // Pull Landscape Dual-Monitor Overhead closer & centered over the tabletop so Go Fish 3P / Crazy Eights / Hearts
-          // fill the viewport heroically with crisp large cards right below the 2-Up Studio Monitors!
+          // Pull Landscape Dual-Monitor Overhead closer & centered over the tabletop so Go Fish 3P
+          // fills the viewport heroically with crisp large cards right below the 2-Up Studio Monitors!
           basePose.position.set(0.0, 0.84, 0.40);
           basePose.target.set(0.0, 0.0, -0.025);
           effFov = 38.5;
@@ -8942,6 +9056,8 @@ export class ParlorTableStage implements TableStage {
         // Stage 10 `[S10-ALPHA-GFX-02]` (`16_bj4p_d1280.png` Desktop 4-Up Monitors Burying Dealer Cards KILLER):
         // Aim north toward Dealer (`tgt.z=-0.035`) with `-11..16.5% h` downward offset so Discard Tray, Dealer J♠+Hole,
         // Shoe, all 3 tablemates & Hero cards sit 100% BELOW the 4-Up Desktop monitors!
+        const isDesktopHeartsOrCrazy8 =
+          this.lastVisualState?.gameId === 'hearts' || this.lastVisualState?.gameId === 'crazy_eights';
         if (this.activePokerBlackjackMode === 'blackjack') {
           // Stage 10 `[S10-RC1-GFX-02]` (Synced with Broadcast `21.6%` Desktop 4-Up bay trim — centered big cards, zero top parquet void!):
           basePose.position.set(0.0, 1.10, 0.56);
@@ -8949,6 +9065,13 @@ export class ParlorTableStage implements TableStage {
           effFov = 41.5;
           const bjDeskOffFrac = THREE.MathUtils.clamp(maxMonBottomNorm - 0.165, 0.040, 0.060);
           effectiveViewOffsetPx = -Math.round(bjDeskOffFrac * h);
+        } else if (isDesktopHeartsOrCrazy8) {
+          // Stage 11 (`[S11-C8-03]` & `[S11-HRT-04]` Desktop 1280x800 Hearts/Crazy Eights 3-Up top rail & hand clearance!):
+          basePose.position.set(0.0, 1.12, 0.56);
+          basePose.target.set(0.0, 0.0, 0.015);
+          effFov = 41.5;
+          const hcDeskOffFrac = THREE.MathUtils.clamp(maxMonBottomNorm - 0.155, 0.045, 0.072);
+          effectiveViewOffsetPx = -Math.round(hcDeskOffFrac * h);
         } else {
           // Stage 4 Wave 4.5 (`03_6max_park_d1280` + Broadcast `c4_01_poker_6max_5up_d1280` FIX): Desktop (1280x800+) Overhead
           // with 2-Up..5-Up Monitors: shift target.z=+0.085 & clamp offsetY >= -0.060*h so Hero's hole cards sit cleanly ABOVE [Fold/Call/Raise]!

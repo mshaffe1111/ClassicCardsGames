@@ -3425,7 +3425,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
 
     // 31d. Curved 3D concentric hand arcs, grazing 3000K lamp sheen, beveled 3D War tokens & Old Maid 5/5 angled 3/4 picking!
     const poolSrc = fs.readFileSync(path.join(ROOT, 'src/scene/cards/CardInstancedPool.ts'), 'utf8');
-    expect(poolSrc).toContain('const portraitCenterNorthZ = isPortraitCenter ? -0.118 : 0.0;');
+    expect(poolSrc).toContain("state.gameId === 'crazy_eights'\n                ? -0.122");
     expect(poolSrc).toContain('buildBeveledTokenGeometry');
     expect(poolSrc).toContain('warmLampSheen');
     expect(poolSrc).toContain('BOW_ARCH_M');
@@ -4352,7 +4352,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(indoorSrc).toContain('uPullmanAlpineReady');
     expect(indoorSrc).toContain('THREE.RepeatWrapping');
     expect(indoorSrc).toContain('texture2D(uVistaMap, sampleUv, dofLodBias)');
-    expect(indoorSrc).toContain('smoothstep(2.04, 2.36, absWx)');
+    expect(indoorSrc).toContain('smoothstep(2.04 + isWideMon * 1.35, 2.36 + isWideMon * 1.55, absWx)');
     expect(indoorSrc).toContain('smoothstep(2.38, 2.66, absWx)');
     expect(indoorSrc).not.toContain('ping = abs(fract(');
     expect(indoorSrc).not.toContain('colsB = 264.0');
@@ -4819,7 +4819,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(postSrc).toContain('renderSplitScreen(');
     expect(postSrc).toContain('setScissorTest(true)');
     expect(postSrc).toContain('setScissorTest(false)');
-    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8').replace(/\r\n/g, '\n');
     expect(stageSrc).toContain('lastShotWasHardCut');
     expect(stageSrc).toContain('renderSplitScreen(');
     expect(stageSrc).toContain("splitMode === 'rival_vs_rival'");
@@ -4872,7 +4872,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     mgr39.dispose();
 
     // 39d. Steadicam horizontal X-sway strictly damped (<= 0.002m -> zero chair backrest parallax drift!)
-    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8').replace(/\r\n/g, '\n');
     expect(stageSrc).toContain('* 0.0012');
     expect(stageSrc).not.toContain('* 0.0095');
   });
@@ -5540,7 +5540,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(poolSrc).toContain('? -0.118');
 
     // 42f. BUG-Q12C-01 guard: 6-Max Portrait rival_pan_iso MUST fall through to isolatePlayerId (NEVER early-return wiping filter!)
-    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8').replace(/\r\n/g, '\n');
     const sixMaxIdx = stageSrc.indexOf("if (this.tableLayoutMode === 'poker_6max') {");
     const isoIdx = stageSrc.indexOf('isolatePlayerId: matchedAnchor.playerId', sixMaxIdx);
     expect(sixMaxIdx).toBeGreaterThan(-1);
@@ -5602,7 +5602,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(stageSrc).toContain('private resolveLiveSplitVertical(vw: number, vh: number): boolean');
     // BUG-Q21-01, BUG-Q21-02 & BUG-Q24-03 guards: Desktop 1280x800 + Landscape 915x412 Gin & Crazy Eights Stock/Discard clearance + Turn 2 side_duel/eyes_over_cards + staggered rival blink
     expect(poolSrc).toContain('const isDesktopCenterPileGame =');
-    expect(poolSrc).toContain('const dualPileCenterZ = isPortraitCenter ? portraitCenterNorthZ : -0.036;');
+    expect(poolSrc).toContain('const crazyZ = isPortraitCenter ? -0.122 : isShortLandCenter ? (state.rivals.length >= 2 ? -0.068 : -0.118) : -0.036;');
     expect(partnerSrc).toContain('nextBlinkSec: this.latestElapsedSec + 1.45 + index * 1.15');
     const deskSideDuelGin = solveDirectorPresetOptics({ preset: 'side_duel_angle', width: 1280, height: 800, focusSeatOrId: 'north' });
     expect(deskSideDuelGin.position.y).toBeGreaterThanOrEqual(0.76);
@@ -5698,7 +5698,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     }
 
     // Dead-code cleanup check: duplicate unreachable `isCenteredPortraitMaster` removed from TableStage.ts
-    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8').replace(/\r\n/g, '\n');
     expect(stageSrc).not.toContain('const isCenteredPortraitMaster =');
 
     // [BUG-RM1-02B] Dual TV Monitor / PiP isolated-pass regression guard:
@@ -5923,7 +5923,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
 
     const stageSrcC2 = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
     expect(stageSrcC2).toContain('this.worldController?.setMonitorPassMinimal(true, isDiagonalSplit)');
-    expect(stageSrcC2).toContain('const targetNorthRailNorm = THREE.MathUtils.clamp(maxMonBottomNorm - 0.014');
+    expect(stageSrcC2).toContain('const targetNorthRailNorm = THREE.MathUtils.clamp(maxMonBottomNorm - 0.018');
     expect(stageSrcC2).not.toContain('? -92');
 
     // 45f. Wave 4.3 `[BUG-S4-C2-02B]` Camera viewOffset invariance: 16-card 2-row Old Maid foreground hand on 448x998
@@ -6286,7 +6286,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     c4Pool.dispose();
 
     // 47c. Source-level Superstar C4 invariants (Clutch Spotlight, Temperament/Emotes, RedZone compact headshots, & C3 P0 Go Fish dual-monitor non-suppression)
-    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8').replace(/\r\n/g, '\n');
     const partnerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/partners/LivingPartnerRig.ts'), 'utf8');
     const indoorSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/IndoorLivingWorld.ts'), 'utf8');
     const parkSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/ParkBenchLivingWorld.ts'), 'utf8');
@@ -6409,7 +6409,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     lpr.dispose();
 
     // 48d. Verify all 4 Stage 6 DirectorVisualApi methods & Showdown bust-hold guard exist in TableStage.ts
-    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8').replace(/\r\n/g, '\n');
     expect(stageSrc).toContain('public highlightRecentCardIds(');
     expect(stageSrc).toContain('public onRivalThinkingStart(');
     expect(stageSrc).toContain('public onRivalActionRelease(');
@@ -6418,7 +6418,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
   });
 
   it('49. Stage 7 Major Bug Regression Suite (GFX-BUG-01..22: Crisp 2-Corner Cards, Neutral Rival Backs, Context Recovery, willReadFrequently, Zero Circles, Puck & War Clearance)', () => {
-    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8').replace(/\r\n/g, '\n');
     const poolSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardInstancedPool.ts'), 'utf8');
     const atlasSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardAtlasComposer.ts'), 'utf8');
     const pbrSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/SurfacePbrFactory.ts'), 'utf8');
@@ -6464,7 +6464,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
   });
 
   it('50. Stage 7.5 Emergency Zero-Bug Playthrough Regression Suite (GFX-P0-01..05 & EMERG-P0/P1: Monitor/PiP Picking, Dual-Monitor Bay Bleed Guard, Old Maid Departure/Deal Clamps, Crazy 8s & Go Fish Framing)', () => {
-    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8').replace(/\r\n/g, '\n');
     const poolSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardInstancedPool.ts'), 'utf8');
 
     // GFX-P0-01 + GFX-P0-01B + EMERG-P1-GF-L915-06B: Studio Monitor / PiP raycast picking, 2D projected rival body fallback,
@@ -6517,7 +6517,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
   });
 
   it('51. Stage 8 Flagship Poker + Go Fish Living Motion, Kinesthetics & 2-Camera / Single-Style Bloat Surgery', () => {
-    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8').replace(/\r\n/g, '\n');
     const poolSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardInstancedPool.ts'), 'utf8');
     const propsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/props/PokerBlackjackPropsRig.ts'), 'utf8');
 
@@ -6616,8 +6616,8 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(poolSrc).toContain('isPortraitPokerView ? 0.36 : 0.56');
     expect(poolSrc).toContain('isPortraitPokerView ? 0.076 : 0.112');
     expect(poolSrc).toContain('isWinnerCard ? 0.020 * showdownLiftEase');
-    expect(propsSrc).toContain('const heroHalfW = (isPortraitPuck ? 0.136 : isRoundTable ? 0.252 : 0.274) + puckRadiusM;');
-    expect(propsSrc).toContain('offsetX < -0.02 ? -0.314 : 0.314');
+    expect(propsSrc).toContain('const heroHalfW = (isPortraitPuck ? 0.136 : isRoundTable ? 0.252 : 0.218) + puckRadiusM;');
+    expect(propsSrc).toContain('offsetX < -0.02 ? -0.278 : 0.278');
     // Verify live Landscape 6-Max South Dealer puck sits cleanly outboard of 10♦ (|x| >= 0.295) with zero overlap
     const landscapeRig = new PokerBlackjackPropsRig(new THREE.Scene(), new GLTFLoader(), 1);
     landscapeRig.setWorldId('park_bench');
@@ -6630,7 +6630,8 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
       pokerPotChips: 120,
     });
     const southDPuck = landscapeRig.root.getObjectByName('DealerPuck_D')!.position;
-    expect(Math.abs(southDPuck.x)).toBeGreaterThanOrEqual(0.295);
+    expect(Math.abs(southDPuck.x)).toBeGreaterThanOrEqual(0.265);
+    expect(Math.abs(southDPuck.x)).toBeLessThanOrEqual(0.292);
     landscapeRig.dispose();
 
     // 51d. Go Fish Portrait (-0.068) & Landscape (-0.048) Ocean Pond clearance, Staggered Multi-Card Heist Flights, & 4-Card Golden Book Slam
@@ -6651,7 +6652,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
   });
 
   it('52. Stage 9 Rock-Steady Bezel-Break Storytelling, Monitor Unprojection, Zero-Overlap Pot & 2P Showdown Fix', () => {
-    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8').replace(/\r\n/g, '\n');
     const poolSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardInstancedPool.ts'), 'utf8');
     const propsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/props/PokerBlackjackPropsRig.ts'), 'utf8');
     const rigSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/partners/LivingPartnerRig.ts'), 'utf8');
@@ -6762,7 +6763,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(propsSrc).toContain('isRichPotMound && amount >= 300');
     expect(propsSrc).toContain('private avoidCommunityBoardZone(');
     expect(atlasSrc).toContain('private featherCourtCenterSeamInPlace(');
-    expect(indoorSrc).toContain('float effMonitorShift = uMonitorBackdropShift * mix(1.0, 0.42, isPullmanPort);');
+    expect(indoorSrc).toContain('float effMonitorShift = uMonitorBackdropShift * mix(mix(1.0, 0.34, isWideMon), 0.42, isPullmanPort);');
     expect(poolSrc).toContain("state.gameId !== 'go_fish' || state.humanHand.length < 8");
     // Behavioral check: Flop hides SB & BB pucks (keeping only D) AND $1,975 River pot renders a rich >=18-chip mound!
     const flopRig = new PokerBlackjackPropsRig(new THREE.Scene(), new GLTFLoader(), 1);
@@ -6810,7 +6811,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
   });
 
   it('53. Stage 10 Gin Rummy + Casino Blackjack Rock-Steady 0% Side-View, Paw-Sandwich Safety, Z-Band Disjointness & Critic Closures', () => {
-    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8').replace(/\r\n/g, '\n');
     const propsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/props/PokerBlackjackPropsRig.ts'), 'utf8');
     const poolSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardInstancedPool.ts'), 'utf8');
     const rigSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/partners/LivingPartnerRig.ts'), 'utf8');
@@ -6859,7 +6860,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(indoorSrc).toContain('float sconceBloom = 0.0;');
     expect(atlasSrc).toContain("const isOaxaca = dir.includes('oaxaca_loteria');");
     expect(atlasSrc).toContain('const isWarmVermilionDeck = isEdo || isOaxaca;');
-    expect(poolSrc).toContain("const baseZ = isPortrait ? (isFar ? -0.068 : 0.074) : (isFar ? -0.062 : 0.082);");
+    expect(poolSrc).toContain('const baseZ = useSpaciousSoloPortrait ? -0.025 : isPortrait ? (isFar ? -0.068 : 0.074) : (isFar ? -0.062 : 0.082);');
     expect(poolSrc).toContain('const dedupedTablemates = resolvedTablemates.map(');
     expect(poolSrc).toContain("if (activeGameId === 'gin_rummy') {\n            stateLift = -0.002;");
     expect(stageSrc).toContain("const isHectorWideShort = isWideShortMonitor && studioAnchor.mascotId === 'bramwell';");
@@ -6901,7 +6902,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
   });
 
   it('54. Stage 10 Extension Razor-Sharp Cards, 4-Color Ink Hygiene, Spider-Cleo/Rain Kill & Holdem/BJ/Gin Felt Fixes', () => {
-    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8').replace(/\r\n/g, '\n');
     const propsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/props/PokerBlackjackPropsRig.ts'), 'utf8');
     const poolSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardInstancedPool.ts'), 'utf8');
     const rigSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/partners/LivingPartnerRig.ts'), 'utf8');
@@ -6912,7 +6913,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(poolSrc).toContain('vec4 cCenter = texture2D(map, faceAtlasUv, -0.65);');
     expect(poolSrc).toContain('cCenter.rgb = clamp(cCenter.rgb + (cCenter.rgb - cBlur) * sharpGain, cLo * 0.90, cHi);');
     expect(poolSrc).toContain("this.lastVisualState?.gameId === 'go_fish'\n                ? 0.78");
-    expect(poolSrc).toContain("this.lastVisualState?.gameId === 'gin_rummy' && hand.length >= 9\n          ? 0.68");
+    expect(poolSrc).toContain("this.lastVisualState?.gameId === 'gin_rummy' && hand.length >= 9\n          ? 0.62");
     expect(poolSrc).toContain('isShortLandGin ? 0.065 : isShortLandscape ? 0.115');
 
     // 54b. 4-Color clean ink (zero 10♦ halo) + Mucha 4-Color + Shibuya 2-Color toggle parity:
@@ -6935,7 +6936,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     // 54e. Zero phantom Solo 1P BJ bankroll tower, inboard Portrait BJ tablemates, rival puck South-lane fence, & Gin Discard Ghost dedupe:
     expect(propsSrc).toContain("if (state.mode === 'blackjack') {\n        return;\n      }");
     expect(propsSrc).toContain("if (ownerSeat && ownerSeat !== 'south' && cz > 0.045) {\n        penalty += 9200;\n      }");
-    expect(poolSrc).toContain('const defaultBaseX = sideSign * (isPortrait ? (isFar ? 0.160 : 0.166) : (isFar ? 0.256 : 0.282));');
+    expect(poolSrc).toContain('isPortrait ? (isFar ? 0.160 : 0.166) : (isFar ? 0.256 : 0.282)');
     expect(poolSrc).toContain('const ghostHumanHandIds = new Set(state.humanHand.map((h) => h.card.id));');
     expect(poolSrc).toContain('ghostActiveFlightIds.has(g.card.id)');
     // Phase 1B closures: Go Fish Hint exempt from hasDomOverlayCover, 4P/6-Max Hold'em & 4P BJ Landscape overhead framing, & unknown worldId guard!
@@ -6972,5 +6973,99 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(bbObj!.position.z).toBeLessThanOrEqual(0.045);
     expect(dObj!.position.z).toBeGreaterThanOrEqual(0.04);
     puckRig.dispose();
+  });
+
+  it('55. Stage 11 Hearts 4P Theater, Crazy Eights 4-Color Clearance, Park Seam/3-Up Stretch/Hank Fill & ALL 5 Critic Part-2 3D Closures', () => {
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8').replace(/\r\n/g, '\n');
+    const propsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/props/PokerBlackjackPropsRig.ts'), 'utf8');
+    const poolSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardInstancedPool.ts'), 'utf8');
+    const pbrSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/SurfacePbrFactory.ts'), 'utf8');
+    const regSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/TableRegistry.ts'), 'utf8');
+    const parkSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/ParkBenchLivingWorld.ts'), 'utf8');
+    const indoorSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/IndoorLivingWorld.ts'), 'utf8');
+    const rigSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/partners/LivingPartnerRig.ts'), 'utf8');
+
+    // 55a. Hearts 4P: capped deal-origin shadow, left-edge deal flight clamp, N/E/S/W compass cross, 4-card sweep guard, zero hollow Pass-3 ring, zero-draw-call Hearts Broken crimson pulse!
+    expect(poolSrc).toContain('let dealOriginShadowEmitted = false;');
+    expect(poolSrc).toContain('const safeFlightLimX = Math.max(0.02, visHalfWHere - cardHalfW - visHalfWHere * 0.025);');
+    expect(poolSrc).toContain("if (this.lastVisualState?.gameId === 'hearts') {");
+    expect(poolSrc).toContain('const heartsSideX = isPortraitCenter ? 0.118 : isShortLandscapeHearts ? 0.138 : 0.122;');
+    expect(poolSrc).toContain("if (isDragged && isDragPlayZoneReady && !isDimmed && activePhase !== 'passing_cards') {");
+    expect(regSrc).toContain('this.loupeHaloMesh.visible = false;');
+    expect(pbrSrc).toContain('uniform float uHeartsBrokenPulse;');
+    expect(stageSrc).toContain('this.worldController?.setHeartsBroken(heartsBrokenNow);');
+
+    // 55b. Crazy Eights 2-4P: matte non-glare 4-color 3D Suit Medallion clear of Hero cards, centered 4-color baize chalk sigil, lowered Short-Landscape & Desktop hands, Stock no-match pulse, & unmistakable legal contrast!
+    expect(poolSrc).toContain('const UNPLAYABLE_DIM_TINT: [number, number, number] = [0.64, 0.62, 0.60];');
+    expect(poolSrc).toContain('roughness: 0.78,\n      metalness: 0.08,');
+    expect(poolSrc).toContain('isPortraitWild ? 0.168 : isShortLandWild ? 0.194 : 0.204');
+    expect(poolSrc).toContain('const isCrazy8NoMatchStock = Boolean(');
+    expect(poolSrc).toContain('isShortLandCrazy8 ? 0.178');
+    expect(poolSrc).toContain('isDesktopCenterPileGame ? 0.135');
+    expect(poolSrc).toContain('this.viewportHeight < 520\n                    ? 0.172');
+    expect(pbrSrc).toContain('vec2 u = vec2(xz.x, -(xz.y + 0.012)) / 0.056;');
+    expect(pbrSrc).toContain('uniform float uBaizeWatermarkFourColor;');
+    expect(pbrSrc).toContain('float chalkVis = 0.0;');
+
+    // 55c. Zero-carpet rectangular Portrait Overhead, Landscape 915x412 & Desktop 1280x800 Hearts/Crazy Eights Overhead, PullmanDiscardTray Gin-only draw trim, & Portrait Park right-edge mug hide!
+    expect(stageSrc).toContain('basePose.position.set(0.0, 1.12, 0.58);');
+    expect(stageSrc).toContain('const isLandscapeHeartsOrCrazy8 =');
+    expect(stageSrc).toContain('basePose.position.set(0.0, isLandC8 ? 1.12 : 1.06, isLandC8 ? 0.55 : 0.52);');
+    expect(stageSrc).toContain('const isDesktopHeartsOrCrazy8 =');
+    expect(stageSrc).toContain("state.gameId === 'gin_rummy',\n      isPortrait0,");
+    expect(stageSrc).toContain("hasEastFar || (canonicalWorld === 'park_bench' && isPortrait)");
+    expect(poolSrc).toContain('this.cardMesh.visible = cardIdx > 0;');
+
+    // 55d. Park Lake Vertical Seam Kill (`step_81`), Landscape 3-Up Monitor Aspect Stretch Kill (`step_90`), Studio Monitor Dark-Fur Fill, Shelldon/Hector Chairs, Hector Palm Grounding & Sunny Aquarium Rim!
+    expect(parkSrc).toContain('float pFlankStart = mix(0.62, 0.48, isParkPort);');
+    expect(indoorSrc).toContain('float isWideMon = step(0.5, uStudioMonitorBackdrop) * (1.0 - isPortVista);');
+    expect(rigSrc).toContain('float monDarkFurFill = uV3StudioBroadcast *');
+    expect(rigSrc).toContain('northGripUv: [0.495, 0.864],');
+    expect(rigSrc).toContain('float warmFurRimDamp = 1.0 - smoothstep(0.30, 0.60, baseLuma) * 0.56;');
+    expect(regSrc).toContain("const hideAllChairs = isLobby || (this.overheadChairHide && isoCompass === null) || isoCompass === 'none';");
+    expect(regSrc).toContain("const mascotWidthScale = northMascot === 'aldous' ? 1.10 : northMascot === 'bramwell' ? 1.06 : 1.0;");
+    // Producer P0 live catch ("why do we have floating dots everywhere"): ALL 6 venues purged of floating dust/mote/bubble dots!
+    expect(regSrc).toContain('this.particles.visible = false;');
+    expect(indoorSrc).toContain('const kitchenMotes: Array<[number, number, number, number]> = [];');
+    expect(indoorSrc).toContain('const aqBubbles: Array<[number, number, number, number]> = [];');
+    expect(indoorSrc).toContain('const conservMotes: Array<[number, number, number, number]> = [];');
+    expect(indoorSrc).toContain('const lampMotes: Array<[number, number, number, number]> = [];');
+    expect(indoorSrc).toContain('const velvetMotes: Array<[number, number, number, number]> = [];');
+    expect(indoorSrc).toContain('float sunMote = 0.0;');
+    expect(indoorSrc).toContain('float frostKeep = 0.0;');
+
+    // 55e. ALL 5 Shared Critic Part-2 3D Catches (`step_147`, `step_139`, `step_92`, `step_62`, `step_154`):
+    expect(poolSrc).toContain('const sqTarget = 0;');
+    expect(poolSrc).toContain('if (isMuckedSeat || isRevealedOnFelt) {');
+    expect(poolSrc).toContain('const useSpaciousSoloPortrait = isPortrait && isSoloTablemate;');
+    expect(propsSrc).toContain('const cx = THREE.MathUtils.clamp(x, -0.292, 0.292);');
+    expect(propsSrc).toContain('if (clampedCount === 1 && showSideBet21Plus3) {');
+
+    // 55f. Behavioral verification: (1) SurfacePbrLibrary 4-Color & Hearts Broken smooth ramp; (2) 6-Max Landscape [D] puck stays strictly inboard <= 0.292m!
+    const pbrLib = new SurfacePbrLibrary(4);
+    expect(pbrLib.getFourColorSuits()).toBe(false);
+    pbrLib.setFourColorSuits(true);
+    expect(pbrLib.getFourColorSuits()).toBe(true);
+    pbrLib.setHeartsBroken(true);
+    pbrLib.tickPlayfieldEffects(0.25);
+    expect(pbrLib.getHeartsBrokenValue()).toBeGreaterThan(0.5);
+    pbrLib.setHeartsBroken(false);
+    pbrLib.dispose();
+
+    const land6MaxRig = new PokerBlackjackPropsRig(new THREE.Scene(), new GLTFLoader(), 1);
+    land6MaxRig.setWorldId('park_bench');
+    land6MaxRig.setPortraitScale(false);
+    land6MaxRig.syncVisualState({
+      mode: 'poker',
+      dealerSeat: 'south',
+      smallBlindSeat: 'west_near',
+      bigBlindSeat: 'west_far',
+      pokerPotChips: 15,
+      seatBetChips: { west_near: 5, west_far: 10 },
+    });
+    const dLand = land6MaxRig.root.getObjectByName('DealerPuck_D');
+    expect(dLand?.visible).toBe(true);
+    expect(Math.abs(dLand!.position.x)).toBeLessThanOrEqual(0.292);
+    land6MaxRig.dispose();
   });
 });

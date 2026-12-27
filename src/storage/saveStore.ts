@@ -2295,6 +2295,18 @@ function applyCareerPayoutToSave(
   } else {
     career.clubBankroll = Math.max(0, roundSaveChips(career.clubBankroll + deltaChips));
   }
+  // Stage 11 Shared Closure (`step_147`): Never display/persist `CLUB $0` after a Hold'em preflop fold
+  // while Hero still holds live Hold'em table chips (`pokerBankrollAfter > 0`), without overwriting
+  // healthy `$1,000+` unified Club Bankrolls with a `$500` table buy-in stack!
+  if (
+    input.gameId === 'poker_holdem' &&
+    career.clubBankroll <= 0 &&
+    typeof input.milestones?.pokerBankrollAfter === 'number' &&
+    Number.isFinite(input.milestones.pokerBankrollAfter) &&
+    input.milestones.pokerBankrollAfter > 0
+  ) {
+    career.clubBankroll = Math.max(0, roundSaveChips(input.milestones.pokerBankrollAfter));
+  }
 
   // Stage 10 Extension (`step_24`): A Venue Boss Trophy (`BOSS ✓`) requires genuinely beating
   // that venue's named Boss mascot (`boss.mascotId` in `opponents`) — NEVER award unearned

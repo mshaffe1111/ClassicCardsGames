@@ -66,9 +66,9 @@ export const TV_CHANNEL_IDENTITIES: Readonly<Record<GameId, TvChannelIdentity>> 
   go_fish: { code: 'GO FISH', title: 'GO FISH SHOWDOWN', accent: 'cobalt' },
   classic_war: { code: 'WBN', title: 'WAR ROOM LIVE', accent: 'crimson' },
   old_maid: { code: 'OMTV', title: 'OLD MAID PRESSURE', accent: 'crimson' },
-  hearts: { code: 'HTV', title: 'HEARTS CHAMPIONSHIP', accent: 'crimson' },
+  hearts: { code: 'HEARTS', title: 'HEARTS CHAMPIONSHIP', accent: 'crimson' },
   gin_rummy: { code: 'GIN RUMMY', title: 'GIN MASTERS LIVE', accent: 'emerald' },
-  crazy_eights: { code: 'C8TV', title: 'COUNTDOWN CLUB LIVE', accent: 'gold' },
+  crazy_eights: { code: 'CRAZY EIGHTS', title: 'CRAZY EIGHTS LIVE', accent: 'gold' },
 };
 
 const GAME_PREFERRED_STYLE_OFFSET: Readonly<Record<GameId, number>> = {
@@ -488,7 +488,7 @@ export function buildMatchupTaleOfTheTapeBumper(
     old_maid: '51-CARD TELL HUNTER',
     hearts: 'HEARTS · TO 100',
     gin_rummy: dynamicGinStakes,
-    crazy_eights: 'COUNTDOWN CLUB',
+    crazy_eights: 'CLASSIC · WILD 8s',
   };
 
   const cc = input.careerContext;

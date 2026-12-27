@@ -2108,8 +2108,9 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
     expect(akjVsAkt).toContain('J kicker');
     expect(akjVsAkt).toContain('10 kicker');
 
-    // Verify split_duel fires cleanly via buildRecommendedCameraBeat across all non-poker/non-OM games
-    const heartsSplit = buildRecommendedCameraBeat({
+    // Stage 11 Rock-Steady Hearts Law: routine mid-hand Q♠ stays rock-steady on 3-Up Studio Monitors (`iso_actor_0deg`, `allowCameraCut: false`),
+    // while non-rock-steady games (e.g. Old Maid Final-2) still fire `split_duel` cleanly!
+    const heartsRockSteady = buildRecommendedCameraBeat({
       gameId: 'hearts',
       beatSeq: 10,
       isHumanTurn: false,
@@ -2124,9 +2125,28 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
         triggerKind: 'hearts_qspade',
       },
     });
-    expect(heartsSplit.kind).toBe('split_duel');
-    expect(heartsSplit.splitDuelContext?.triggerKind).toBe('hearts_qspade');
-    expect(heartsSplit.postActionHoldMs).toBeGreaterThanOrEqual(2100);
+    expect(heartsRockSteady.kind).toBe('iso_actor_0deg');
+    expect(heartsRockSteady.allowCameraCut).toBe(false);
+    expect(heartsRockSteady.rockSteadyStage).toBe(true);
+
+    const omSplit = buildRecommendedCameraBeat({
+      gameId: 'old_maid',
+      beatSeq: 11,
+      isHumanTurn: false,
+      activeActorSeatId: 'cpu-1',
+      splitDuelContext: {
+        leftSeatId: 'cpu-1',
+        rightSeatId: 'human',
+        leftLabel: 'CLEO',
+        rightLabel: 'YOU',
+        badgeText: 'FINAL DRAW',
+        headline: '50/50 FOR THE QUEEN OF SPADES!',
+        triggerKind: 'old_maid_final_two',
+      },
+    });
+    expect(omSplit.kind).toBe('split_duel');
+    expect(omSplit.splitDuelContext?.triggerKind).toBe('old_maid_final_two');
+    expect(omSplit.postActionHoldMs).toBeGreaterThanOrEqual(2100);
   });
 
   it('Stage 3 C2 Fixes: 4P Blackjack pre-deal tablemate greeting avoids Dealer-impersonation + canonical dealer alias normalization + organic Holdem Flop/Turn/River split_duel', () => {

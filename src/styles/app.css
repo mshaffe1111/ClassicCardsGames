@@ -4291,15 +4291,21 @@ body .bc-layer .bc-banter__text {
     padding: 8px 14px;
 }
 
-  /* Ultra-compact open-table lower-third for Coach Hint on Landscape 844x390 — beats broadcast.css 540px rule, keeps title 1-line & body 100% unclipped between Gus & Glimmer! */
-  .parlor-table-chrome .parlor-popover.parlor-popover--hint,
+  /* Left-wing lower-apron Coach Hint on Landscape `915x412` — 100% clear of top Studio Monitors, center Hero hole cards, & right Action Dock! */
+  body #ui-root .parlor-table-chrome .parlor-popover.parlor-popover--hint,
   .parlor-popover--hint {
-    left: 50%;
-    transform: translateX(-50%);
-    top: 136px;
-    width: min(384px, calc(100vw - 280px));
-    max-height: 126px;
-    padding: 5px 12px 7px;
+    left: max(10px, var(--safe-left, 0px));
+    right: auto;
+    transform: none;
+    top: auto;
+    bottom: calc(var(--safe-bottom, 0px) + 52px);
+    width: min(296px, 34vw);
+    max-height: 156px;
+    padding: 6px 10px 7px;
+}
+  body #ui-root .parlor-table-chrome[data-handed='left'] .parlor-popover.parlor-popover--hint {
+    left: auto;
+    right: max(10px, var(--safe-right, 0px));
 }
 
   .parlor-popover--hint .parlor-popover__head {
@@ -11679,13 +11685,13 @@ body[data-table-heat='molten'] .bj-wager-controls .bj-btn--rebet-deal {
 }
   .parlor-table-chrome[data-handed='left'][data-game='poker_holdem'] .parlor-utility-tray,
   .parlor-table-chrome[data-handed='left'][data-game='blackjack'] .parlor-utility-tray {
-    margin-left: auto !important;
-    margin-right: 0 !important;
+    margin-left: auto;
+    margin-right: 0;
 }
   .parlor-table-chrome[data-handed='left'][data-game='poker_holdem'] .human-ledger-pill:not(.is-top-docked),
   .parlor-table-chrome[data-handed='left'][data-game='blackjack'] .human-ledger-pill:not(.is-top-docked) {
-    left: auto !important;
-    right: calc(max(10px, var(--safe-right)) + 188px) !important;
+    left: auto;
+    right: calc(max(10px, var(--safe-right, 0px)) + 236px);
     justify-content: flex-end;
 }
 }
@@ -12997,12 +13003,12 @@ body:has(.bc-equity-strip:not([hidden])) .parlor-table-chrome [data-seat-compass
    (`$5`, `$25`, `$100`, `$500`) sit 100% on-screen with >= 10px + var(--safe-right) breathing room! */
 @media (max-height: 539px) {
   .bj-wager-dock {
-    width: min(312px, 37vw) !important;
-    max-width: calc(100vw - max(10px, var(--safe-right, 0px)) - 12px) !important;
-    right: max(10px, var(--safe-right, 0px)) !important;
-    left: auto !important;
-    bottom: calc(50px + var(--safe-bottom, 0px)) !important;
-    gap: 3px !important;
+    width: min(312px, 37vw);
+    max-width: calc(100vw - max(10px, var(--safe-right, 0px)) - 12px);
+    right: max(10px, var(--safe-right, 0px));
+    left: auto;
+    bottom: calc(50px + var(--safe-bottom, 0px));
+    gap: 3px;
   }
   .parlor-table-chrome[data-handed='left'] .bj-wager-dock,
   .parlor-table-chrome[data-handed='left'] .bj-action-dock {
@@ -13204,13 +13210,13 @@ body:has(.bc-equity-strip:not([hidden])) .parlor-table-chrome [data-seat-compass
   align-items: center !important;
   justify-content: center;
   gap: 6px !important;
-  width: 44px !important;
+  width: 44px;
   height: 44px;
   min-width: 44px;
   min-height: 44px;
   padding: 0;
   margin: 0 !important;
-  background: var(--s4-velvet-bg) !important;
+  background: var(--s4-velvet-bg);
   color: var(--s4-ink-primary) !important;
   filter: none;
   cursor: pointer;
@@ -13316,7 +13322,7 @@ body:has(.bc-equity-strip:not([hidden])) .parlor-table-chrome [data-seat-compass
 }
 
   .start-hub--s4 .start-util-glyph {
-    width: auto !important;
+    width: auto;
     min-width: 38px;
 }
 
@@ -13787,9 +13793,18 @@ body:has(.bc-equity-strip:not([hidden])) .parlor-table-chrome [data-seat-compass
     max-width: calc(100vw - 260px);
 }
 
+  .start-hub--s4 .start-util-glyph .bookcloth-util-tab__label,
   .start-hub--s4 .start-util-glyph .start-fullscreen-label,
   .start-hub--s4 .start-util-glyph .start-update-status-label {
     display: none;
+}
+  .start-hub--s4 .start-util-glyph,
+  .start-hub--s4 .start-micro-icon {
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
 }
 
   .start-hub--s4 .start-hub__club-wordmark {
@@ -14223,15 +14238,16 @@ body:has(.bc-equity-strip:not([hidden])) .parlor-table-chrome [data-seat-compass
 .spatial-tray .deck-strip-item.is-selected .deck-strip-item__title { color: var(--s4-brass-bright); }
 .spatial-tray .spatial-tray__subbar--decks { border-top: 1px solid var(--s4-brass-line); margin-top: 6px; padding: 10px 0 2px; background: transparent; }
 @media (max-height: 539px) {
+  #modal-root .spatial-tray--rivals-slots .setup-seat-slots--single { width: fit-content; min-width: 248px; max-width: 340px; }
   #modal-root .spatial-tray--rivals-slots .spatial-filmstrip--rivals,
-  #modal-root .spatial-tray--partners .spatial-filmstrip--rivals { display: flex; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; max-height: none; gap: 10px; padding: 4px 18px 8px 4px; -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 92%, transparent 100%); mask-image: linear-gradient(90deg, #000 0%, #000 92%, transparent 100%); }
+  #modal-root .spatial-tray--partners .spatial-filmstrip--rivals { display: flex; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; max-height: none; gap: 10px; padding: 4px 28px 8px 4px; -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 84%, transparent 100%); mask-image: linear-gradient(90deg, #000 0%, #000 84%, transparent 100%); }
   #modal-root .spatial-tray--rivals-slots .rival-carousel-item,
-  #modal-root .spatial-tray--partners .rival-carousel-item { flex: 0 0 142px; width: 142px; height: 162px; min-height: 162px; max-height: 162px; aspect-ratio: auto; }
+  #modal-root .spatial-tray--partners .rival-carousel-item { flex: 0 0 134px; width: 134px; height: 158px; min-height: 158px; max-height: 158px; aspect-ratio: auto; }
   #modal-root .spatial-tray--rivals-slots .rival-carousel-item__bust-well,
   #modal-root .spatial-tray--partners .rival-carousel-item__bust-well { aspect-ratio: auto; height: 100%; }
-  #modal-root .spatial-tray--decks .spatial-filmstrip--decks { display: flex; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; max-height: none; gap: 12px; padding: 6px 20px 10px 6px; -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 92%, transparent 100%); mask-image: linear-gradient(90deg, #000 0%, #000 92%, transparent 100%); }
-  #modal-root .spatial-tray--decks .deck-strip-item { flex: 0 0 176px; width: 176px; padding: 10px 8px 8px; }
-  #modal-root .spatial-tray .spatial-filmstrip--venues { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-bottom: 14px; }
+  #modal-root .spatial-tray--decks .spatial-filmstrip--decks { display: flex; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; max-height: none; gap: 10px; padding: 6px 28px 8px 6px; -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 78%, transparent 99%); mask-image: linear-gradient(90deg, #000 0%, #000 78%, transparent 99%); }
+  #modal-root .spatial-tray--decks .deck-strip-item { flex: 0 0 182px; width: 182px; padding: 8px 8px 7px; }
+  #modal-root .spatial-tray .spatial-filmstrip--venues { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-bottom: 8px; overflow: hidden; }
   #modal-root .spatial-tray .venue-strip-item__frame { aspect-ratio: 16 / 8.2; }
 }
 
@@ -14383,7 +14399,7 @@ body:has(.bc-equity-strip:not([hidden])) .parlor-table-chrome [data-seat-compass
 
 /* Sleek Top Cornice & Bottom Rail Cohesion with Broadcast `--s4-*` (Keeps exact 52px + safe-top height!) */
 .parlor-top-cornice {
-  background: linear-gradient(180deg, rgba(14, 13, 19, 0.96) 0%, rgba(12, 11, 16, 0.90) 100%) !important;
+  background: linear-gradient(180deg, rgba(14, 13, 19, 0.96) 0%, rgba(12, 11, 16, 0.90) 100%);
 }
 
 .parlor-top-cornice__wing,
@@ -14459,7 +14475,7 @@ body:has(.bc-equity-strip:not([hidden])) .parlor-table-chrome [data-seat-compass
   line-height: 1.15;
 }
 
-#ui-root .start-hub--s4 .s4-game-card:not(:has(.s4-game-card__flagship-tag)) .s4-game-card__selected-pill {
+#ui-root .start-hub--s4 .s4-game-card .s4-game-card__selected-pill {
   display: inline-flex;
   z-index: 6;
   top: 5px;
@@ -14992,11 +15008,11 @@ body #ui-root .parlor-table-chrome .console-tactical-chip {
 /* 4. M2: Pocket Popovers (`Coach Hint`, `Cards Out`, `Hand Log`) Crisp Contrast & Clean Actions */
 #ui-root .parlor-popover,
 #ui-root .parlor-popover--hint {
-  background-color: #111018 !important;
-  background-image: none !important;
-  border: 1.5px solid var(--s4-brass-line-strong) !important;
-  border-top: 2px solid var(--s4-brass-bright) !important;
-  border-radius: 14px !important;
+  background-color: #1a120b;
+  background-image: linear-gradient(180deg, rgba(34, 24, 15, 0.98) 0%, rgba(19, 13, 8, 0.99) 100%);
+  border: 1.5px solid var(--s4-brass-line-strong);
+  border-top: 2px solid var(--s4-brass-bright);
+  border-radius: 6px;
   color: var(--s4-ink-primary) !important;
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.84) !important;
 }
@@ -16076,22 +16092,22 @@ body #ui-root .parlor-table-chrome .bj-chip-btn:active {
 
 .parlor-table-chrome[data-game='poker_holdem'] .parlor-top-cornice {
   --s4-show-accent: var(--s4-net-poker);
-  background: linear-gradient(180deg, rgba(12, 16, 28, 0.97) 0%, rgba(11, 13, 21, 0.92) 100%) !important;
+  background: linear-gradient(180deg, rgba(12, 16, 28, 0.97) 0%, rgba(11, 13, 21, 0.92) 100%);
 }
 
 .parlor-table-chrome[data-game='poker_holdem'][data-poker-allin='1'] .parlor-top-cornice {
   --s4-show-accent: #f43f5e;
-  background: linear-gradient(180deg, rgba(34, 11, 18, 0.98) 0%, rgba(15, 10, 16, 0.94) 100%) !important;
+  background: linear-gradient(180deg, rgba(34, 11, 18, 0.98) 0%, rgba(15, 10, 16, 0.94) 100%);
 }
 
 .parlor-table-chrome[data-game='blackjack'] .parlor-top-cornice {
   --s4-show-accent: var(--s4-net-blackjack);
-  background: linear-gradient(180deg, rgba(10, 22, 19, 0.97) 0%, rgba(10, 14, 16, 0.92) 100%) !important;
+  background: linear-gradient(180deg, rgba(10, 22, 19, 0.97) 0%, rgba(10, 14, 16, 0.92) 100%);
 }
 
 .parlor-table-chrome[data-game='classic_war'] .parlor-top-cornice {
   --s4-show-accent: var(--s4-net-war);
-  background: linear-gradient(180deg, rgba(24, 12, 15, 0.97) 0%, rgba(13, 11, 16, 0.92) 100%) !important;
+  background: linear-gradient(180deg, rgba(24, 12, 15, 0.97) 0%, rgba(13, 11, 16, 0.92) 100%);
 }
 
 .parlor-table-chrome[data-game='hearts'] .parlor-top-cornice {
@@ -16100,17 +16116,17 @@ body #ui-root .parlor-table-chrome .bj-chip-btn:active {
 
 .parlor-table-chrome[data-game='hearts'][data-hearts-broken='1'] .parlor-top-cornice {
   --s4-show-accent: var(--s4-net-hearts);
-  background: linear-gradient(180deg, rgba(32, 11, 18, 0.98) 0%, rgba(14, 10, 16, 0.93) 100%) !important;
+  background: linear-gradient(180deg, rgba(32, 11, 18, 0.98) 0%, rgba(14, 10, 16, 0.93) 100%);
 }
 
 .parlor-table-chrome[data-game='go_fish'] .parlor-top-cornice {
   --s4-show-accent: var(--s4-net-gofish);
-  background: linear-gradient(180deg, rgba(10, 22, 26, 0.97) 0%, rgba(10, 14, 19, 0.92) 100%) !important;
+  background: linear-gradient(180deg, rgba(10, 22, 26, 0.97) 0%, rgba(10, 14, 19, 0.92) 100%);
 }
 
 .parlor-table-chrome[data-game='old_maid'] .parlor-top-cornice {
   --s4-show-accent: var(--s4-net-oldmaid);
-  background: linear-gradient(180deg, rgba(21, 12, 28, 0.97) 0%, rgba(12, 10, 18, 0.92) 100%) !important;
+  background: linear-gradient(180deg, rgba(21, 12, 28, 0.97) 0%, rgba(12, 10, 18, 0.92) 100%);
 }
 
 .parlor-table-chrome[data-game='old_maid'][data-oldmaid-final='1'] .parlor-top-cornice {
@@ -16120,7 +16136,7 @@ body #ui-root .parlor-table-chrome .bj-chip-btn:active {
 @media (min-height: 540px) {
 .parlor-table-chrome[data-game='gin_rummy'] .parlor-top-cornice {
   --s4-show-accent: var(--s4-net-gin);
-  background: linear-gradient(180deg, rgba(10, 22, 17, 0.97) 0%, rgba(11, 14, 16, 0.92) 100%) !important;
+  background: linear-gradient(180deg, rgba(10, 22, 17, 0.97) 0%, rgba(11, 14, 16, 0.92) 100%);
 }
 }
 
@@ -16321,7 +16337,7 @@ body #ui-root .parlor-table-chrome .poker-squeeze-hint {
 
 /* 6. Sculpted Non-Boxy TV Broadcast Outcome Slates (`.hand-outcome-ceremony` — ZERO Generic Rounded Alert Boxes!) */
 body #ui-root .parlor-table-chrome .hand-outcome-ceremony {
-  position: relative !important;
+  position: relative;
   border-left: 5px solid var(--s4-brass-bright) !important;
 }
 
@@ -16488,22 +16504,21 @@ body #ui-root .parlor-table-chrome .casino-dock-anchor.is-bj-hand-over {
 }
 
 body #ui-root .parlor-table-chrome .casino-dock-anchor.is-bj-hand-over .bj-wager-dock--instant-rebet {
-  width: 100% !important;
-  max-width: 428px !important;
-  padding: 8px 10px !important;
-  border-radius: 13px !important;
-  border: 1.5px solid var(--s4-brass-line-strong) !important;
-  background: linear-gradient(180deg, rgba(16, 15, 24, 0.96) 0%, rgba(10, 9, 16, 0.98) 100%) !important;
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 244, 214, 0.14) !important;
+  width: 100%;
+  max-width: 428px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1.5px solid var(--s4-brass-line-strong);
+  background: linear-gradient(180deg, rgba(28, 20, 13, 0.96) 0%, rgba(16, 11, 7, 0.98) 100%);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 244, 214, 0.14);
 }
-
 body #ui-root .parlor-table-chrome .casino-dock-anchor.is-bj-hand-over .bj-wager-dock--instant-rebet .bj-btn {
-  min-height: 44px !important;
-  height: 44px !important;
-  padding: 0 10px !important;
-  font-size: 13px !important;
-  line-height: 1.12 !important;
-  white-space: nowrap !important;
+  min-height: 44px;
+  height: auto;
+  padding: 4px 10px;
+  font-size: 13px;
+  line-height: 1.12;
+  white-space: normal;
 }
 
 /* 5. Compact Gin Felt Prompt (`[BUG-S4-C4-03]`) & Readable Disabled Primary CTA (`Pass 0/3` in `18_hearts_p448`) */
@@ -16526,10 +16541,10 @@ body #ui-root .parlor-table-chrome [data-testid='console-primary-cta']:disabled 
 @media (min-height: 540px) {
 body[data-broadcast-style='championship_wsop'] #ui-root .parlor-table-chrome .parlor-top-cornice,
 body #ui-root .parlor-table-chrome[data-broadcast-style='championship_wsop'] .parlor-top-cornice {
-  background: linear-gradient(180deg, rgba(16, 26, 52, 0.78) 0%, rgba(10, 16, 34, 0.72) 100%) !important;
-  border-top: 1px solid rgba(242, 202, 112, 0.42) !important;
-  border-bottom: 2px solid #f2ca70 !important;
-  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.62), inset 0 -2px 0 rgba(220, 38, 38, 0.44) !important;
+  background: linear-gradient(180deg, rgba(16, 26, 52, 0.78) 0%, rgba(10, 16, 34, 0.72) 100%);
+  border-top: 1px solid rgba(242, 202, 112, 0.42);
+  border-bottom: 2px solid #f2ca70;
+  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.62), inset 0 -2px 0 rgba(220, 38, 38, 0.44);
 }
 }
 
@@ -16728,60 +16743,58 @@ body #ui-root .parlor-table-chrome .poker-fold-skip-bar {
   margin-top: 0 !important;
 }
 
-/* 3. P1 `[BUG-S4-C4-17]` Crazy 8s Wild-8 Suit Picker -> Sleek Compact Single-Row 4-Suit Obsidian Bar (ZERO Wood/Beige/Hand Occlusion!) */
+/* 3. Stage 11 Crazy 8s Wild-8 Suit Picker -> Warm Espresso-Walnut & Chamfered Brass Bar (ZERO Hand Burial, 4-Color Parity, -33 !important!) */
 body #ui-root .parlor-table-chrome .wild-suit-overlay {
-  top: auto !important;
-  bottom: calc(var(--bottom-rail-height, 56px) + 186px) !important;
-  left: 50% !important;
-  transform: translateX(-50%) !important;
-  width: min(392px, calc(100vw - 24px)) !important;
-  padding: 10px 12px 11px !important;
-  gap: 8px !important;
-  border-radius: 14px !important;
-  border: 1.5px solid var(--s4-brass-line-strong) !important;
-  border-top: 2px solid var(--s4-brass-bright) !important;
-  background: linear-gradient(180deg, rgba(16, 15, 24, 0.97) 0%, rgba(10, 9, 16, 0.99) 100%) !important;
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.86), inset 0 1px 0 rgba(255, 244, 214, 0.16) !important;
-  z-index: 34 !important;
+  top: auto;
+  bottom: calc(var(--bottom-rail-height, 56px) + 216px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(392px, calc(100vw - 24px));
+  padding: 10px 12px 11px;
+  gap: 8px;
+  border-radius: 6px;
+  border: 1.5px solid var(--s4-brass-line-strong);
+  border-top: 2px solid var(--s4-brass-bright);
+  background: linear-gradient(180deg, rgba(32, 22, 14, 0.98) 0%, rgba(18, 12, 8, 0.99) 100%);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.86), inset 0 1px 0 rgba(255, 244, 214, 0.20);
+  z-index: 34;
 }
 
 @media (max-height: 539px) {
-  body #ui-root .parlor-table-chrome .wild-suit-overlay {
-    bottom: 126px !important;
-    width: min(380px, calc(100vw - 32px)) !important;
-    padding: 8px 10px !important;
-    gap: 6px !important;
-}
+  body #ui-root .parlor-table-chrome .wild-suit-overlay { left: auto; right: max(12px, var(--safe-right, 0px)); top: 55%; bottom: auto; transform: translateY(-50%); width: 196px; padding: 8px; gap: 6px; }
+  body #ui-root .parlor-table-chrome[data-handed='left'] .wild-suit-overlay { left: max(12px, var(--safe-left, 0px)); right: auto; }
+  body #ui-root .parlor-table-chrome .wild-suit-overlay__compass { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  body #ui-root .parlor-table-chrome .wild-suit-petal { height: 50px; min-height: 48px; padding: 4px; }
 }
 
 body #ui-root .parlor-table-chrome .wild-suit-overlay__ribbon {
-  border: none !important;
-  border-width: 0 !important;
-  border-image-source: none !important;
-  background: transparent !important;
-  padding: 0 !important;
-  margin: 0 !important;
-  font-family: var(--font-sans) !important;
-  font-size: 11.5px !important;
-  font-weight: 900 !important;
-  letter-spacing: 0.14em !important;
-  text-transform: uppercase !important;
-  color: var(--s4-brass-bright) !important;
-  text-shadow: none !important;
-  filter: none !important;
+  border: none;
+  border-width: 0;
+  border-image-source: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--s4-brass-bright);
+  text-shadow: none;
+  filter: none;
 }
 
 body #ui-root .parlor-table-chrome .wild-suit-overlay__window {
-  display: none !important;
+  display: none;
 }
 
 body #ui-root .parlor-table-chrome .wild-suit-overlay__compass {
-  display: grid !important;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-  grid-template-rows: auto !important;
-  width: 100% !important;
-  gap: 7px !important;
-  pointer-events: auto !important;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: auto;
+  width: 100%;
+  gap: 7px;
+  pointer-events: auto;
 }
 
 body #ui-root .parlor-table-chrome .wild-suit-petal,
@@ -16789,29 +16802,29 @@ body #ui-root .parlor-table-chrome .wild-suit-petal--north,
 body #ui-root .parlor-table-chrome .wild-suit-petal--west,
 body #ui-root .parlor-table-chrome .wild-suit-petal--east,
 body #ui-root .parlor-table-chrome .wild-suit-petal--south {
-  grid-column: auto !important;
-  grid-row: auto !important;
-  width: 100% !important;
-  min-width: 0 !important;
-  height: 56px !important;
-  min-height: 54px !important;
-  padding: 5px 4px !important;
-  margin: 0 !important;
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: center !important;
-  justify-content: center !important;
-  gap: 2px !important;
-  border: 1.5px solid var(--s4-brass-line-strong) !important;
-  border-width: 1.5px !important;
-  border-image-source: none !important;
-  border-radius: 10px !important;
-  background: linear-gradient(180deg, #232131 0%, #14131e 100%) !important;
-  background-image: linear-gradient(180deg, #232131 0%, #14131e 100%) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.14), 0 4px 12px rgba(0, 0, 0, 0.52) !important;
-  filter: none !important;
-  cursor: pointer !important;
-  pointer-events: auto !important;
+  grid-column: auto;
+  grid-row: auto;
+  width: 100%;
+  min-width: 0;
+  height: 56px;
+  min-height: 52px;
+  padding: 5px 4px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 1.5px solid var(--s4-brass-line-strong);
+  border-width: 1.5px;
+  border-image-source: none;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #312316 0%, #1c130c 100%);
+  background-image: linear-gradient(180deg, #312316 0%, #1c130c 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.18), 0 4px 12px rgba(0, 0, 0, 0.56);
+  filter: none;
+  cursor: pointer;
+  pointer-events: auto;
 }
 
 body #ui-root .parlor-table-chrome .wild-suit-petal[data-wild-suit-petal='hearts'],
@@ -17079,11 +17092,11 @@ body #ui-root .parlor-table-chrome .gofish-target-chip.is-selected {
     height: 36px;
     min-height: 36px;
     border: none;
-    border-radius: 999px;
-    background: transparent !important;
+    border-radius: 5px;
+    background: transparent;
     box-shadow: none;
     padding: 0 12px;
-    position: relative !important;
+    position: relative;
 }
 
   #ui-root .start-hub--s4 .start-micro-icon {
@@ -17162,7 +17175,7 @@ body #ui-root .parlor-table-chrome .gofish-target-chip.is-selected {
 }
 
 #modal-root .spatial-tray--settings .hairline-jukebox-bar {
-  background: linear-gradient(180deg, rgba(24, 22, 34, 0.96) 0%, rgba(14, 13, 22, 0.98) 100%) !important;
+  background: linear-gradient(180deg, rgba(34, 24, 15, 0.96) 0%, rgba(18, 13, 8, 0.98) 100%);
   border: 1px solid rgba(242, 202, 112, 0.34);
   border-top: 1.5px solid rgba(242, 202, 112, 0.58);
   box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.12), 0 6px 18px rgba(0, 0, 0, 0.42);
@@ -17531,18 +17544,12 @@ body #ui-root .parlor-table-chrome[data-broadcast-style='championship_wsop'] .se
   letter-spacing: 0.04em !important;
 }
 
-/* 1B. GRAND SLAM INVITATIONAL — Wimbledon / Masters Double-Ruled Emerald & Gold-Foil Package */
-
-/* 1C. STUDIO SHOWTIME — Prime-Time Crimson Velvet & Marquee Gold Spectacle */
-
-/* 1D. LATE NIGHT CINEMA / NOIR — 35mm Monochrome Silver-Platinum Architectural Slate */
-
-/* 2. Collector-Edition Illustrated Rulebook Fanned Physical Mini-Cards */
+/* 2. Collector-Edition Illustrated Rulebook Fanned Physical Mini-Cards (Warm Espresso Surface, Zero Navy!) */
 #modal-root .spatial-tray--rulebook .rulebook-diagram {
-  background-color: #0e0d16 !important;
+  background-color: #18120c;
   background-image:
     radial-gradient(ellipse at 50% 0%, rgba(242, 202, 112, 0.13) 0%, transparent 62%),
-    linear-gradient(180deg, #141320 0%, #0b0a12 100%) !important;
+    linear-gradient(180deg, #211810 0%, #140f0a 100%);
   border: 1px solid rgba(242, 202, 112, 0.36);
   border-top: 1.5px solid rgba(242, 202, 112, 0.56);
   border-radius: 12px;
@@ -17552,21 +17559,21 @@ body #ui-root .parlor-table-chrome[data-broadcast-style='championship_wsop'] .se
 #modal-root .spatial-tray--rulebook .rule-mini-card {
   border-radius: 5px;
   border: 1px solid rgba(190, 165, 120, 0.85);
-  background: linear-gradient(175deg, #fffefb 0%, #f4ead6 100%) !important;
+  background: linear-gradient(175deg, #fffefb 0%, #f4ead6 100%);
   box-shadow: 0 5px 12px rgba(0, 0, 0, 0.62), inset 0 1px 0 #ffffff;
   font-weight: 900;
   font-variant-numeric: lining-nums tabular-nums;
 }
 
 #modal-root .spatial-tray--rulebook .rule-mini-card--back {
-  background: repeating-linear-gradient(45deg, #7d1522 0 3px, #9d1d2d 3px 6px) !important;
+  background: repeating-linear-gradient(45deg, rgba(246, 232, 198, 0.14) 0 2px, transparent 2px 5px), repeating-linear-gradient(-45deg, rgba(246, 232, 198, 0.14) 0 2px, transparent 2px 5px), linear-gradient(180deg, #8b1b29 0%, #5c0f19 100%);
   border: 1.5px solid #f7ebd2;
-  color: rgba(255, 232, 176, 0.92) !important;
+  box-shadow: inset 0 0 0 2px rgba(247, 235, 210, 0.48), 0 4px 10px rgba(0, 0, 0, 0.56);
 }
 
 #modal-root .spatial-tray--rulebook .rule-mini-card--gold {
   border: 1.5px solid #eab308;
-  background: linear-gradient(175deg, #fffdf4 0%, #fdeeb9 100%) !important;
+  background: linear-gradient(175deg, #fffdf4 0%, #fdeeb9 100%);
   box-shadow: 0 5px 14px rgba(234, 179, 8, 0.38), inset 0 1px 0 #ffffff;
 }
 
@@ -17578,12 +17585,12 @@ body #ui-root .parlor-table-chrome[data-broadcast-style='championship_wsop'] .se
   transform: rotate(3.5deg) translateY(1px);
 }
 
-/* 3. Collector Vitrine Decks Folio: Gallery Overhead Spotlight & Zero Stray Title Hairline */
+/* 3. Collector Vitrine Decks Folio: Warm Espresso Gallery Spotlight */
 #modal-root .spatial-tray .deck-strip-item {
-  background-color: #0e0d16 !important;
+  background-color: #18110b;
   background-image:
-    radial-gradient(ellipse at 50% 24%, rgba(242, 202, 112, 0.12) 0%, transparent 62%),
-    linear-gradient(180deg, #161522 0%, #0d0c14 100%) !important;
+    radial-gradient(ellipse at 50% 24%, rgba(242, 202, 112, 0.11) 0%, transparent 62%),
+    linear-gradient(180deg, #211810 0%, #140e09 100%);
 }
 
 #modal-root .spatial-tray .deck-strip-item.is-selected {
@@ -17701,19 +17708,19 @@ body #ui-root .parlor-table-chrome .parlor-popover {
 
 @media (min-height: 540px) {
 body #ui-root .parlor-table-chrome .parlor-top-cornice {
-  background-color: #111420 !important;
+  background-color: #111420;
   background-image:
     linear-gradient(180deg, rgba(255, 242, 204, 0.09) 0%, rgba(20, 22, 34, 0.25) 48%, rgba(8, 9, 15, 0.85) 100%),
     repeating-linear-gradient(0deg, rgba(255, 244, 210, 0.038) 0 1px, rgba(0, 0, 0, 0.095) 1px 2px),
-    repeating-linear-gradient(90deg, rgba(255, 244, 210, 0.022) 0 1px, transparent 1px 3px) !important;
-  background-size: 100% 100%, 100% 2px, 3px 100% !important;
-  border-bottom: 2px solid #ecc672 !important;
+    repeating-linear-gradient(90deg, rgba(255, 244, 210, 0.022) 0 1px, transparent 1px 3px);
+  background-size: 100% 100%, 100% 2px, 3px 100%;
+  border-bottom: 2px solid #ecc672;
   box-shadow:
     inset 0 1px 0 rgba(255, 244, 208, 0.30),
     inset 0 -1px 0 rgba(255, 248, 220, 0.58),
     inset 0 -3px 0 rgba(72, 46, 12, 0.92),
     inset 0 -4px 0 rgba(236, 198, 114, 0.34),
-    0 6px 18px rgba(0, 0, 0, 0.78) !important;
+    0 6px 18px rgba(0, 0, 0, 0.78);
 }
 }
 
@@ -19384,47 +19391,9 @@ body #ui-root .parlor-table-chrome .poker-bet-step-btn:disabled {
   z-index: 6;
 }
 
-.start-hub--s4 .s4-game-card__flagship-tag {
-  position: absolute;
-  top: 4px;
-  left: 4px;
-  padding: 2px 5px;
-  border-radius: 3px;
-  background: linear-gradient(180deg, rgba(246, 212, 128, 0.96) 0%, rgba(190, 134, 34, 0.96) 100%);
-  color: #160e04;
-  font-size: 9.5px;
-  font-weight: 900;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.72);
-  pointer-events: none;
-  z-index: 9;
-}
-
-#ui-root .start-hub--s4 .s4-game-card.is-featured:has(.s4-game-card__flagship-tag) .s4-game-card__selected-pill {
-  display: none;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.start-hub--s4 .s4-game-card__flagship-tag::before {
-  content: '★ ';
-}
-
 @media (max-height: 540px) and (orientation: landscape) {
-  #ui-root .start-hub--s4 .s4-game-card:has(.s4-game-card__flagship-tag) .s4-game-card__seats,
   #ui-root .start-hub--s4 .s4-game-card:has(.s4-game-card__resume-ribbon) .s4-game-card__seats {
     display: none;
-  }
-}
-
-@media (min-width: 760px) {
-  #ui-root .start-hub--s4 .s4-game-card__flagship-tag {
-    top: 4px;
-    left: 4px;
-    padding: 1px 4px;
-    font-size: 8px;
-    letter-spacing: 0.02em;
   }
 }
 
@@ -19874,8 +19843,6 @@ body #ui-root .parlor-table-chrome .hand-outcome-ceremony__head {
   ) !important;
 }
 
-#ui-root .start-hub--s4 .start-util-glyph,
-#ui-root .start-hub--s4 .start-micro-icon,
 #modal-root .spatial-tray .spatial-tray__close,
 #modal-root .spatial-tray--settings .hairline-jukebox-transport .hairline-icon-btn,
 #modal-root .spatial-tray--settings .hairline-jukebox-transport .hairline-choice--transport {
@@ -20052,8 +20019,8 @@ body #ui-root .parlor-table-chrome .parlor-top-cornice__tally {
   border-radius: 1px !important;
 }
 
-/* Bright gleaming gold chamfered `★` badge on Start Screen featured game tin (`c4_01`) */
-#ui-root .start-hub--s4 .s4-game-card.is-featured:not(:has(.s4-game-card__flagship-tag)) .s4-game-card__selected-pill {
+/* Bright gleaming gold chamfered `★` badge on Start Screen active game tin */
+#ui-root .start-hub--s4 .s4-game-card.is-featured .s4-game-card__selected-pill {
   z-index: 8;
   opacity: 1;
   border: 1px solid #fff7d6;
@@ -20248,11 +20215,15 @@ body #ui-root .parlor-table-chrome .human-ledger-pill:not(.is-rail-embedded) {
     border-radius: 0 0 5px 5px;
 }
   #ui-root .start-hub--s4 .start-setup-seg {
-    min-height: 28px;
-    padding: 2px 6px;
+    min-height: 36px;
+    padding: 3px 6px;
 }
   #ui-root .start-hub--s4 .start-setup-seg__kicker {
-    display: none !important;
+    display: block;
+    font-size: 9px;
+    letter-spacing: 0.09em;
+    line-height: 1;
+    color: rgba(236, 198, 114, 0.78);
 }
   #ui-root .start-hub--s4 .start-setup-seg__value {
     font-size: 12px;
@@ -21672,11 +21643,11 @@ body #ui-root .parlor-table-chrome .parlor-utility-tray {
 }
 
   body #ui-root .parlor-table-chrome .parlor-top-cornice {
-    height: 46px !important;
-    min-height: 46px !important;
-    border-top: 1px solid rgba(236, 198, 114, 0.22) !important;
-    border-bottom: 1.5px solid rgba(236, 198, 114, 0.68) !important;
-    box-shadow: 0 5px 16px rgba(0, 0, 0, 0.62) !important;
+    height: 46px;
+    min-height: 46px;
+    border-top: 1px solid rgba(236, 198, 114, 0.22);
+    border-bottom: 1.5px solid rgba(236, 198, 114, 0.68);
+    box-shadow: 0 5px 16px rgba(0, 0, 0, 0.62);
 }
 
   
@@ -21748,25 +21719,37 @@ body #ui-root .parlor-table-chrome .parlor-utility-tray {
 }
 }
 
-/* C. [BUG-UI-17 / Auditor BUG-S7-UI-05] Landscape `998×448` Bottom Chrome 4-Box -> 1-Bar Unification + `>= 12.5px` Poker Sublines! */
+/* C. [BUG-UI-17 / Strike #2 `step_214`] Landscape `915×412` Hand-Rank + Draw Pill -> Bottom-Left Apron Above Rail (ZERO Hint/Log Collision, -14 !important!) */
 @media (max-height: 539px) {
   body #ui-root .parlor-table-chrome .poker-hand-rank-pill,
   body #ui-root .parlor-table-chrome[data-broadcast-style] .poker-hand-rank-pill {
-    background: transparent !important;
-    background-color: transparent !important;
-    background-image: none !important;
-    border: none !important;
-    border-left: 1px solid rgba(236, 198, 114, 0.28) !important;
-    border-right: 1px solid rgba(236, 198, 114, 0.28) !important;
-    border-radius: 0 !important;
-    box-shadow: none !important;
-    height: 30px !important;
-    min-height: 30px !important;
-    bottom: calc(var(--safe-bottom, 0px) + 7px) !important;
-    padding: 0 12px !important;
-    font-size: 13.5px !important;
-    font-weight: 800 !important;
-    color: #fde49b !important;
+    left: max(10px, var(--safe-left, 0px));
+    right: auto;
+    transform: none;
+    bottom: calc(var(--safe-bottom, 0px) + 50px);
+    height: auto;
+    min-height: 28px;
+    max-width: min(352px, 40vw);
+    padding: 3px 10px;
+    border: 1px solid rgba(236, 198, 114, 0.44);
+    border-radius: 5px;
+    background: linear-gradient(180deg, rgba(24, 18, 13, 0.94) 0%, rgba(12, 9, 7, 0.97) 100%);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.64), inset 0 1px 0 rgba(255, 246, 214, 0.14);
+    font-size: 13px;
+    font-weight: 800;
+    color: #fde49b;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+  body #ui-root .parlor-table-chrome[data-handed='left'] .poker-hand-rank-pill,
+  body #ui-root .parlor-table-chrome[data-handed='left'][data-broadcast-style] .poker-hand-rank-pill {
+    left: auto;
+    right: max(10px, var(--safe-right, 0px));
+}
+  body #ui-root .parlor-table-chrome:has(.parlor-popover--hint) .poker-hand-rank-pill {
+    opacity: 0;
+    pointer-events: none;
 }
 
   body #ui-root .parlor-table-chrome .poker-action-dock__bar .poker-btn__sub,
@@ -22376,15 +22359,15 @@ body:has(#modal-root .spatial-tray) #ui-root .parlor-table-chrome .human-ledger-
     background-image:
       linear-gradient(180deg, rgba(255, 236, 186, 0.11) 0%, rgba(24, 18, 12, 0.92) 55%, rgba(12, 9, 6, 0.98) 100%),
       repeating-linear-gradient(90deg, rgba(244, 212, 136, 0.07) 0 1px, rgba(0, 0, 0, 0.20) 1px 3px),
-      repeating-linear-gradient(0deg, rgba(255, 242, 206, 0.055) 0 1px, rgba(0, 0, 0, 0.16) 1px 2px) !important;
-    background-size: 100% 100%, 4px 100%, 100% 2px !important;
-    border-bottom: 2px solid #f0cc78 !important;
+      repeating-linear-gradient(0deg, rgba(255, 242, 206, 0.055) 0 1px, rgba(0, 0, 0, 0.16) 1px 2px);
+    background-size: 100% 100%, 4px 100%, 100% 2px;
+    border-bottom: 2px solid #f0cc78;
     box-shadow:
       inset 0 1px 0 rgba(255, 248, 224, 0.42),
       inset 0 -1px 0 rgba(255, 248, 224, 0.64),
       inset 0 -3px 0 rgba(88, 56, 16, 0.94),
       inset 0 -4.5px 0 rgba(240, 204, 120, 0.42),
-      0 6px 18px rgba(0, 0, 0, 0.78) !important;
+      0 6px 18px rgba(0, 0, 0, 0.78);
 }
 
   body #ui-root .parlor-table-chrome .parlor-utility-tray .console-tool-btn--top-rail {
@@ -22482,12 +22465,12 @@ body:not(:has([data-testid='bc-dual-monitors']:not([hidden]):not(.bc-dual-monito
 
   /* `[EMERG-P0-BJ-01]` Compact opaque Blackjack settlement plaque cleanly BELOW Hero's cards & ABOVE Rebet dock! */
   body #ui-root .parlor-table-chrome[data-game='blackjack'] .casino-dock-anchor.is-bj-hand-over .hand-outcome-ceremony {
-    opacity: 1 !important;
+    opacity: 1;
     animation: none;
     background-color: #140f0c;
     background-image: linear-gradient(180deg, rgba(32, 22, 16, 0.98) 0%, rgba(12, 9, 8, 0.99) 100%);
     border: 1.5px solid rgba(236, 198, 114, 0.78);
-    bottom: calc(var(--safe-bottom, 0px) + 126px) !important;
+    bottom: calc(var(--safe-bottom, 0px) + 126px);
     padding: 6px 12px;
     gap: 2px;
     box-shadow: 0 10px 26px rgba(0, 0, 0, 0.86);
@@ -22529,8 +22512,7 @@ body:not(:has([data-testid='bc-dual-monitors']:not([hidden]):not(.bc-dual-monito
     line-height: 1.1;
   }
 
-  body #ui-root .parlor-table-chrome[data-game='go_fish'] .parlor-thumb-console,
-  body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .parlor-thumb-console {
+  body #ui-root .parlor-table-chrome:not([data-game='poker_holdem']):not([data-game='blackjack']) .parlor-thumb-console {
     height: calc(44px + var(--safe-bottom, 0px));
     min-height: calc(44px + var(--safe-bottom, 0px));
     padding-top: 0;
@@ -22538,17 +22520,14 @@ body:not(:has([data-testid='bc-dual-monitors']:not([hidden]):not(.bc-dual-monito
     align-items: center;
   }
 
-  body #ui-root .parlor-table-chrome[data-game='go_fish'] .parlor-thumb-console__tools,
-  body #ui-root .parlor-table-chrome[data-game='go_fish'] .parlor-utility-tray,
-  body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .parlor-thumb-console__tools,
-  body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .parlor-utility-tray {
+  body #ui-root .parlor-table-chrome:not([data-game='poker_holdem']):not([data-game='blackjack']) .parlor-thumb-console__tools,
+  body #ui-root .parlor-table-chrome:not([data-game='poker_holdem']):not([data-game='blackjack']) .parlor-utility-tray {
     height: 44px;
     min-height: 44px;
     align-items: center;
   }
 
-  body #ui-root .parlor-table-chrome[data-game='go_fish'] .human-ledger-pill:not(.is-top-docked),
-  body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .human-ledger-pill:not(.is-top-docked) {
+  body #ui-root .parlor-table-chrome:not([data-game='poker_holdem']):not([data-game='blackjack']) .human-ledger-pill:not(.is-top-docked) {
     height: 44px;
     min-height: 44px;
     display: inline-flex;
@@ -22559,8 +22538,7 @@ body:not(:has([data-testid='bc-dual-monitors']:not([hidden]):not(.bc-dual-monito
     bottom: var(--safe-bottom, 0px);
   }
 
-  body #ui-root .parlor-table-chrome[data-game='go_fish'] [data-testid='console-sort'],
-  body #ui-root .parlor-table-chrome[data-game='gin_rummy'] [data-testid='console-sort'] {
+  body #ui-root .parlor-table-chrome:not([data-game='poker_holdem']):not([data-game='blackjack']) [data-testid='console-sort'] {
     border: none;
     background: transparent;
     background-image: none;
@@ -22811,7 +22789,7 @@ body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='
 }
 @media (max-height: 539px) and (orientation: landscape) {
   body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .parlor-top-cornice { display: flex; position: fixed; top: var(--safe-top, 0px); left: 0; right: 0; height: 42px; background: transparent; background-image: none; border: none; box-shadow: none; pointer-events: none; z-index: var(--z-topbar-cornice, 18); }
-  body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .parlor-top-cornice__bridge { position: absolute; left: 50%; top: 5px; transform: translateX(-50%); height: 32px; padding: 0 12px; border-radius: 5px; border: 1px solid rgba(236, 198, 114, 0.58); background: linear-gradient(180deg, rgba(16, 20, 32, 0.92) 0%, rgba(8, 10, 18, 0.96) 100%); color: #fff6e0; font-size: 13.5px; font-weight: 800; max-width: calc(100vw - 260px); white-space: nowrap; }
+  body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .parlor-top-cornice__bridge { position: absolute; left: max(56px, calc(var(--safe-left, 0px) + 52px)); top: 5px; transform: none; height: 32px; padding: 0 12px; border-radius: 5px; border: 1px solid rgba(236, 198, 114, 0.58); background: linear-gradient(180deg, rgba(16, 20, 32, 0.92) 0%, rgba(8, 10, 18, 0.96) 100%); color: #fff6e0; font-size: 13.5px; font-weight: 800; max-width: calc(100vw - 260px); white-space: nowrap; }
   body:has(#broadcast-root .bc-game-bug:not([hidden])) #ui-root .parlor-table-chrome[data-game='gin_rummy'] .parlor-top-cornice__bridge { opacity: 0; }
   body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .seat-medallion-anchor { z-index: 25; opacity: 1; }
   body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .seat-medallion__plate,
@@ -22824,9 +22802,16 @@ body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='
   body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .gin-draw-bar { position: static; gap: 6px; }
   body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .table-event-pop { top: 46%; left: max(12px, var(--safe-left, 0px)); transform: translateY(-50%); }
   body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .parlor-thumb-console__tactical { position: fixed; right: max(276px, calc(var(--safe-right, 0px) + 276px)); left: auto; bottom: var(--safe-bottom, 0px); height: 44px; max-width: 146px; display: inline-flex; align-items: center; transform: none; z-index: calc(var(--z-bottom-rail, 22) + 3); }
-  body #ui-root .parlor-table-chrome .parlor-popover { top: calc(max(6px, var(--safe-top, 0px)) + 44px); max-height: calc(100dvh - 102px); }
-  body #ui-root .parlor-table-chrome[data-game='blackjack'] .casino-dock-anchor.is-bj-hand-over .hand-outcome-ceremony { position: fixed; top: auto; left: 50%; right: auto; transform: translateX(-50%); bottom: calc(var(--safe-bottom, 0px) + 108px); width: min(344px, 46vw); margin: 0; z-index: 35; opacity: 1; animation: none; background: linear-gradient(180deg, rgba(32, 22, 16, 0.98) 0%, rgba(12, 9, 8, 0.99) 100%); border: 1.5px solid rgba(236, 198, 114, 0.82); }
-  body #ui-root .parlor-table-chrome[data-game='blackjack'] .bj-wager-dock--instant-rebet { width: auto; max-width: min(520px, 94vw); }
+  body #ui-root .parlor-table-chrome .parlor-popover:not(.parlor-popover--hint) { top: calc(max(6px, var(--safe-top, 0px)) + 44px); max-height: calc(100dvh - 102px); }
+  body #ui-root .parlor-table-chrome .parlor-popover--hint { top: auto; bottom: calc(var(--safe-bottom, 0px) + 52px); left: max(10px, var(--safe-left, 0px)); right: auto; transform: none; width: min(296px, 34vw); max-height: 156px; }
+  body #ui-root .parlor-table-chrome[data-handed='left'] .parlor-popover--hint { left: auto; right: max(10px, var(--safe-right, 0px)); }
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .casino-dock-anchor.is-bj-hand-over .hand-outcome-ceremony { position: fixed; top: auto; left: calc(12px + var(--safe-left, 0px)); right: auto; transform: none; bottom: calc(var(--safe-bottom, 0px) + 14px); width: min(320px, 37vw); max-width: min(320px, 37vw); max-height: none; overflow: hidden; padding: 6px 11px; gap: 2px; margin: 0; z-index: 35; opacity: 1; animation: none; background: linear-gradient(180deg, rgba(32, 22, 16, 0.98) 0%, rgba(12, 9, 8, 0.99) 100%); border: 1.5px solid rgba(236, 198, 114, 0.82); }
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .casino-dock-anchor.is-bj-hand-over .hand-outcome-ceremony__headline { font-size: 15px; line-height: 1.15; margin: 0; }
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .casino-dock-anchor.is-bj-hand-over .hand-outcome-ceremony__reason { font-size: 12px; line-height: 1.2; margin: 0; }
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .casino-dock-anchor.is-bj-hand-over .hand-outcome-ceremony__career-tick,
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .casino-dock-anchor.is-bj-hand-over .hand-outcome-ceremony__tape-read { display: none; }
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .casino-dock-anchor.is-bj-hand-over .bj-wager-dock--instant-rebet { position: fixed; width: auto; max-width: min(448px, 51vw); left: auto; right: max(12px, var(--safe-right, 0px)); transform: none; bottom: calc(var(--safe-bottom, 0px) + 14px); padding: 6px 8px; }
+  body #ui-root .parlor-table-chrome[data-game='blackjack']:has(.bj-insurance-bar, [data-testid='bj-insurance-bar']) .bj-player-totals-row { position: fixed; left: max(10px, var(--safe-left, 0px)); right: auto; top: auto; bottom: calc(var(--safe-bottom, 0px) + 52px); transform: none; }
   body #ui-root .parlor-table-chrome[data-game='blackjack'] .bj-action-dock__bar .bj-btn--double { padding: 4px 11px; }
   body #ui-root .parlor-table-chrome[data-game='blackjack'] .bj-action-dock__bar .bj-btn--surrender { flex: 1.04 1 auto; padding: 4px 8px; }
   /* Stage 10E Landscape Settings & Setup Polish (`[S10E-A-02]` + Lead #3) */
@@ -22858,7 +22843,116 @@ body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='
 #modal-root .spatial-tray--unified-setup .setup-seat-slots--single .setup-seat-slot { justify-content: flex-start; gap: 12px; padding: 8px 14px; }
 #ui-root .start-hub--s4 .start-hub__table-selectors,
 #ui-root .start-hub--s4 .start-hub__setup-btn { background: rgba(26, 19, 12, 0.94); border-color: rgba(226, 188, 114, 0.28); }
-#modal-root .spatial-tray--daily .hairline-block--career { padding-bottom: 24px; -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 94%, transparent 100%); mask-image: linear-gradient(180deg, #000 0%, #000 94%, transparent 100%); }
+#modal-root .spatial-tray--daily .hairline-block--career { padding-bottom: 52px; -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 92%, transparent 100%); mask-image: linear-gradient(180deg, #000 0%, #000 92%, transparent 100%); }
+#modal-root .spatial-tray * { scrollbar-width: thin; scrollbar-color: rgba(226, 188, 114, 0.36) rgba(18, 13, 8, 0.25); }
+#modal-root .career-unlock-progress { margin: 4px 0 8px; padding-bottom: 8px; border-bottom: 1px solid rgba(226, 188, 114, 0.16); }
+#modal-root .career-boss-tour-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 800; color: #f6dc96; letter-spacing: 0.02em; margin-bottom: 2px; }
+#modal-root .career-tour-stop__label { font-size: 8.8px; letter-spacing: -0.025em; }
+#modal-root .spatial-tray--rulebook .rulebook-hero { background: linear-gradient(180deg, rgba(36, 26, 16, 0.92) 0%, rgba(22, 16, 10, 0.96) 100%); border-radius: 6px; }
+#modal-root .spatial-tray .setup-randomize-btn { background: linear-gradient(180deg, #2d2013 0%, #171009 100%); border-color: rgba(236, 198, 114, 0.44); }
+body[data-folio-open='true'] #ui-root .seat-medallion-anchor,
+body[data-folio-open='true'] #ui-root .seat-edge-cue,
+body.has-modal-open #ui-root .seat-medallion-anchor,
+body.has-modal-open #ui-root .seat-edge-cue { opacity: 0; pointer-events: none; }
+body #ui-root .parlor-table-chrome[data-handed='left'] .poker-action-dock__bar,
+body #ui-root .parlor-table-chrome[data-handed='left'] .bj-action-dock__bar { flex-direction: row-reverse; }
+body #ui-root .parlor-table-chrome[data-game='crazy_eights'] .table-event-pop { top: 43%; }
+#modal-root .daily-day-mark__status { display: block; font-size: 10px; line-height: 1; margin-top: 2px; opacity: 0.88; }
+#modal-root .hairline-choice.is-selected .suit-swatch--cobalt { color: #093d8f; }
+#modal-root .hairline-choice.is-selected .suit-swatch--emerald { color: #0b5a2b; }
+#modal-root .rulebook-game-tab.is-selected .rulebook-game-tab__pip { color: #1c1206; }
+
+/* STAGE 11 — HEARTS 4P, CRAZY EIGHTS 2-4P, WILD-8 4-COLOR, BJ REBET & SHARED CLOSURES (ZERO NEW !important) */
+body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='hearts'] .seat-medallion-anchor,
+body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='hearts'] .seat-medallion-anchor,
+body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='hearts'] .seat-edge-cue,
+body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='hearts'] .seat-edge-cue,
+body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='crazy_eights'] .seat-medallion-anchor,
+body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='crazy_eights'] .seat-medallion-anchor,
+body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='crazy_eights'] .seat-edge-cue,
+body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='crazy_eights'] .seat-edge-cue { display: none; }
+body:has(#broadcast-root .bc-matchup-bumper:not([hidden])) #ui-root .parlor-table-chrome .crazy-suit-medallion { display: none; }
+body:has(#broadcast-root .bc-gofish-exchange-strip:not([hidden])) #ui-root .parlor-table-chrome .gofish-memory-bar__ask,
+body:has(#broadcast-root [data-testid='bc-action-statement']:not([hidden])) #ui-root .parlor-table-chrome .gofish-memory-bar__ask { display: none; }
+body #ui-root .parlor-table-chrome .inline-suit-glyph.is-hearts,
+body #ui-root .parlor-table-chrome .inline-suit-glyph.is-diamonds { color: #ff6b78; }
+body #ui-root .parlor-table-chrome[data-four-color='1'] .inline-suit-glyph.is-diamonds,
+body #ui-root .parlor-table-chrome[data-four-color='1'] .crazy-suit-medallion.is-diamonds .crazy-suit-medallion__glyph { color: #66b9ff; }
+body #ui-root .parlor-table-chrome[data-four-color='1'] .inline-suit-glyph.is-clubs,
+body #ui-root .parlor-table-chrome[data-four-color='1'] .crazy-suit-medallion.is-clubs .crazy-suit-medallion__glyph { color: #4fe69b; }
+body #ui-root .parlor-table-chrome[data-four-color='1'] .poker-hand-rank-pill__icon { color: #66b9ff; }
+body[data-four-color-suits='1'] #modal-root .rule-mini-card[data-suit='diamonds'] { color: #1357b8; }
+body[data-four-color-suits='1'] #modal-root .rule-mini-card[data-suit='clubs'] { color: #126f37; }
+/* Sculpted Beveled Antique-Brass Wild-8 Suit Medallions (`step_66` + `[S11-C8-07]`) */
+body #ui-root .parlor-table-chrome .wild-suit-petal { position: relative; border: 2px solid #e6be6c; background: linear-gradient(180deg, #3b2a19 0%, #24180d 55%, #160e07 100%); box-shadow: inset 0 1.5px 0 rgba(255, 246, 214, 0.36), inset 0 -2px 0 rgba(10, 6, 3, 0.82), 0 5px 14px rgba(0, 0, 0, 0.68); }
+body #ui-root .parlor-table-chrome .wild-suit-petal.is-best-suit { border-color: #fff0b4; background: linear-gradient(180deg, #543b1e 0%, #30200e 55%, #1d1308 100%); box-shadow: 0 0 14px rgba(246, 206, 108, 0.45), inset 0 1.5px 0 rgba(255, 250, 224, 0.52); }
+body #ui-root .parlor-table-chrome .wild-suit-petal__sym { font-size: 22px; line-height: 1; color: var(--petal-ink, #fff7e4); text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9); }
+body #ui-root .parlor-table-chrome .wild-suit-petal__name { font-size: 10px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: #f6ebd4; }
+body #ui-root .parlor-table-chrome .wild-suit-petal__count { position: absolute; top: 3px; right: 4px; min-width: 17px; height: 16px; padding: 0 4px; border-radius: 3px; background: rgba(14, 9, 5, 0.88); border: 1px solid rgba(236, 198, 114, 0.56); color: #f6dc96; font-size: 10.5px; font-weight: 900; line-height: 14px; text-align: center; font-variant-numeric: tabular-nums; }
+body #ui-root .parlor-table-chrome .wild-suit-petal.is-best-suit .wild-suit-petal__count { background: #e8b84b; border-color: #fff2be; color: #1a0f04; }
+/* Unified Legible Start Screen Utility Discs, Park Bench Scrim & Safe Resume Row (`step_81` / `step_113` / `step_132`) */
+#ui-root .start-hub--s4 .start-hub__topbar--s4 { background: linear-gradient(180deg, rgba(12, 8, 4, 0.80) 0%, rgba(12, 8, 4, 0.42) 72%, transparent 100%); }
+#ui-root .start-hub--s4 .start-hub__crest-eyebrow { text-shadow: 0 1px 4px rgba(0, 0, 0, 0.96), 0 0 12px rgba(14, 9, 5, 0.94); }
+#ui-root .start-hub--s4 .start-util-glyph,
+#ui-root .start-hub--s4 .start-micro-icon { background: radial-gradient(circle, rgba(14, 9, 5, 0.78) 0%, rgba(14, 9, 5, 0.30) 60%, transparent 76%); border: none; border-radius: 5px; box-shadow: none; color: #f6dc96; filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.96)); }
+#ui-root .start-hub--s4 .start-hub__resume-row { margin-bottom: 4px; align-self: center; }
+/* Hide bottom-left player ledger whenever Round-End / Showdown modal is live (`[S11-C8-10]` zero `[Y` crush!) */
+body:has(.hand-outcome-ceremony, #broadcast-root .bc-showdown:not([hidden])) #ui-root .parlor-table-chrome .human-ledger-pill { opacity: 0; pointer-events: none; }
+/* Hint Coach / Ceremony Cornice Transparency — Guaranteed HIGHER Specificity Than Portrait Bar (`22339`)! */
+body:has(.parlor-popover--hint, .poker-sweat-whisper, .hand-outcome-ceremony, .poker-fold-skip-bar) #ui-root .parlor-table-chrome .parlor-top-cornice { background: transparent; background-image: none; border-color: transparent; box-shadow: none; }
+body:has(.parlor-popover--hint, .poker-sweat-whisper, .hand-outcome-ceremony, .poker-fold-skip-bar) #ui-root .parlor-table-chrome .parlor-top-cornice__bridge { opacity: 0; pointer-events: none; }
+#modal-root .spatial-tray--unified-setup .setup-cast-chip { width: 78px; min-width: 78px; }
+@media (max-width: 759px) and (min-height: 540px) {
+  body #ui-root .parlor-table-chrome[data-game='hearts']:not([data-hearts-passing='1']) .table-above-hand-stack { bottom: clamp(222px, 27dvh, 276px); }
+  body #ui-root .parlor-table-chrome[data-game='hearts'][data-hearts-passing='1'] .table-above-hand-stack { bottom: clamp(296px, 34dvh, 336px); }
+  body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .table-above-hand-stack { bottom: clamp(236px, 28.5dvh, 282px); }
+  body #ui-root .parlor-table-chrome[data-game='gin_rummy'][data-gin-discard='1'] .table-above-hand-stack { bottom: clamp(264px, 31.5dvh, 294px); }
+  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .parlor-popover--hint,
+  body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome .parlor-popover--hint { top: calc(var(--safe-top, 0px) + 340px); bottom: auto; max-height: min(186px, 26dvh); }
+  #modal-root .spatial-tray--unified-setup .launch-rows-col--unified { padding-bottom: 112px; -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 94%, transparent 100%); mask-image: linear-gradient(180deg, #000 0%, #000 94%, transparent 100%); }
+}
+@media (max-height: 539px) and (orientation: landscape) {
+  body #ui-root .parlor-table-chrome[data-game='hearts'] .table-above-hand-stack { top: auto; bottom: calc(var(--safe-bottom, 0px) + 148px); max-width: min(480px, calc(100vw - 120px)); }
+  body #ui-root .parlor-table-chrome[data-game='hearts'] .turn-whisper-pill { white-space: nowrap; }
+  body #ui-root .parlor-table-chrome[data-game='crazy_eights'] .table-event-pop { top: 34%; }
+  body #ui-root .parlor-table-chrome[data-handed='left'][data-game='poker_holdem'] .poker-action-dock { left: max(10px, var(--safe-left, 0px)); right: auto; bottom: calc(50px + var(--safe-bottom, 0px)); width: min(296px, 33vw); }
+  body #ui-root .parlor-table-chrome .wild-suit-overlay { left: auto; right: max(12px, var(--safe-right, 0px)); top: 55%; bottom: auto; transform: translateY(-50%); width: 212px; padding: 8px; gap: 6px; }
+  body #ui-root .parlor-table-chrome[data-handed='left'] .wild-suit-overlay { left: max(12px, var(--safe-left, 0px)); right: auto; }
+  body #ui-root .parlor-table-chrome .wild-suit-overlay__compass { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  body #ui-root .parlor-table-chrome .wild-suit-petal { height: 52px; min-height: 48px; padding: 4px 6px; }
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .bj-wager-dock--instant-rebet { width: auto; max-width: min(448px, 51vw); bottom: calc(var(--safe-bottom, 0px) + 14px); }
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .bj-wager-dock--instant-rebet .bj-wager-controls { display: flex; flex-wrap: nowrap; align-items: stretch; gap: 6px; }
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .bj-wager-dock--instant-rebet .bj-btn { flex: 0 1 auto; white-space: normal; min-height: 44px; padding: 3px 10px; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; }
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .bj-wager-dock--instant-rebet .bj-btn--rebet-deal { flex: 1 0 auto; min-width: 132px; }
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .bj-action-dock__bar .bj-btn--hit,
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .bj-action-dock__bar .bj-btn--stand { flex: 1 1 0; }
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .bj-action-dock__bar .bj-btn--double { flex: 1.18 1 auto; padding: 4px 10px; }
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .bj-action-dock__bar .bj-btn--surrender { flex: 1.02 1 auto; padding: 4px 8px; }
+  #ui-root .start-hub--s4 .start-hub__command-deck { background: linear-gradient(180deg, transparent 0%, rgba(16, 11, 7, 0.68) 24%, rgba(12, 8, 5, 0.94) 100%); }
+  #modal-root .spatial-tray--settings .spatial-tray__grabber { display: none; }
+  #modal-root .spatial-tray--settings .spatial-tray__header { min-height: 36px; padding: 5px 14px 4px; }
+  #modal-root .spatial-tray--settings .settings-section-kicker { margin-bottom: 1px; font-size: 10px; }
+  #modal-root .spatial-tray--settings .hairline-row { min-height: 24px; padding: 1.5px 0; }
+  #modal-root .spatial-tray--settings .hairline-choice { min-height: 24px; padding: 2px 7px; font-size: 11.5px; }
+  #modal-root .spatial-tray--settings .settings-camera-caption,
+  #modal-root .spatial-tray--settings .hairline-row--camera-note,
+  #modal-root .spatial-tray--settings .hairline-row__hint { display: none; }
+  #modal-root .spatial-tray--settings .hairline-scrub-item,
+  #modal-root .spatial-tray--settings .hairline-scrub-item .folio-scrub { min-height: 24px; height: 24px; }
+  #modal-root .spatial-tray--settings .hairline-jukebox-bar { background: linear-gradient(180deg, rgba(34, 24, 15, 0.96) 0%, rgba(18, 13, 8, 0.98) 100%); border-color: rgba(226, 188, 114, 0.28); padding: 4px 7px; gap: 3px; }
+  #modal-root .spatial-tray--settings .hairline-jukebox-bar__track { font-size: 13px; line-height: 1.1; }
+  #modal-root .spatial-tray--settings .jukebox-station-strip { padding: 2px 16px 2px 2px; gap: 5px; }
+  #modal-root .spatial-tray--settings .jukebox-station-card { min-height: 36px; padding: 3px 7px; background: rgba(28, 20, 12, 0.94); }
+  #modal-root .spatial-tray--settings .hairline-row--footer { padding-top: 3px; }
+  #modal-root .spatial-tray--rulebook .spatial-tray__grabber { display: none; }
+  #modal-root .spatial-tray--rulebook .spatial-tray__header { min-height: 36px; padding: 5px 14px 4px; }
+  #modal-root .spatial-tray--rulebook .rulebook-hero { padding: 3px 8px; gap: 8px; align-items: center; }
+  #modal-root .spatial-tray--rulebook .playbill-cover-thumb--sm { width: 28px; height: 38px; }
+  #modal-root .spatial-tray--rulebook .rulebook-hero__tagline { display: none; }
+  #modal-root .spatial-tray--rulebook .rulebook-diagram { padding: 4px 8px; gap: 5px; }
+  #modal-root .spatial-tray--rulebook .rule-mini-card { min-width: 24px; height: 26px; font-size: 11px; padding: 0 3px; }
+  #modal-root .spatial-tray--rulebook .spatial-hairline-sheet--rulebook { padding: 4px 6px 52px; -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 88%, transparent 100%); mask-image: linear-gradient(180deg, #000 0%, #000 88%, transparent 100%); }
+}
 /* Blackjack Multi-Seat Studio Monitors Hygiene (Broadcast p0_09 + Auditor bj_4p_settled_h1, bj_4p_l915, S10-Q2-UI-01) */
 body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='blackjack'] .seat-medallion-anchor,
 body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='blackjack'] .seat-medallion-anchor,
