@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {
+  VENUE_SPECTACLE_STAGING_BY_WORLD,
+  type VictoryCelebrationPlan,
+} from '../core/victoryCelebrations';
 import { getDeckDef, getMascotDef, getWorldDef, resolveDeckId, resolveWorldId } from '../core/catalog';
 import type {
   CameraMode,
@@ -558,19 +562,20 @@ export function solveCameraPose(
           viewOffsetPx: 24,
         };
       }
+      // Stage 13 [BUG-TESTER-10]: North Star 04b eye-level seated 6-Max framing (kills high ceiling-security-cam tilt!)
       if (isMobileLandscape) {
         return {
-          fov: 48,
-          position: new THREE.Vector3(0, 1.32, 1.78),
-          target: new THREE.Vector3(0, 0.02, -0.08),
-          viewOffsetPx: 16,
+          fov: 43.5,
+          position: new THREE.Vector3(0, 0.84, 1.44),
+          target: new THREE.Vector3(0, 0.11, -0.12),
+          viewOffsetPx: 14,
         };
       }
       return {
-        fov: 45,
-        position: new THREE.Vector3(0, 1.24, 1.66),
-        target: new THREE.Vector3(0, 0.02, -0.08),
-        viewOffsetPx: 20,
+        fov: 42.5,
+        position: new THREE.Vector3(0, 0.86, 1.46),
+        target: new THREE.Vector3(0, 0.11, -0.12),
+        viewOffsetPx: 18,
       };
     }
 
@@ -585,17 +590,17 @@ export function solveCameraPose(
     }
     if (isMobileLandscape) {
       return {
-        fov: 48,
-        position: new THREE.Vector3(0, 1.46, 1.88),
-        target: new THREE.Vector3(0, 0.0, -0.08),
-        viewOffsetPx: 18,
+        fov: 44.0,
+        position: new THREE.Vector3(0, 0.88, 1.48),
+        target: new THREE.Vector3(0, 0.10, -0.12),
+        viewOffsetPx: 14,
       };
     }
     return {
-      fov: 45,
-      position: new THREE.Vector3(0, 1.38, 1.76),
-      target: new THREE.Vector3(0, 0.0, -0.08),
-      viewOffsetPx: 22,
+      fov: 43.0,
+      position: new THREE.Vector3(0, 0.90, 1.50),
+      target: new THREE.Vector3(0, 0.10, -0.12),
+      viewOffsetPx: 18,
     };
   }
 
@@ -1800,15 +1805,16 @@ export function solveDirectorPresetOptics(params: {
     // Stage 10 Phase 1B (`alpha_bj4p_04_l998.png` Gameplay catch): On Landscape multi-seat Blackjack with 4-Up Monitors,
     // aim steeper & slightly further north (`tgt.z=-0.125, viewOffsetPx=12`) so 100% of Dealer's cards & Discard Tray clear the top monitor strip!
     if (params.pokerBlackjackMode === 'blackjack' && params.hasDualMonitors && viewportClass === 'mobile_landscape') {
-      const posBjLandMon = new THREE.Vector3(0.0, 1.16, 0.44);
-      const tgtBjLandMon = new THREE.Vector3(0.0, 0.0, -0.125);
+      // Stage 13 [U1-CAM-01 / S13_08]: Closer 68-75% viewport-width Landscape Blackjack table framing (pitch = 61.9 deg in [60, 68]!)
+      const posBjLandMon = new THREE.Vector3(0.0, 0.78, 0.36);
+      const tgtBjLandMon = new THREE.Vector3(0.0, 0.0, -0.055);
       return {
         preset: 'overhead_felt_action',
         viewportClass,
-        fov: 44.5,
+        fov: 39.5,
         position: posBjLandMon,
         target: tgtBjLandMon,
-        viewOffsetPx: 14,
+        viewOffsetPx: 12,
         zoomFactor: 1.0,
         clampedYawRad: 0,
         lateralTruckX: 0,
@@ -2919,6 +2925,9 @@ export class ParlorTableStage implements TableStage {
   // Stage 5 C4 Superstar Pillar 1: Clutch Spotlight Dim + Overhead Cone + Deciding Card Slow-Mo + Pot Sweep guards
   private explicitClutchLevel01 = 0;
   private curClutchLevel01 = 0;
+  private activeVictoryPlan: VictoryCelebrationPlan | null = null;
+  private victorySpectacleStartMs = -1;
+  private lastAutoVictorySig = '';
   private lastClutchSlowMoCardId = '';
   private lastClutchPotSweepSig = '';
   private cameraMicroJolt: {
@@ -3397,13 +3406,14 @@ export class ParlorTableStage implements TableStage {
       addHdrPanel(new THREE.PlaneGeometry(14, 14), 1.2, 1.0, 0.78, [0, 5.2, 0], true);
       addHdrPanel(new THREE.PlaneGeometry(14, 14), 0.28, 0.16, 0.11, [0, -4.5, 0], true);
     } else if (canonical === 'aquarium_slate') {
-      // Abyssal Aquarium Gallery: luminous cyan-turquoise pelagic glass tank backlight + warm right brass porthole cabin lamp + slate bounce!
-      addHdrPanel(new THREE.BoxGeometry(20, 12, 20), 0.05, 0.11, 0.14, [0, 0.5, 0], false, THREE.BackSide);
-      addHdrPanel(new THREE.PlaneGeometry(6.8, 4.6), 1.0, 5.8, 7.6, [0.0, 2.0, -5.2], true);
-      addHdrPanel(new THREE.SphereGeometry(0.9, 14, 10), 10.5, 6.4, 2.4, [3.6, 2.5, -1.8], false);
-      addHdrPanel(new THREE.PlaneGeometry(4.0, 3.6), 0.7, 3.8, 5.2, [-4.8, 2.0, -2.0], true);
-      addHdrPanel(new THREE.PlaneGeometry(14, 14), 0.35, 0.75, 0.92, [0, 5.2, 0], true);
-      addHdrPanel(new THREE.PlaneGeometry(14, 14), 0.12, 0.18, 0.22, [0, -4.5, 0], true);
+      // Stage 13 [BUG-TESTER-44]: Nautilus Ship Cabin PMREM — warm 2850K golden bulkhead ship lanterns & warm mahogany deck bounce
+      // (keeps deep pelagic blue strictly behind the tank glass so oak rails, brass tacks, chairs & cards never turn cyan!)
+      addHdrPanel(new THREE.BoxGeometry(20, 12, 20), 0.10, 0.08, 0.06, [0, 0.5, 0], false, THREE.BackSide);
+      addHdrPanel(new THREE.PlaneGeometry(6.8, 4.6), 0.55, 1.85, 2.35, [0.0, 2.0, -5.2], true);
+      addHdrPanel(new THREE.SphereGeometry(0.95, 14, 10), 12.8, 8.2, 3.4, [3.4, 2.4, -1.6], false);
+      addHdrPanel(new THREE.SphereGeometry(0.75, 12, 10), 6.2, 4.0, 1.7, [-3.4, 2.2, -1.4], false);
+      addHdrPanel(new THREE.PlaneGeometry(14, 14), 0.85, 0.68, 0.48, [0, 5.2, 0], true);
+      addHdrPanel(new THREE.PlaneGeometry(14, 14), 0.34, 0.22, 0.14, [0, -4.5, 0], true);
     } else if (canonical === 'kitchen_morning') {
       // Grandma's Morning Kitchen: crisp airy 8:30 AM sunlit left garden window + cream beadboard fill + sage linen table bounce!
       addHdrPanel(new THREE.BoxGeometry(20, 12, 20), 0.42, 0.44, 0.44, [0, 0.5, 0], false, THREE.BackSide);
@@ -3528,9 +3538,9 @@ export class ParlorTableStage implements TableStage {
     }
 
     if (canonical === 'aquarium_slate') {
-      // Stage 3 Luminous Nautilus Gallery: clean sunlit ocean ceiling + lifted slate floor bounce (ZERO crushed black shadows!)
-      this.hemiLight.color.set('#9AD0E0');
-      this.hemiLight.groundColor.set('#3A5A66');
+      // Stage 13 [BUG-TESTER-44]: Warm Nautilus ship-cabin tungsten ceiling & oiled mahogany plank floor bounce (zero cyan wash!)
+      this.hemiLight.color.set('#D8C6AE');
+      this.hemiLight.groundColor.set('#4A3322');
     } else if (canonical === 'velvet_club') {
       // Stage 3 Luminous Manhattan Salon: airy neutral-blue twilight sky + lifted warm walnut bounce (ZERO gloomy brown/purple mud!)
       this.hemiLight.color.set('#B4C2D4');
@@ -3545,7 +3555,11 @@ export class ParlorTableStage implements TableStage {
     this.hemiLight.intensity = rig.hemiIntensity;
 
     this.keyDirLight.color.set(
-      canonical === 'velvet_club' || canonical === 'conservatory_hearth' ? '#FFF1DC' : world.keyLightHex,
+      canonical === 'aquarium_slate'
+        ? '#FFE0B2'
+        : canonical === 'velvet_club' || canonical === 'conservatory_hearth'
+          ? '#FFF1DC'
+          : world.keyLightHex,
     );
     this.keyDirLight.intensity = world.keyLightIntensity * 0.88;
     this.keyDirLight.position.set(...rig.keyPos);
@@ -4000,6 +4014,13 @@ export class ParlorTableStage implements TableStage {
       !isPortrait0 && h0 < 520,
     );
 
+    // Stage 13 [BUG-TESTER-56a + step_267]: In non-Tactical Classic War, all 26+ cards sit in table deck stacks (0 held fan cards!) ->
+    // force table_rest / handCount: 0 on partner rig so rivals rest arms naturally on the table instead of clutching invisible air!
+    const isDeckStackClassicWar =
+      state.gameId === 'classic_war' && state.humanHand.length < 2;
+    const partnerRivals = isDeckStackClassicWar
+      ? state.rivals.map((r) => ({ ...r, handCount: 0, handPose: 'table_rest' as const }))
+      : state.rivals;
     const posesPromise = this.worldController.setWorld(canonicalWorld);
     void posesPromise.then((spec) => {
       if (this.disposed || this.isLobbyView) return;
@@ -4014,10 +4035,10 @@ export class ParlorTableStage implements TableStage {
         isPortrait,
         !isPortrait && h < 520,
       );
-      const seatPoses = this.worldController.getSeatsForRivals(spec, state.rivals, isPortrait);
+      const seatPoses = this.worldController.getSeatsForRivals(spec, partnerRivals, isPortrait);
       this.partnerManager.setVisible(true);
       this.rivalAnchors = this.partnerManager.syncRivals(
-        state.rivals,
+        partnerRivals,
         seatPoses,
         canonicalWorld,
         isPortrait,
@@ -4195,12 +4216,17 @@ export class ParlorTableStage implements TableStage {
       } else if (state.phase === 'playing') {
         this.cardPool.setWinningCardSpotlight(null);
       }
-      // Stage 5 C4 Superstar Pillar 1: Auto-drive Slow-Mo deciding card flip & clay Pot Sweep from Gameplay `state.clutchDrama`!
+      // Stage 5 C4 + Stage 13 [DELIVERABLE 4]: Auto-drive Tripod Clutch Pool Spotlight (`0px` camera motion!), deciding-card golden rim, Slow-Mo flip & clay Pot Sweep!
       const clutch = state.clutchDrama;
       if (clutch?.active) {
-        if (clutch.decidingCardId && clutch.decidingCardId !== this.lastClutchSlowMoCardId) {
-          this.lastClutchSlowMoCardId = clutch.decidingCardId;
-          this.triggerSlowMoCardFlip(clutch.decidingCardId, 450);
+        const lvl = THREE.MathUtils.clamp(typeof clutch.level01 === 'number' ? clutch.level01 : 0.78, 0.35, 1.0);
+        this.setClutchSpotlight(lvl);
+        if (clutch.decidingCardId) {
+          this.highlightRecentCardIds([clutch.decidingCardId], { durationMs: 1600, tone: 'gold' });
+          if (clutch.decidingCardId !== this.lastClutchSlowMoCardId) {
+            this.lastClutchSlowMoCardId = clutch.decidingCardId;
+            this.triggerSlowMoCardFlip(clutch.decidingCardId, 450);
+          }
         }
         if (clutch.potSweepWinnerSeatId) {
           const sweepSig = `${state.phase}|${clutch.potSweepWinnerSeatId}|${clutch.reason}`;
@@ -4210,8 +4236,94 @@ export class ParlorTableStage implements TableStage {
           }
         }
       } else {
+        this.setClutchSpotlight(0);
         this.lastClutchSlowMoCardId = '';
         this.lastClutchPotSweepSig = '';
+      }
+      // Stage 14: Auto-trigger venue-authentic Victory Spectacle from state.handOutcome.victoryCelebration when present
+      const autoVic = (
+        state.handOutcome as (typeof state.handOutcome & { victoryCelebration?: VictoryCelebrationPlan | null }) | undefined
+      )?.victoryCelebration;
+      if (autoVic && (state.phase === 'hand_over' || state.phase === 'match_over')) {
+        const vicSig = `${state.gameId}|${state.phase}|${autoVic.tier}|${autoVic.styleId}|${autoVic.bannerHeadline}`;
+        if (vicSig !== this.lastAutoVictorySig) {
+          this.lastAutoVictorySig = vicSig;
+          this.triggerVictorySpectacle(autoVic);
+        }
+      } else if (state.phase === 'playing') {
+        this.lastAutoVictorySig = '';
+        if (this.activeVictoryPlan) {
+          this.triggerVictorySpectacle(null);
+        }
+      }
+      // Stage 13 [DELIVERABLE 1 + RC1-TESTER-P1-04]: Wire canonical 6-state Gameplay `state.rivalReactions`, `rival.emotionalReaction`,
+      // AND 4-Up Blackjack `seatSnapshots` / `secondaryLabel` BUST/WIN reactions so busted tablemates wince/groan in Studio Monitors!
+      const bjSnaps = state.blackjackHud?.seatSnapshots ?? [];
+      for (const rv of state.rivals) {
+        const rx =
+          state.rivalReactions?.[rv.playerId] ??
+          (rv as VisualRivalSeat & { emotionalReaction?: { reaction?: string; intensity01?: number; expiresAtMs?: number; gazeTarget?: string } }).emotionalReaction ??
+          null;
+        const matchedBjSnap =
+          state.gameId === 'blackjack'
+            ? bjSnaps.find(
+                (s) =>
+                  s.role === 'tablemate' &&
+                  (s.seatId === rv.playerId || s.mascotId === rv.mascotId || s.name === rv.name),
+              )
+            : undefined;
+        const bjTag = rv.blackjackLastActionTag ?? matchedBjSnap?.lastActionTag ?? null;
+        const bjOutcome = (matchedBjSnap?.outcome ?? '').toLowerCase();
+        const bjText = `${rv.secondaryLabel ?? ''} ${rv.lastActionShort ?? ''} ${matchedBjSnap?.totalLabel ?? ''} ${matchedBjSnap?.lastActionShort ?? ''}`.toUpperCase();
+        const isBjBustOrLoss =
+          bjTag === 'BUST' ||
+          bjOutcome === 'bust' ||
+          /\bBUST\b/.test(bjText) ||
+          (state.phase === 'hand_over' && (bjTag === 'LOSS' || bjOutcome === 'lose'));
+        const isBjWin =
+          bjTag === 'BLACKJACK' ||
+          bjTag === 'WIN' ||
+          bjOutcome === 'blackjack' ||
+          bjOutcome === 'win';
+        if (isBjBustOrLoss) {
+          this.partnerManager?.triggerDirectorExpression(rv.playerId, 'busted_groan', 4200);
+        } else if (isBjWin) {
+          this.partnerManager?.triggerDirectorExpression(rv.playerId, 'smug_win', 4200);
+        } else if (rx && rx.reaction && rx.reaction !== 'neutral') {
+          const mappedExpr: DirectorExpressionKey =
+            rx.reaction === 'sweat_pressure'
+              ? 'sweat_pressure'
+              : rx.reaction === 'study_cards'
+                ? 'study_cards'
+                : rx.reaction === 'smug_win'
+                  ? 'smug_win'
+                  : rx.reaction === 'busted_groan'
+                    ? 'busted_groan'
+                    : rx.reaction === 'shock_jolt'
+                      ? 'shock_jolt'
+                      : 'idle';
+          if (mappedExpr !== 'idle') {
+            const rxAny = rx as { holdMs?: number; durationMs?: number; expiresAtMs?: number };
+            const holdDurMs =
+              rxAny.holdMs ??
+              rxAny.durationMs ??
+              (typeof rxAny.expiresAtMs === 'number' ? Math.max(700, rxAny.expiresAtMs - Date.now()) : 2200);
+            this.partnerManager?.triggerDirectorExpression(
+              rv.playerId,
+              mappedExpr,
+              Math.max(850, Math.min(4800, Math.round(holdDurMs))),
+            );
+          }
+          if (rx.gazeTarget) {
+            const mappedGaze: DirectorGazeTarget =
+              rx.gazeTarget === 'own_cards'
+                ? 'hand'
+                : rx.gazeTarget === 'player'
+                  ? 'player'
+                  : 'table';
+            this.partnerManager?.setDirectorGazeTarget(rv.playerId, mappedGaze);
+          }
+        }
       }
       // Stage 11 + Round 2: Live Hearts (`heartsHud`) & Crazy Eights (`crazyEightsHud`) 3D Physical Storytelling!
       const s11State = state as TableSceneVisualState & {
@@ -5229,9 +5341,19 @@ export class ParlorTableStage implements TableStage {
 
     // BUG-VS1-02B + BUG-VS2-07 FIX: When Dual Straight-On Rival TV Monitors (08/09) are mounted, hide the monitored rivals
     // AND empty background chairs from the Main 3D Pass so Cleo & Gus NEVER render twice AND zero empty velvet chairs sit behind monitors!
-    if (!this.tableCamActive && !this.thumbDragActive && this.activeDualMonitorFeeds.length > 0) {
+    const isSteepTvMainTable =
+      this.directorShot.isDirectorOwned &&
+      (this.directorShot.activePreset === 'overhead_felt_action' || this.directorShot.steepTableOnlyOverhead);
+    if (!this.tableCamActive && !this.thumbDragActive && (this.activeDualMonitorFeeds.length > 0 || isSteepTvMainTable)) {
       const anchors = this.partnerManager.getDirectorSeatWorldAnchors();
-      const monitoredIds = new Set<string>();
+      // Stage 13 [BUG-TESTER-50 + BUG-TESTER-81B]: Hide 100% of perimeter 3D standees & 3D rival hand fans on the Main Pass
+      // immediately at t=0ms in [TV] monitor/overhead mode so 5x2=10 upright Hold'em hole cards NEVER form a center pyramid!
+      const monitoredIds = new Set<string>(anchors.map((a) => a.playerId));
+      if (this.lastVisualState) {
+        for (const rv of this.lastVisualState.rivals) {
+          monitoredIds.add(rv.playerId);
+        }
+      }
       for (const feed of this.activeDualMonitorFeeds) {
         const a = this.resolveAnchorForSeatKey(feed.seatOrId, anchors);
         if (a) monitoredIds.add(a.playerId);
@@ -6483,6 +6605,9 @@ export class ParlorTableStage implements TableStage {
     this.updateDesiredCameraPose();
     this.syncDirectorSeatIsolation();
     this.syncMonitorWorldAnchors(true);
+    if (this.lastVisualState && this.cardPool) {
+      this.cardPool.syncVisualState(this.lastVisualState, this.camera);
+    }
   }
 
   /**
@@ -6524,6 +6649,9 @@ export class ParlorTableStage implements TableStage {
     this.updateDesiredCameraPose();
     this.syncDirectorSeatIsolation();
     this.syncMonitorWorldAnchors(true);
+    if (this.lastVisualState && this.cardPool) {
+      this.cardPool.syncVisualState(this.lastVisualState, this.camera);
+    }
   }
 
   /**
@@ -7087,32 +7215,32 @@ export class ParlorTableStage implements TableStage {
           studioAnchor.mascotId === 'aldous' ||
           studioAnchor.mascotId === 'peacock';
         const desiredHalfHorizDeg = isTallPane
-          ? (isWideSilhouette ? 15.0 : 13.6)
-          : (isWideSilhouette ? 16.4 : 15.2);
+          ? (isWideSilhouette ? 14.0 : 12.2)
+          : (isWideSilhouette ? 15.2 : 13.4);
         const minFovForWidth = THREE.MathUtils.radToDeg(
           2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(desiredHalfHorizDeg)) / Math.max(0.55, paneAspect)),
         );
         const isHectorWideShort = isWideShortMonitor && studioAnchor.mascotId === 'bramwell';
-        const subjectTopY = studioAnchor.headTopY + (isHectorWideShort ? 0.018 : isWideShortMonitor ? 0.032 : 0.028);
+        // Stage 13 [U1-GFX-MON-01]: Extra top headroom (+0.048) for Hector in 4-Up wide-short monitors (0 forehead chop!) + tighter expressive face zoom!
+        const subjectTopY = studioAnchor.headTopY + (studioAnchor.mascotId === 'bramwell' ? 0.048 : studioAnchor.mascotId === 'peacock' ? 0.042 : isWideShortMonitor ? 0.032 : 0.028);
         const subjectBotY = isWideShortMonitor
-          ? Math.max(studioAnchor.gripWorldPos[1] - (isHectorWideShort ? 0.042 : isUltraShallowMonitor ? 0.045 : 0.025), sy - (isHectorWideShort ? 0.215 : isUltraShallowMonitor ? 0.230 : 0.195))
-          : Math.min(studioAnchor.gripWorldPos[1] - 0.102, sy - 0.27);
+          ? Math.max(studioAnchor.gripWorldPos[1] - (isHectorWideShort ? 0.032 : isUltraShallowMonitor ? 0.048 : 0.038), sy - (isHectorWideShort ? 0.195 : isUltraShallowMonitor ? 0.228 : 0.218))
+          : Math.min(studioAnchor.gripWorldPos[1] - 0.088, sy - 0.245);
         const neededSpanY = isUltraShallowMonitor
-          ? Math.max(0.56, (subjectTopY - subjectBotY) / 0.48)
+          ? Math.max(0.52, (subjectTopY - subjectBotY) / 0.50)
           : isWideShortMonitor
-            ? Math.max(0.50, (subjectTopY - subjectBotY) / 0.56)
-            : Math.max(0.49, (subjectTopY - subjectBotY) / 0.74);
+            ? Math.max(0.47, (subjectTopY - subjectBotY) / 0.64)
+            : Math.max(0.44, (subjectTopY - subjectBotY) / 0.78);
         const minFovForSpan = THREE.MathUtils.radToDeg(2 * Math.atan((neededSpanY * 0.5) / dist));
-        const baseFov = isUltraShallowMonitor ? 33.5 : isWideShortMonitor ? 29.5 : isTallPane ? 28.2 : 26.2;
-        const monFov = THREE.MathUtils.clamp(Math.max(baseFov, minFovForWidth, minFovForSpan), 22.0, isUltraShallowMonitor ? 44.5 : 39.5);
+        const baseFov = isUltraShallowMonitor ? 31.5 : isWideShortMonitor ? 27.6 : isTallPane ? 25.8 : 24.4;
+        const monFov = THREE.MathUtils.clamp(Math.max(baseFov, minFovForWidth, minFovForSpan), 20.5, isUltraShallowMonitor ? 42.5 : 38.5);
         const visH = 2 * dist * Math.tan(THREE.MathUtils.degToRad(monFov * 0.5));
-        // Shift target downward (-0.165*visH ultra-shallow / -0.132*visH wide-short / -0.168*visH Hector trunk lift / -0.058*visH portrait) so chin/snout/trunk/paws sit cleanly ABOVE the lower nameplate!
         const midY =
           0.5 * (subjectTopY + subjectBotY) -
-          (isHectorWideShort ? 0.168 : isUltraShallowMonitor ? 0.165 : isWideShortMonitor ? 0.132 : 0.058) * visH;
+          (isHectorWideShort ? 0.168 : isUltraShallowMonitor ? 0.155 : isWideShortMonitor ? 0.106 : 0.058) * visH;
         const targetY = THREE.MathUtils.clamp(
           midY,
-          isUltraShallowMonitor ? 0.045 : isHectorWideShort ? 0.068 : isWideShortMonitor ? 0.095 : 0.112,
+          isUltraShallowMonitor ? 0.045 : isHectorWideShort ? 0.068 : isWideShortMonitor ? 0.072 : 0.102,
           isWideShortMonitor ? sy - 0.025 * visH : sy - 0.072 * visH,
         );
         // Gentle downward sightline (+0.022m) eliminates top Aquarium cyan ceiling band!
@@ -7654,6 +7782,7 @@ export class ParlorTableStage implements TableStage {
         this.triggerHandUpgradePulse(cardIds, durationMs),
       triggerRivalCheckTap: (seatOrId: string) => this.triggerRivalCheckTap(seatOrId),
       triggerPondDrawWishFlash: (seatOrId: string) => this.triggerPondDrawWishFlash(seatOrId),
+      triggerVictorySpectacle: (plan: VictoryCelebrationPlan | null) => this.triggerVictorySpectacle(plan),
     };
     const api = this.directorApiCache;
     (api as DirectorVisualApi & {
@@ -7681,6 +7810,31 @@ export class ParlorTableStage implements TableStage {
       0,
       1,
     );
+  }
+
+  /**
+   * Stage 14 Effort-Scaled Victory Celebration Spectacle (`VENUE_SPECTACLE_STAGING_BY_WORLD`, `+0` draws!):
+   * Drives venue-authentic exterior sky/window fireworks & pelagic bioluminescent lightshows on Tier-3 marathon wins,
+   * plus warm theater table spotlight & rival cheer/groan reactions on Tier 2/3 match finales.
+   */
+  public triggerVictorySpectacle(plan: VictoryCelebrationPlan | null): void {
+    if (this.disposed) return;
+    if (!plan) {
+      this.activeVictoryPlan = null;
+      this.victorySpectacleStartMs = -1;
+      this.worldController?.setVictorySpectacle(0, 0);
+      return;
+    }
+    const canonicalWorld = resolveWorldId(plan.worldId ?? this.activeWorldId);
+    const staging = plan.venueStaging ?? VENUE_SPECTACLE_STAGING_BY_WORLD[canonicalWorld];
+    this.activeVictoryPlan = { ...plan, worldId: canonicalWorld, venueStaging: staging };
+    this.victorySpectacleStartMs = performance.now();
+    if (plan.tier !== 'quick_hand_spark') {
+      const holdMs = Math.max(1800, Math.min(4800, plan.durationMs || 3200));
+      for (const rv of this.lastVisualState?.rivals ?? []) {
+        this.partnerManager?.triggerDirectorExpression(rv.playerId, 'busted_groan', holdMs);
+      }
+    }
   }
 
   /** Stage 5 C4 Pillar 1: Lifts deciding River/War-4th/BJ-hole card +26mm with golden edge halo for `holdMs`, then snaps onto felt + micro-jolt! */
@@ -8927,10 +9081,11 @@ export class ParlorTableStage implements TableStage {
         basePose.target.set(0.01, 0.155, -0.16);
         basePose.viewOffsetPx = 0;
       } else if (isMobLandWar) {
-        basePose.fov = 38;
-        basePose.position.set(-0.05, 0.68, 0.94);
-        basePose.target.set(0.01, 0.105, -0.14);
-        basePose.viewOffsetPx = 0;
+        // Stage 13 [BUG-TESTER-24 step_271 + Exec Driver V05]: Pull 915x412 Classic War ~28% closer & lift view (-18px) so bottom-left 26-card Draw stack clears bottom bar!
+        basePose.fov = 35.5;
+        basePose.position.set(-0.03, 0.58, 0.78);
+        basePose.target.set(0.01, 0.085, -0.11);
+        basePose.viewOffsetPx = -18;
       } else {
         basePose.fov = 38;
         basePose.position.set(-0.07, 0.76, 1.08);
@@ -9434,43 +9589,33 @@ export class ParlorTableStage implements TableStage {
         const isLandscapeHeartsOrCrazy8 =
           this.lastVisualState?.gameId === 'hearts' || this.lastVisualState?.gameId === 'crazy_eights';
         if (this.activePokerBlackjackMode === 'blackjack') {
-          // Stage 10E Phase 1B (`16_bj4p_l915.png` & Auditor `[S10E-A-05]` `31_bj4p_active_l915.png`):
-          // Pull gently back (`1.16, 0.58, fov=43.0`) & shift downward (`7.8%..11.2%`) cleanly below the 100px 4-Up bay
-          // so Dealer's full `K♣`/`7♣` + Discard Tray + all tablemates + Hero cards have >= 34px breathing room top & bottom!
-          basePose.position.set(0.0, 1.16, 0.58);
-          basePose.target.set(0.0, 0.0, 0.005);
-          effFov = 43.0;
-          const bjLandOffFrac = THREE.MathUtils.clamp(maxMonBottomNorm - 0.138, 0.078, 0.112);
+          // Stage 13 [U1-CAM-01 / BUG-TESTER-87B]: Keep Dealer's 2♣ top index >= 18px clear below 4-Up monitor bezel on 915x412!
+          basePose.position.set(0.0, 0.83, 0.47);
+          basePose.target.set(0.0, 0.0, -0.042);
+          effFov = 40.0;
+          const bjLandOffFrac = THREE.MathUtils.clamp(maxMonBottomNorm - 0.135, 0.082, 0.122);
           effectiveViewOffsetPx = -Math.round(bjLandOffFrac * h);
         } else if (isMultiSeatLandscapePoker) {
-          // Stage 10E Phase 1B (`18_holdem4p_l915.png` & `26_holdem4p_active_l915.png`):
-          // Cover BOTH 4P (3-Up) & 6-Max (5-Up) Hold'em cleanly so Cleo's top blind chips clear the `CLEO` bezel,
-          // bottom pips of Hero's hole cards sit well above the bottom bar, and right chip stacks clear `Fold`!
-          basePose.position.set(0.0, 1.18, 0.58);
-          basePose.target.set(0.0, 0.0, 0.012);
-          effFov = 43.5;
-          const pkLandOffFrac = THREE.MathUtils.clamp(maxMonBottomNorm - 0.140, 0.072, 0.108);
+          // Stage 13 [U1-CAM-01 / U1-CAM-02 / S13_07]: 68-75% viewport-width Landscape Hold'em 4P & 6-Max framing on round & racecourse tables!
+          basePose.position.set(0.0, 0.80, 0.45);
+          basePose.target.set(0.0, 0.0, 0.010);
+          effFov = 39.0;
+          const pkLandOffFrac = THREE.MathUtils.clamp(maxMonBottomNorm - 0.168, 0.048, 0.084);
           effectiveViewOffsetPx = -Math.round(pkLandOffFrac * h);
         } else if (isLandscapeHeartsOrCrazy8) {
-          // Stage 11 Phase 1B (`a07_crazy8_4p_club_l915` 3-Up monitor bezel slicing top-left 4♣ of Stock/Discard KILLER!):
-          // Pull gently back (`1.12, 0.55, fov=42.0`) & shift cleanly downward (`8.2%..11.8%`) so 100% of Stock, Discard (4♣),
-          // 3D Suit Medallion & 4-card Hearts Compass Cross sit cleanly BELOW the 3-Up Studio Monitor bar!
           const isLandC8 = this.lastVisualState?.gameId === 'crazy_eights';
-          basePose.position.set(0.0, isLandC8 ? 1.12 : 1.06, isLandC8 ? 0.55 : 0.52);
-          basePose.target.set(0.0, 0.0, isLandC8 ? -0.042 : -0.012);
-          effFov = isLandC8 ? 42.0 : 41.5;
+          basePose.position.set(0.0, isLandC8 ? 0.84 : 0.80, isLandC8 ? 0.45 : 0.43);
+          basePose.target.set(0.0, 0.0, isLandC8 ? -0.036 : -0.012);
+          effFov = isLandC8 ? 39.0 : 38.5;
           const hcLandOffFrac = isLandC8
-            ? THREE.MathUtils.clamp(maxMonBottomNorm - 0.125, 0.082, 0.118)
-            : THREE.MathUtils.clamp(maxMonBottomNorm - 0.145, 0.068, 0.105);
+            ? THREE.MathUtils.clamp(maxMonBottomNorm - 0.150, 0.062, 0.096)
+            : THREE.MathUtils.clamp(maxMonBottomNorm - 0.165, 0.050, 0.085);
           effectiveViewOffsetPx = -Math.round(hcLandOffFrac * h);
         } else {
-          // Stage 10 Extension [S10E-GFX-03] (`09_gofish3p_l915.png` 65% empty Park/Pullman floor + tiny postage-stamp table KILLER):
-          // Pull Landscape Dual-Monitor Overhead closer & centered over the tabletop so Go Fish 3P
-          // fills the viewport heroically with crisp large cards right below the 2-Up Studio Monitors!
-          basePose.position.set(0.0, 0.84, 0.40);
-          basePose.target.set(0.0, 0.0, -0.025);
-          effFov = 38.5;
-          const landOffFrac = THREE.MathUtils.clamp(maxMonBottomNorm - 0.165, 0.036, 0.068);
+          basePose.position.set(0.0, 0.74, 0.38);
+          basePose.target.set(0.0, 0.0, -0.022);
+          effFov = 36.5;
+          const landOffFrac = THREE.MathUtils.clamp(maxMonBottomNorm - 0.172, 0.032, 0.062);
           effectiveViewOffsetPx = -Math.round(landOffFrac * h);
         }
       } else {
@@ -11621,6 +11766,20 @@ export class ParlorTableStage implements TableStage {
       this.worldController?.setClutchSpotlight(clutch01);
       this.partnerManager?.setClutchSpotlight(clutch01);
 
+      if (this.activeVictoryPlan && this.victorySpectacleStartMs > 0) {
+        const vicElapsedMs = Math.max(0, nowMs - this.victorySpectacleStartMs);
+        const vicDurMs = Math.max(800, this.activeVictoryPlan.durationMs || 4600);
+        if (vicElapsedMs <= vicDurMs) {
+          const fadeOut = 1.0 - THREE.MathUtils.smoothstep(vicElapsedMs / vicDurMs, 0.76, 1.0);
+          const specInt = (this.activeVictoryPlan.backdropSpectacleIntensity01 || 0) * fadeOut;
+          this.worldController?.setVictorySpectacle(specInt, vicElapsedMs * 0.001);
+        } else {
+          this.activeVictoryPlan = null;
+          this.victorySpectacleStartMs = -1;
+          this.worldController?.setVictorySpectacle(0, 0);
+        }
+      }
+
       const heatDrama = this.isLobbyView
         ? 0
         : Math.max(
@@ -11972,7 +12131,10 @@ export class ParlorTableStage implements TableStage {
                   isolatePlayerId: seatId,
                   hidePlayerIds: null,
                 });
-                const stRes = this.partnerManager?.setStudioFrontPassSeat(seatId, { hideCards: false });
+                const stRes = this.partnerManager?.setStudioFrontPassSeat(seatId, {
+                  hideCards: false,
+                  cameraPos: cam.position,
+                });
                 this.worldController?.setMonitorBackdropShift(item.shiftX);
                 this.worldController?.setMonitorPassMinimal(true, true);
                 this.worldController?.setIsolateChairCompass(stRes ? 'north' : (anc?.compass ?? 'north'));
@@ -12101,7 +12263,10 @@ export class ParlorTableStage implements TableStage {
             isolatePlayerId: primaryIsolateId,
             hidePlayerIds: null,
           });
-          const studioRes = this.partnerManager?.setStudioFrontPassSeat(primaryIsolateId, { hideCards: false });
+          const studioRes = this.partnerManager?.setStudioFrontPassSeat(primaryIsolateId, {
+            hideCards: false,
+            cameraPos: this.camera.position,
+          });
           // Stage 4 Non-Cloned Split-Screen Sightline (`p4_01d` fix): shift rival A & B onto opposite room halves!
           this.worldController?.setMonitorBackdropShift(useRivalVsRival ? -0.95 : 0.0);
           // Stage 4 Candidate #2 `[BUG-S4-C1-11]`: hide off-frame table & Conservatory hearth flame in diagonal split portrait panes!
@@ -12146,7 +12311,10 @@ export class ParlorTableStage implements TableStage {
                 isolatePlayerId: secondaryIsolateId,
                 hidePlayerIds: null,
               });
-              const studioRes = this.partnerManager?.setStudioFrontPassSeat(secondaryIsolateId, { hideCards: false });
+              const studioRes = this.partnerManager?.setStudioFrontPassSeat(secondaryIsolateId, {
+                hideCards: false,
+                cameraPos: this.splitCamSecondary.position,
+              });
               this.worldController?.setMonitorBackdropShift(1.05);
               this.worldController?.setMonitorPassMinimal(true, isDiagonalSplit);
               this.worldController?.setIsolateChairCompass(studioRes ? 'north' : secondaryChairCompass);
@@ -12226,14 +12394,22 @@ export class ParlorTableStage implements TableStage {
         // Stage 10E Phase 1B (Gameplay P0 `a01b_gofish_hint_p448.png` — Go Fish Hint blanking BOTH 2-Up Studio Monitors KILLER!):
         // Exempt compact bottom Coach Hint popover (`.parlor-popover--hint` / `[data-testid="coach-hint-popover"]`) to match
         // `main.ts:4604` (`activePopover !== 'hint'`) so live Gus & Cleo WebGL2 Studio Monitors NEVER go blank while Hint is open!
+        // Stage 13 [U1-UI-04B + RC1-P0-UI-01b]: NEVER blank live WebGL2 Studio Monitors / PiP for compact bottom popovers
+        // (.parlor-popover--hint, .parlor-popover--music, .parlor-radio-popover, [data-popover="music"]) — only when a top-overlapping folio/modal/popover covers the upper 32% of the screen!
         const hasDomOverlayCover =
           typeof document !== 'undefined' &&
-          Boolean(
-            document.body?.classList?.contains('has-modal-open') ||
-              document.querySelector(
-                '.parlor-popover:not(.parlor-popover--hint):not([data-testid="coach-hint-popover"]), [data-testid="table-music-popover"]',
-              ),
-          );
+          Array.from(
+            document.querySelectorAll<HTMLElement>(
+              '.parlor-folio, .parlor-modal, .parlor-popover:not(.parlor-popover--hint):not(.parlor-popover--music):not(.parlor-radio-popover):not([data-popover="music"]):not([data-testid="coach-hint-popover"]):not([data-testid="table-music-popover"])',
+            ),
+          ).some((el) => {
+            const st = window.getComputedStyle(el);
+            if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity || '1') < 0.05) {
+              return false;
+            }
+            const r = el.getBoundingClientRect();
+            return r.width > 24 && r.height > 24 && r.top < (window.innerHeight || 800) * 0.32;
+          });
         // Stage 5 C4 (`07_gofish3p` / `13_gofish_dual` C3 P0 Hollow Dual Monitors FIX + `05_table_rail_pot` 29->16 draws + `Plate 19` wsop_rail_holecam):
         // ONLY suppress Dual Monitors on dedicated full-frame Split / Rail / Macro shots — NEVER on `eyes_over_cards` or `iso_actor_0deg`
         // when Broadcast has mounted live `.bc-dual-monitors` bezels in DOM!
@@ -12368,20 +12544,22 @@ export class ParlorTableStage implements TableStage {
             const seat6 = feedAnchor?.seat6Max;
             // Stage 4 C7 [02_6max_park_tv_l998 CLONE_NCC 0.788 -> <0.45]: Wide asymmetric 5-Up Park sightlines
             // (slot 0..4 = [-2.55, -1.55, 0.0, +1.55, +2.55]) placing gazebo / willow bank / bridge / lagoon / boathouse cleanly per rival!
+            // Stage 13 [S13_08 Pullman 3-Up BJ Clone KILLER]: Always assign deterministic per-slot room sightline shifts across 2-Up..5-Up
+            // (so Blackjack 3-Up [Dealer | Seat 1 | Seat 2] NEVER clones the same sconce/window across multiple monitors!)
             const fiveUpShifts = [-2.55, -1.55, 0.0, 1.55, 2.55];
             const monitorShiftX =
               dedupedOverlays.length >= 4
                 ? (fiveUpShifts[i] ?? (i - (dedupedOverlays.length - 1) * 0.5) * 1.45)
-                : seat6 === 'west_far'
-                  ? -1.55
-                  : seat6 === 'west_near' || feedChairCompass === 'west'
-                    ? -1.18
-                    : seat6 === 'east_far'
-                      ? 1.55
-                      : seat6 === 'east_near' || feedChairCompass === 'east'
-                        ? 1.18
-                        : dedupedOverlays.length >= 2
-                          ? (i - (dedupedOverlays.length - 1) * 0.5) * 1.15
+                : dedupedOverlays.length >= 2
+                  ? (i - (dedupedOverlays.length - 1) * 0.5) * 1.42
+                  : seat6 === 'west_far'
+                    ? -1.55
+                    : seat6 === 'west_near' || feedChairCompass === 'west'
+                      ? -1.18
+                      : seat6 === 'east_far'
+                        ? 1.55
+                        : seat6 === 'east_near' || feedChairCompass === 'east'
+                          ? 1.18
                           : 0.0;
             const hideOffFrameTableAndFauna =
               isTinyPipOverlay || this.activeDualMonitorFeeds.length > 0;
@@ -12408,6 +12586,7 @@ export class ParlorTableStage implements TableStage {
                 // Stage 3 Max-Push (`Producer #1 Order`): Dead-on 0° Front-Facing 1024px Studio Portrait for ALL PiPs & Dual Monitors!
                 const studioRes = this.partnerManager?.setStudioFrontPassSeat(feedItem.seatId, {
                   hideCards: useHeadshotFraming,
+                  cameraPos: cam.position,
                 });
                 this.worldController?.setMonitorBackdropShift(monitorShiftX);
                 this.worldController?.setMonitorPassMinimal(true, hideOffFrameTableAndFauna);
@@ -12490,6 +12669,7 @@ export class ParlorTableStage implements TableStage {
         if (wantMainIsoStudioFront && this.directorShot.focusSeatOrId) {
           const isoRes = this.partnerManager?.setStudioFrontPassSeat(this.directorShot.focusSeatOrId, {
             hideCards: false,
+            cameraPos: this.camera.position,
           });
           if (isoRes?.usedStudioFront) {
             mainStudioActive = true;

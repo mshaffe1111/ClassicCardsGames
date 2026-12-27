@@ -2,11 +2,17 @@ import { getWorldDef } from '../core/catalog';
 import type {
   AudioEventId,
   AudioSettings,
+  GameId,
   MascotId,
   SeatCompass6Max,
   SurfaceAudioTag,
   WorldId,
 } from '../core/types';
+import type {
+  CelebrationSoundCueId,
+  VictoryCelebrationPlan,
+  VictoryCelebrationTier,
+} from '../core/victoryCelebrations';
 import {
   BROADCAST_MICRO_FOLEY_URLS,
   CAREER_PROGRESSION_SFX_URLS,
@@ -25,10 +31,12 @@ import {
   SHOWDOWN_SFX_URLS,
   STAGE6_STORYTELLING_SFX_URLS,
   STAGE9_STORYTELLING_SFX_URLS,
+  STAGE13_ULTRA_SFX_URLS,
   SUPERSTAR_WAVE_SFX_URLS,
   SURFACE_FOLEY_URLS,
   VENUE_DEFAULT_TRACK_INDEX,
   VENUE_SIGNATURE_PLAYLISTS,
+  VICTORY_CELEBRATION_SFX_URLS,
   WAR_ESCALATION_URLS,
   WORLD_AMBIENCE_URLS,
   resolveSurfaceAudioTag,
@@ -80,6 +88,14 @@ export interface WarActionOptions {
   readonly warDepth?: number;
   readonly roundsRemaining?: number;
 }
+export type ClutchDecidingOutcome = 'win' | 'loss' | 'shock';
+export type ReactionTellKind =
+  | 'shock_jolt'
+  | 'smug_win'
+  | 'sweat_pressure'
+  | 'busted_groan'
+  | 'study_cards'
+  | 'neutral';
 export interface RivalThinkFidgetOptions { isCasino?: boolean; intensity01?: number; }
 export type PlayerChatSendTone = 'friendly' | 'tease' | 'bold' | 'neutral';
 export type SeatCompass = 'south' | 'west' | 'north' | 'east';
@@ -97,7 +113,44 @@ export type BroadcastAudioStyle =
   | 'grand_slam_invitational' | 'studio_showtime' | 'late_night_cinema';
 export type BroadcastDramaMomentKind = 'heater_streak' | 'trap_sprung' | 'comeback_surge' | 'upset_alert' | 'match_point' | 'instant_replay_worthy';
 export type BroadcastCrowdReactionKind = 'murmur' | 'gasp' | 'applause';
-export type CameraAudioPerspective = 'iso_0deg' | 'overhead_felt' | 'split_multi' | 'wide_establish';
+  export type CameraAudioPerspective = 'iso_0deg' | 'overhead_felt' | 'split_multi' | 'wide_establish';
+
+/**
+ * Per-track transparent runtime Phone-EQ LUFS calibration (`250-4500 Hz` EBU R128):
+ * Aligns all 14 live-ensemble stations to `-20.05 LUFS` (`0.00 dB` spread `<< 1.15 dB`)
+ * while preserving 100% un-reencoded studio MP3 masters and `<= -2.05 dBTP` true-peak headroom!
+ */
+export const TRACK_PHONE_EQ_TRIM_DB: readonly number[] = [
+  -0.15, // track_01 (-19.90 -> -20.05 LUFS, TP -5.35 dBTP)
+  0.55,  // track_02 (-20.60 -> -20.05 LUFS, TP -2.15 dBTP)
+  -0.55, // track_03 (-19.50 -> -20.05 LUFS, TP -3.05 dBTP)
+  0.55,  // track_04 (-20.60 -> -20.05 LUFS, TP -3.15 dBTP)
+  -1.15, // track_05 (-18.90 -> -20.05 LUFS, TP -7.05 dBTP)
+  0.65,  // track_06 (-20.70 -> -20.05 LUFS, TP -3.05 dBTP)
+  -1.05, // track_07 (-19.00 -> -20.05 LUFS, TP -3.55 dBTP)
+  0.25,  // track_08 (-20.30 -> -20.05 LUFS, TP -2.85 dBTP)
+  0.45,  // track_09 (-20.50 -> -20.05 LUFS, TP -3.05 dBTP)
+  0.85,  // track_10 (-20.90 -> -20.05 LUFS, TP -3.65 dBTP)
+  0.65,  // track_11 (-20.70 -> -20.05 LUFS, TP -3.25 dBTP)
+  0.65,  // track_12 (-20.70 -> -20.05 LUFS, TP -3.65 dBTP)
+  1.05,  // track_13 (-21.10 -> -20.05 LUFS, TP -2.05 dBTP)
+  -1.05, // track_14 (-19.00 -> -20.05 LUFS, TP -3.95 dBTP)
+] as const;
+
+export type VictoryCelebrationAudioInput =
+  | VictoryCelebrationPlan
+  | {
+      readonly tier: VictoryCelebrationTier;
+      readonly celebrationSoundCue?: CelebrationSoundCueId;
+      readonly worldId?: WorldId;
+      readonly gameId?: GameId | string;
+      readonly backdropSpectacleIntensity01?: number;
+      readonly venueStaging?: {
+        readonly backdropEffectKind?: string;
+        readonly exteriorWindowMasked?: boolean;
+      };
+      readonly seatCompass?: AnySeatCompass;
+    };
 export interface CameraPerspectiveMixOptions {
   seatOrId?: string | null;
   mascotId?: MascotId | null;
@@ -490,6 +543,17 @@ export class AudioEngine {
   private lastRailPassAtMs = -Infinity;
   private clutchModeLevel01 = 0;
   private lastClutchCardSnapAtMs = -Infinity;
+  private clutchHushActive = false;
+  private clutchHushIntensity01 = 0;
+  private clutchHushTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastClutchHushAtMs = -Infinity;
+  private lastClutchDecidingImpactAtMs = -Infinity;
+  private lastReactionTellAtMs = -Infinity;
+  private reactionTellStudyCursor = 0;
+  private lastBossCrownAtMs = -Infinity;
+  private lastVictoryCelebrationAtMs = -Infinity;
+  private lastTier1SparkAtMs = -Infinity;
+  private warFlipVariantCursor = 0;
   private lastHotStreakFanfareAtMs = -Infinity;
   private lastHandOutcomeWinAtMs = -Infinity;
   private lastPlayerEmoteFoleyAtMs = -Infinity;
@@ -633,6 +697,9 @@ export class AudioEngine {
     this.activeGameId = typeof gameId === 'string' && gameId.trim().length > 0 ? gameId.trim().toLowerCase() : null;
     this.tensionLevel01 = 0;
     this.clutchModeLevel01 = 0;
+    this.clutchHushTimer = this.clearTimer(this.clutchHushTimer);
+    this.clutchHushActive = false;
+    this.clutchHushIntensity01 = 0;
     this.lastHandOutcomeWinAtMs = -Infinity;
     this.lastRivalThinkFidgetAtMs = -Infinity;
     this.lastGoFishBeatAtMs.clear();
@@ -1385,82 +1452,94 @@ export class AudioEngine {
         return;
       }
       case 'gin':
+        if (this.ctx && this.liveHardwareSourceNodes.size >= 5) this.trimActiveSfxVoicesTo(this.ctx, 2, false);
         await this.playLayers([
+          { url: SHOWDOWN_SFX_URLS.gin, delaySec: 0.062, gain: 0.72, playbackRate: 1.0 },
           { url: SFX_VARIANTS.book_thump[0], gain: 0.50, playbackRate: 1.03, pan: -0.10, sendToRoomTail: true },
           { url: this.pickVariantUrl('chip_clink', SFX_VARIANTS.chip_clink), delaySec: 0.024, gain: 0.38, playbackRate: 1.06, pan: 0.14, sendToRoomTail: true },
-          { url: SHOWDOWN_SFX_URLS.gin, delaySec: 0.062, gain: 0.72, playbackRate: 1.0 },
         ], { duck: [0.40, 0.62, -3.8, 1.45, 0.50] });
         return;
       case 'undercut':
+        if (this.ctx && this.liveHardwareSourceNodes.size >= 5) this.trimActiveSfxVoicesTo(this.ctx, 2, false);
         await this.playLayers([
+          { url: SHOWDOWN_SFX_URLS.undercut, delaySec: 0.082, gain: 0.68, playbackRate: 1.0 },
           { url: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap), gain: 0.50, playbackRate: 1.08, pan: -0.22, sendToRoomTail: true },
           { url: this.pickVariantUrl('chip_clink', SFX_VARIANTS.chip_clink), delaySec: 0.048, gain: 0.40, playbackRate: 1.04, pan: 0.22, sendToRoomTail: true },
-          { url: SHOWDOWN_SFX_URLS.undercut, delaySec: 0.082, gain: 0.68, playbackRate: 1.0 },
         ], { duck: [0.42, 0.64, -3.8, 1.30, 0.48] });
         return;
       case 'shoot_moon':
         this.lastShootMoonAtMs = nowMs;
         this.lastHandOutcomeWinAtMs = nowMs;
+        if (this.ctx && this.liveHardwareSourceNodes.size >= 5) this.trimActiveSfxVoicesTo(this.ctx, 2, false);
         this.triggerPreRevealSilenceDrop(220);
         await this.playLayers([
+          { url: this.pickVictoryCeremonyUrl(true), delaySec: 0.115, gain: 0.82, playbackRate: 1.0 },
           { url: SFX_VARIANTS.book_thump[0], gain: 0.56, playbackRate: 0.94, sendToRoomTail: true },
           { url: SFX_VARIANTS.card_riffle[0], delaySec: 0.030, gain: 0.48, playbackRate: 1.04, maxDurationSec: 0.38, sendToRoomTail: true },
-          { url: this.pickVictoryCeremonyUrl(true), delaySec: 0.115, gain: 0.82, playbackRate: 1.0 },
         ], { duck: [0.42, 0.64, -3.4, 2.20, 0.52] });
         if (this.isStudioCrowdEnabled()) void this.playBroadcastCrowdReaction('applause', 0.85);
         return;
       case 'queen_spades': {
         const hbJustFired = nowMs - this.lastHeartsBrokenStingAtMs < 200;
         this.lastQSpadeStingAtMs = nowMs;
+        if (this.ctx && this.liveHardwareSourceNodes.size >= 6) this.trimActiveSfxVoicesTo(this.ctx, 2, false);
         this.triggerPreRevealSilenceDrop(180);
         const qBase = hbJustFired ? 0.220 : 0;
         await this.playLayers([
-          { url: SURFACE_FOLEY_URLS.polished_slate.slap[0], delaySec: qBase, gain: 0.60, playbackRate: 0.94, sendToRoomTail: true },
           { url: MICRO_WIN_SFX_URLS.qspade, delaySec: qBase + 0.026, gain: 0.74, playbackRate: 1.0 },
+          { url: SURFACE_FOLEY_URLS.polished_slate.slap[0], delaySec: qBase, gain: 0.60, playbackRate: 0.94, sendToRoomTail: true },
         ], { duck: [0.56, 0.76, -2.6, 1.25, 0.42] });
         return;
       }
       case 'hook_win':
         await this.playLayers([
+          { url: SFX_VARIANTS.hook_win[0], delaySec: 0.082, gain: 0.66, playbackRate: 1.0 },
           { url: SFX_VARIANTS.brass_coin[0], gain: 0.44, playbackRate: 1.0, pan: -0.18, sendToRoomTail: true },
           { url: this.pickVariantUrl('chip_clink', SFX_VARIANTS.chip_clink), delaySec: 0.036, gain: 0.40, playbackRate: 1.02, pan: 0.20, sendToRoomTail: true },
-          { url: SFX_VARIANTS.hook_win[0], delaySec: 0.082, gain: 0.66, playbackRate: 1.0 },
         ], { duck: [0.60, 0.78, -2.8, 1.10, 0.42] });
         return;
       case 'hand_win':
       case 'match_win': {
         const isMatch = moment === 'match_win';
         const isChipTableGame = this.activeGameId === 'poker_holdem' || this.activeGameId === 'blackjack';
+        // Stage 13 `[U1-AUD-03]`: If `playBossCrownVictory()` (`boss_crown_fanfare.mp3` in D major) just fired within 2.8s,
+        // NEVER blast `win_ceremony.mp3` (Bb/C major) on top of it — only allow tactile chip sweep on casino tables!
+        const bossCrownOwnsFanfare = nowMs - this.lastBossCrownAtMs < 2800;
+        if (bossCrownOwnsFanfare && !isChipTableGame) return;
         if (isChipTableGame) this.lastChipPotSweepAtMs = nowMs;
+        if (!bossCrownOwnsFanfare && this.ctx && this.liveHardwareSourceNodes.size >= 5) {
+          this.trimActiveSfxVoicesTo(this.ctx, 2, false);
+        }
         // Stage 8/10 Casino Elevation: weighted ceramic chip pot-sweep replaces scorepad_pencil on Hold'em & Blackjack wins!
         await this.playLayers([
+          !bossCrownOwnsFanfare && { url: this.pickVictoryCeremonyUrl(isMatch), delaySec: isChipTableGame ? 0.115 : 0.090, gain: isMatch ? 0.84 : 0.72, playbackRate: 1.0 },
           { url: SFX_VARIANTS.felt_tap[0], gain: 0.36, playbackRate: 1.02, pan: -0.12, lowpassHz: 14500, sendToRoomTail: true },
           isChipTableGame
             ? { url: SFX_VARIANTS.chip_pot_sweep[0], delaySec: 0.026, gain: 0.76, playbackRate: 1.0, pan: 0.10, sendToRoomTail: true }
             : { url: SFX_VARIANTS.scorepad_pencil[0], delaySec: 0.032, gain: 0.38, playbackRate: 1.0, pan: 0.16, lowpassHz: 15000, sendToRoomTail: true },
-          { url: this.pickVictoryCeremonyUrl(isMatch), delaySec: isChipTableGame ? 0.115 : 0.090, gain: isMatch ? 0.84 : 0.72, playbackRate: 1.0 },
-        ], { duck: [isMatch ? 0.36 : 0.48, 0.64, -3.6, isMatch ? 2.40 : 1.95, 0.55] });
-        if (isMatch && this.isStudioCrowdEnabled()) void this.playBroadcastCrowdReaction('applause', 0.85);
+        ], bossCrownOwnsFanfare ? undefined : { duck: [isMatch ? 0.36 : 0.48, 0.64, -3.6, isMatch ? 2.40 : 1.95, 0.55] });
+        if (isMatch && !bossCrownOwnsFanfare && this.isStudioCrowdEnabled()) void this.playBroadcastCrowdReaction('applause', 0.85);
         return;
       }
       case 'hand_push':
         await this.playLayers([
-          { url: SFX_VARIANTS.felt_tap[0], gain: 0.26, playbackRate: 0.98, pan: -0.08, lowpassHz: 14500, sendToRoomTail: true },
           { url: NORTH_STAR_BROADCAST_SFX_URLS.handPushCadence, fallbackUrl: SFX_VARIANTS.hook_call[0], delaySec: 0.038, gain: 0.86, playbackRate: 1.0 },
+          { url: SFX_VARIANTS.felt_tap[0], gain: 0.26, playbackRate: 0.98, pan: -0.08, lowpassHz: 14500, sendToRoomTail: true },
         ], { duck: [0.56, 0.78, -2.4, 1.15, 0.42] });
         return;
       case 'hand_loss':
       case 'match_loss': {
         const isMatchLoss = moment === 'match_loss';
         const isBlackjack = this.activeGameId === 'blackjack';
+        if (this.ctx && this.liveHardwareSourceNodes.size >= 5) this.trimActiveSfxVoicesTo(this.ctx, 2, false);
         const lossUrl = SHOWDOWN_LOSS_VARIANTS[this.lossCadenceCursor % SHOWDOWN_LOSS_VARIANTS.length] ?? SHOWDOWN_SFX_URLS.hand_loss;
         this.lossCadenceCursor = (this.lossCadenceCursor + 1) % SHOWDOWN_LOSS_VARIANTS.length;
         await this.playLayers([
+          { url: lossUrl, delaySec: 0.080, gain: isMatchLoss ? 0.88 : 0.78, playbackRate: isMatchLoss ? 0.96 : 1.0 },
           { url: SFX_VARIANTS.felt_tap[0], gain: 0.34, playbackRate: 0.90, pan: -0.10, lowpassHz: 14000, sendToRoomTail: true },
           isBlackjack
             ? { url: SFX_VARIANTS.chip_bet_single[0], delaySec: 0.024, gain: 0.36, playbackRate: 0.92, pan: 0, panEnd: 0.16, panRampSec: 0.18, alwaysCreatePanner: true, sendToRoomTail: true }
-            : { url: SFX_VARIANTS.card_slide[0], delaySec: 0.036, gain: 0.30, playbackRate: 0.94, pan: 0.14, lowpassHz: 14500, sendToRoomTail: true },
-          { url: lossUrl, delaySec: 0.080, gain: isMatchLoss ? 0.88 : 0.78, playbackRate: isMatchLoss ? 0.96 : 1.0 },
+            : { url: SFX_VARIANTS.card_slide[0], delaySec: 0.036, gain: 0.30, playbackRate: 0.94, pan: 0.14, lowpassHz: 14500, maxDurationSec: 0.24, sendToRoomTail: true },
         ], { duck: [isMatchLoss ? 0.44 : 0.56, 0.70, -3.2, isMatchLoss ? 1.75 : 1.40, 0.48] });
         if (isMatchLoss && this.isStudioCrowdEnabled()) void this.playBroadcastCrowdReaction('gasp', 0.70);
         return;
@@ -1624,6 +1703,376 @@ export class AudioEngine {
     );
   }
 
+  /**
+   * Stage 13 Tripod Clutch Hush (`-5.5 dB` smooth `200ms` radio & ambience studio hush + close-mic linen corner tension):
+   * Works across ALL 8 games (Hold'em All-In River, War 4th-card flip, Old Maid Final-2 50/50 pluck,
+   * Blackjack Double-Down reveal, Hearts Q♠ dump, Gin Knock reveal). ZERO horror-synth drones, `0.0000` Own Music leak,
+   * and auto-releases safely after `2,600ms` if `playClutchDecidingCardImpact` is bypassed by a menu/skip!
+   */
+  public async playClutchAnticipationHush(intensity01 = 1.0): Promise<void> {
+    if (this.disposed) return;
+    const clamped = Number.isFinite(intensity01) ? clampRange(intensity01, 0.35, 1.0) : 1.0;
+    this.clutchHushTimer = this.clearTimer(this.clutchHushTimer);
+    if (!this.settings.ownMusicMode) {
+      this.clutchHushActive = true;
+      this.clutchHushIntensity01 = clamped;
+      this.ensureContext();
+      this.applyBroadcastMixTargets(0.20);
+      this.clutchHushTimer = this.scheduleTrackedTimeout(() => {
+        this.clutchHushTimer = null;
+        if (this.disposed || !this.clutchHushActive) return;
+        this.clutchHushActive = false;
+        this.clutchHushIntensity01 = 0;
+        if (!this.settings.ownMusicMode) this.applyBroadcastMixTargets(0.34);
+      }, 2600);
+    } else {
+      this.clutchHushActive = false;
+      this.clutchHushIntensity01 = 0;
+    }
+
+    if (this.settings.sfxVolume <= 0.001) return;
+    const nowMs = nowPerfMs();
+    if (nowMs - this.lastClutchHushAtMs < 220) return;
+    this.lastClutchHushAtMs = nowMs;
+
+    await this.playLayers([
+      {
+        url: SFX_VARIANTS.poker_hole_squeeze[0],
+        delaySec: 0,
+        gain: 0.44 * clamped,
+        playbackRate: 0.96 + 0.06 * clamped,
+        highpassHz: 220,
+        maxDurationSec: 0.30,
+        sendToRoomTail: true,
+      },
+      {
+        url: HAND_SCRUB_TICK_URLS[1] ?? HAND_SCRUB_TICK_URLS[0],
+        delaySec: 0.068,
+        gain: 0.36 * clamped,
+        playbackRate: 1.02,
+      },
+    ]);
+  }
+
+  /**
+   * Stage 13 Deciding-Card Impact & Studio Mix Release:
+   * Hyper-tactile close-mic deciding card snap + outcome-matched physical payoff, releasing the `-5.5 dB`
+   * Tripod Clutch Hush smoothly back to `0 dB`!
+   */
+  public async playClutchDecidingCardImpact(
+    outcome: ClutchDecidingOutcome,
+    seatCompass?: AnySeatCompass,
+  ): Promise<void> {
+    if (this.disposed) return;
+    this.clutchHushTimer = this.clearTimer(this.clutchHushTimer);
+    const wasHushed = this.clutchHushActive;
+    this.clutchHushActive = false;
+    this.clutchHushIntensity01 = 0;
+    if (wasHushed && !this.settings.ownMusicMode) {
+      this.ensureContext();
+      this.applyBroadcastMixTargets(0.34);
+    }
+
+    if (this.settings.sfxVolume <= 0.001) return;
+    const nowMs = nowPerfMs();
+    if (nowMs - this.lastClutchDecidingImpactAtMs < 160) return;
+    this.lastClutchDecidingImpactAtMs = nowMs;
+    this.lastClutchCardSnapAtMs = nowMs;
+
+    // Stage 13 `[U1-AUD-03]`: Fade any early `win_ceremony` / stinger stem cleanly in 22ms so D-major Boss Crown Horns
+    // NEVER collide polytonally with Bb/C-major match outcome stingers!
+    if (this.ctx && this.liveHardwareSourceNodes.size >= 3) {
+      this.trimActiveSfxVoicesTo(this.ctx, 1, true);
+    }
+
+    const pan = getSeatCompassPan(seatCompass);
+    const hasSeat = Boolean(seatCompass);
+
+    if (outcome === 'win') {
+      await this.playLayers([
+        { url: SUPERSTAR_WAVE_SFX_URLS.clutchCardSnap, delaySec: 0, gain: 0.88, playbackRate: 1.02, pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+        { url: STAGE9_STORYTELLING_SFX_URLS.pokerHandUpgrade, delaySec: 0.048, gain: 0.48, playbackRate: 1.03, pan: clampRange(pan * 0.4, -0.3, 0.3), alwaysCreatePanner: hasSeat },
+        { url: SFX_VARIANTS.book_thump[0], delaySec: 0.018, gain: 0.46, playbackRate: 1.0, pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+      ], { duck: [0.62, 0.76, -2.2, 0.65, 0.34] });
+      return;
+    }
+
+    if (outcome === 'shock') {
+      // Stage 13 `[U1-AUD-04]`: Pure physical close-mic deciding-card shock impact (`clutch_card_snap` + slate slam + nervous tick).
+      // NEVER embed `qspade_shock.mp3` here: `main.ts` passes `'shock'` whenever `potSweepWinnerSeatId` is null mid-hand
+      // (Hold'em All-In Flop/Turn/River, BJ Double-Down, War tie, Hearts Q♠ trick), which would play a wrong-game string stab
+      // on Hold'em/BJ AND double-flam `qspade_shock.mp3` +386ms after `playMicroWinCelebration('qspade')`!
+      await this.playLayers([
+        { url: SUPERSTAR_WAVE_SFX_URLS.clutchCardSnap, delaySec: 0, gain: 0.86, playbackRate: 1.05, pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+        { url: SURFACE_FOLEY_URLS.polished_slate.slap[0], delaySec: 0.016, gain: 0.54, playbackRate: 0.96, pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+        { url: STAGE13_ULTRA_SFX_URLS.tellNervousCardTick, delaySec: 0.044, gain: 0.46, playbackRate: 1.04, pan: clampRange(pan * 0.45, -0.35, 0.35), alwaysCreatePanner: hasSeat },
+      ], { duck: [0.58, 0.74, -2.4, 0.72, 0.34] });
+      return;
+    }
+
+    await this.playLayers([
+      { url: SUPERSTAR_WAVE_SFX_URLS.clutchCardSnap, delaySec: 0, gain: 0.76, playbackRate: 0.94, lowpassHz: 8600, pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+      { url: STAGE13_ULTRA_SFX_URLS.tellRailThudSoft, delaySec: 0.032, gain: 0.52, playbackRate: 0.98, pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+    ], { duck: [0.68, 0.80, -1.8, 0.55, 0.32] });
+  }
+
+  /**
+   * Stage 13 Zero-Vocal Physical Tabletop Character-Tell Foley (`>= 1,400ms` hard rate-limit!):
+   * Pairs 6-state HD PiP facial reactions (`sweat_pressure`, `shock_jolt`, `busted_groan`, `smug_win`, `study_cards`)
+   * with subtle, unmistakable physical tabletop object foley — 100% real acoustic props, ZERO animal/human voices!
+   */
+  public async playReactionTellFoley(
+    reaction: ReactionTellKind | string,
+    seatCompass?: AnySeatCompass,
+  ): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const norm = typeof reaction === 'string' ? reaction.trim().toLowerCase() : '';
+    if (!norm || norm === 'neutral') return;
+
+    const nowMs = nowPerfMs();
+    if (nowMs - this.lastReactionTellAtMs < 1450) return;
+
+    const pan = getSeatCompassPan(seatCompass);
+    const hasSeat = Boolean(seatCompass);
+
+    if (norm === 'sweat_pressure') {
+      this.lastReactionTellAtMs = nowMs;
+      await this.playLayers([{
+        url: STAGE13_ULTRA_SFX_URLS.tellNervousCardTick,
+        gain: 0.62,
+        playbackRate: this.nextAntiRepeatPitchRate('tell:nervous_tick', 0.24),
+        pan,
+        alwaysCreatePanner: hasSeat,
+        sendToRoomTail: true,
+      }]);
+      return;
+    }
+
+    if (norm === 'shock_jolt' || norm === 'busted_groan') {
+      this.lastReactionTellAtMs = nowMs;
+      await this.playLayers([{
+        url: STAGE13_ULTRA_SFX_URLS.tellRailThudSoft,
+        gain: norm === 'shock_jolt' ? 0.76 : 0.68,
+        playbackRate: (norm === 'busted_groan' ? 0.95 : 1.02) * this.nextAntiRepeatPitchRate('tell:rail_thud', 0.18),
+        presenceBoostDb: 2.2,
+        pan,
+        alwaysCreatePanner: hasSeat,
+        sendToRoomTail: true,
+      }]);
+      return;
+    }
+
+    if (norm === 'smug_win') {
+      this.lastReactionTellAtMs = nowMs;
+      await this.playLayers([{
+        url: STAGE13_ULTRA_SFX_URLS.tellConfidentSnap,
+        gain: 0.64,
+        playbackRate: this.nextAntiRepeatPitchRate('tell:confident_snap', 0.22),
+        pan,
+        alwaysCreatePanner: hasSeat,
+        sendToRoomTail: true,
+      }]);
+      return;
+    }
+
+    if (norm === 'study_cards') {
+      this.lastReactionTellAtMs = nowMs;
+      const url = DECOY_FIDDLE_URLS[this.reactionTellStudyCursor % Math.max(1, DECOY_FIDDLE_URLS.length)] ?? DECOY_FIDDLE_URLS[0];
+      this.reactionTellStudyCursor = (this.reactionTellStudyCursor + 1) % Math.max(1, DECOY_FIDDLE_URLS.length);
+      await this.playLayers([{
+        url,
+        gain: 0.48,
+        playbackRate: this.nextAntiRepeatPitchRate('tell:study_cards', 0.22),
+        pan,
+        alwaysCreatePanner: hasSeat,
+        highpassHz: 300,
+        sendToRoomTail: true,
+      }]);
+    }
+  }
+
+  /**
+   * Stage 13 Boss Tour Crown Challenge & Victory Acoustic Flourish (`The Club` 6-Room Boss Tour):
+   * Warm, triumphant `~1.84s` live studio French-horn/brass ensemble + concert timpani fanfare (`boss_crown_fanfare.mp3`),
+   * ZERO crowd vocal cheers, `0.0000` Own Music Mode leak!
+   */
+  public async playBossCrownVictory(seatCompass?: AnySeatCompass): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const nowMs = nowPerfMs();
+    if (nowMs - this.lastBossCrownAtMs < 350) return;
+    this.lastBossCrownAtMs = nowMs;
+    this.lastHandOutcomeWinAtMs = nowMs;
+
+    // Stage 13 `[U1-AUD-03]`: Fade any early `win_ceremony` / stinger stem cleanly in 22ms so D-major Boss Crown Horns
+    // NEVER collide polytonally with Bb/C-major match outcome stingers!
+    if (this.ctx && this.liveHardwareSourceNodes.size >= 3) {
+      this.trimActiveSfxVoicesTo(this.ctx, 1, true);
+    }
+    this.triggerPreRevealSilenceDrop(180);
+
+    const pan = getSeatCompassPan(seatCompass);
+    const hasSeat = Boolean(seatCompass);
+    await this.playLayers([
+      {
+        url: STAGE13_ULTRA_SFX_URLS.bossCrownFanfare,
+        delaySec: 0.032,
+        gain: 0.88,
+        playbackRate: 1.0,
+        pan: clampRange(pan * 0.35, -0.25, 0.25),
+        alwaysCreatePanner: hasSeat,
+      },
+      {
+        url: SFX_VARIANTS.book_thump[0],
+        delaySec: 0,
+        gain: 0.52,
+        playbackRate: 0.96,
+        pan,
+        alwaysCreatePanner: hasSeat,
+        sendToRoomTail: true,
+      },
+    ], { duck: [0.38, 0.58, -3.6, 1.92, 0.52] });
+  }
+
+  /**
+   * Stage 14 Effort-Scaled 3-Tier Victory Celebration Choreography (`src/core/victoryCelebrations.ts`):
+   * - **Tier 1 (`quick_hand_spark`)**: Crisp, non-stacking instant felt payoff (`natural_21_shimmer`, `poker_pot_sweep`, `quick_spark_chime`) with `0ms` Rebet friction.
+   * - **Tier 2 (`club_match_ovation`)**: Warm rotating `win_ceremony` ensemble + table settle + optional polite gallery applause.
+   * - **Tier 3 (`grand_marathon_spectacle`)**: `180ms` pre-reveal silence drop + `boss_crown_fanfare.mp3` + venue-authentic backdrop spectacle
+   *   (`celebration_pelagic_shimmer.mp3` in underwater Aquarium vs `celebration_exterior_fireworks.mp3` muffled behind window glass `3,600 Hz` indoors or open-sky `12,500 Hz` at Park Lakefront).
+   * Strictly `0` banned Stage-7 action files, `0` voices, and `0.0000` Own Music Mode leak!
+   */
+  public async playVictoryCelebration(plan: VictoryCelebrationAudioInput): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001 || !plan) return;
+    const nowMs = nowPerfMs();
+    const tier = plan.tier;
+    const cue = plan.celebrationSoundCue;
+    const minDedupeMs = tier === 'quick_hand_spark' ? 140 : 320;
+    if (nowMs - this.lastVictoryCelebrationAtMs < minDedupeMs) return;
+    this.lastVictoryCelebrationAtMs = nowMs;
+    this.lastHandOutcomeWinAtMs = nowMs;
+
+    const seatCompass = 'seatCompass' in plan ? plan.seatCompass : undefined;
+    const pan = getSeatCompassPan(seatCompass);
+    const hasSeat = Boolean(seatCompass);
+
+    // 1. Tier 1 (`quick_hand_spark`): non-stacking instant hand payoff (zero blocking on rapid Blackjack Rebet / Poker Next Hand)
+    if (tier === 'quick_hand_spark') {
+      if (this.ctx && (nowMs - this.lastTier1SparkAtMs < 950 || this.liveHardwareSourceNodes.size >= 5)) {
+        this.trimActiveSfxVoicesTo(this.ctx, 1, true);
+      }
+      this.lastTier1SparkAtMs = nowMs;
+
+      if (cue === 'natural_21_shimmer') {
+        await this.playLayers([
+          { url: SFX_VARIANTS.chip_stack_push[0], delaySec: 0, gain: 0.66, playbackRate: 1.04, pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+          { url: SFX_VARIANTS.blackjack_natural_21[0], delaySec: 0.045, gain: 0.88, playbackRate: 1.0 },
+        ], { duck: [0.42, 0.64, -3.2, 1.55, 0.44] });
+        return;
+      }
+
+      if (cue === 'poker_pot_sweep' || plan.gameId === 'poker_holdem') {
+        this.lastChipPotSweepAtMs = nowMs;
+        await this.playLayers([
+          { url: SFX_VARIANTS.chip_pot_sweep[0], delaySec: 0, gain: 0.84, playbackRate: 1.0, pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+          { url: SFX_VARIANTS.trio_chime[0], delaySec: 0.065, gain: 0.44, playbackRate: 1.02 },
+        ], { duck: [0.76, 0.86, -1.6, 0.82, 0.34] });
+        return;
+      }
+
+      await this.playLayers([
+        { url: SFX_VARIANTS.trio_chime[0], delaySec: 0, gain: 0.68, playbackRate: 1.0, pan: clampRange(pan * 0.35, -0.25, 0.25), alwaysCreatePanner: hasSeat },
+        { url: SFX_VARIANTS.felt_tap[0], delaySec: 0.024, gain: 0.42, playbackRate: 1.04, pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+      ], { duck: [0.80, 0.88, -1.4, 0.72, 0.32] });
+      return;
+    }
+
+    // 2. Tier 3 (`grand_marathon_spectacle` / `'royal_crown_fanfare'` when marathon spectacle is active)
+    if (tier === 'grand_marathon_spectacle') {
+      this.lastBossCrownAtMs = nowMs;
+      if (this.ctx && this.liveHardwareSourceNodes.size >= 3) {
+        this.trimActiveSfxVoicesTo(this.ctx, 1, true);
+      }
+      this.triggerPreRevealSilenceDrop(180);
+
+      const effWorld: WorldId = plan.worldId ?? this.worldId;
+      const backdropKind = plan.venueStaging?.backdropEffectKind;
+      const isPelagic =
+        effWorld === 'aquarium_slate' ||
+        effWorld === 'reef' ||
+        backdropKind === 'pelagic_bioluminescent_lightshow';
+      const behindGlass =
+        plan.venueStaging?.exteriorWindowMasked !== undefined
+          ? Boolean(plan.venueStaging.exteriorWindowMasked)
+          : effWorld !== 'park_bench';
+
+      const backdropUrl = isPelagic
+        ? VICTORY_CELEBRATION_SFX_URLS.pelagicShimmer
+        : VICTORY_CELEBRATION_SFX_URLS.exteriorFireworks;
+      const backdropGain = isPelagic ? 0.72 : behindGlass ? 0.68 : 0.78;
+      const backdropLpHz = isPelagic ? 14000 : behindGlass ? 3600 : 12500;
+
+      await this.playLayers([
+        {
+          url: STAGE13_ULTRA_SFX_URLS.bossCrownFanfare,
+          delaySec: 0.032,
+          gain: 0.88,
+          playbackRate: 1.0,
+          pan: clampRange(pan * 0.35, -0.25, 0.25),
+          alwaysCreatePanner: hasSeat,
+        },
+        {
+          url: backdropUrl,
+          delaySec: 0.34,
+          gain: backdropGain,
+          playbackRate: 1.0,
+          lowpassHz: backdropLpHz,
+        },
+        {
+          url: SFX_VARIANTS.book_thump[0],
+          delaySec: 0,
+          gain: 0.52,
+          playbackRate: 0.96,
+          pan,
+          alwaysCreatePanner: hasSeat,
+          sendToRoomTail: true,
+        },
+      ], { duck: [0.36, 0.54, -3.8, 2.65, 0.56] });
+      if (this.isStudioCrowdEnabled()) void this.playBroadcastCrowdReaction('applause', 0.90);
+      return;
+    }
+
+    // 3. Tier 2 (`club_match_ovation`): warm rotating club victory ceremony + optional royal crown accent when equipped
+    if (this.ctx && this.liveHardwareSourceNodes.size >= 4) {
+      this.trimActiveSfxVoicesTo(this.ctx, 1, true);
+    }
+    this.triggerPreRevealSilenceDrop(160);
+    const useRoyalStyle = cue === 'royal_crown_fanfare';
+    if (useRoyalStyle) this.lastBossCrownAtMs = nowMs;
+    const fanfareUrl = useRoyalStyle
+      ? STAGE13_ULTRA_SFX_URLS.bossCrownFanfare
+      : this.pickVictoryCeremonyUrl(true);
+    await this.playLayers([
+      {
+        url: fanfareUrl,
+        delaySec: 0.028,
+        gain: 0.86,
+        playbackRate: 1.0,
+        pan: clampRange(pan * 0.35, -0.25, 0.25),
+        alwaysCreatePanner: hasSeat,
+      },
+      {
+        url: SFX_VARIANTS.chip_pot_sweep[0],
+        delaySec: 0,
+        gain: 0.52,
+        playbackRate: 1.02,
+        pan,
+        alwaysCreatePanner: hasSeat,
+        sendToRoomTail: true,
+      },
+    ], { duck: [0.42, 0.62, -3.2, 1.85, 0.48] });
+    if (this.isStudioCrowdEnabled()) void this.playBroadcastCrowdReaction('applause', 0.82);
+  }
+
   public async playHotStreakFanfare(multiplier: number): Promise<void> {
     const safeMult = Number.isFinite(multiplier) ? multiplier : 1.5;
     if (safeMult < 1.25) return;
@@ -1773,8 +2222,10 @@ export class AudioEngine {
       return;
     }
     if (kind === 'war_clash') {
+      const flipPool = WAR_ESCALATION_URLS.flipVariants ?? [WAR_ESCALATION_URLS.flip];
+      const flipUrl = flipPool[this.warFlipVariantCursor++ % Math.max(1, flipPool.length)] ?? WAR_ESCALATION_URLS.flip;
       await this.playLayers([
-        { url: WAR_ESCALATION_URLS.flip, delaySec: 0, gain: 0.68, playbackRate: 1.0, sendToRoomTail: true },
+        { url: flipUrl, delaySec: 0, gain: 0.68, playbackRate: 1.0, sendToRoomTail: true },
         { url: SFX_VARIANTS.book_thump[0], delaySec: 0.028, gain: 0.44, playbackRate: 1.02, sendToRoomTail: true },
       ]);
       return;
@@ -1979,8 +2430,10 @@ export class AudioEngine {
     const depthRate = Math.pow(2, clampRange(Math.max(0, Math.trunc(warDepth) - 1) * 1.5, 0, 4.5) / 12);
     if (step === 'flip') {
       if (warDepth >= 2) this.triggerPreRevealSilenceDrop(180);
+      const flipPool = WAR_ESCALATION_URLS.flipVariants ?? [WAR_ESCALATION_URLS.flip];
+      const flipUrl = flipPool[this.warFlipVariantCursor++ % Math.max(1, flipPool.length)] ?? WAR_ESCALATION_URLS.flip;
       await this.playLayers([
-        { url: WAR_ESCALATION_URLS.flip, gain: 0.88, playbackRate: clampRange(depthRate, 0.95, 1.25), sendToRoomTail: true },
+        { url: flipUrl, gain: 0.88, playbackRate: clampRange(depthRate, 0.95, 1.25), sendToRoomTail: true },
         { url: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap), delaySec: 0.004, gain: 0.44, playbackRate: 1.08, sendToRoomTail: true },
       ], { duck: [0.48, 0.68, -3.2, 0.85, 0.34] });
       return;
@@ -2038,14 +2491,21 @@ export class AudioEngine {
 
     const pan = getSeatCompassPan(options?.seatCompass);
     if (kind === 'go_fish_book') {
+      // Stage 13 Producer Note #16 Anti-Splotch Fix:
+      // At Go Fish endgame (Books 10-13), a multi-card `playGoFishBeat('hit')` can still hold 3-4 active nodes
+      // when `go_fish_book` fires! Reclaim stale routine foley, schedule `chimeUrl` + `book_thump` FIRST so the
+      // Book slam & cozy guitar flourish NEVER get dropped, and bound gather slides (`0.24s`) to release nodes fast!
+      if (this.ctx && this.liveHardwareSourceNodes.size >= 5) {
+        this.trimActiveSfxVoicesTo(this.ctx, 1, false);
+      }
       const bookChimes = (MICRO_WIN_SFX_VARIANTS.go_fish_book ?? []).slice(0, 2);
       const chimeUrl = bookChimes[this.goFishBookChimeCursor % Math.max(1, bookChimes.length)] ?? './audio/sfx/go_fish_book_flourish.mp3';
       this.goFishBookChimeCursor = (this.goFishBookChimeCursor + 1) % Math.max(1, bookChimes.length);
       await this.playLayers([
-        { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), delaySec: 0, gain: 0.56, playbackRate: 0.96, pan: clampRange(pan - 0.24, -0.6, 0.6), panEnd: pan, panRampSec: 0.11, alwaysCreatePanner: true, sendToRoomTail: true },
-        { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), delaySec: 0.042, gain: 0.60, playbackRate: 1.05, pan: clampRange(pan + 0.24, -0.6, 0.6), panEnd: pan, panRampSec: 0.11, alwaysCreatePanner: true, sendToRoomTail: true },
-        { url: SFX_VARIANTS.book_thump[0], delaySec: 0.094, gain: 0.82, playbackRate: 0.98, pan, alwaysCreatePanner: Boolean(options?.seatCompass), sendToRoomTail: true },
         { url: chimeUrl, delaySec: 0.126, gain: 0.48, playbackRate: 1.0, pan: clampRange(pan * 0.4, -0.35, 0.35), alwaysCreatePanner: Boolean(options?.seatCompass) },
+        { url: SFX_VARIANTS.book_thump[0], delaySec: 0.094, gain: 0.82, playbackRate: 0.98, pan, alwaysCreatePanner: Boolean(options?.seatCompass), sendToRoomTail: true },
+        { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), delaySec: 0, gain: 0.56, playbackRate: 0.96, pan: clampRange(pan - 0.24, -0.6, 0.6), panEnd: pan, panRampSec: 0.11, alwaysCreatePanner: true },
+        { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), delaySec: 0.042, gain: 0.60, playbackRate: 1.05, pan: clampRange(pan + 0.24, -0.6, 0.6), panEnd: pan, panRampSec: 0.11, alwaysCreatePanner: true, sendToRoomTail: true },
       ], { duck: [0.82, 0.92, -1.2, 0.72, 0.36] });
       return;
     }
@@ -2072,9 +2532,10 @@ export class AudioEngine {
         return;
       }
       this.lastHeartsBrokenStingAtMs = nowMs;
+      if (this.ctx && this.liveHardwareSourceNodes.size >= 6) this.trimActiveSfxVoicesTo(this.ctx, 2, false);
       await this.playLayers([
-        { url: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap), delaySec: 0, gain: 0.50, playbackRate: 1.04, pan, alwaysCreatePanner: Boolean(options?.seatCompass), sendToRoomTail: true },
         { url: MICRO_WIN_SFX_URLS.hearts_broken, delaySec: 0.020, gain: 0.70, playbackRate: 1.0, pan: clampRange(pan * 0.45, -0.35, 0.35), alwaysCreatePanner: Boolean(options?.seatCompass) },
+        { url: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap), delaySec: 0, gain: 0.50, playbackRate: 1.04, pan, alwaysCreatePanner: Boolean(options?.seatCompass), sendToRoomTail: true },
       ], { duck: [0.66, 0.84, -2.0, 1.15, 0.38] });
       return;
     }
@@ -2082,11 +2543,12 @@ export class AudioEngine {
     if (kind === 'qspade') {
       const hbJustFired = nowMs - this.lastHeartsBrokenStingAtMs < 200;
       this.lastQSpadeStingAtMs = nowMs;
+      if (this.ctx && this.liveHardwareSourceNodes.size >= 6) this.trimActiveSfxVoicesTo(this.ctx, 2, false);
       this.triggerPreRevealSilenceDrop(180);
       const qBase = hbJustFired ? 0.220 : 0;
       await this.playLayers([
-        { url: SURFACE_FOLEY_URLS.polished_slate.slap[0], delaySec: qBase, gain: 0.58, playbackRate: 0.93, pan, alwaysCreatePanner: Boolean(options?.seatCompass), sendToRoomTail: true },
         { url: MICRO_WIN_SFX_URLS.qspade, delaySec: qBase + 0.024, gain: 0.74, playbackRate: 1.0, pan: clampRange(pan * 0.45, -0.35, 0.35), alwaysCreatePanner: Boolean(options?.seatCompass) },
+        { url: SURFACE_FOLEY_URLS.polished_slate.slap[0], delaySec: qBase, gain: 0.58, playbackRate: 0.93, pan, alwaysCreatePanner: Boolean(options?.seatCompass), sendToRoomTail: true },
       ], { duck: [0.56, 0.76, -2.6, 1.25, 0.42] });
       return;
     }
@@ -2097,6 +2559,7 @@ export class AudioEngine {
       const wildUrl = wildPool[this.wildEightSwaggerCursor % Math.max(1, wildPool.length)] ?? MICRO_WIN_SFX_URLS.crazy_eight_wild;
       this.wildEightSwaggerCursor = (this.wildEightSwaggerCursor + 1) % Math.max(1, wildPool.length);
       this.lastWildEightSwaggerAtMs = nowMs;
+      if (this.ctx && this.liveHardwareSourceNodes.size >= 6) this.trimActiveSfxVoicesTo(this.ctx, 2, false);
       // [S11-AUD-ALPHA-01] If Human just locked a Wild-8 Suit (`suit_declared` loupe_chime) within 260ms,
       // stagger the jazz swagger by +240ms so Suit Lock Sparkle -> Wild-8 Swagger reads as a clean 2-beat
       // call-and-response instead of colliding at 6ms!
@@ -2106,8 +2569,8 @@ export class AudioEngine {
             { url: wildUrl, delaySec: 0.240, gain: 0.68, playbackRate: 1.0, pan: clampRange(pan * 0.45, -0.35, 0.35), alwaysCreatePanner: Boolean(options?.seatCompass) },
           ]
         : [
-            { url: slapBank.slap[0], delaySec: 0, gain: 0.56, playbackRate: 1.02, pan, alwaysCreatePanner: Boolean(options?.seatCompass), sendToRoomTail: true },
             { url: wildUrl, delaySec: 0.018, gain: 0.68, playbackRate: 1.0, pan: clampRange(pan * 0.45, -0.35, 0.35), alwaysCreatePanner: Boolean(options?.seatCompass) },
+            { url: slapBank.slap[0], delaySec: 0, gain: 0.56, playbackRate: 1.02, pan, alwaysCreatePanner: Boolean(options?.seatCompass), sendToRoomTail: true },
           ];
       await this.playLayers(layers, { duck: [0.70, 0.86, -1.8, 1.05, 0.38] });
       return;
@@ -2865,7 +3328,8 @@ export class AudioEngine {
         panEnd: toPan,
         panRampSec: 0.22,
         alwaysCreatePanner: panActive,
-        sendToRoomTail: true,
+        maxDurationSec: 0.25,
+        sendToRoomTail: i === safeCards - 1,
       }));
       slides.push({
         url: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap),
@@ -3626,8 +4090,11 @@ export class AudioEngine {
     }
     this.activeSfxVoices.clear();
     this.silenceDropTimer = this.clearTimer(this.silenceDropTimer);
+    this.clutchHushTimer = this.clearTimer(this.clutchHushTimer);
     this.squeezeSettleTimer = this.clearTimer(this.squeezeSettleTimer);
     this.silenceDropActive = false;
+    this.clutchHushActive = false;
+    this.clutchHushIntensity01 = 0;
     this.musicDuckUntilCtxTime = 0;
     this.musicDuckFloor = 1.0;
     this.ambienceDuckUntilCtxTime = 0;
@@ -4029,6 +4496,7 @@ export class AudioEngine {
   }
 
   private resolveEventVariants(eventId: ExtendedAudioEventId): readonly string[] | undefined {
+    if (eventId === 'cap_fanfare') return [STAGE13_ULTRA_SFX_URLS.bossCrownFanfare];
     if (Object.prototype.hasOwnProperty.call(SFX_VARIANTS, eventId)) return SFX_VARIANTS[eventId as AudioEventId];
     if (eventId === 'mascot_peacock') return [MASCOT_CHIME_URLS.peacock];
     if (eventId === 'mascot_chameleon') return [MASCOT_CHIME_URLS.chameleon];
@@ -4067,18 +4535,25 @@ export class AudioEngine {
     const clutch = this.settings.ownMusicMode ? 0 : this.clutchModeLevel01;
     const clutchMusicMul = clutch > 0.02 ? 1.0 - 0.369 * clutch : 1.0;
     const clutchLpCap = clutch > 0.02 ? Math.round(20000 - (20000 - 2400) * Math.pow(clutch, 0.85)) : 20000;
+    const hushActive = !this.settings.ownMusicMode && this.clutchHushActive && this.clutchHushIntensity01 > 0.01;
+    const hushLinear = hushActive ? Math.pow(10, (-5.5 * clampRange(this.clutchHushIntensity01, 0.35, 1.0)) / 20) : 1.0;
+    const hushMusicLpCap = hushActive ? Math.round(20000 - (20000 - 3800) * clamp01(this.clutchHushIntensity01)) : 20000;
+    const hushAmbLpCap = hushActive ? Math.round(20000 - (20000 - 5400) * clamp01(this.clutchHushIntensity01)) : 20000;
 
     const musicTargetGain = this.settings.ownMusicMode ? 0 : this.silenceDropActive ? 0.02
-      : clampRange(tensionMusicGain * potGravityMusicMul * perspectiveMusicMul * clutchMusicMul, 0.54, 1.0);
+      : clampRange(tensionMusicGain * potGravityMusicMul * perspectiveMusicMul * clutchMusicMul * hushLinear, hushActive ? 0.42 : 0.54, 1.0);
     const ambienceTargetGain = this.settings.ownMusicMode ? 0 : this.silenceDropActive ? 0.03
-      : clampRange(tensionAmbBoost * (this.tableCamActive ? TABLE_CAM_AMBIENCE_BOOST : 1.0) * this.atmosphereAmbienceGainMul * (1.0 + this.tableHeatTier * 0.045) * perspectiveAmbMul, 0.35, 1.75);
-    const ambienceLowpassHz = this.tableCamActive
-      ? Math.max(this.atmosphereAmbienceCutoffHz, 16000)
-      : Math.min(20000, this.atmosphereAmbienceCutoffHz + this.tableHeatTier * 450);
+      : clampRange(tensionAmbBoost * (this.tableCamActive ? TABLE_CAM_AMBIENCE_BOOST : 1.0) * this.atmosphereAmbienceGainMul * (1.0 + this.tableHeatTier * 0.045) * perspectiveAmbMul * hushLinear, 0.32, 1.75);
+    const ambienceLowpassHz = Math.min(
+      hushAmbLpCap,
+      this.tableCamActive
+        ? Math.max(this.atmosphereAmbienceCutoffHz, 16000)
+        : Math.min(20000, this.atmosphereAmbienceCutoffHz + this.tableHeatTier * 450),
+    );
 
     return {
       musicTargetGain,
-      musicLowpassHz: Math.round(clampRange(Math.min(musicLowpassHz, potGravityLpCap, clutchLpCap), clutch > 0.02 ? 2400 : 8500, 20000)),
+      musicLowpassHz: Math.round(clampRange(Math.min(musicLowpassHz, potGravityLpCap, clutchLpCap, hushMusicLpCap), clutch > 0.02 ? 2400 : hushActive ? 3800 : 8500, 20000)),
       ambienceTargetGain,
       ambienceLowpassHz: Math.round(clampRange(ambienceLowpassHz, 3200, 20000)),
       sfxTargetGain: clampRange((this.tableCamActive ? TABLE_CAM_SFX_GAIN : 1.0) * perspectiveSfxMul, 0.5, 1.18),
@@ -4087,7 +4562,8 @@ export class AudioEngine {
 
   private hasNonNeutralBroadcastMix(): boolean {
     return (
-      this.tensionLevel01 > 0.001 || this.tableCamActive || this.cameraPerspective !== 'overhead_felt' ||
+      this.tensionLevel01 > 0.001 || this.clutchModeLevel01 > 0.001 || this.clutchHushActive ||
+      this.tableCamActive || this.cameraPerspective !== 'overhead_felt' ||
       this.silenceDropActive || this.tableHeatTier > 0 || this.potGravityBb >= 15 ||
       this.shortStackSurvivalActive || Math.abs(this.atmosphereAmbienceGainMul - 1.0) > 0.001 ||
       this.atmosphereAmbienceCutoffHz < 19999
@@ -4328,13 +4804,15 @@ export class AudioEngine {
       : clampRange(safeOffset, 0, Math.max(0, rawDur - 0.05));
 
     const now = this.ctx.currentTime;
+    const trimDb = TRACK_PHONE_EQ_TRIM_DB[idx] ?? 0;
+    const targetSlotGain = Math.pow(10, clampRange(trimDb, -1.5, 1.5) / 20);
     const fadeGain = this.ctx.createGain();
     fadeGain.gain.value = 0;
     if (typeof fadeGain.gain.setValueAtTime === 'function') {
       fadeGain.gain.setValueAtTime(0, now);
-      fadeGain.gain.linearRampToValueAtTime(1, now + Math.max(0.02, fadeMs / 1000));
+      fadeGain.gain.linearRampToValueAtTime(targetSlotGain, now + Math.max(0.02, fadeMs / 1000));
     } else {
-      fadeGain.gain.value = 1;
+      fadeGain.gain.value = targetSlotGain;
     }
     fadeGain.connect(this.musicGain);
 

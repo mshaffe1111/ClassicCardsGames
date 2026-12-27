@@ -1,13 +1,13 @@
 {
   "mode": "PARKED",
-  "wave": "STAGE 12.1 PRODUCER HOTFIX — HANK FLOATING BROW EYES + 3 SURGICAL CRITIC P0s (SHIPPED 20261227-040240-g4)",
-  "waveName": "STAGE 12.1 GOLD MASTER SHIPPED",
-  "startedAtIso": "2026-12-27T03:54:00Z",
-  "deadlineIso": "2026-12-27T04:08:00Z",
-  "targetPriceTier": "$30+ AAA Flagship — Stage 12.1 Gold Master: 60/60 Pixel-Plotted Cast Eyes (Hank/Sunny/All 10), BJ 915 Settled Banner, 2P Old Maid [TV] X-Ray, 4P Donor Sync & Complete 8/8 Lineup",
-  "goldMasterBuildId": "20261227-040240-g4",
-  "baselineBuildId": "20261227-040240-g4",
-  "northStarPlates": "docs/north_star_benchmarks/ (01b-09 incl. 06_tv_idea_old_maid_final_draw.jpg + Portrait-First 10-22, ZERO CIRCLES)",
+  "wave": "STAGE 14 GOLD MASTER 20261227-142743-g4 DEPLOYED TO GITHUB PAGES (ALL 10 CHARACTERS PAW-GRIP VERIFIED, 4/4 NORTH STAR GATE V2 PASS)",
+  "waveName": "PARKED — GOLD MASTER 20261227-142743-g4 SHIPPED",
+  "startedAtIso": "2026-12-27T13:02:00Z",
+  "deadlineIso": "2026-12-27T14:38:00Z",
+  "targetPriceTier": "$30+ AAA Commercial Bar — Shipped Live to GitHub Pages (buildId=20261227-142743-g4)",
+  "goldMasterBuildId": "20261227-142743-g4",
+  "baselineBuildId": "2026-12-27-040240-g4",
+  "northStarPlates": "docs/north_star_benchmarks/ (01b-09)",
   "frozenPods": [],
-  "notes": "PRODUCER LAUNCHED STAGE 12 (9:17 PM – 10:47 PM EST — Final 2 Classics: Old Maid + Classic War + Cross-Game P0 Closures): Schedule: Phase 0 Audits & Charter 9:30 PM | Alpha Cut 9:58 PM | Hard Freeze 10:28 PM | Gold Master Deploy 10:47 PM EST. Core Pillars: (1) Old Maid (2P/3P/4P) — Rock-steady 0% side-view (0° iso for 2P, permanent 2-Up/3-Up Studio Monitors for 3P/4P), unmistakable clockwise donor spotlight + 1:1 tactile blind-fan card parting & honest non-spoiler Tell Reads inside monitors, crisp opening-pairs & drawn-pair slam choreography, zero ghost cards on SAFE departed seats, Plate 06 Final-2 50/50 high-stakes showdown feel, zero X-Ray leaks; (2) Classic War (2P — Classic / Blitz 26 / Tactical War) — Rock-steady 0° duel + crisp unjumbled I-DECLARE-WAR 1-2-3 burn stacks + readable 4th-card side-by-side flip + generous spoils dwell & 1-tap Collect +N Cards, living rival reactions (zero dead stare!), clean Tactical 3-card pick ergonomics & Blitz 26 R1/26 clarity; (3) Close ALL 6 pre-queued cross-game P0/P1 catches (S12-PRE-01 Gin 448x998 Hint Coach collision, S12-PRE-02 Gin 915x412 broken fan/Sunny patch, S12-PRE-03 broadcast.css:4650 1280x800/824x738 Showdown clip & X-Ray overlap, S12-PRE-04 C8 2P 915x412 1.5x STREAK/ACTION CLUB & BJ 824x738 graze, S12-PRE-05 Straight Gin DW 21 (GIN) & Career 41%/rounding, S12-PRE-06 Audio reef/legacy cleanup & offline PWA polish). Hard ceilings: APP_IMP <= 2,643, BC_IMP <= 358, NON_AUDIO_MB <= 35.0, public/audio <= 15.50 MB, 0 voices, 0 action music, 0 floating dots."
+  "notes": "9:32 AM EST: Studio PARKED cleanly (all seats idle in RUN_STATE_IDLE so Neon High/XHigh selections stay permanently locked). Gold Master 20261227-142743-g4 certified 4/4 North Star Gate V2 PASS + 10/10 Cast 2c/5c/10c/13c Paw-Grip Contact Sheets + 178/178 Audio PASS and deployed to GitHub Pages!"
 }

@@ -5306,8 +5306,8 @@ const OLD_MAID_FINAL_HOVER_TELLS: Readonly<Record<MascotId, readonly [string, st
     'ZERO FLINCH · PURE COIN FLIP',
   ],
   clover: [
-    'SUNNY’S TAIL THUMPED · TELL?',
-    'SUNNY’S EARS PERKED · HONEST?',
+    'SUNNY’S EARS DROOPED · QUEEN?',
+    'SUNNY FLINCHED · PUPPY TELL?',
   ],
   mochi: [
     'HANK’S EAR DROOPED · STUBBORN',
@@ -6039,7 +6039,23 @@ export function buildGoFishBroadcastMonitorTelemetry(
       handCount: r.handCount,
       booksCompleted: r.booksCompleted,
       lastSoughtRanks,
-      ...(lastSoughtRank !== undefined ? { lastSoughtRank, lastAskedRank: lastSoughtRank } : {}),
+      ...(lastSoughtRank !== undefined
+        ? {
+            lastSoughtRank,
+            lastAskedRank: lastSoughtRank,
+            lastAskedLabel: `Last Asked: ${
+              lastSoughtRank === 14
+                ? 'Aces'
+                : lastSoughtRank === 13
+                  ? 'Kings'
+                  : lastSoughtRank === 12
+                    ? 'Queens'
+                    : lastSoughtRank === 11
+                      ? 'Jacks'
+                      : `${lastSoughtRank}s`
+            }`,
+          }
+        : {}),
       askedRanks: [...lastSoughtRanks],
       suspicionMeter,
       isWatchingPip,

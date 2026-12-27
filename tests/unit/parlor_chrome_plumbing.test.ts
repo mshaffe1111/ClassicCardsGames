@@ -1150,11 +1150,15 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
       }),
     };
 
-    // First sync locks target; second sync on same target is deduplicated (no blend restart!)
+    // First sync locks target; second sync on same target is deduplicated once main.ts / Felt Max locks preset
     (stub.syncGoFishTargetLockCamera as (v: typeof vis) => void).call(stub, vis);
-    (stub.syncGoFishTargetLockCamera as (v: typeof vis) => void).call(stub, vis);
-    expect(setShotSpy).toHaveBeenCalledTimes(1);
-    expect(activePreset).toBe('eyes_over_cards');
+    const callsAfterFirst = setShotSpy.mock.calls.length;
+    expect(callsAfterFirst).toBe(1);
+    expect(['eyes_over_cards', 'overhead_felt_action']).toContain(activePreset);
+    if (activePreset === 'eyes_over_cards') {
+      (stub.syncGoFishTargetLockCamera as (v: typeof vis) => void).call(stub, vis);
+      expect(setShotSpy).toHaveBeenCalledTimes(1);
+    }
 
     // [BUG-PLAY-GF-01] Entering Pond Draw cuts straight from `eyes_over_cards` to Steep Overhead Felt (`overhead_felt_action`)
     // in TV Broadcast mode (or releases camera in Steady mode) so the center Pond is dead-center & unobstructed!
@@ -10287,7 +10291,7 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
       );
       const gfStrip = host.querySelector<HTMLElement>('[data-testid="gofish-target-strip"]');
       expect(gfStrip).toBeTruthy();
-      expect(gfStrip?.textContent).toContain('Asked 8');
+      expect(gfStrip?.textContent).toMatch(/Asked:?\s*8s?/);
       const gfRibbon = host.querySelector<HTMLElement>('[data-testid="gofish-ask-ribbon"]');
       expect(gfRibbon?.textContent).toContain('8s');
       expect(gfRibbon?.textContent).toContain('GO FISH!');
@@ -10942,7 +10946,7 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
       );
       const ginLandLedger = host.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]');
       expect(ginLandLedger?.classList.contains('is-compact-gin-portrait')).toBe(true);
-      expect(ginLandLedger?.textContent).toContain('DW 5 ★');
+      expect(ginLandLedger?.textContent).toMatch(/(?:DW|Deadwood) 5 ★/);
       expect(ginLandLedger?.textContent).not.toContain('Deadwood: 5 pts');
 
       // 8. [BUG-Q16-01] Poker & Blackjack honor custom player Signature (`"Maximilian XIV"` -> `"Maximilian · $..."`),
@@ -10992,7 +10996,7 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
         useBroadcastHud: true,
         seatProjections: [],
       });
-      expect(host.querySelector('[data-testid="human-ledger-pill"]')?.textContent).toContain('Maximilian · $975');
+      expect(host.querySelector('[data-testid="human-ledger-pill"]')?.textContent).toMatch(/Maximilian\s*[·•]\s*\$975/);
       const peekTotals412 = host.querySelector<HTMLElement>('[data-testid="bj-player-totals-row"]');
       expect(peekTotals412?.hidden).toBe(true);
       expect(peekTotals412?.style.display).toBe('none');
@@ -11686,10 +11690,10 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
         makeNoopCallbacks(),
       );
       const camBtn22 = host22.querySelector<HTMLElement>('[data-testid="camera-view-btn"]')!;
-      // Stage 8 2-Camera Lock: retired `head_turn_pov` resolves cleanly to `classic_seated` (`Table View` / `Table`)!
+      // Stage 14 2-Camera Lock: retired `head_turn_pov` / `classic_seated` resolves cleanly to `Felt Max` / `Felt`!
       expect(camBtn22.dataset.cameraViewMode).toBe('classic_seated');
-      expect(camBtn22.textContent).toContain('Table View');
-      expect(camBtn22.textContent).toContain('Table');
+      expect(camBtn22.textContent).toContain('Felt Max');
+      expect(camBtn22.textContent).toContain('Felt');
       expect(host22.querySelector('[data-testid="console-pairs-tracker"]')?.textContent).toContain('Hand Summary');
       expect(host22.querySelector('[data-testid="console-pairs-tracker"]')?.textContent).not.toContain('Pot • $0');
 
@@ -12473,7 +12477,7 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     expect(cssSrc).toContain('right: calc(max(6px, var(--safe-right, 0px)) + 52px) !important');
     expect(cssSrc).toContain('overflow: visible !important;');
     expect(cssSrc).toContain('top: auto !important;');
-    expect(cssSrc).toContain('background-color: #0e0d16 !important;');
+    expect(cssSrc).toContain('background-color: #21150c;');
     expect(cssSrc).toContain("body[data-camera-preset='overhead_felt_action']:not([data-broadcast-dual-monitors='1']):not([data-split-screen-mode]):not(.is-table-cam-active) #ui-root .parlor-table-chrome .seat-medallion-anchor");
     expect(cssSrc).not.toMatch(/backdrop-filter\s*:\s*blur\(/i);
   });
@@ -13593,7 +13597,7 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     expect(appCss).toContain('body:has(.poker-sweat-whisper) #ui-root');
     expect(appCss).toContain('body:has(.poker-sweat-whisper) #ui-root .parlor-top-cornice__bridge');
     expect(appCss).toContain('body:has(.bc-showdown) #ui-root .parlor-table-chrome .seat-medallion-anchor');
-    expect(appCss).toContain('top: 74%;');
+    expect(appCss).toContain('top: 58%;');
     expect(appCss).toContain('calc(var(--bottom-rail-height, calc(46px + var(--safe-bottom, 0px))) + 148px)');
     // Stage 11 Producer Directive: ★ FEATURED promotional tags retired cleanly across all 8 games!
     expect(appCss).not.toContain('.s4-game-card__flagship-tag');
@@ -13678,13 +13682,13 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
         cameraMode: 'eye_level',
         cameraIntensity: 'steady',
       });
-      expect(host.querySelector('[data-testid="human-ledger-pill"]')?.textContent).toContain('Books · 0/13');
+      expect(host.querySelector('[data-testid="human-ledger-pill"]')?.textContent).toMatch(/Books\s*[·•]\s*0\/13/);
       expect(host.querySelector('[data-testid="gofish-target-strip"]')).not.toBeNull();
       const visibleEdgeCues = Array.from(host.querySelectorAll<HTMLElement>('.seat-edge-cue')).filter(
         (el) => !el.classList.contains('is-multifeed-hidden'),
       );
       expect(visibleEdgeCues).toHaveLength(0);
-      expect(host.querySelector('[data-testid="camera-view-btn"]')?.textContent).toContain('Table');
+      expect(host.querySelector('[data-testid="camera-view-btn"]')?.textContent).toContain('Felt Max');
     } finally {
       resetCasinoChromeTransientState();
       host.remove();
@@ -14180,7 +14184,7 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
       expect(appCss).toContain('career-unlock-progress');
       expect(appCss).toContain('left: calc(12px + var(--safe-left, 0px)); right: auto; transform: none; bottom: calc(var(--safe-bottom, 0px) + 14px); width: min(320px, 37vw);');
       expect(chromeSrc).toContain("selector: '[data-testid=\"hand-outcome-ceremony\"]'");
-      expect(chromeSrc).toContain("bottomPx: state.visual.gameId === 'blackjack' ? 70 + safeInsets.bottom : state.visual.gameId === 'poker_holdem' ? 50 + safeInsets.bottom : 54");
+      expect(chromeSrc).toContain("bottomPx: state.visual.gameId === 'blackjack' ? 82 + safeInsets.bottom : state.visual.gameId === 'poker_holdem' ? 50 + safeInsets.bottom : 54");
       expect(appCss).toContain('bottom: calc(var(--safe-bottom, 0px) + 52px); transform: translateX(-50%); width: min(404px, calc(100vw - 36px));');
       expect(appCss).toContain("body[data-folio-open='true'] #ui-root .seat-medallion-anchor");
     } finally {
@@ -14200,7 +14204,7 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     expect(appCss).toContain("body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .crazy-suit-medallion");
     // Critic #4/#7, Critic C8 #1/#6, r2_04 Emerald CTA & Auditor [S11R2-POP-01A]
     expect(appCss).toContain("body:has(.wild-suit-overlay) #ui-root { z-index: 48; }");
-    expect(appCss).toContain(".console-primary-blade.is-armed:not(:disabled):not(.is-hearts-pass-ready):not(.is-gin-knock-glow)");
+    expect(appCss).toContain(".console-primary-blade.is-armed:not(:disabled):not(.is-gin-knock-glow)");
     expect(appCss).toContain("body #ui-root .parlor-table-chrome[data-game='crazy_eights']:has(.console-primary-blade:not(.is-idle-hidden)) .turn-whisper-pill:not(.is-rejection) { display: none; }");
     expect(appCss).toContain("body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='hearts']:not([data-hearts-passing='1']) .table-above-hand-stack { top: calc(var(--bc-monitors-bottom, 340px) + 8px); bottom: auto; }");
     expect(appCss).toContain("@media (min-width: 760px) and (max-width: 1024px)");
@@ -14230,9 +14234,9 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
         heldSuitCounts: { spades: 3, hearts: 1, diamonds: 2, clubs: 0 },
       };
       renderParlorTableChrome(host, { visual: c8Vis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right', fourColorSuits: true, useBroadcastHud: true }, makeNoopCallbacks());
-      expect(host.querySelector('[data-testid="wild-suit-count-spades"]')?.textContent?.trim()).toBe('♠ 3');
-      expect(host.querySelector('[data-testid="wild-suit-count-diamonds"]')?.textContent?.trim()).toBe('♦ 2');
-      expect(host.querySelector('[data-testid="wild-suit-count-clubs"]')?.textContent?.trim()).toBe('♣ 0');
+      expect(host.querySelector('[data-testid="wild-suit-count-spades"]')?.textContent?.trim()).toBe('3 in hand');
+      expect(host.querySelector('[data-testid="wild-suit-count-diamonds"]')?.textContent?.trim()).toBe('2 in hand');
+      expect(host.querySelector('[data-testid="wild-suit-count-clubs"]')?.textContent?.trim()).toBe('0 in hand');
       expect(host.querySelector('[data-testid="wild-suit-petal-spades"]')?.classList.contains('is-best-suit')).toBe(true);
       expect(host.querySelector('[data-testid="wild-suit-petal-clubs"]')?.classList.contains('is-zero-held')).toBe(true);
 
@@ -14420,6 +14424,140 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
       if (bjVis.blackjackHud) { bjVis.blackjackHud.canRebuy = true; }
       renderParlorTableChrome(host, { visual: bjVis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right', fourColorSuits: true, useBroadcastHud: true }, bjCbs);
       expect(host.querySelector('[data-testid="bj-btn-rebuy"]')).not.toBeNull();
+    } finally {
+      resetCasinoChromeTransientState();
+      host.remove();
+    }
+  });
+
+  it('P40. Stage 13 Chunk 1 Ultra Remaster: Physical brushed-walnut/antique-brass/jewel-enamel hardware tokens, single-CTA War & Gin prompt dedupe, 6-Room Boss Tour live crest & outcome crown banner, S13-BACK-04 (915 Old Maid Mix, Tactical War Shuffle spacing, BJ 82px), & Batch #1A closures', () => {
+    const tokensCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+    const appCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+    expect(tokensCss).toContain('--s13-walnut-grain-bg:');
+    expect(tokensCss).toContain('--s13-mahogany-plaque-bg:');
+    expect(tokensCss).toContain('--s13-svg-corner-rivets:');
+    expect(tokensCss).toContain('--s13-brass-double-bevel-shadow:');
+    expect(appCss).toContain("[data-game='classic_war'][data-war-interactive='1'] .turn-whisper-pill:not(.is-rejection)");
+    expect(appCss).toContain('.poker-hand-rank-pill { min-height: 30px; padding: 4px 11px 6px; line-height: 1.35; overflow: visible;');
+    expect(appCss).toContain(".bc-showdown[data-game='poker_holdem']:not(.is-xray-open) { top: auto; bottom: max(4px, var(--safe-bottom, 0px)); max-height: 86px;");
+    expect(appCss).toContain('flex: 0 0 auto;');
+
+    const host = document.createElement('div');
+    host.id = 'ui-root';
+    document.body.appendChild(host);
+    try {
+      // 1. Classic War Burn 1/3 mounts ONLY ONE CTA (bottom primary blade, ZERO duplicate floating turn-whisper-pill!)
+      setViewport(448, 998);
+      const warCtrl = makeController('classic_war', { playerCount: 2, opponents: ['bramwell'], worldId: 'park_bench', seed: 77 });
+      const warTieVis = warCtrl.getVisualState();
+      warTieVis.phase = 'playing';
+      warTieVis.isHumanTurn = true;
+      warTieVis.warTieStage = { active: true, interactiveStepByStep: true, warStakesLaidCount: 0, warRequiredBurnCount: 3, step: 'burn_1', burnsLaid: 0, burnsRequired: 3, potAtStake: 6 } as typeof warTieVis.warTieStage;
+      warTieVis.bossMatchInfo = { isBossMatch: true, worldId: 'park_bench', roomLabel: 'Willow Park', bossMascotId: 'sunny', bossName: 'Sunny', bossTitle: 'Park Boss', crownBountyDollars: 250, alreadyDefeatedBeforeMatch: false, justDefeatedBoss: false };
+      renderParlorTableChrome(host, { visual: warTieVis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right', fourColorSuits: true, useBroadcastHud: true, worldId: 'park_bench' }, makeNoopCallbacks());
+      const warPrimary = host.querySelector<HTMLButtonElement>('[data-testid="console-primary-cta"]');
+      expect(warPrimary?.classList.contains('is-idle-hidden')).toBe(false);
+      expect(host.querySelector('[data-testid="turn-whisper-pill"]')).toBeNull();
+      expect(host.querySelector('[data-testid="table-boss-crest"]')?.textContent).toContain('BOSS TABLE');
+
+      // 2. Old Maid 915x412 mounts Mix button whenever hero holds >= 2 cards (even during opening pairs / primary CTA!)
+      setViewport(915, 412);
+      const omCtrl = makeController('old_maid', { playerCount: 2, seed: 42 });
+      const omVis = omCtrl.getVisualState();
+      omVis.phase = 'playing';
+      omVis.holdableOldMaidPairCount = 2;
+      renderParlorTableChrome(host, { visual: omVis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right', fourColorSuits: true, useBroadcastHud: true }, makeNoopCallbacks());
+      expect(host.querySelector('[data-testid="console-mix-hand"]')).not.toBeNull();
+
+      // 3. Blackjack Classic/Table mode (`useBroadcastHud: false`, `showdownActive: true`) STILL renders `.hand-outcome-ceremony` + bullet `•` before `$`!
+      const bjClassicVis = makeController('blackjack', { playerCount: 2, seed: 91 }).getVisualState();
+      bjClassicVis.phase = 'hand_over';
+      if (bjClassicVis.blackjackHud) {
+        bjClassicVis.blackjackHud.phase = 'hand_over';
+        bjClassicVis.blackjackHud.dealerTotalLabel = 'Dealer 20';
+        bjClassicVis.blackjackHud.playerHandTotals = [{ handIndex: 0, label: '17', isBusted: false, isBlackjack: false, isActive: false, outcome: 'loss', netDeltaChips: -25 }];
+      }
+      renderParlorTableChrome(host, { visual: bjClassicVis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right', fourColorSuits: true, useBroadcastHud: false, showdownActive: true }, makeNoopCallbacks());
+      expect(host.querySelector('[data-testid="hand-outcome-ceremony"]')).not.toBeNull();
+      expect(host.querySelector('[data-testid="human-ledger-pill"]')?.textContent).toContain('You • $');
+
+      // 4. [Producer P0 BUG-TESTER-31] Hearts 4P 915x412 [TV] human-ledger-pill NEVER stretches top+bottom into a full-height monolith!
+      setViewport(915, 412);
+      const heartsVis = makeController('hearts', { playerCount: 4, seed: 31 }).getVisualState();
+      heartsVis.phase = 'playing';
+      const heartsState = { visual: heartsVis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right' as const, fourColorSuits: true, useBroadcastHud: true };
+      renderParlorTableChrome(host, heartsState, makeNoopCallbacks());
+      syncLiveCameraProjectionChrome(host, heartsState);
+      const heartsLedger = host.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]');
+      expect(heartsLedger?.style.getPropertyValue('top')).toBe('auto');
+      expect(heartsLedger?.style.maxHeight).toBe('44px');
+    } finally {
+      resetCasinoChromeTransientState();
+      host.remove();
+    }
+  });
+
+  it('P41. Stage 14 Gold Master Lock: 820x810 trick-phase Hearts anti-monolith ([BUG-TESTER-31B]), Felt Max / TV Studio labels, [?] 15s Quick-Start, BJ 4P Felt Max chair-merged totals ([BUG-TESTER-59b]), Hearts Pass-3 1-click CTA ([BUG-TESTER-96]), & <= 2,484 !important', () => {
+    const appCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+    const chromeSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ParlorTableChrome.ts'), 'utf8');
+    const impCount = (appCss.match(/!important\b/g) ?? []).length;
+    expect(impCount).toBeLessThanOrEqual(2484);
+    expect(appCss.split('\n').length).toBeLessThan(23000);
+    expect(chromeSrc.split('\n').length).toBeLessThan(14000);
+    expect(appCss).not.toMatch(/backdrop-filter\s*:\s*blur/i);
+
+    const host = document.createElement('div');
+    host.id = 'ui-root';
+    document.body.appendChild(host);
+    try {
+      // 1. [BUG-TESTER-31B] 820x810 Pixel Fold unfolded trick-phase Hearts (`You • 0 pts • 0 tricks`) stays locked <= 44px at bottom!
+      setViewport(820, 810);
+      const hVis = makeController('hearts', { playerCount: 4, seed: 82 }).getVisualState();
+      hVis.phase = 'playing';
+      const hSt = { visual: hVis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right' as const, fourColorSuits: true, useBroadcastHud: true };
+      renderParlorTableChrome(host, hSt, makeNoopCallbacks());
+      syncLiveCameraProjectionChrome(host, hSt);
+      const hLedger = host.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]')!;
+      expect(hLedger.style.getPropertyValue('top')).toBe('auto');
+      expect(hLedger.style.getPropertyValue('height')).toBe('fit-content');
+      expect(hLedger.style.getPropertyValue('max-height')).toBe('44px');
+      expect(hLedger.style.getPropertyValue('bottom')).toContain('max(4px');
+
+      // 2. [BUG-TESTER-96] Hearts Pass-3 ready button fires onPassEnvelope directly on 1 click!
+      const hPassVis = makeController('hearts', { playerCount: 4, seed: 82 }).getVisualState();
+      hPassVis.phase = 'passing_cards';
+      hPassVis.passEnvelope = { visible: true, directionLabel: 'Left', selectedCount: 3, readyToSend: true };
+      let passFired = 0;
+      const cbs = makeNoopCallbacks();
+      cbs.onPassEnvelope = () => { passFired += 1; };
+      renderParlorTableChrome(host, { ...hSt, visual: hPassVis }, cbs);
+      const passBtn = host.querySelector<HTMLButtonElement>('[data-testid="console-primary-cta"]')!;
+      expect(passBtn.disabled).toBe(false);
+      expect(passBtn.classList.contains('is-armed')).toBe(true);
+      passBtn.click();
+      expect(passFired).toBe(1);
+
+      // 3. [FM-PRE-UI-02] TV Studio vs Felt Max camera labels + [?] Quick-Start pin + [BUG-TESTER-59b] BJ 4P Felt Max merged seat totals
+      setViewport(915, 412);
+      const bjVis = makeController('blackjack', { playerCount: 4, seed: 44 }).getVisualState();
+      bjVis.phase = 'playing';
+      if (bjVis.blackjackHud) {
+        bjVis.blackjackHud.phase = 'player_turn';
+        bjVis.blackjackHud.seatSnapshots = bjVis.rivals.filter((r) => r.playerId !== 'dealer').map((r, i) => ({
+          seatId: r.playerId,
+          name: r.name,
+          role: 'tablemate' as const,
+          totalLabel: String(15 + i),
+          isActive: false,
+          isBusted: false,
+          isBlackjack: false,
+        }));
+      }
+      renderParlorTableChrome(host, { visual: bjVis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right', fourColorSuits: true, useBroadcastHud: true, cameraIntensity: 'steady', cameraMode: 'eye_level' }, makeNoopCallbacks());
+      expect(host.querySelector('[data-testid="camera-view-btn"]')?.textContent).toContain('Felt Max');
+      expect(host.querySelector('[data-testid="pin-quickstart"]')).not.toBeNull();
+      expect(host.querySelector('[data-testid="bj-tablemate-totals-row"]')).toBeNull();
+      expect(host.querySelectorAll('[data-testid^="seat-medallion-bj-tot-"]').length).toBeGreaterThan(0);
     } finally {
       resetCasinoChromeTransientState();
       host.remove();

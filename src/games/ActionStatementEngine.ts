@@ -1519,6 +1519,8 @@ export function buildWarActionStatement(params: {
   rivalMascotId?: MascotId | null;
   /** C3 Tactical War smart-sacrifice callout when Hero feeds a low card (<=6) to burn rival's Ace/King! */
   isTacticalSacrifice?: boolean;
+  /** Stage 13 (`[PROPOSAL-TESTER-22]`): Live consecutive duel win streak for Face-Card capture & `3+` streak sublines. */
+  streakCount?: number;
 }): ActionStatementSpec {
   if (params.warBurnStep) {
     const { laid, total, potAtStake } = params.warBurnStep;
@@ -1597,7 +1599,19 @@ export function buildWarActionStatement(params: {
   } else if (hc && cc && params.humanCard && params.cpuCard) {
     const winCard = isHumanWin ? hc : cc;
     const loseCard = isHumanWin ? cc : hc;
+    const loseObj = isHumanWin ? params.cpuCard : params.humanCard;
     headline = `${winU} ${isHumanWin ? 'WIN' : 'WINS'}! ${winCard} > ${loseCard}`;
+    if (params.streakCount !== undefined) {
+      if (loseObj.rank >= 11) {
+        responseHeadline = isHumanWin
+          ? `ROYAL CAPTURE! TOOK ${rivalU}’S ${loseCard}`
+          : `${winU} CAPTURED YOUR ${loseCard}!`;
+      } else if (params.streakCount >= 3) {
+        responseHeadline = isHumanWin
+          ? `${params.streakCount}× FLIP STREAK! +2 CARDS`
+          : `${winU} ${params.streakCount}× STREAK!`;
+      }
+    }
   } else {
     headline = `${winU} ${isHumanWin ? 'WIN' : 'WINS'} ROUND`;
   }

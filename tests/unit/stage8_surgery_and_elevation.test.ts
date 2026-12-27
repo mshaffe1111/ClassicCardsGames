@@ -79,15 +79,16 @@ describe('Stage 8 — Real Surgery Contract Normalization, Go Fish Elevation & T
       ).toBe('championship_wsop');
     }
 
-    for (const retiredCam of ['head_turn_pov', 'topdown', 'overhead', 'seated'] as const) {
+    for (const retiredCam of ['head_turn_pov', 'topdown', 'overhead', 'seated', 'classic_seated'] as const) {
       expect(normalizeCameraMode(retiredCam)).toBe('eye_level');
-      expect(normalizeCameraViewMode(retiredCam)).toBe('classic_seated');
+      expect(normalizeCameraViewMode(retiredCam)).toBe('felt_max');
       const migrated = migrateSaveState({
-        profile: { cameraMode: retiredCam, cameraViewMode: retiredCam },
+        profile: { cameraMode: retiredCam as 'seated', cameraViewMode: retiredCam as 'classic_seated' },
       });
       expect(migrated.profile.cameraMode).toBe('eye_level');
-      expect(migrated.profile.cameraViewMode).toBe('classic_seated');
+      expect(migrated.profile.cameraViewMode).toBe('felt_max');
     }
+    expect(normalizeCameraViewMode('felt_max')).toBe('felt_max');
     expect(normalizeCameraViewMode('tv_broadcast')).toBe('tv_broadcast');
   });
 

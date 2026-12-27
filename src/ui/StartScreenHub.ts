@@ -647,6 +647,17 @@ export function renderStartScreenHub(
     } catch {
       // Non-fatal in minimal test environments
     }
+    let nextBossTag = '';
+    try {
+      const nb = SaveStoreApi.getNextBossTourChallengeConfig?.();
+      if (nb) {
+        const rmClean = nb.roomTitle.replace(/\s+(?:Amateur|Regular|Circuit|Classic|Invitational|High-Roller)$/i, '').replace(/^Morning\s+/i, '');
+        const bFirst = nb.bossName.split(/\s+/)[0] ?? nb.bossName;
+        nextBossTag = nb.alreadyCrowned ? `♛ 6/6 Crowned` : `Next Boss: ${bFirst} (${rmClean})`;
+      }
+    } catch {
+      // Optional in minimal harness
+    }
     const shortTour = tourLabel
       .replace(/\s+Regular$/i, ' Tour')
       .replace(/^Grandma's\s+/i, '');
@@ -661,7 +672,7 @@ export function renderStartScreenHub(
         data-testid="start-career-pill"
         data-folio-tab="career"
         data-lobby-util="rules_daily"
-        aria-label="Club Career: ${bankrollFormatted} bankroll, ${esc(tourLabel)}, ${bossCount} of 6 Club Bosses defeated"
+        aria-label="Club Career: ${bankrollFormatted} bankroll, ${esc(tourLabel)}, ${bossCount} of 6 Club Bosses defeated${nextBossTag ? `, ${nextBossTag}` : ''}"
       >
         <span class="start-career-pill__gem" aria-hidden="true">◆</span>
         <span class="start-career-pill__bank" data-testid="start-career-bankroll">${bankrollFormatted}</span>
@@ -669,6 +680,7 @@ export function renderStartScreenHub(
         <span class="start-career-pill__tour">${esc(shortTour)}</span>
         <span class="start-career-pill__sep" aria-hidden="true">·</span>
         <span class="start-career-pill__bosses" data-testid="start-boss-trophies-count" title="${bossCount}/6 Venue Boss Trophies">♛ ${bossCount}/6</span>
+        ${nextBossTag ? `<span class="start-career-pill__sep" aria-hidden="true">·</span><span class="start-career-pill__next-boss" data-testid="start-next-boss-label">${esc(nextBossTag)}</span>` : ''}
         ${hotStreakMult > 1 ? `<span class="start-career-pill__streak" data-testid="start-career-streak"><svg class="streak-flame-svg" viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M8.7 1.3c.2 2.2-1.4 3.5-2.3 4.8-.9 1.2-1.2 2.5-.6 3.7.4.8 1.2 1.3 2.1 1.3 1.4 0 2.3-1.1 2.1-2.5-.1-.7-.5-1.3-.9-1.8 1.5.5 2.9 1.9 2.9 4.1 0 2.3-1.9 4.1-4.3 4.1S3.4 13.2 3.4 10.6c0-2.5 1.8-4.7 3.3-6.5.9-1.1 1.6-2 2-2.8Z"/></svg> ${hotStreakMult}×</span>` : ''}
         <span class="start-career-pill__arrow" aria-hidden="true">▸</span>
       </button>
@@ -680,13 +692,7 @@ export function renderStartScreenHub(
     return idx < activeIdx ? 'left' : 'right';
   };
 
-  const visFor = (idx: number, activeIdx: number): 'full' | 'peek' | 'off' => {
-    const center = Math.max(2.5, Math.min(START_SCREEN_BLADES.length - 3.5, activeIdx));
-    const delta = Math.abs(idx - center);
-    if (delta <= 2.6) return 'full';
-    if (delta <= 3.2) return 'peek';
-    return 'off';
-  };
+  const visFor = (_idx: number, _activeIdx: number): 'full' | 'peek' | 'off' => 'full';
 
   uiRoot.innerHTML = `
     <section
@@ -1000,10 +1006,26 @@ export function renderStartScreenHub(
   let activeDrag: ActiveCardDrag | null = null;
   let suppressNextClick = false;
 
-  const resolveGameAtClientX = (clientX: number): GameId | null => {
+  const resolveGameAtPoint = (clientX: number, clientY?: number): GameId | null => {
+    if (typeof document !== 'undefined' && typeof document.elementFromPoint === 'function' && typeof clientY === 'number' && Number.isFinite(clientY)) {
+      const hitEl = document.elementFromPoint(clientX, clientY);
+      const cardBtn = hitEl?.closest?.<HTMLElement>('[data-game-id]');
+      const hitId = cardBtn?.dataset?.gameId as GameId | undefined;
+      if (hitId && START_SCREEN_BLADES.some((b) => b.id === hitId)) {
+        return hitId;
+      }
+    }
     if (!fanEl) return null;
     const rect = fanEl.getBoundingClientRect();
     if (rect.width <= 1) return null;
+    const cs = typeof window !== 'undefined' && typeof window.getComputedStyle === 'function' ? window.getComputedStyle(fanEl) : null;
+    if (cs?.display === 'grid' && typeof clientY === 'number' && Number.isFinite(clientY) && rect.height > 1) {
+      const cols = 2;
+      const rows = Math.max(1, Math.ceil(START_SCREEN_BLADES.length / cols));
+      const col = Math.max(0, Math.min(cols - 1, Math.floor(((clientX - rect.left) / rect.width) * cols)));
+      const row = Math.max(0, Math.min(rows - 1, Math.floor(((clientY - rect.top) / rect.height) * rows)));
+      return START_SCREEN_BLADES[row * cols + col]?.id ?? null;
+    }
     const frac = Math.max(0, Math.min(0.9999, (clientX - rect.left) / rect.width));
     const idx = Math.floor(frac * START_SCREEN_BLADES.length);
     return START_SCREEN_BLADES[idx]?.id ?? null;
@@ -1058,7 +1080,7 @@ export function renderStartScreenHub(
     }
 
     if (activeDrag.scrubActive) {
-      const hoveredId = resolveGameAtClientX(e.clientX);
+      const hoveredId = resolveGameAtPoint(e.clientX, e.clientY);
       if (hoveredId) {
         activeDrag.targetGameId = hoveredId;
         setFeaturedGame(hoveredId, { playTick: true });

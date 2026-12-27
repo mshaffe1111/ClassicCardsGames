@@ -1020,16 +1020,15 @@ export class SurfacePbrLibrary {
                rivalShad *= (1.0 - wRimAo * 0.30);
              }
 
-             // VS1-FINAL-05 + DEFECT-LIVE-1802-C1 + e04 FIX: Compute Park emerald baize mask across BOTH flat planks AND
-             // tilted 45-deg beveled cedar plank groove walls (baizeTopMask) so ZERO plank grooves ever bleed into 04b Park emerald baize!
-             float baizeTopMask = smoothstep(0.25, 0.55, vPlayfieldWorldNormal.y) * smoothstep(-0.025, -0.006, vPlayfieldDapplePos.y);
+             // Stage 13 [BUG-TESTER-15]: Full top-deck Park baize mask across flat planks AND deep beveled grooves (zero brown line bleed on All-In Overhead!)
+             float baizeTopMask = step(0.05, vPlayfieldWorldNormal.y) * smoothstep(-0.048, -0.024, vPlayfieldDapplePos.y);
              vec2 pLocalPre = vPlayfieldLocalPos;
              vec2 qBaizePre = abs(pLocalPre) - vec2(0.352, 0.262);
              float dBaizePre = length(max(qBaizePre, 0.0)) + min(max(qBaizePre.x, qBaizePre.y), 0.0) - 0.042;
              float preInBaize = uParkPokerBaize > 0.5 ? (1.0 - smoothstep(-0.005, 0.005, dBaizePre)) * baizeTopMask : 0.0;
              float effPropShad = mix(propShad, 1.0, preInBaize);
              float combinedShad = effPropShad * rivalShad;
-             gCedarShadFactor = clamp(combinedShad * (1.0 - seamGroove * (1.0 - preInBaize) * 0.75) * (0.45 + 0.55 * dapple), 0.10, 1.0);
+             gCedarShadFactor = clamp(combinedShad * (1.0 - seamGroove * (1.0 - step(0.01, preInBaize)) * 0.75) * (0.45 + 0.55 * dapple), 0.10, 1.0);
 
              // Subtle hand-worn center patina on oiled cedar tabletop (natural whether center cards are present or empty!)
              float centerWellAo = (1.0 - smoothstep(0.08, 0.28, length((p - vec2(0.0, 0.0)) * vec2(0.85, 1.25)))) * 0.07;
@@ -2461,7 +2460,7 @@ export class SurfacePbrLibrary {
 
       if (spec.linearGrainBlend && roughImg) {
         // Straight planed plank timber enhanced with real 1K walnut pore roughness/micro-grain (zero circular burl eyes!)
-        const linDim = mobileCompact ? 512 : 512;
+        const linDim = mobileCompact ? 256 : 512;
         const rc = document.createElement('canvas');
         rc.width = linDim;
         rc.height = linDim;
@@ -2519,11 +2518,12 @@ export class SurfacePbrLibrary {
           const idata = actx.getImageData(0, 0, outW, outH);
           const d = idata.data;
           let sumLum = 0;
-          const nPx = outW * outH;
-          for (let i = 0; i < d.length; i += 4) {
+          let sampleCount = 0;
+          for (let i = 0; i < d.length; i += 64) {
             sumLum += (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+            sampleCount += 1;
           }
-          const meanLum = Math.max(0.06, sumLum / Math.max(1, nPx));
+          const meanLum = Math.max(0.06, sumLum / Math.max(1, sampleCount));
           const gain = spec.liftToNeutralMean / meanLum;
           const softClip = (v: number) => (v <= 0.85 ? v : 0.85 + ((v - 0.85) / (1.0 + (v - 0.85) * 1.4)) * 0.15);
           for (let i = 0; i < d.length; i += 4) {
@@ -2540,11 +2540,12 @@ export class SurfacePbrLibrary {
           const idata = actx.getImageData(0, 0, outW, outH);
           const d = idata.data;
           let sumLum = 0;
-          const nPx = outW * outH;
-          for (let i = 0; i < d.length; i += 4) {
+          let sampleCount = 0;
+          for (let i = 0; i < d.length; i += 64) {
             sumLum += (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+            sampleCount += 1;
           }
-          const meanLum = sumLum / Math.max(1, nPx);
+          const meanLum = sumLum / Math.max(1, sampleCount);
           for (let i = 0; i < d.length; i += 4) {
             const lum = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
             const norm = Math.max(0.42, Math.min(1.06, 0.88 + (lum - meanLum) * spec.contrast));
@@ -2558,32 +2559,22 @@ export class SurfacePbrLibrary {
         newMap = new THREE.CanvasTexture(ac);
         configureTiledTexture(newMap, true, this.maxAnisotropy, repX, repY);
 
-        const nc = document.createElement('canvas');
-        nc.width = outW;
-        nc.height = outH;
-        const nctx = nc.getContext('2d', { willReadFrequently: true })!;
-        nctx.imageSmoothingEnabled = true;
-        nctx.imageSmoothingQuality = 'high';
-        nctx.drawImage(normalImg, 0, 0, outW, outH);
-        // Re-normalize bilinearly downsampled tangent-space normal vectors to unit length (restores full micro-relief!)
-        try {
-          const nImg = nctx.getImageData(0, 0, outW, outH);
-          const nd = nImg.data;
-          for (let i = 0; i < nd.length; i += 4) {
-            const nx = nd[i] / 127.5 - 1.0;
-            const ny = nd[i + 1] / 127.5 - 1.0;
-            const nz = Math.max(0.05, nd[i + 2] / 127.5 - 1.0);
-            const invLen = 1.0 / Math.hypot(nx, ny, nz);
-            nd[i] = Math.max(0, Math.min(255, Math.round((nx * invLen * 0.5 + 0.5) * 255)));
-            nd[i + 1] = Math.max(0, Math.min(255, Math.round((ny * invLen * 0.5 + 0.5) * 255)));
-            nd[i + 2] = Math.max(0, Math.min(255, Math.round((nz * invLen * 0.5 + 0.5) * 255)));
-          }
-          nctx.putImageData(nImg, 0, 0);
-        } catch {
-          // Keep resized normal canvas if CORS/headless blocks pixel readback
+        if (outW === natW && outH === natH) {
+          // Native 1024x1024 normal map requires zero downsampling re-normalization (0.0ms CPU + full 1K micro-relief for 03c_pullman_cleo >= 80% sharpness!)
+          const directNorm = new THREE.Texture(normalImg);
+          configureTiledTexture(directNorm, false, this.maxAnisotropy, repX, repY);
+          newNormal = directNorm as unknown as THREE.CanvasTexture;
+        } else {
+          const nc = document.createElement('canvas');
+          nc.width = outW;
+          nc.height = outH;
+          const nctx = nc.getContext('2d', { willReadFrequently: true })!;
+          nctx.imageSmoothingEnabled = true;
+          nctx.imageSmoothingQuality = 'high';
+          nctx.drawImage(normalImg, 0, 0, outW, outH);
+          newNormal = new THREE.CanvasTexture(nc);
+          configureTiledTexture(newNormal, false, this.maxAnisotropy, repX, repY);
         }
-        newNormal = new THREE.CanvasTexture(nc);
-        configureTiledTexture(newNormal, false, this.maxAnisotropy, repX, repY);
       } else {
         return;
       }
@@ -3118,12 +3109,12 @@ export class SurfacePbrLibrary {
         oldNormal?.dispose();
       });
     } else if (worldId === 'aquarium_slate') {
-      // Stage 4 Wave 4.5 Zero-Blur Killer: 1024x1024 carved Atlantic basalt & antique-brass Art-Deco inlaid parquet floor
-      // replaces flat 256px procedural mud (eliminates 10/24 L=0.1 red blur tiles on Landscape/Desktop Aquarium!)
+      // Stage 13 [BUG-TESTER-44 / PROPOSAL-TESTER-28]: Replace cyan swimming-pool tile grid with dark warm oiled mahogany/oak
+      // ship-cabin deck planks (02b_TARGET RGB ~48,32,20 under 2700K bulkhead ship lanterns — keeps blue strictly behind glass!).
       const seq = ++this.floorUpgradeSeq;
       void Promise.all([
-        loadImageAsync('./textures/aquarium_floor_albedo.webp'),
-        loadImageAsync('./textures/aquarium_floor_normal.webp'),
+        loadImageAsync('./textures/walnut_wood_albedo.webp'),
+        loadImageAsync('./textures/walnut_wood_normal.webp'),
       ]).then(([albedoImg, normalImg]) => {
         if (this.disposed || this.floorUpgradeSeq !== seq || this.floorPbrWorld !== 'aquarium_slate' || !this.floorPbrSet) {
           return;
@@ -3133,25 +3124,25 @@ export class SurfacePbrLibrary {
         }
         const newMap = new THREE.Texture(albedoImg);
         const newNormal = new THREE.Texture(normalImg);
-        configureTiledTexture(newMap, true, this.maxAnisotropy, 4.2, 4.2);
-        configureTiledTexture(newNormal, false, this.maxAnisotropy, 4.2, 4.2);
+        configureTiledTexture(newMap, true, this.maxAnisotropy, 3.8, 3.8);
+        configureTiledTexture(newNormal, false, this.maxAnisotropy, 3.8, 3.8);
         const oldMap = this.floorPbrSet.map;
         const oldNormal = this.floorPbrSet.normalMap;
         this.floorPbrSet.map = newMap;
         this.floorPbrSet.normalMap = newNormal;
-        this.floorPbrSet.normalScale = 1.48;
-        this.floorPbrSet.roughness = 0.68;
-        this.floorPbrSet.metalness = 0.10;
+        this.floorPbrSet.normalScale = 1.18;
+        this.floorPbrSet.roughness = 0.76;
+        this.floorPbrSet.metalness = 0.02;
         if (this.boundFloorMat) {
           const definesChanged =
             Boolean(this.boundFloorMat.map) !== Boolean(newMap) ||
             Boolean(this.boundFloorMat.normalMap) !== Boolean(newNormal);
           this.boundFloorMat.map = newMap;
           this.boundFloorMat.normalMap = newNormal;
-          this.boundFloorMat.normalScale.set(1.48, 1.48);
-          this.boundFloorMat.roughness = 0.68;
-          this.boundFloorMat.metalness = 0.10;
-          this.boundFloorMat.envMapIntensity = 0.42;
+          this.boundFloorMat.normalScale.set(1.18, 1.18);
+          this.boundFloorMat.roughness = 0.76;
+          this.boundFloorMat.metalness = 0.02;
+          this.boundFloorMat.envMapIntensity = 0.24;
           if (definesChanged) {
             this.boundFloorMat.needsUpdate = true;
           }

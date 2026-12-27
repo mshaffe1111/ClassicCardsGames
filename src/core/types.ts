@@ -1,3 +1,10 @@
+import type {
+  ClubBankLedgerState,
+  ClubBankVaultSummary,
+  ClubCreditStandingId,
+} from './clubBankLedger';
+import type { CelebrationVaultState } from './victoryCelebrations';
+
 export type GameId =
   | 'go_fish'
   | 'classic_war'
@@ -28,6 +35,9 @@ export type CanonicalWorldId =
   | 'conservatory_hearth'
   | 'pullman_express'
   | 'velvet_club';
+
+/** Canonical venue alias matching `CanonicalWorldId` 1:1. */
+export type VenueId = CanonicalWorldId;
 
 export type MascotId =
   | 'mochi'
@@ -141,8 +151,26 @@ export type RulePresetId = 'club' | 'classic';
 export type DifficultyTier = 'relaxed' | 'club' | 'master';
 export type TargetScoreMode = 'quick' | 'standard' | 'grand'; // Club: 150/300/500 pts; Classic: 1-hand/15-books/25-books
 export type CameraMode = 'eye_level' | 'seated' | 'topdown' | 'head_turn_pov';
-export type CameraViewMode = 'tv_broadcast' | 'head_turn_pov' | 'overhead' | 'classic_seated';
+export type CameraViewMode =
+  | 'tv_broadcast'
+  | 'felt_max'
+  | 'head_turn_pov'
+  | 'overhead'
+  | 'classic_seated';
 export type HandednessMode = 'right' | 'left';
+
+/** Stage 14 (Chunk 2): Upfront 15-second plain-English beginner onboarding card for each of the 8 games. */
+export interface BeginnerQuickStartGuide {
+  gameId: GameId;
+  title: string;
+  oneLineHook: string;
+  goalBullet: string;
+  turnBullet: string;
+  winBullet: string;
+  proTip: string;
+  /** Ergonomic 3-bullet tuple `[goalBullet, turnBullet, winBullet]` for compact UI rendering. */
+  bullets: readonly [string, string, string];
+}
 export type QualityTier = 'auto' | 'high' | 'balanced' | 'battery';
 
 export type Suit = 'spades' | 'hearts' | 'diamonds' | 'clubs';
@@ -462,6 +490,12 @@ export interface SaveState {
   rivalReadDossier?: Partial<Record<MascotId, RivalReadDossierEntry[]>>;
   /** Stage 5 Unified Club Career, shared Bankroll, Lifetime Earnings, Rival Records & 6-Stop Tour across ALL 8 games. */
   career?: ClubCareerState;
+  /** Stage 14 (Chunk 2): Persistent 11-participant Club Bank credit, marker debt & repayment ledger. */
+  clubBankLedger?: ClubBankLedgerState;
+  /** Stage 14 (Chunk 2): Persistent Celebration Vault cosmetic unlocks & equipped championship celebration style. */
+  celebrationVault?: CelebrationVaultState;
+  /** Stage 14 (Chunk 2): Per-game upfront 15-second Beginner Quick-Start completion flags. */
+  seenQuickStartByGame?: Partial<Record<GameId, boolean>>;
 }
 
 export interface ClubTourStopDef {
@@ -499,6 +533,84 @@ export type RivalActiveVisualTell =
   | 'slow_fan'
   | 'sweat_spike';
 
+/** Stage 13 Chunk 1: Canonical 6-state stop-motion rival reaction & gaze state across PiP Studio Monitors & 1v1 tables. */
+export type RivalEmotionalReactionId =
+  | 'neutral'
+  | 'shock_jolt'
+  | 'smug_win'
+  | 'sweat_pressure'
+  | 'busted_groan'
+  | 'study_cards';
+
+export interface RivalEmotionalReactionSpec {
+  reaction: RivalEmotionalReactionId;
+  /** 0..1 intensity modulating micro-motion, brow/jaw tension & BPM tie-in. */
+  intensity01: number;
+  /** Optional wall-clock expiry (`Date.now() + holdMs`) for transient jolt/smug/busted beats. */
+  expiresAtMs?: number;
+  /** Gaze vector target so Beat-1 `study_cards` looks down at hand instead of dead-staring into camera. */
+  gazeTarget?: 'own_cards' | 'table_center' | 'player' | 'target_rival';
+  /** Concise rule-grounded trigger tag (e.g. `'cpu_thinking_beat1'`, `'hearts_ate_qspade'`, `'bj_stiff_vs_ace'`). */
+  reason?: string;
+}
+
+/** Stage 13 Chunk 1: Active 6-Room Boss Tour table state whenever facing a room's reigning Boss mascot in their home room. */
+export interface ActiveBossChallengeSpec {
+  roomId: CanonicalWorldId;
+  roomTitle: string;
+  bossMascotId: MascotId;
+  bossName: string;
+  bossTitle: string;
+  /** 0-based stop index (`0..5`). */
+  stopIndex: number;
+  /** 1-based display stop number (`1..6`). */
+  stopNumber: number;
+  /** First-time Crown Victory bounty (`$250..$1,500` scaled across stops `1..6`). */
+  crownBountyDollars: number;
+  /** True when this room's Boss Crown was already earned prior to this match. */
+  alreadyCrowned: boolean;
+  /** True at match victory when this match just dethroned the room Boss for the first time! */
+  justDefeatedBoss?: boolean;
+  unlockedNextRoomId?: CanonicalWorldId | null;
+  unlockedNextRoomTitle?: string | null;
+}
+
+/** Ergonomic UI alias mirrored 1:1 with `ActiveBossChallengeSpec` for Mobile UI table crest & ceremony banners. */
+export interface BossMatchInfoSpec {
+  isBossMatch: boolean;
+  worldId: CanonicalWorldId;
+  roomLabel: string;
+  bossMascotId: MascotId;
+  bossName: string;
+  bossTitle: string;
+  stopIndex: number;
+  crownBountyDollars: number;
+  alreadyDefeated: boolean;
+  justDefeatedBoss: boolean;
+  unlockedNextRoomLabel?: string;
+}
+
+/** Pre-populated 1-tap launch config for Mobile UI's `"👑 Challenge Room Boss"` button. */
+export interface BossTourChallengeLaunchConfig {
+  stopIndex: number;
+  stopNumber: number;
+  roomId: CanonicalWorldId;
+  worldId: CanonicalWorldId;
+  roomTitle: string;
+  bossMascotId: MascotId;
+  bossName: string;
+  bossTitle: string;
+  signatureGameId: GameId;
+  gameId: GameId;
+  variantId: string;
+  playerCount: 2 | 3 | 4;
+  opponents: MascotId[];
+  difficulty: DifficultyTier;
+  targetMode: TargetScoreMode;
+  crownBountyDollars: number;
+  alreadyCrowned: boolean;
+}
+
 export interface ClubCareerState {
   /** Unified Club Bankroll across all 8 games (starts at 1000, synced with Poker/Blackjack). */
   clubBankroll: number;
@@ -535,6 +647,12 @@ export interface ClubCareerState {
 export interface ClubTourStopStatus extends ClubTourStopDef {
   unlocked: boolean;
   isCurrent: boolean;
+  bossMascotId?: MascotId;
+  bossName?: string;
+  bossTitle?: string;
+  signatureGameId?: GameId;
+  crownBountyDollars?: number;
+  bossDefeated?: boolean;
 }
 
 export interface CareerSnapshot {
@@ -569,8 +687,21 @@ export interface CareerSnapshot {
   hotStreakCount: number;
   hotStreakMultiplier: number;
   defeatedVenueBosses: CanonicalWorldId[];
+  /** Next uncrowned (or current) 6-Room Boss Tour challenge launch spec for 1-tap `"👑 Challenge Room Boss"`. */
+  nextBossChallenge?: BossTourChallengeLaunchConfig;
   lastHandCareerDelta?: number;
   lastHandCareerLabel?: string;
+  /** Stage 14 (Chunk 2): Active Club Bank marker debt owed by `You` (`$0` when debt-free). */
+  bankDebt?: number;
+  /** Stage 14 (Chunk 2): Honest net career worth (`clubBankroll - bankDebt`). */
+  netCareerWorth?: number;
+  /** Stage 14 (Chunk 2): Live Club Bank credit standing tier & badge label. */
+  creditStanding?: ClubCreditStandingId;
+  creditBadgeLabel?: string;
+  /** Stage 14 (Chunk 2): Complete Club Bank Vault & 11-participant debt leaderboard snapshot. */
+  clubBankVault?: ClubBankVaultSummary;
+  /** Stage 14 (Chunk 2): Synced Celebration Vault cosmetic unlocks & equipped celebration style. */
+  celebrationVault?: CelebrationVaultState;
 }
 
 export type AudioEventId =

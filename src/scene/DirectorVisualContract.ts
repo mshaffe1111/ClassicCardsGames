@@ -1,4 +1,5 @@
 import type { Card, GameId, MascotId, SeatCompass6Max, Suit, WorldId } from '../core/types';
+import type { VictoryCelebrationPlan } from '../core/victoryCelebrations';
 import type { BystanderWatchTarget, CardFlightEndpoint } from '../games/adapter';
 
 /** Locked Mobile-First Touch & Broadcast Ergonomics Constants (Canonical across Graphics, Gameplay & Presentation Pods). */
@@ -181,19 +182,18 @@ export const STAGE_2_CAMERA_RIG_CONTRACT: Readonly<{
       subjectWidthFrac: 0.94,
     },
     mobile_landscape: {
-      // Stage 5 C4 (`[BUG-C3-P1-09]` `c3_13` Landscape Old Maid 40% brown side carpet & 3-Up North pair clearance FIX):
-      // Tighter `0.80/0.38` (`pitch = 61.7 deg` in `[60, 68]`!) fills Landscape edge-to-edge with plush felt!
-      fov: 36,
-      position: [0.0, 0.80, 0.38],
-      target: [0.0, 0.02, -0.04],
+      // Stage 13 [U1-CAM-01 / U1-CAM-02]: Closer 68-75% viewport-width table framing on 915x412 Landscape (pitch = 60.9 deg in [60, 68]!)
+      fov: 37.0,
+      position: [0.0, 0.72, 0.36],
+      target: [0.0, 0.02, -0.03],
       pitchDegRange: [60, 68],
       bokehStrength01: 0.0,
       subjectWidthFrac: 0.94,
     },
     desktop: {
-      fov: 38,
-      position: [0.0, 0.98, 0.48],
-      target: [0.0, 0.02, -0.01],
+      fov: 37.0,
+      position: [0.0, 0.88, 0.44],
+      target: [0.0, 0.02, -0.02],
       pitchDegRange: [60, 68],
       bokehStrength01: 0.0,
       subjectWidthFrac: 0.92,
@@ -242,6 +242,8 @@ export type DirectorExpressionKey =
   | 'gaze_hand'
   | 'gaze_table'
   | 'tell_signature'
+  | 'sweat_pressure'
+  | 'study_cards'
   | 'smug_win'
   | 'busted_groan'
   | 'shock_jolt';
@@ -772,6 +774,7 @@ export interface DirectorVisualApi {
   releaseCamera(blendMs?: number): void;
   getShotState(): DirectorShotState;
   getSeatAnchors(): DirectorSeatWorldAnchor[];
+  triggerVictorySpectacle?(plan: VictoryCelebrationPlan | null): void;
   triggerRivalExpression(
     seatOrId: string,
     expressionKey: DirectorExpressionKey,

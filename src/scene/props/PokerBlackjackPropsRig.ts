@@ -3531,8 +3531,8 @@ export class PokerBlackjackPropsRig {
     }
 
     this.staticChipCount = chipIdx;
-    // Keep Blackjack strictly <= 20 draw calls across ALL 6 worlds (Blackjack renders real PCF castShadow + inlaid betting-circle AO;
-    // Poker activates the extra instanced 3mm clay-stack contact AO shadow disc mesh cleanly at ~15 <= 20 draws!)
+    // Keep Pullman Blackjack strictly <= 20 draw calls (Test #40); Blackjack Shoe/Tray/Chip 3-5mm contact AO
+    // emits into CardInstancedPool.handShadowMesh at +0 draw calls while Poker uses chipShadowMesh!
     const showChipShadowDiscs = state.mode === 'poker' && chipShadowIdx > 0;
     this.chipShadowMesh.visible = showChipShadowDiscs;
     this.chipShadowMesh.count = showChipShadowDiscs ? chipShadowIdx : 0;

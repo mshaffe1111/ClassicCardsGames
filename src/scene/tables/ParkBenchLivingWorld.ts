@@ -382,6 +382,7 @@ export class ParkBenchLivingWorld {
   private readonly sunbeamWarmthUniform = { value: 1.0 };
   private readonly tensionVignetteUniform = { value: 0.0 };
   private readonly clutchLevelUniform = { value: 0.0 };
+  private readonly victorySpectacleUniform = { value: new THREE.Vector4(0, 0, 0, 0) };
   private readonly swanPosUniform = {
     value: new THREE.Vector3(-0.75, -1.06, -4.75),
   };
@@ -449,6 +450,7 @@ export class ParkBenchLivingWorld {
       shader.uniforms.uSunbeamWarmth = this.sunbeamWarmthUniform;
       shader.uniforms.uTensionVignette = this.tensionVignetteUniform;
       shader.uniforms.uClutchLevel = this.clutchLevelUniform;
+      shader.uniforms.uVictorySpectacle = this.victorySpectacleUniform;
       shader.uniforms.uLensBlur = this.lensBlurUniform;
       shader.uniforms.uStudioMonitorBackdrop = this.studioMonitorBackdropUniform;
       shader.uniforms.uMonitorBackdropShift = this.monitorBackdropShiftUniform;
@@ -472,6 +474,7 @@ export class ParkBenchLivingWorld {
            uniform float uSunbeamWarmth;
            uniform float uTensionVignette;
            uniform float uClutchLevel;
+           uniform vec4 uVictorySpectacle;
            uniform float uLensBlur;
            uniform float uStudioMonitorBackdrop;
            uniform float uMonitorBackdropShift;
@@ -491,19 +494,17 @@ export class ParkBenchLivingWorld {
            float isParkPort = step(0.5, uParkPortrait);
            float absWx = abs(vOverlookWorld.x);
            float signWx = vOverlookWorld.x >= 0.0 ? 1.0 : -1.0;
-           float kneeStartX = mix(5.20, 2.35, isParkPort);
+           // Stage 13 [U1-GFX-07A]: Seamless wide Park 6-Max / 915x412 / 1280x800 overlook_full arc (zero diagonal pond/balustrade step jump!)
+           float kneeStartX = mix(7.60, 2.35, isParkPort);
            float excessX = max(0.0, absWx - kneeStartX);
-           float exK = exp(-2.0 * excessX / mix(3.40, 1.40, isParkPort));
+           float exK = exp(-2.0 * excessX / mix(4.20, 1.40, isParkPort));
            float softKnee = (1.0 - exK) / (1.0 + exK);
-           float compressedX = signWx * (min(absWx, kneeStartX) + mix(1.45, 0.55, isParkPort) * softKnee);
-           float rawParkU = 0.5 + compressedX / mix(13.60, 5.20, isParkPort);
+           float compressedX = signWx * (min(absWx, kneeStartX) + mix(1.75, 0.55, isParkPort) * softKnee);
+           float rawParkU = 0.5 + compressedX / mix(17.80, 5.20, isParkPort);
            float clampedU = clamp(rawParkU, 0.012, 0.988);
-           // [BUG-S3-M8-01 + BUG-FC-01 + Stage 11 step_81 Park Lake Vertical Seam KILLER]:
-           // Keep Start Screen / Park Bench main lake vista 100% seamless behind Glimmer & the 3-arch bridge
-           // (only feathering into painted 360° flanks cleanly past |pAz| > 0.62 rad wide / 0.48 rad portrait!).
            float parkEdgeBlend = max(
-             max(1.0 - smoothstep(0.025, 0.095, rawParkU), smoothstep(0.905, 0.975, rawParkU)),
-             smoothstep(mix(4.65, 2.35, isParkPort), mix(5.90, 3.05, isParkPort), absWx)
+             max(1.0 - smoothstep(0.015, 0.065, rawParkU), smoothstep(0.935, 0.985, rawParkU)),
+             smoothstep(mix(8.20, 2.35, isParkPort), mix(10.20, 3.05, isParkPort), absWx)
            );
 
            // Stage 4 Gold Master [C7-P0-BARCODE + BUG-S4-C6-04 FIX]:
@@ -517,25 +518,15 @@ export class ParkBenchLivingWorld {
            float belowPond = clamp(-rawV, 0.0, 1.0);
            float imgV = clamp(rawV, 0.015, 0.985);
 
-           // LIVE PHOTOREALISTIC MICRO-RIPPLE REFRACTION strictly across the golden lake band (imgV in [0.22..0.58])!
-           // Leaves the carved mossy stone balustrade in the bottom 22% (imgV < 0.22) 100% rock-steady!
+           // Stage 13 [BUG-TESTER-47 — PRODUCER LIVE P0]: Zero out sin/cos UV coordinate warp on Park backdrop!
+           // Keep waterMask & depthScale live for golden-hour pond specular sun-glint below (L632) while stone bridge, balustrade & trees stay 100% solid!
            float waterMask = smoothstep(0.22, 0.27, imgV) * (1.0 - smoothstep(0.54, 0.62, imgV)) * step(0.0, rawV);
            float depthScale = mix(1.0, 0.35, clamp((imgV - 0.22) / 0.36, 0.0, 1.0));
-           float ripA = sin(imgV * 350.0 + clampedU * 38.0 - uVistaTime * 2.10) * 0.00072;
-           float ripB = sin(imgV * 610.0 - clampedU * 68.0 + uVistaTime * 2.85) * 0.00042;
-           float ripC = cos(imgV * 195.0 + clampedU * 21.0 - uVistaTime * 1.35) * 0.00030;
-           vec2 waterOff = vec2(ripA + ripB + ripC, (ripA - ripB) * 0.42) * waterMask * depthScale;
-
-           // GENTLE WIND MICRO-SWAY strictly across hanging willow fronds (imgV in 0.44..0.82, clear of stone bridge!)
-           float bridgeGuard = 1.0 - (smoothstep(0.22, 0.30, clampedU) * (1.0 - smoothstep(0.70, 0.78, clampedU)) * (1.0 - smoothstep(0.42, 0.56, imgV)));
-           float willowBand = smoothstep(0.40, 0.54, imgV) * (1.0 - smoothstep(0.80, 0.94, imgV)) * bridgeGuard * step(0.0, rawV);
-           float windOff = sin(uVistaTime * 1.55 + clampedU * 32.0 + imgV * 10.0) * 0.0011 * willowBand;
-
-           vec2 sampleUv = vec2(clamp(clampedU + waterOff.x + windOff, 0.003, 0.997), clamp(imgV + waterOff.y, 0.003, 0.997));
+           vec2 sampleUv = vec2(clamp(clampedU, 0.003, 0.997), clamp(imgV, 0.003, 0.997));
            // Stage 4 C7 + Stage 11 (step_81 / step_90): Keep Park 3-Up/5-Up Studio Monitors distinct without pulling flank seams into view!
            float monSpanMul = uStudioMonitorBackdrop > 0.5 ? 2.15 : 3.60;
            float shiftedParkX = vOverlookWorld.x + uMonitorBackdropShift * monSpanMul;
-           float rawMonU = sampleUv.x + uMonitorBackdropShift * (uStudioMonitorBackdrop > 0.5 ? 0.26 : 0.24);
+           float rawMonU = sampleUv.x + uMonitorBackdropShift * (uStudioMonitorBackdrop > 0.5 ? 0.14 : 0.16);
            sampleUv.x = clamp(1.0 - abs(mod(rawMonU, 2.0) - 1.0), 0.003, 0.997);
            float dofLodBias = 0.0;
            vec3 col = texture2D(uOverlookMap, sampleUv, dofLodBias).rgb;
@@ -576,18 +567,18 @@ export class ParkBenchLivingWorld {
            {
              float pVFlank = clamp(0.22 + clamp(rawV, 0.0, 1.0) * 0.78, 0.222, 0.992);
              float pFlankEndSharp = mix(0.96, 0.82, isParkPort);
-             // Stage 12 [S12-P0-GFX-05] (Mobile UI b07/b08 915x412 Park balustrade diagonal seam KILLER):
-             // Push wide Landscape flank start beyond the 915x412 frustum (+0.86..1.16 rad) so the stone balustrade stays 100% seamless edge-to-edge!
-             float effParkFlankStart = isParkPort > 0.5 ? pFlankStart : max(pFlankStart, 0.86);
-             float effParkFlankEnd = isParkPort > 0.5 ? pFlankEndSharp : 1.16;
+             // Stage 13 [U1-GFX-07A]: Push wide Park flank transition completely outside 6-Max/915x412/1280x800 frustum (1.36..1.58 rad)
+             // and remove max(..., parkEdgeBlend) step discontinuity that created the COMPARE_04b diagonal water/balustrade seam!
+             float effParkFlankStart = isParkPort > 0.5 ? pFlankStart : 1.36;
+             float effParkFlankEnd = isParkPort > 0.5 ? pFlankEndSharp : 1.58;
              if (uFlankLeftReady > 0.5 && pAz < -effParkFlankStart) {
-               float wL = max(1.0 - smoothstep(-effParkFlankEnd, -effParkFlankStart, pAz), parkEdgeBlend);
+               float wL = 1.0 - smoothstep(-effParkFlankEnd, -effParkFlankStart, pAz);
                float rawUL = (pAz + 1.98) / 1.62;
                float uL = clamp(1.0 - abs(mod(rawUL, 2.0) - 1.0), 0.006, 0.994);
                vec3 fL = texture2D(uFlankLeftMap, vec2(uL, pVFlank), 0.0).rgb;
                col = mix(col, fL, clamp(wL, 0.0, 1.0));
              } else if (uFlankRightReady > 0.5 && pAz > effParkFlankStart) {
-               float wR = max(smoothstep(effParkFlankStart, effParkFlankEnd, pAz), parkEdgeBlend);
+               float wR = smoothstep(effParkFlankStart, effParkFlankEnd, pAz);
                float rawUR = (pAz - 0.36) / 1.62;
                float uR = clamp(1.0 - abs(mod(rawUR, 2.0) - 1.0), 0.006, 0.994);
                vec3 fR = texture2D(uFlankRightMap, vec2(uR, pVFlank), 0.0).rgb;
@@ -632,7 +623,8 @@ export class ParkBenchLivingWorld {
                                * (1.0 - smoothstep(0.08, 0.92, length(toSunP)));
            float rayFade = smoothstep(0.18, 0.62, imgV) * smoothstep(0.10, 0.88, clampedU) * step(0.0, rawV);
            float rightSunBias = mix(0.62, 1.38, smoothstep(0.25, 0.88, clampedU));
-           col += vec3(1.12, 0.92, 0.54) * ((rayA * 0.52 + rayB * 0.34) * rayFade + volumetricFan * 0.48 * step(0.0, rawV)) * rightSunBias * (0.165 * uSunbeamWarmth);
+           float portWarmBoost = mix(1.0, 1.38, isParkPort);
+           col += vec3(1.12, 0.92, 0.54) * ((rayA * 0.52 + rayB * 0.34) * rayFade + volumetricFan * 0.48 * step(0.0, rawV)) * rightSunBias * (0.165 * uSunbeamWarmth * portWarmBoost);
 
            // Warm golden-hour horizontal pond water sun-glint streaks (organic domain-warped 1D wave ridges — ZERO dot grids!)
            float waterLuma = dot(col, vec3(0.299, 0.587, 0.114));
@@ -644,7 +636,7 @@ export class ParkBenchLivingWorld {
            float sunGlint = pow(max(0.0, waveRidgeA * 0.55 + waveRidgeB * 0.45), 4.6)
                           * smoothstep(0.18, 0.84, streakEnv)
                           * waterMask * brightReflection * mix(0.45, 1.0, depthScale) * (1.0 - smoothstep(0.0, 0.25, belowPond));
-           col += vec3(1.0, 0.89, 0.58) * sunGlint * (0.58 * uSunbeamWarmth);
+           col += vec3(1.0, 0.89, 0.58) * sunGlint * (0.58 * uSunbeamWarmth * portWarmBoost);
 
            // [BUG-S4-C4-08 FIX]: Killed milky terraceEdgeMist fog band (y=33..40% between patio curb & balustrade on 6-Max Park!);
            // keep subtle 1.5% distant horizon warmth only so carved stone balustrade & pond stay razor-crisp like 04b!
@@ -676,17 +668,18 @@ export class ParkBenchLivingWorld {
              col *= mix(0.78, 0.58, monVig);
            }
 
-           // Stage 5 C5 Final Micro-Cut ([NS-04b] Park 6-Max Landscape hot>165 18.8% -> <=11%, p95 194.8 -> <=178):
+           // Stage 5 C5 + Stage 13 RC4 ([NS-04b] Park 6-Max Landscape lighting dynamic range >= 84% while hot>165 stays << 13.5%):
            // Applies strictly on Landscape (isParkPort=0) so Portrait 01b_park_hector (isParkPort=1) stays 100% bit-identical!
            float pkLumPost = dot(col, vec3(0.2126, 0.7152, 0.0722));
-           float pkKnee = mix(0.20, 0.42, isParkPort);
-           float pkRoll = mix(2.75, 1.45, isParkPort);
+           float pkKnee = mix(0.27, 0.42, isParkPort);
+           float pkRoll = mix(2.05, 1.45, isParkPort);
            if (pkLumPost > pkKnee) {
              float pkSoftPeak = pkKnee + (pkLumPost - pkKnee) / (1.0 + (pkLumPost - pkKnee) * pkRoll);
              col *= pkSoftPeak / max(pkLumPost, 0.0001);
            }
            if (isParkPort < 0.5) {
-             col *= mix(1.0, 0.80, smoothstep(0.12, 0.30, pkLumPost));
+             col *= mix(1.0, 0.89, smoothstep(0.15, 0.36, pkLumPost));
+             col *= mix(0.82, 1.0, smoothstep(0.010, 0.055, pkLumPost));
            }
 
            // Broadcast Director subtle drama edge vignette (0 extra draw calls!)
@@ -706,6 +699,29 @@ export class ParkBenchLivingWorld {
              float coneVert = smoothstep(0.06, 0.30, imgV) * (1.0 - smoothstep(0.92, 1.0, imgV) * 0.12);
              float monDamp = mix(1.0, 0.45, step(0.5, uStudioMonitorBackdrop));
              col += vec3(0.42, 0.29, 0.10) * coneCore * coneVert * cLvl * monDamp;
+           }
+
+           // Stage 14 Tier-3 Marathon Victory Exterior Lakefront Fireworks (VENUE_SPECTACLE_STAGING_BY_WORLD.park_bench, +0 draws!)
+           if (uVictorySpectacle.x > 0.005 && uStudioMonitorBackdrop < 0.5 && rawV > 0.22) {
+             float fwInt = clamp(uVictorySpectacle.x, 0.0, 1.0);
+             float fwT = uVictorySpectacle.y;
+             vec3 fwAcc = vec3(0.0);
+             for (int bi = 0; bi < 3; bi++) {
+               vec2 bCtr = bi == 0 ? vec2(0.24, 0.80) : (bi == 1 ? vec2(0.76, 0.82) : vec2(0.50, 0.86));
+               float cyc = fract(fwT * 0.52 + float(bi) * 0.33);
+               float rad = cyc * 0.165;
+               vec2 dv = vec2((clampedU - bCtr.x) * 1.45, imgV - bCtr.y);
+               float r = length(dv);
+               float ang = atan(dv.y, dv.x);
+               float spokes = pow(0.5 + 0.5 * cos(ang * 18.0 + float(bi) * 2.1), 3.0);
+               float shell = exp(-abs(r - rad) * 48.0) * (1.0 - cyc) * spokes;
+               float core = exp(-r * 28.0) * exp(-cyc * 5.0) * 0.75;
+               vec3 bCol = mix(vec3(1.0, 0.85, 0.48), vec3(1.0, 0.62, 0.36), float(bi) * 0.4);
+               fwAcc += bCol * (shell + core);
+             }
+             float skyMask = smoothstep(0.54, 0.68, imgV);
+             float pondRefl = waterMask * 0.28;
+             col += fwAcc * fwInt * (skyMask + pondRefl);
            }
 
            diffuseColor.rgb = col;`,
@@ -1030,7 +1046,43 @@ export class ParkBenchLivingWorld {
     this.clutchLevelUniform.value = THREE.MathUtils.clamp(Number.isFinite(level01) ? level01 : 0, 0, 1);
   }
 
+  public setVictorySpectacle(intensity01: number, elapsedSec: number): void {
+    this.victorySpectacleUniform.value.set(
+      THREE.MathUtils.clamp(Number.isFinite(intensity01) ? intensity01 : 0, 0, 1),
+      Number.isFinite(elapsedSec) ? elapsedSec : 0,
+      0,
+      intensity01 > 0.005 ? 1 : 0,
+    );
+  }
+
+  private lastIsPortraitPark: boolean | null = null;
+
+  private syncViewportAspect(): void {
+    if (typeof window === 'undefined' || this.disposedRef.value) return;
+    const isPortNow = (window.innerWidth || 1280) < (window.innerHeight || 800);
+    if (this.lastIsPortraitPark === null) {
+      this.lastIsPortraitPark = this.parkPortraitUniform.value > 0.5;
+    }
+    if (isPortNow === this.lastIsPortraitPark) return;
+    this.lastIsPortraitPark = isPortNow;
+    this.parkPortraitUniform.value = isPortNow ? 1.0 : 0.0;
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      loadWebpTextureIntoUniform(
+        isPortNow
+          ? './art/worlds_v2/park_bench/overlook_portrait.webp'
+          : './art/worlds_v2/park_bench/overlook_full.webp',
+        this.overlookTexUniform,
+        this.maxAnisotropy,
+        THREE.ClampToEdgeWrapping,
+        this.disposedRef,
+        this.ownedTextures,
+        2048,
+      );
+    }
+  }
+
   public update(elapsedSec: number): void {
+    this.syncViewportAspect();
     this.timeUniform.value = elapsedSec;
     const t = elapsedSec;
 

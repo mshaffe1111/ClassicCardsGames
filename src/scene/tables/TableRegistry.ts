@@ -317,7 +317,8 @@ const VENUE_DECORATIVE_PROP_DISCS: Readonly<
   ],
   conservatory_hearth: [
     { cx: 0.278, cz: -0.264, r: 0.056 },
-    { cx: -0.278, cz: -0.264, r: 0.064 },
+    // Stage 13 [BUG-TESTER-23.1]: Permanently hide Conservatory left-rim espresso saucer hanging 50% off the outer beveled octagon edge!
+    { cx: -0.278, cz: -0.264, r: 0.088, minY: -0.006, maxY: 0.065, wholeComponent: true, alwaysHide: true },
     { cx: -0.214, cz: -0.324, r: 0.052 },
   ],
   pullman_express: [
@@ -833,7 +834,8 @@ export class WorldTableStageController {
   private dualMainTrimActive = false;
   private dualMainSavedVis: Array<{ obj: THREE.Object3D; vis: boolean }> = [];
   private overheadHideDecorProps = false;
-  private pullmanDiscardTrayVisible = true;
+  // Stage 13 [BUG-TESTER-18 / BUG-TESTER-22.4]: Default PullmanDiscardTray to hidden so Start Hub & Hearts NEVER render an orphaned brown discard mat!
+  private pullmanDiscardTrayVisible = false;
   private pullmanDiscardTrayTargetZ = -0.128;
   private occupiedSeats: {
     north: boolean;
@@ -1347,7 +1349,8 @@ export class WorldTableStageController {
                  castS = max(castS, (1.0 - smoothstep(0.06, 0.16, flSegDist(p, pierBase, pierBase + shadDir * 0.36))) * 0.72);
                }
              } else if (isKitchenF) {
-               sunBeam = flKitchenSunbeam(p, uFloorTime);
+               // Stage 13 [BUG-TESTER-58]: Static morning window sunbeam on solid kitchen hardwood planks (0.00% floor shimmer/slide!)
+               sunBeam = flKitchenSunbeam(p, 0.0);
                diffuseColor.rgb *= mix(vec3(0.84, 0.80, 0.76), vec3(1.34, 1.18, 0.90), sunBeam);
                vec2 tableHalfK = is6Max > 0.5 ? vec2(0.58, 0.37) : vec2(0.46, 0.37);
                castS = max(castS, (1.0 - smoothstep(-0.02, 0.14, flBoxSdf(p - shadDir * 0.74, tableHalfK))) * 0.88);
@@ -1360,16 +1363,12 @@ export class WorldTableStageController {
                castS = max(castS, (1.0 - smoothstep(0.024, 0.095, flSegDist(p, vec2(-0.34, 0.0) + shadDir * 0.18, vec2(0.34, 0.0) + shadDir * 0.18))) * 0.48);
                contactAo = max(contactAo, (1.0 - smoothstep(-0.01, 0.22, distFromWall)) * 0.86);
              } else if (isAquariumF) {
-               // Stage 4 C7 [c6_09_aquarium_poker_d1280 walls 9.8 -> 24+ + Live Underwater Floor Caustics]:
-               // Keep carved Atlantic basalt & brass parquet rosettes brightly legible AND shimmer organic domain-warped
-               // underwater caustic webs across the stone floor beside the warm right bulkhead lantern bounce (+0 draw calls)!
-               float slateTone = flNoise(p * 0.75 + vec2(3.4, 7.1));
-               float rightLanternBounce = smoothstep(-0.20, 1.25, p.x) * (1.0 - smoothstep(-1.60, 0.95, p.y));
-               float aqCaust = flAquariumCaustics(p, uFloorTime);
-               float caustFade = smoothstep(-1.75, -0.65, p.y) * (1.0 - smoothstep(0.65, 2.15, length(p)));
-               diffuseColor.rgb *= mix(vec3(0.56, 0.64, 0.70), vec3(0.76, 0.82, 0.86), slateTone);
-               diffuseColor.rgb += vec3(0.052, 0.158, 0.188) * aqCaust * caustFade * (1.0 - rightLanternBounce * 0.35);
-               diffuseColor.rgb += vec3(0.032, 0.020, 0.007) * rightLanternBounce;
+               // Stage 13 [BUG-TESTER-44 / PROPOSAL-TESTER-28]: Dark warm oiled mahogany/oak Nautilus cabin deck planks
+               // (RGB ~48,32,20 sRGB) lit by 2700K golden right bulkhead ship lanterns — ZERO cyan pool tiles & ZERO floor caustics!
+               float woodTone = flNoise(p * 0.85 + vec2(3.4, 7.1));
+               float rightLanternBounce = smoothstep(-0.35, 1.25, p.x) * (1.0 - smoothstep(-1.60, 1.05, p.y));
+               diffuseColor.rgb *= mix(vec3(0.42, 0.27, 0.17), vec3(0.58, 0.38, 0.25), woodTone);
+               diffuseColor.rgb += vec3(0.082, 0.048, 0.018) * rightLanternBounce;
                vec2 ovalScaleA = is6Max > 0.5 ? vec2(0.79, 1.05) : vec2(1.0, 1.0);
                castS = max(castS, (1.0 - smoothstep(-0.02, 0.14, length((p - shadDir * 0.74) * ovalScaleA) - 0.46)) * 0.90);
                contactAo = max(contactAo, (1.0 - smoothstep(-0.04, 0.24, length(p * ovalScaleA) - 0.44)) * 0.68);
@@ -1494,14 +1493,10 @@ export class WorldTableStageController {
              } else if (isKitchenF) {
                diffuseColor.rgb += vec3(0.065, 0.048, 0.018) * sunBeam * gParkFloorShadowVis;
              } else if (isAquariumF) {
-               float tankProximity = 1.0 - smoothstep(0.05, 2.25, max(0.0, distFromWall));
-               float tankSideGlow = 0.26 + 0.74 * tankProximity;
-               float caustics = flAquariumCaustics(p, uFloorTime);
-               float causticVis = clamp((1.0 - contactAo * 0.88) * (1.0 - castS * 0.58), 0.05, 1.0);
-               // Preserve crisp 1024px carved dark Atlantic basalt flagstones & antique-brass Art-Deco inlay joints (kills flat black L=0.1 mud!)
-               diffuseColor.rgb *= 0.88;
-               diffuseColor.rgb += vec3(0.008, 0.028, 0.036) * caustics * tankSideGlow * causticVis * 0.28;
-               diffuseColor.rgb += vec3(0.004, 0.011, 0.016) * tankProximity * causticVis * 0.18;
+               // Stage 13 [BUG-TESTER-44]: Warm oiled mahogany ship-cabin deck planks (0.0 floor caustics!)
+               float lanternFloorWarm = smoothstep(-0.40, 1.20, p.x) * (1.0 - contactAo * 0.85);
+               diffuseColor.rgb *= 0.82;
+               diffuseColor.rgb += vec3(0.026, 0.015, 0.005) * lanternFloorWarm;
              } else if (isConservF) {
                float flk = 0.58 + 0.24 * sin(uFloorTime * 7.8) + 0.18 * cos(uFloorTime * 13.1 + 0.9);
                // Physically attenuated, woodgrain-modulated warm firelight reflection on oak planks (ZERO blurry orange smear!)
@@ -1515,7 +1510,7 @@ export class WorldTableStageController {
                diffuseColor.rgb += vec3(0.088, 0.036, 0.008) * fireGlow * plankGrainMod * (0.82 + 0.18 * flk) * gParkFloorShadowVis;
                diffuseColor.rgb += vec3(0.095, 0.086, 0.052) * doorGlow * plankGrainMod * (0.68 + 0.32 * doorMullion) * gParkFloorShadowVis;
              } else if (isPullmanF) {
-               float sway = sin(uFloorTime * 1.9) * 0.04;
+               float sway = 0.0;
                float lampPool = 1.0 - smoothstep(0.18, 1.48, length(p - vec2(0.264 + sway, -0.296)));
                float moonGraze = (1.0 - smoothstep(0.05, 1.15, max(0.0, distFromWall))) * (0.65 + 0.35 * smoothstep(-0.2, 0.9, p.x));
                diffuseColor.rgb += vec3(0.058, 0.036, 0.012) * lampPool * gParkFloorShadowVis;
@@ -2118,11 +2113,10 @@ export class WorldTableStageController {
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
            if (abs(uArchMetalMode - 3.0) < 0.4) {
-             // Subtle underwater gallery caustic sheen across bronze trim & floor curb
+             // Warm antique-brass bulkhead lantern reflection across floor curb (zero cyan floor trim glow!)
              float upMask = 0.30 + 0.70 * smoothstep(0.10, 0.85, vArchMetalNorm.y);
-             float cA = pow(0.5 + 0.5 * sin(vArchMetalPos.x * 7.8 + uArchMetalTime * 1.15), 3.2);
-             float cB = pow(0.5 + 0.5 * cos(vArchMetalPos.x * 12.6 - uArchMetalTime * 0.88 + 1.3), 3.6);
-             totalEmissiveRadiance += vec3(0.055, 0.24, 0.28) * (cA * 0.58 + cB * 0.42) * upMask * 0.36;
+             float rightWarm = smoothstep(-0.6, 1.4, vArchMetalPos.x);
+             totalEmissiveRadiance += vec3(0.14, 0.085, 0.028) * upMask * (0.35 + 0.65 * rightWarm) * 0.28;
            }`,
         );
     };
@@ -2760,6 +2754,12 @@ export class WorldTableStageController {
     const c = THREE.MathUtils.clamp(Number.isFinite(level01) ? level01 : 0, 0, 1);
     this.indoorLivingWorld.setClutchSpotlight(c);
     this.parkLivingWorld.setClutchSpotlight(c);
+  }
+
+  public setVictorySpectacle(intensity01: number, elapsedSec: number): void {
+    const v = THREE.MathUtils.clamp(Number.isFinite(intensity01) ? intensity01 : 0, 0, 1);
+    this.indoorLivingWorld.setVictorySpectacle(v, elapsedSec);
+    this.parkLivingWorld.setVictorySpectacle(v, elapsedSec);
   }
 
   public setOverheadDualMainTrim(active: boolean): void {

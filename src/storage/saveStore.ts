@@ -1,8 +1,56 @@
 import { MUSIC_TRACKS } from '../audio/manifest';
-import { ACHIEVEMENTS_CATALOG, COLLECTOR_UNLOCKS_CATALOG, resolveWorldId } from '../core/catalog';
+import {
+  BEGINNER_QUICK_START_BY_GAME,
+  QUICK_START_STORAGE_KEY,
+  getBeginnerQuickStartCard,
+  hasSeenBeginnerQuickStartInStorage,
+  recordBeginnerQuickStartSeenInStorage,
+  type BeginnerQuickStartCard,
+} from '../core/beginnerQuickStart';
+import {
+  ACHIEVEMENTS_CATALOG,
+  BEGINNER_QUICK_START_GUIDES,
+  COLLECTOR_UNLOCKS_CATALOG,
+  getBeginnerQuickStartGuide,
+  getMascotDef,
+  getWorldDef,
+  resolveWorldId,
+} from '../core/catalog';
+import {
+  advanceOffTableRivalLedgers,
+  createInitialClubBankLedger,
+  describeUniversalTableStakes,
+  ensureTableReadyStacks,
+  evaluateBuyInAffordability,
+  getClubBankVaultSummary,
+  getManualRepaymentPresets,
+  getRivalDebtLeaderboard,
+  issueAutomaticBankMarker,
+  normalizeClubBankLedger,
+  repayClubBankManual,
+  resolveUniversalTableBuyIn,
+  sweepWinningsToClubBank,
+  syncHumanCashWithCareerBankroll,
+  type BuyInAffordabilityPreview,
+  type ClubBankAccount,
+  type ClubBankActorId,
+  type ClubBankLeaderboardEntry,
+  type ClubBankLedgerState,
+  type ClubBankMarkerReceipt,
+  type ClubBankRepaymentReceipt,
+  type ClubBankVaultSummary,
+  type ClubCreditStandingId,
+  type ManualRepaymentPreset,
+  type StakesTierInput,
+  type UniversalTableStakesSpec,
+} from '../core/clubBankLedger';
 import { computeDailyStreak, getLocalDateKey } from '../core/daily';
 import type {
+  ActiveBossChallengeSpec,
   AudioSettings,
+  BeginnerQuickStartGuide,
+  BossMatchInfoSpec,
+  BossTourChallengeLaunchConfig,
   CameraMode,
   CameraViewMode,
   CanonicalWorldId,
@@ -23,8 +71,61 @@ import type {
   RivalCareerRecord,
   RivalReadDossierEntry,
   SaveState,
+  TargetScoreMode,
   WorldId,
 } from '../core/types';
+import {
+  CLUB_CELEBRATION_VAULT_CATALOG,
+  createInitialCelebrationVaultState,
+  equipCelebrationStyle,
+  getCelebrationStyleDef,
+  normalizeCelebrationVaultState,
+  purchaseCelebrationStyle,
+  resolveVictoryCelebrationPlan,
+  syncCelebrationUnlocksWithCareer,
+  type CelebrationStyleDef,
+  type CelebrationStyleId,
+  type CelebrationVaultState,
+  type PurchaseCelebrationResult,
+  type VictoryCelebrationPlan,
+  type VictoryCelebrationTier,
+} from '../core/victoryCelebrations';
+
+export {
+  BEGINNER_QUICK_START_BY_GAME,
+  BEGINNER_QUICK_START_GUIDES,
+  CLUB_CELEBRATION_VAULT_CATALOG,
+  describeUniversalTableStakes,
+  getBeginnerQuickStartCard,
+  getBeginnerQuickStartGuide,
+  getCelebrationStyleDef,
+  getManualRepaymentPresets,
+  getRivalDebtLeaderboard,
+  hasSeenBeginnerQuickStartInStorage,
+  recordBeginnerQuickStartSeenInStorage,
+  resolveUniversalTableBuyIn,
+  resolveVictoryCelebrationPlan,
+  type BeginnerQuickStartCard,
+  type BeginnerQuickStartGuide,
+  type BuyInAffordabilityPreview,
+  type CelebrationStyleDef,
+  type CelebrationStyleId,
+  type CelebrationVaultState,
+  type ClubBankAccount,
+  type ClubBankActorId,
+  type ClubBankLeaderboardEntry,
+  type ClubBankLedgerState,
+  type ClubBankMarkerReceipt,
+  type ClubBankRepaymentReceipt,
+  type ClubBankVaultSummary,
+  type ClubCreditStandingId,
+  type ManualRepaymentPreset,
+  type PurchaseCelebrationResult,
+  type StakesTierInput,
+  type UniversalTableStakesSpec,
+  type VictoryCelebrationPlan,
+  type VictoryCelebrationTier,
+};
 import {
   broadcastPresetToTablePace,
   normalizeBroadcastStyleId,
@@ -122,6 +223,205 @@ export const VENUE_BOSS_BY_WORLD: Readonly<
   pullman_express: { mascotId: 'rocco', title: 'Pullman Express Boss · Rocco' },
   velvet_club: { mascotId: 'vesper', title: 'Velvet High-Roller Boss · Cleo' },
 } as const;
+
+/** First-time Boss Crown Bounty (`+$250..+$1,500`) scaled across the 6-Room Club Circuit stops (`1..6`). */
+export const VENUE_BOSS_CROWN_BOUNTY_BY_WORLD: Readonly<Record<CanonicalWorldId, number>> = {
+  park_bench: 250,
+  kitchen_morning: 400,
+  aquarium_slate: 600,
+  conservatory_hearth: 850,
+  pullman_express: 1150,
+  velvet_club: 1500,
+} as const;
+
+/** Canonical signature Boss Tour match setup per room (`Park -> Kitchen -> Aquarium -> Conservatory -> Pullman -> Velvet`). */
+export const VENUE_BOSS_SIGNATURE_MATCH_BY_WORLD: Readonly<
+  Record<
+    CanonicalWorldId,
+    {
+      gameId: GameId;
+      variantId: string;
+      playerCount: 2 | 3 | 4;
+      opponents: readonly MascotId[];
+      difficulty: DifficultyTier;
+      targetMode: TargetScoreMode;
+    }
+  >
+> = {
+  park_bench: {
+    gameId: 'go_fish',
+    variantId: 'classic',
+    playerCount: 2,
+    opponents: ['barnaby'],
+    difficulty: 'relaxed',
+    targetMode: 'quick',
+  },
+  kitchen_morning: {
+    gameId: 'crazy_eights',
+    variantId: 'classic',
+    playerCount: 2,
+    opponents: ['mochi'],
+    difficulty: 'club',
+    targetMode: 'quick',
+  },
+  aquarium_slate: {
+    gameId: 'hearts',
+    variantId: 'classic_100',
+    playerCount: 4,
+    opponents: ['aldous', 'barnaby', 'clover'],
+    difficulty: 'club',
+    targetMode: 'quick',
+  },
+  conservatory_hearth: {
+    gameId: 'gin_rummy',
+    variantId: 'classic_100',
+    playerCount: 2,
+    opponents: ['bramwell'],
+    difficulty: 'club',
+    targetMode: 'quick',
+  },
+  pullman_express: {
+    gameId: 'old_maid',
+    variantId: 'tell_hunter',
+    playerCount: 3,
+    opponents: ['rocco', 'pip'],
+    difficulty: 'club',
+    targetMode: 'quick',
+  },
+  velvet_club: {
+    gameId: 'poker_holdem',
+    variantId: 'nlhe_cash',
+    playerCount: 4,
+    opponents: ['vesper', 'bramwell', 'peacock'],
+    difficulty: 'master',
+    targetMode: 'standard',
+  },
+} as const;
+
+export function buildBossTourChallengeConfigForWorld(
+  worldId: WorldId,
+  defeatedVenueBosses: readonly CanonicalWorldId[] = [],
+): BossTourChallengeLaunchConfig {
+  const roomId = resolveWorldId(worldId);
+  const stopIdx = Math.max(
+    0,
+    CLUB_TOUR_STOPS.findIndex((s) => s.worldId === roomId),
+  );
+  const stop = CLUB_TOUR_STOPS[stopIdx];
+  const boss = VENUE_BOSS_BY_WORLD[roomId];
+  const sig = VENUE_BOSS_SIGNATURE_MATCH_BY_WORLD[roomId];
+  const mascotDef = getMascotDef(boss.mascotId);
+  const worldDef = getWorldDef(roomId);
+  return {
+    stopIndex: stop.index,
+    stopNumber: stop.index + 1,
+    roomId,
+    worldId: roomId,
+    roomTitle: worldDef?.name ?? stop.title,
+    bossMascotId: boss.mascotId,
+    bossName: mascotDef.name,
+    bossTitle: boss.title,
+    signatureGameId: sig.gameId,
+    gameId: sig.gameId,
+    variantId: sig.variantId,
+    playerCount: sig.playerCount,
+    opponents: [...sig.opponents],
+    difficulty: sig.difficulty,
+    targetMode: sig.targetMode,
+    crownBountyDollars: VENUE_BOSS_CROWN_BOUNTY_BY_WORLD[roomId],
+    alreadyCrowned: defeatedVenueBosses.includes(roomId),
+  };
+}
+
+/**
+ * Returns the pre-populated 1-tap launch config for Mobile UI's `"👑 Challenge Room Boss"` button:
+ * selects the first uncrowned room in the 6-Stop Tour (`Park -> Kitchen -> Aquarium -> Conservatory -> Pullman -> Velvet`),
+ * or the requested `overrideWorldId`, or Velvet High-Roller rematch once all 6 crowns are earned.
+ */
+export function getNextBossTourChallengeConfig(
+  save?: SaveState | null,
+  overrideWorldId?: WorldId | null,
+): BossTourChallengeLaunchConfig {
+  const resolvedSave = save ? migrateSaveState(save) : loadSaveState();
+  const career = normalizeCareerState(resolvedSave.career, resolvedSave.stats);
+  const defeated = career.defeatedVenueBosses;
+  if (overrideWorldId) {
+    return buildBossTourChallengeConfigForWorld(overrideWorldId, defeated);
+  }
+  const nextUncrowned =
+    CLUB_TOUR_STOPS.find((s) => !defeated.includes(s.worldId)) ??
+    CLUB_TOUR_STOPS[CLUB_TOUR_STOPS.length - 1];
+  return buildBossTourChallengeConfigForWorld(nextUncrowned.worldId, defeated);
+}
+
+/**
+ * Evaluates whether a live match (`worldId` + `opponents`) pits the player against that room's reigning Boss mascot.
+ * Returns `null` when the room's Boss is not seated in `opponents`.
+ */
+export function resolveActiveBossChallenge(params: {
+  gameId?: GameId;
+  worldId: WorldId;
+  opponents: readonly MascotId[];
+  save?: SaveState | null;
+  justDefeatedBoss?: boolean;
+  alreadyCrownedOverride?: boolean;
+}): { activeBossChallenge: ActiveBossChallengeSpec; bossMatchInfo: BossMatchInfoSpec } | null {
+  // Casino Blackjack seats are fellow tablemates vs the House Dealer — NEVER a Boss Challenge!
+  if (params.gameId === 'blackjack') {
+    return null;
+  }
+  const roomId = resolveWorldId(params.worldId);
+  const boss = VENUE_BOSS_BY_WORLD[roomId];
+  if (!boss || !params.opponents.includes(boss.mascotId)) {
+    return null;
+  }
+  const resolvedSave = params.save ? migrateSaveState(params.save) : loadSaveState();
+  const career = normalizeCareerState(resolvedSave.career, resolvedSave.stats);
+  const stopIdx = Math.max(
+    0,
+    CLUB_TOUR_STOPS.findIndex((s) => s.worldId === roomId),
+  );
+  const stop = CLUB_TOUR_STOPS[stopIdx];
+  const nextStop = stopIdx + 1 < CLUB_TOUR_STOPS.length ? CLUB_TOUR_STOPS[stopIdx + 1] : null;
+  const worldDef = getWorldDef(roomId);
+  const mascotDef = getMascotDef(boss.mascotId);
+  const roomTitle = worldDef?.name ?? stop.title;
+  const alreadyCrowned =
+    params.alreadyCrownedOverride !== undefined
+      ? params.alreadyCrownedOverride
+      : career.defeatedVenueBosses.includes(roomId);
+  const justDefeated = Boolean(params.justDefeatedBoss);
+  const crownBountyDollars = VENUE_BOSS_CROWN_BOUNTY_BY_WORLD[roomId];
+  const unlockedNextRoomTitle = justDefeated && nextStop ? (getWorldDef(nextStop.worldId)?.name ?? nextStop.title) : null;
+  const activeBossChallenge: ActiveBossChallengeSpec = {
+    roomId,
+    roomTitle,
+    bossMascotId: boss.mascotId,
+    bossName: mascotDef.name,
+    bossTitle: boss.title,
+    stopIndex: stop.index,
+    stopNumber: stop.index + 1,
+    crownBountyDollars,
+    alreadyCrowned,
+    justDefeatedBoss: justDefeated,
+    unlockedNextRoomId: justDefeated && nextStop ? nextStop.worldId : null,
+    unlockedNextRoomTitle,
+  };
+  const bossMatchInfo: BossMatchInfoSpec = {
+    isBossMatch: true,
+    worldId: roomId,
+    roomLabel: roomTitle,
+    bossMascotId: boss.mascotId,
+    bossName: mascotDef.name,
+    bossTitle: boss.title,
+    stopIndex: stop.index,
+    crownBountyDollars,
+    alreadyDefeated: alreadyCrowned,
+    justDefeatedBoss: justDefeated,
+    ...(unlockedNextRoomTitle ? { unlockedNextRoomLabel: unlockedNextRoomTitle } : {}),
+  };
+  return { activeBossChallenge, bossMatchInfo };
+}
 
 const VALID_CANONICAL_WORLDS_FOR_SAVE = new Set<CanonicalWorldId>([
   'park_bench',
@@ -496,11 +796,22 @@ export function normalizeCameraMode(
   return parseStrictCameraMode(val) ?? (fallback === 'eye_level' ? 'eye_level' : 'eye_level');
 }
 
+export function isFeltMaxCameraView(val: unknown): boolean {
+  return val === 'felt_max' || val === 'classic_seated';
+}
+
 function parseStrictCameraViewMode(val: unknown): CameraViewMode | null {
-  // Stage 8 2-Camera Collapse: ONLY 'tv_broadcast' and 'classic_seated' remain active.
+  // Stage 14 Camera Retirement: wide 'classic_seated' ('Table View') retires cleanly into 'felt_max'.
   if (val === 'tv_broadcast') return 'tv_broadcast';
-  if (val === 'classic_seated' || val === 'head_turn_pov' || val === 'overhead' || val === 'topdown' || val === 'seated') {
-    return 'classic_seated';
+  if (
+    val === 'felt_max' ||
+    val === 'classic_seated' ||
+    val === 'head_turn_pov' ||
+    val === 'overhead' ||
+    val === 'topdown' ||
+    val === 'seated'
+  ) {
+    return 'felt_max';
   }
   return null;
 }
@@ -511,7 +822,7 @@ export function normalizeCameraViewMode(
 ): CameraViewMode {
   const strict = parseStrictCameraViewMode(val);
   if (strict) return strict;
-  return fallback === 'classic_seated' ? 'classic_seated' : 'tv_broadcast';
+  return isFeltMaxCameraView(fallback) ? 'felt_max' : 'tv_broadcast';
 }
 
 export function resolveCameraViewMode(
@@ -525,7 +836,7 @@ export function resolveCameraViewMode(
     cameraMode === 'seated' ||
     cameraIntensity === 'steady'
   ) {
-    return 'classic_seated';
+    return 'felt_max';
   }
   return 'tv_broadcast';
 }
@@ -539,10 +850,10 @@ export function cameraViewModeToProfilePatch(
   cameraIntensity: CameraIntensityMode;
 } {
   const norm = normalizeCameraViewMode(viewMode);
-  if (norm === 'classic_seated') {
+  if (norm === 'felt_max') {
     return {
       cameraMode: 'eye_level',
-      cameraViewMode: 'classic_seated',
+      cameraViewMode: 'felt_max',
       cameraIntensity: 'steady',
     };
   }
@@ -666,12 +977,12 @@ export function normalizeBroadcastPreferences(rawProfile?: unknown): BroadcastPr
   const explicitViewMode = parseStrictCameraViewMode(rec.cameraViewMode);
   const cameraIntensity = normalizeCameraIntensity(
     rec.cameraIntensity,
-    explicitViewMode === 'classic_seated' || isLegacyClassicCamMode
+    isFeltMaxCameraView(explicitViewMode) || isLegacyClassicCamMode
       ? 'steady'
       : DEFAULT_BROADCAST_PREFERENCES.cameraIntensity,
   );
   const cameraViewMode: CameraViewMode = isLegacyClassicCamMode
-    ? 'classic_seated'
+    ? 'felt_max'
     : explicitViewMode ?? resolveCameraViewMode(rawLegacyCamMode ?? 'eye_level', cameraIntensity);
   return {
     cameraIntensity,
@@ -1026,7 +1337,22 @@ export function createDefaultSaveState(): ExtendedSaveState {
     dailyStreak: 0,
     rivalReadDossier: {},
     career: createDefaultCareerState(DEFAULT_CLUB_BANKROLL),
+    clubBankLedger: createInitialClubBankLedger({ humanStartingCash: DEFAULT_CLUB_BANKROLL }),
+    celebrationVault: createInitialCelebrationVaultState(),
+    seenQuickStartByGame: {},
   };
+}
+
+function normalizeSeenQuickStartByGame(raw: unknown): Partial<Record<GameId, boolean>> {
+  const out: Partial<Record<GameId, boolean>> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  const rec = raw as Record<string, unknown>;
+  for (const gid of ALL_EIGHT_GAMES) {
+    if (rec[gid] === true) {
+      out[gid] = true;
+    }
+  }
+  return out;
 }
 
 function clamp01(val: unknown, fallback: number): number {
@@ -1153,11 +1479,11 @@ export function migrateSaveState(raw: unknown, todayKey?: string): ExtendedSaveS
     rawLegacyCam === 'head_turn_pov' ||
     rawLegacyCam === 'topdown' ||
     rawLegacyCam === 'seated' ||
-    normalizedOptions.cameraViewMode === 'classic_seated'
-      ? 'classic_seated'
+    isFeltMaxCameraView(normalizedOptions.cameraViewMode)
+      ? 'felt_max'
       : 'tv_broadcast';
   const migratedCameraIntensity: CameraIntensityMode =
-    migratedCameraViewMode === 'classic_seated' ? 'steady' : normalizedOptions.cameraIntensity;
+    migratedCameraViewMode === 'felt_max' ? 'steady' : normalizedOptions.cameraIntensity;
 
   const migrated: ExtendedSaveState = {
     schemaVersion: 1,
@@ -1279,6 +1605,16 @@ export function migrateSaveState(raw: unknown, todayKey?: string): ExtendedSaveS
     rivalReadDossier: normalizeRivalReadDossier(obj.rivalReadDossier),
   };
   migrated.career = normalizeCareerState(obj.career, migrated.stats);
+  migrated.clubBankLedger = syncHumanCashWithCareerBankroll(
+    normalizeClubBankLedger(obj.clubBankLedger, migrated.career.clubBankroll),
+    migrated.career.clubBankroll,
+  );
+  migrated.celebrationVault = syncCelebrationUnlocksWithCareer(
+    normalizeCelebrationVaultState(obj.celebrationVault),
+    migrated.clubBankLedger,
+    migrated.career.defeatedVenueBosses.length,
+  ).vault;
+  migrated.seenQuickStartByGame = normalizeSeenQuickStartByGame(obj.seenQuickStartByGame);
 
   return migrated;
 }
@@ -1385,11 +1721,17 @@ function backfillOmittedExtendedOptions(save: SaveState): unknown {
   );
   const missingPartnerChimes = rawAudio.partnerChimes === undefined;
   const missingDossier = obj.rivalReadDossier === undefined;
+  const missingClubLedger = obj.clubBankLedger === undefined;
+  const missingCelebrationVault = obj.celebrationVault === undefined;
+  const missingSeenQuickStart = obj.seenQuickStartByGame === undefined;
   if (
     missingKeys.length === 0 &&
     !missingPartnerChimes &&
     !hasConflictingPacePair &&
-    !missingDossier
+    !missingDossier &&
+    !missingClubLedger &&
+    !missingCelebrationVault &&
+    !missingSeenQuickStart
   ) {
     return save;
   }
@@ -1431,6 +1773,15 @@ function backfillOmittedExtendedOptions(save: SaveState): unknown {
     ...obj,
     ...(missingDossier && existing.rivalReadDossier
       ? { rivalReadDossier: existing.rivalReadDossier }
+      : {}),
+    ...(missingClubLedger && existing.clubBankLedger
+      ? { clubBankLedger: existing.clubBankLedger }
+      : {}),
+    ...(missingCelebrationVault && existing.celebrationVault
+      ? { celebrationVault: existing.celebrationVault }
+      : {}),
+    ...(missingSeenQuickStart && existing.seenQuickStartByGame
+      ? { seenQuickStartByGame: existing.seenQuickStartByGame }
       : {}),
     profile: patchedProfile,
     audio: patchedAudio,
@@ -1526,7 +1877,7 @@ export function updateSaveProfile(patch: Partial<ExtendedSaveProfile>): Extended
     syncedPatch.cameraMode = nextCamMode;
     syncedPatch.cameraIntensity = nextIntensity;
     syncedPatch.cameraViewMode = isLegacySeated
-      ? 'classic_seated'
+      ? 'felt_max'
       : resolveCameraViewMode(nextCamMode, nextIntensity);
   } else if (patch.cameraIntensity !== undefined) {
     const nextIntensity = normalizeCameraIntensity(
@@ -1599,6 +1950,11 @@ export interface SaveProgressionOutcome {
   careerBreakdownLabel?: string;
   promotedToTier?: string | null;
   careerSnapshot?: CareerSnapshot;
+  /** Stage 13 Chunk 1: True when this match victory dethroned the room Boss for the first time! */
+  justDefeatedBoss?: boolean;
+  /** Stage 13 Chunk 1: First-time Boss Crown Bounty bonus (`$250..$1,500`) included in `careerDeltaChips`. */
+  crownBountyAwardedDollars?: number;
+  activeBossChallenge?: ActiveBossChallengeSpec | null;
 }
 
 export interface UniversalHandMilestones {
@@ -1969,6 +2325,7 @@ export function recordHandCompletion(
     isMatchOver,
     playerCount: state.config.playerCount,
     difficulty: state.config.difficulty,
+    worldId: state.config.worldId,
     opponents: state.config.opponents,
     signatureBonusChips:
       handHooksWon > 0 ? 60 : handCleanOuts > 0 ? 50 : handBooks >= 3 ? 40 : 0,
@@ -2020,6 +2377,9 @@ export function recordHandCompletion(
     careerBreakdownLabel: careerRes.breakdownLabel,
     promotedToTier: careerRes.promotedToTier,
     careerSnapshot: getCareerSnapshot(save),
+    justDefeatedBoss: careerRes.justDefeatedBoss,
+    crownBountyAwardedDollars: careerRes.crownBountyAwardedDollars,
+    activeBossChallenge: careerRes.activeBossChallenge,
   };
 }
 
@@ -2238,7 +2598,16 @@ function inferSignatureBonusFromMilestones(
 function applyCareerPayoutToSave(
   save: ExtendedSaveState,
   input: RecordMatchCareerPayoutInput,
-): { deltaChips: number; breakdownLabel: string; promotedToTier: string | null } {
+): {
+  deltaChips: number;
+  breakdownLabel: string;
+  promotedToTier: string | null;
+  justDefeatedBoss: boolean;
+  crownBountyAwardedDollars: number;
+  activeBossChallenge: ActiveBossChallengeSpec | null;
+  repaidToBankDollars: number;
+  clearedFullBankTab: boolean;
+} {
   const career = normalizeCareerState(save.career, save.stats);
   const prevBankroll = career.clubBankroll;
   const effectiveCasinoNetChips =
@@ -2281,17 +2650,63 @@ function applyCareerPayoutToSave(
     career.hotStreakMultiplier > 1 &&
     computed.payoutChips > 0 &&
     typeof input.bankrollAfterOverride !== 'number';
-  const deltaChips = applyStreakMult
+  let deltaChips = applyStreakMult
     ? roundSaveChips(computed.payoutChips * career.hotStreakMultiplier)
     : roundSaveChips(computed.payoutChips);
-  const effectiveBreakdownLabel =
+  let effectiveBreakdownLabel =
     applyStreakMult
       ? `${computed.breakdownLabel} · ${career.hotStreakMultiplier}× Streak`
       : computed.breakdownLabel;
   const prevTier = career.careerTierIndex;
 
+  // Stage 10 Extension (`step_24`) + Stage 13 Chunk 1 Living 6-Room Boss Tour Crown Bounty (`+$250..+$1,500`):
+  // First-time victory against a room's reigning Boss mascot in their home room unlocks the Venue Boss Crown
+  // AND awards the scaled Crown Bounty bonus on full match victory (`input.isMatchOver !== false`).
+  let justDefeatedBoss = false;
+  let crownBountyAwardedDollars = 0;
+  let activeBossChallenge: ActiveBossChallengeSpec | null = null;
+  if (
+    input.gameId !== 'blackjack' &&
+    input.worldId &&
+    input.opponents &&
+    input.opponents.length > 0
+  ) {
+    const canonWorld = resolveWorldId(input.worldId);
+    const boss = VENUE_BOSS_BY_WORLD[canonWorld];
+    const beatBossSeat = Boolean(boss && input.opponents.includes(boss.mascotId));
+    const wasAlreadyCrowned = career.defeatedVenueBosses.includes(canonWorld);
+    if (
+      input.won &&
+      beatBossSeat &&
+      VALID_CANONICAL_WORLDS_FOR_SAVE.has(canonWorld) &&
+      !wasAlreadyCrowned
+    ) {
+      career.defeatedVenueBosses = [...career.defeatedVenueBosses, canonWorld];
+      justDefeatedBoss = true;
+      if (input.isMatchOver !== false) {
+        crownBountyAwardedDollars = VENUE_BOSS_CROWN_BOUNTY_BY_WORLD[canonWorld] ?? 0;
+        if (crownBountyAwardedDollars > 0) {
+          deltaChips = roundSaveChips(deltaChips + crownBountyAwardedDollars);
+          effectiveBreakdownLabel = `${effectiveBreakdownLabel} · 👑 Boss Crown +$${crownBountyAwardedDollars}`;
+        }
+      }
+    }
+    if (beatBossSeat) {
+      save.career = career;
+      activeBossChallenge =
+        resolveActiveBossChallenge({
+          gameId: input.gameId,
+          worldId: canonWorld,
+          opponents: input.opponents,
+          save,
+          justDefeatedBoss,
+          alreadyCrownedOverride: wasAlreadyCrowned || justDefeatedBoss,
+        })?.activeBossChallenge ?? null;
+    }
+  }
+
   if (typeof input.bankrollAfterOverride === 'number' && Number.isFinite(input.bankrollAfterOverride)) {
-    career.clubBankroll = Math.max(0, roundSaveChips(input.bankrollAfterOverride));
+    career.clubBankroll = Math.max(0, roundSaveChips(input.bankrollAfterOverride + crownBountyAwardedDollars));
   } else {
     career.clubBankroll = Math.max(0, roundSaveChips(career.clubBankroll + deltaChips));
   }
@@ -2306,22 +2721,6 @@ function applyCareerPayoutToSave(
     input.milestones.pokerBankrollAfter > 0
   ) {
     career.clubBankroll = Math.max(0, roundSaveChips(input.milestones.pokerBankrollAfter));
-  }
-
-  // Stage 10 Extension (`step_24`): A Venue Boss Trophy (`BOSS ✓`) requires genuinely beating
-  // that venue's named Boss mascot (`boss.mascotId` in `opponents`) — NEVER award unearned
-  // out-of-order Boss crowns from random Quick-Play Blackjack or non-boss matches!
-  if (input.won && input.worldId) {
-    const canonWorld = resolveWorldId(input.worldId);
-    const boss = VENUE_BOSS_BY_WORLD[canonWorld];
-    const beatBossSeat = Boolean(boss && input.opponents?.includes(boss.mascotId));
-    if (
-      beatBossSeat &&
-      VALID_CANONICAL_WORLDS_FOR_SAVE.has(canonWorld) &&
-      !career.defeatedVenueBosses.includes(canonWorld)
-    ) {
-      career.defeatedVenueBosses = [...career.defeatedVenueBosses, canonWorld];
-    }
   }
 
   // Keep casino bankroll fields 1:1 synced with unified Club Bankroll!
@@ -2380,8 +2779,96 @@ function applyCareerPayoutToSave(
     }
   }
 
+  // Stage 14 (Chunk 2): Live Club Bank 50% Automatic Debt-Repayment Sweep + 10-Rival Financial Life!
+  const activeWorld = resolveWorldId(input.worldId ?? 'park_bench');
+  let ledger = syncHumanCashWithCareerBankroll(
+    normalizeClubBankLedger(save.clubBankLedger, prevBankroll),
+    career.clubBankroll,
+  );
+  let repaidToBankDollars = 0;
+  let clearedFullBankTab = false;
+  if (deltaChips > 0 && ledger.accounts.human.bankDebt > 0) {
+    const sweepRes = sweepWinningsToClubBank(ledger, 'human', deltaChips, {
+      worldId: activeWorld,
+      gameId: input.gameId,
+    });
+    ledger = sweepRes.ledger;
+    if (sweepRes.receipt && sweepRes.receipt.repaidAmount > 0) {
+      repaidToBankDollars = sweepRes.receipt.repaidAmount;
+      clearedFullBankTab = sweepRes.receipt.clearedFullTab;
+      career.clubBankroll = Math.max(0, roundSaveChips(ledger.accounts.human.ownCash));
+      save.stats.blackjackBankroll = career.clubBankroll;
+      if (input.gameId === 'poker_holdem' || save.stats.pokerBankrollInitialized) {
+        save.stats.pokerBankroll = career.clubBankroll;
+        save.stats.pokerBankrollInitialized = true;
+      }
+      effectiveBreakdownLabel = clearedFullBankTab
+        ? `${effectiveBreakdownLabel} · 🏦 Tab Cleared (-$${repaidToBankDollars})`
+        : `${effectiveBreakdownLabel} · 🏦 Bank Sweep -$${repaidToBankDollars}`;
+      career.lastHandCareerLabel = effectiveBreakdownLabel;
+    }
+  }
+  if (input.isMatchOver !== false && uniqueOpponents.length > 0 && input.gameId !== 'blackjack') {
+    const rivalBuyIn = resolveUniversalTableBuyIn(input.gameId, activeWorld, 'standard');
+    if (input.won) {
+      for (const opp of uniqueOpponents) {
+        if (ledger.accounts[opp].ownCash < rivalBuyIn) {
+          ledger = issueAutomaticBankMarker(ledger, opp, {
+            requiredCash: rivalBuyIn,
+            worldId: activeWorld,
+            gameId: input.gameId,
+            reason: 'match_buy_in_shortfall',
+          }).ledger;
+        }
+        ledger = {
+          ...ledger,
+          accounts: {
+            ...ledger.accounts,
+            [opp]: {
+              ...ledger.accounts[opp],
+              ownCash: Math.max(0, roundSaveChips(ledger.accounts[opp].ownCash - rivalBuyIn)),
+            },
+          },
+        };
+        ledger = normalizeClubBankLedger(ledger, career.clubBankroll);
+      }
+    } else if (!isPush) {
+      const topRival = uniqueOpponents[0];
+      const rivalProfit = rivalBuyIn * uniqueOpponents.length;
+      ledger.accounts[topRival].ownCash = roundSaveChips(
+        ledger.accounts[topRival].ownCash + rivalProfit,
+      );
+      ledger = normalizeClubBankLedger(ledger, career.clubBankroll);
+      if (ledger.accounts[topRival].bankDebt > 0) {
+        ledger = sweepWinningsToClubBank(ledger, topRival, rivalProfit, {
+          worldId: activeWorld,
+          gameId: input.gameId,
+        }).ledger;
+      }
+    }
+    ledger = advanceOffTableRivalLedgers(ledger, ['human', ...uniqueOpponents], {
+      worldId: activeWorld,
+      seed: Math.max(1, save.stats.gamesPlayed * 97 + Math.round(Math.abs(deltaChips)) + 7),
+    }).ledger;
+  }
+
   save.career = career;
-  return { deltaChips, breakdownLabel: effectiveBreakdownLabel, promotedToTier };
+  save.clubBankLedger = syncHumanCashWithCareerBankroll(ledger, career.clubBankroll);
+  save.celebrationVault = syncCelebrationUnlocksWithCareer(
+    normalizeCelebrationVaultState(save.celebrationVault),
+    save.clubBankLedger,
+    career.defeatedVenueBosses.length,
+  ).vault;
+  return {
+    deltaChips,
+    breakdownLabel: effectiveBreakdownLabel,
+    promotedToTier,
+    justDefeatedBoss,
+    crownBountyAwardedDollars,
+    activeBossChallenge,
+    repaidToBankDollars,
+    clearedFullBankTab,
+  };
 }
 
 export function getCareerSnapshot(
@@ -2404,11 +2891,30 @@ export function getCareerSnapshot(
     : 1;
 
   const defeatedBossSet = new Set<CanonicalWorldId>(career.defeatedVenueBosses);
-  const allTourStops: ClubTourStopStatus[] = CLUB_TOUR_STOPS.map((stop) => ({
-    ...stop,
-    unlocked: stop.index <= tierIdx || defeatedBossSet.has(stop.worldId),
-    isCurrent: stop.index === tierIdx,
-  }));
+  const allTourStops: ClubTourStopStatus[] = CLUB_TOUR_STOPS.map((stop) => {
+    const boss = VENUE_BOSS_BY_WORLD[stop.worldId];
+    const sig = VENUE_BOSS_SIGNATURE_MATCH_BY_WORLD[stop.worldId];
+    const mascotDef = getMascotDef(boss.mascotId);
+    const bossDefeated = defeatedBossSet.has(stop.worldId);
+    return {
+      ...stop,
+      unlocked: stop.index <= tierIdx || bossDefeated,
+      isCurrent: stop.index === tierIdx,
+      bossMascotId: boss.mascotId,
+      bossName: mascotDef.name,
+      bossTitle: boss.title,
+      signatureGameId: sig.gameId,
+      crownBountyDollars: VENUE_BOSS_CROWN_BOUNTY_BY_WORLD[stop.worldId],
+      bossDefeated,
+    };
+  });
+  const nextUncrownedStop =
+    CLUB_TOUR_STOPS.find((s) => !defeatedBossSet.has(s.worldId)) ??
+    CLUB_TOUR_STOPS[CLUB_TOUR_STOPS.length - 1];
+  const nextBossChallenge = buildBossTourChallengeConfigForWorld(
+    nextUncrownedStop.worldId,
+    career.defeatedVenueBosses,
+  );
 
   const perGameStats: GameCareerRecord[] = ALL_EIGHT_GAMES.map((gid) => {
     const rec = career.gameRecords[gid];
@@ -2447,6 +2953,17 @@ export function getCareerSnapshot(
       ? Math.max(DAILY_HOUSE_RELOAD_AMOUNT, DAILY_HOUSE_RELOAD_FLOOR - career.clubBankroll)
       : 0;
 
+  const syncedLedger = syncHumanCashWithCareerBankroll(
+    normalizeClubBankLedger(resolvedSave.clubBankLedger, career.clubBankroll),
+    career.clubBankroll,
+  );
+  const clubBankVault = getClubBankVaultSummary(syncedLedger, currentStop.worldId);
+  const celebrationVault = syncCelebrationUnlocksWithCareer(
+    normalizeCelebrationVaultState(resolvedSave.celebrationVault),
+    syncedLedger,
+    career.defeatedVenueBosses.length,
+  ).vault;
+
   return {
     clubBankroll: career.clubBankroll,
     lifetimeEarnings: career.lifetimeEarnings,
@@ -2473,8 +2990,15 @@ export function getCareerSnapshot(
     hotStreakCount: career.hotStreakCount,
     hotStreakMultiplier: career.hotStreakMultiplier,
     defeatedVenueBosses: [...career.defeatedVenueBosses],
+    nextBossChallenge,
     lastHandCareerDelta: career.lastHandCareerDelta,
     lastHandCareerLabel: career.lastHandCareerLabel,
+    bankDebt: clubBankVault.humanAccount.bankDebt,
+    netCareerWorth: clubBankVault.humanAccount.netCareerWorth,
+    creditStanding: clubBankVault.humanAccount.creditStanding,
+    creditBadgeLabel: clubBankVault.humanCreditSpec.badgeLabel,
+    clubBankVault,
+    celebrationVault,
   };
 }
 
@@ -2487,6 +3011,9 @@ export function recordMatchCareerPayout(
   deltaChips: number;
   breakdownLabel: string;
   promotedToTier: string | null;
+  justDefeatedBoss: boolean;
+  crownBountyAwardedDollars: number;
+  activeBossChallenge: ActiveBossChallengeSpec | null;
 } {
   const save = loadSaveState();
   const res = applyCareerPayoutToSave(save, input);
@@ -2497,6 +3024,9 @@ export function recordMatchCareerPayout(
     deltaChips: res.deltaChips,
     breakdownLabel: res.breakdownLabel,
     promotedToTier: res.promotedToTier,
+    justDefeatedBoss: res.justDefeatedBoss,
+    crownBountyAwardedDollars: res.crownBountyAwardedDollars,
+    activeBossChallenge: res.activeBossChallenge,
   };
 }
 
@@ -2620,7 +3150,7 @@ export function recordUniversalMatchCompletion(
       countsAsCompletedRound && humanWonMatch && gameId === 'poker_holdem' && playerCount >= 6,
     milestones: options?.milestones,
   });
-  let careerRes: { deltaChips: number; breakdownLabel: string; promotedToTier: string | null } | null = null;
+  let careerRes: ReturnType<typeof applyCareerPayoutToSave> | null = null;
   if (!options?.isMidHandMilestoneOnly) {
     const resolvedCasinoNet =
       options?.casinoNetChips ??
@@ -2694,6 +3224,9 @@ export function recordUniversalMatchCompletion(
           careerBreakdownLabel: careerRes.breakdownLabel,
           promotedToTier: careerRes.promotedToTier,
           careerSnapshot: getCareerSnapshot(save),
+          justDefeatedBoss: careerRes.justDefeatedBoss,
+          crownBountyAwardedDollars: careerRes.crownBountyAwardedDollars,
+          activeBossChallenge: careerRes.activeBossChallenge,
         }
       : {}),
   };
@@ -2713,6 +3246,227 @@ export function recordUniversalHandMilestones(
     isMidHandMilestoneOnly: true,
     milestones,
   });
+}
+
+// ============================================================================
+// STAGE 14 (CHUNK 2): LIVE CLUB BANK, CELEBRATION VAULT & 15s QUICK-START API
+// ============================================================================
+
+export function getClubBankLedger(save?: SaveState | null): ClubBankLedgerState {
+  const resolved = save ? migrateSaveState(save) : loadSaveState();
+  const bankroll = resolved.career?.clubBankroll ?? DEFAULT_CLUB_BANKROLL;
+  return syncHumanCashWithCareerBankroll(
+    normalizeClubBankLedger(resolved.clubBankLedger, bankroll),
+    bankroll,
+  );
+}
+
+export function getClubBankVaultSnapshot(
+  save?: SaveState | null,
+  worldId: WorldId = 'park_bench',
+): ClubBankVaultSummary {
+  const ledger = getClubBankLedger(save);
+  return getClubBankVaultSummary(ledger, worldId);
+}
+
+export function previewTableBuyInAffordability(
+  gameId: GameId,
+  worldId: WorldId,
+  stakesTier: StakesTierInput = 'standard',
+  save?: SaveState | null,
+): BuyInAffordabilityPreview {
+  const ledger = getClubBankLedger(save);
+  return evaluateBuyInAffordability(ledger, 'human', gameId, worldId, stakesTier);
+}
+
+/**
+ * Ensures `You` and all seated rivals hold enough cash for the table's universal buy-in,
+ * automatically issuing a venue-scaled Club Bank marker (`$250..$2,500`) ONLY if short.
+ * Never mutates healthy `$1,000+` bankrolls when `ownCash >= buyInPerSeat`.
+ */
+export function ensureClubBankTableReadyForMatch(params: {
+  gameId: GameId;
+  worldId: WorldId;
+  stakesTier?: StakesTierInput;
+  opponents?: readonly MascotId[];
+}): {
+  ledger: ClubBankLedgerState;
+  stakes: UniversalTableStakesSpec;
+  markersIssued: ClubBankMarkerReceipt[];
+} {
+  const save = loadSaveState();
+  const uniqueOpponents = Array.from(
+    new Set((params.opponents ?? []).filter((m): m is MascotId => VALID_MASCOT_IDS_FOR_SAVE.has(m))),
+  );
+  const stakes = describeUniversalTableStakes(
+    params.gameId,
+    params.worldId,
+    params.stakesTier ?? 'standard',
+    1 + uniqueOpponents.length,
+  );
+  // Hold'em seats carry their own table buy-in stacks (`livePokerHeroStack`); auto-issue upfront
+  // human markers on Parlor Escrow games & Blackjack shoes (while always keeping seated AI rivals ready).
+  const checkActors: ClubBankActorId[] =
+    params.gameId === 'poker_holdem' ? [...uniqueOpponents] : ['human', ...uniqueOpponents];
+  const currentLedger = getClubBankLedger(save);
+  const ready =
+    checkActors.length > 0
+      ? ensureTableReadyStacks(currentLedger, checkActors, stakes.buyInPerSeat, {
+          gameId: params.gameId,
+          worldId: params.worldId,
+        })
+      : { ledger: currentLedger, markersIssued: [], tickerLines: [] };
+  if (ready.markersIssued.length > 0) {
+    const career = normalizeCareerState(save.career, save.stats);
+    const humanMarker = ready.markersIssued.some((m) => m.actorId === 'human');
+    if (humanMarker) {
+      career.clubBankroll = Math.max(0, roundSaveChips(ready.ledger.accounts.human.ownCash));
+      save.stats.blackjackBankroll = career.clubBankroll;
+      if (params.gameId === 'poker_holdem' || save.stats.pokerBankrollInitialized) {
+        save.stats.pokerBankroll = career.clubBankroll;
+        save.stats.pokerBankrollInitialized = true;
+      }
+      save.career = career;
+    }
+    save.clubBankLedger = syncHumanCashWithCareerBankroll(ready.ledger, career.clubBankroll);
+    writeSaveState(save);
+  }
+  return {
+    ledger: ready.ledger,
+    stakes,
+    markersIssued: ready.markersIssued,
+  };
+}
+
+export function applyManualBankRepayment(
+  amount: number,
+  worldId: WorldId = 'park_bench',
+): {
+  save: ExtendedSaveState;
+  ledger: ClubBankLedgerState;
+  receipt: ClubBankRepaymentReceipt | null;
+  snapshot: CareerSnapshot;
+} {
+  const save = loadSaveState();
+  const career = normalizeCareerState(save.career, save.stats);
+  const currentLedger = getClubBankLedger(save);
+  const res = repayClubBankManual(currentLedger, 'human', amount, { worldId });
+  if (res.receipt && res.receipt.repaidAmount > 0) {
+    career.clubBankroll = Math.max(0, roundSaveChips(res.ledger.accounts.human.ownCash));
+    career.lastHandCareerDelta = -res.receipt.repaidAmount;
+    career.lastHandCareerLabel = res.receipt.clearedFullTab
+      ? `Club Bank Tab Cleared (-$${res.receipt.repaidAmount})`
+      : `Club Bank Repayment (-$${res.receipt.repaidAmount})`;
+    save.career = career;
+    save.stats.blackjackBankroll = career.clubBankroll;
+    if (save.stats.pokerBankrollInitialized) {
+      save.stats.pokerBankroll = career.clubBankroll;
+    }
+    save.clubBankLedger = syncHumanCashWithCareerBankroll(res.ledger, career.clubBankroll);
+    const saved = writeSaveState(save);
+    return {
+      save: saved,
+      ledger: getClubBankLedger(saved),
+      receipt: res.receipt,
+      snapshot: getCareerSnapshot(saved),
+    };
+  }
+  return {
+    save,
+    ledger: currentLedger,
+    receipt: null,
+    snapshot: getCareerSnapshot(save),
+  };
+}
+
+export function getCelebrationVault(save?: SaveState | null): CelebrationVaultState {
+  const resolved = save ? migrateSaveState(save) : loadSaveState();
+  const ledger = getClubBankLedger(resolved);
+  return syncCelebrationUnlocksWithCareer(
+    normalizeCelebrationVaultState(resolved.celebrationVault),
+    ledger,
+    (resolved.career?.defeatedVenueBosses ?? []).length,
+  ).vault;
+}
+
+export function purchaseAndSaveCelebrationStyle(
+  styleId: CelebrationStyleId,
+  worldId: WorldId = 'park_bench',
+): PurchaseCelebrationResult & { save: ExtendedSaveState; snapshot: CareerSnapshot } {
+  const save = loadSaveState();
+  const career = normalizeCareerState(save.career, save.stats);
+  const vault = getCelebrationVault(save);
+  const ledger = getClubBankLedger(save);
+  const res = purchaseCelebrationStyle(vault, ledger, styleId, {
+    worldId,
+    autoEquip: true,
+  });
+  if (!res.ok) {
+    return {
+      ...res,
+      save,
+      snapshot: getCareerSnapshot(save),
+    };
+  }
+  career.clubBankroll = Math.max(0, roundSaveChips(res.ledger.accounts.human.ownCash));
+  save.career = career;
+  save.stats.blackjackBankroll = career.clubBankroll;
+  if (save.stats.pokerBankrollInitialized) {
+    save.stats.pokerBankroll = career.clubBankroll;
+  }
+  save.clubBankLedger = syncHumanCashWithCareerBankroll(res.ledger, career.clubBankroll);
+  save.celebrationVault = res.vault;
+  const saved = writeSaveState(save);
+  return {
+    ...res,
+    save: saved,
+    snapshot: getCareerSnapshot(saved),
+  };
+}
+
+export function equipAndSaveCelebrationStyle(
+  styleId: CelebrationStyleId,
+): { save: ExtendedSaveState; vault: CelebrationVaultState } {
+  const save = loadSaveState();
+  const vault = equipCelebrationStyle(getCelebrationVault(save), styleId);
+  save.celebrationVault = vault;
+  const saved = writeSaveState(save);
+  return {
+    save: saved,
+    vault: getCelebrationVault(saved),
+  };
+}
+
+export function hasSeenQuickStartForGame(gameId: GameId, save?: SaveState | null): boolean {
+  const resolved = save ? migrateSaveState(save) : loadSaveState();
+  return Boolean(resolved.seenQuickStartByGame?.[gameId] || (!save && hasSeenBeginnerQuickStartInStorage(gameId)));
+}
+
+export function shouldShowQuickStartForGame(gameId: GameId, save?: SaveState | null): boolean {
+  return !hasSeenQuickStartForGame(gameId, save);
+}
+
+export function markQuickStartSeen(gameId: GameId): ExtendedSaveState {
+  recordBeginnerQuickStartSeenInStorage(gameId);
+  const save = loadSaveState();
+  save.seenQuickStartByGame = {
+    ...(save.seenQuickStartByGame ?? {}),
+    [gameId]: true,
+  };
+  return writeSaveState(save);
+}
+
+export function resetAllQuickStartGuides(): ExtendedSaveState {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(QUICK_START_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage clear errors
+  }
+  const save = loadSaveState();
+  save.seenQuickStartByGame = {};
+  return writeSaveState(save);
 }
 
 export const RESUMABLE_MATCH_STORAGE_KEY = 'the_classics_resumable_v1';

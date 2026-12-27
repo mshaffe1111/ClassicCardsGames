@@ -16,7 +16,38 @@ import {
   resolveDeckId,
   resolveWorldId,
 } from '../core/catalog';
+import {
+  QUICK_START_STORAGE_KEY,
+  getBeginnerQuickStartCard,
+  hasSeenBeginnerQuickStartInStorage,
+  loadSeenBeginnerQuickStartsFromStorage,
+  parseMiniCardToken,
+  recordBeginnerQuickStartSeenInStorage,
+  shouldAutoShowBeginnerQuickStart,
+} from '../core/beginnerQuickStart';
+import {
+  describeUniversalTableStakes,
+  evaluateBuyInAffordability,
+  formatClubUsd,
+  getClubBankVaultSummary,
+  normalizeClubBankLedger,
+  repayClubBankManual,
+  syncHumanCashWithCareerBankroll,
+  type BuyInAffordabilityPreview,
+  type ClubBankLedgerState,
+  type ClubBankVaultSummary,
+} from '../core/clubBankLedger';
 import { buildStreakCalendar, getDailyChallengeForDate } from '../core/daily';
+import {
+  CLUB_CELEBRATION_VAULT_CATALOG,
+  equipCelebrationStyle,
+  getCelebrationStyleDef,
+  normalizeCelebrationVaultState,
+  purchaseCelebrationStyle,
+  syncCelebrationUnlocksWithCareer,
+  type CelebrationStyleId,
+  type CelebrationVaultState,
+} from '../core/victoryCelebrations';
 import type {
   CameraViewMode,
   Card,
@@ -57,7 +88,9 @@ import {
   getCameraViewMode,
   getGameplayOptions,
   getHouseRules,
+  getNextBossTourChallengeConfig,
   normalizeHouseRules,
+  resolveActiveBossChallenge,
   setBroadcastStyle,
   type BroadcastStyleId as SaveBroadcastStyleId,
   type GameplayOptions,
@@ -1723,6 +1756,218 @@ function fmtCareerChips(n: number, signed = false): string {
   return safe > 0 ? `+${absStr}` : safe < 0 ? `-${absStr}` : '$0';
 }
 
+const FALLBACK_BANK_STORAGE_KEY = 'the_classics_club_bank_v1';
+const FALLBACK_CELEB_STORAGE_KEY = 'the_classics_celebration_vault_v1';
+
+interface Stage14SaveStoreBridge {
+  getClubBankLedger?: (s?: SaveState | null) => ClubBankLedgerState;
+  getClubBankVaultSnapshot?: (s?: SaveState | null, w?: WorldId) => ClubBankVaultSummary;
+  applyManualBankRepayment?: (
+    amount: number,
+    worldId?: WorldId,
+  ) => { save: SaveState; ledger: ClubBankLedgerState; receipt: { headline: string } | null };
+  previewTableBuyInAffordability?: (
+    gameId: GameId,
+    worldId: WorldId,
+    stakesTier?: 'quick' | 'standard' | 'grand',
+  ) => BuyInAffordabilityPreview;
+  getCelebrationVault?: (s?: SaveState | null) => CelebrationVaultState;
+  purchaseAndSaveCelebrationStyle?: (
+    styleId: CelebrationStyleId,
+    worldId?: WorldId,
+  ) => { ok: boolean; message: string; vault: CelebrationVaultState; ledger: ClubBankLedgerState };
+  equipAndSaveCelebrationStyle?: (styleId: CelebrationStyleId) => { vault: CelebrationVaultState };
+  hasSeenQuickStartForGame?: (gameId: GameId, s?: SaveState | null) => boolean;
+  shouldShowQuickStartForGame?: (gameId: GameId, s?: SaveState | null) => boolean;
+  markQuickStartSeen?: (gameId: GameId) => unknown;
+  resetAllQuickStartGuides?: () => unknown;
+}
+
+export function readStage14BankAndVault(
+  save: SaveState | null | undefined,
+  worldId: WorldId = 'park_bench',
+): {
+  ledger: ClubBankLedgerState;
+  vaultSummary: ClubBankVaultSummary;
+  celebrationVault: CelebrationVaultState;
+} {
+  const bridge = SaveStoreApi as unknown as Stage14SaveStoreBridge;
+  const saveRec = (save ?? {}) as unknown as Record<string, unknown>;
+  const bankroll =
+    save?.career?.clubBankroll ?? save?.stats?.pokerBankroll ?? save?.stats?.blackjackBankroll ?? 1000;
+  let storedLedgerRaw: unknown = saveRec.clubBankLedger;
+  if (!storedLedgerRaw && typeof localStorage !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(FALLBACK_BANK_STORAGE_KEY);
+      if (raw) storedLedgerRaw = JSON.parse(raw);
+    } catch {
+      // Ignore sandbox storage errors
+    }
+  }
+  const ledger =
+    typeof bridge.getClubBankLedger === 'function'
+      ? bridge.getClubBankLedger(save ?? undefined)
+      : syncHumanCashWithCareerBankroll(normalizeClubBankLedger(storedLedgerRaw), bankroll, worldId);
+  const vaultSummary =
+    typeof bridge.getClubBankVaultSnapshot === 'function'
+      ? bridge.getClubBankVaultSnapshot(save ?? undefined, worldId)
+      : getClubBankVaultSummary(ledger, worldId);
+
+  let storedCelebRaw: unknown = saveRec.celebrationVault;
+  if (!storedCelebRaw && typeof localStorage !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(FALLBACK_CELEB_STORAGE_KEY);
+      if (raw) storedCelebRaw = JSON.parse(raw);
+    } catch {
+      // Ignore sandbox storage errors
+    }
+  }
+  const bossCount = save?.career?.defeatedVenueBosses?.length ?? 0;
+  const celebrationVault =
+    typeof bridge.getCelebrationVault === 'function'
+      ? bridge.getCelebrationVault(save ?? undefined)
+      : syncCelebrationUnlocksWithCareer(normalizeCelebrationVaultState(storedCelebRaw), ledger, bossCount).vault;
+
+  return { ledger, vaultSummary, celebrationVault };
+}
+
+export function previewStage14BuyIn(
+  save: SaveState | null | undefined,
+  gameId: GameId,
+  worldId: WorldId,
+): BuyInAffordabilityPreview {
+  const bridge = SaveStoreApi as unknown as Stage14SaveStoreBridge;
+  if (typeof bridge.previewTableBuyInAffordability === 'function') {
+    return bridge.previewTableBuyInAffordability(gameId, worldId, 'standard');
+  }
+  const { ledger } = readStage14BankAndVault(save, worldId);
+  return evaluateBuyInAffordability(ledger, 'human', gameId, worldId, 'standard');
+}
+
+export function hasSeenGameQuickStart(gameId: GameId, save?: SaveState | null): boolean {
+  const bridge = SaveStoreApi as unknown as Stage14SaveStoreBridge;
+  if (hasSeenBeginnerQuickStartInStorage(gameId)) return true;
+  if (typeof bridge.hasSeenQuickStartForGame === 'function') {
+    return bridge.hasSeenQuickStartForGame(gameId, save);
+  }
+  const seenMap = (save as unknown as { seenQuickStartByGame?: Partial<Record<GameId, boolean>> } | null)?.seenQuickStartByGame;
+  return !shouldAutoShowBeginnerQuickStart(seenMap ?? loadSeenBeginnerQuickStartsFromStorage(), gameId);
+}
+
+export function markGameQuickStartSeenEverywhere(gameId: GameId): void {
+  recordBeginnerQuickStartSeenInStorage(gameId);
+  const bridge = SaveStoreApi as unknown as Stage14SaveStoreBridge;
+  bridge.markQuickStartSeen?.(gameId);
+}
+
+export function resetAllGameQuickStartsEverywhere(): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(QUICK_START_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  const bridge = SaveStoreApi as unknown as Stage14SaveStoreBridge;
+  bridge.resetAllQuickStartGuides?.();
+}
+
+export function renderBeginnerQuickStartCardHtml(
+  gameId: GameId,
+  opts?: { ctaLabel?: string },
+): string {
+  const card = getBeginnerQuickStartCard(gameId);
+  const stepLabels = ['1. THE GOAL', '2. ON YOUR TURN', '3. HOW YOU WIN'] as const;
+  const stepsHtml = card.steps
+    .map((st, idx) => {
+      const miniCards = st.exampleCards
+        .map((tok) => {
+          const g = parseMiniCardToken(tok);
+          const suitCls =
+            g.suit === 'diamonds'
+              ? 'is-diamonds'
+              : g.suit === 'clubs'
+                ? 'is-clubs'
+                : g.isRed
+                  ? 'is-hearts'
+                  : 'is-spades';
+          return `<span class="qs-mini-card ${g.isRed ? 'is-red' : ''} ${suitCls}" data-suit="${g.suit}"><b>${esc(g.rankLabel)}</b><em>${g.suitSymbol}</em></span>`;
+        })
+        .join('');
+      return `
+        <div class="quickstart-step" data-testid="quickstart-step-${st.stepNumber}">
+          <div class="quickstart-step__top">
+            <span class="quickstart-step__kicker">${stepLabels[idx] ?? `${st.stepNumber}.`} · ${esc(st.verbHeading)}</span>
+            <span class="quickstart-step__cards" aria-hidden="true">${miniCards}</span>
+          </div>
+          <p class="quickstart-step__detail">${esc(st.detail)}</p>
+        </div>
+      `;
+    })
+    .join('');
+
+  return `
+    <div class="quickstart-overlay" data-testid="beginner-quickstart-overlay" data-game="${esc(gameId)}" role="dialog" aria-modal="true" aria-label="${esc(card.title)} — How to Play in 15 Seconds">
+      <div class="quickstart-overlay__backdrop" data-quickstart-dismiss="1" aria-hidden="true"></div>
+      <article class="quickstart-card" data-testid="beginner-quickstart-card">
+        <header class="quickstart-card__head">
+          <div class="quickstart-card__title-wrap">
+            <span class="quickstart-card__eyebrow">★ HOW TO PLAY IN 15 SECONDS</span>
+            <h3 class="quickstart-card__title">${esc(card.title)}</h3>
+            <p class="quickstart-card__goal">${esc(card.howYouWin)}</p>
+          </div>
+          <button type="button" class="quickstart-card__close" data-quickstart-dismiss="1" data-testid="quickstart-close-btn" aria-label="Close Quick-Start Guide">✕</button>
+        </header>
+        <div class="quickstart-card__steps">
+          ${stepsHtml}
+        </div>
+        <div class="quickstart-card__tip">
+          <span class="quickstart-card__tip-line"><strong>Table Tip:</strong> ${esc(card.turnOneTip)}</span>
+          <span class="quickstart-card__stakes-line">♛ ${esc(card.clubStakesLine)}</span>
+        </div>
+        <footer class="quickstart-card__foot">
+          <button type="button" class="quickstart-card__cta" data-quickstart-dismiss="1" data-testid="quickstart-got-it-btn">${esc(opts?.ctaLabel ?? `Got It — ${card.ctaLabel}`)}</button>
+        </footer>
+      </article>
+    </div>
+  `;
+}
+
+export function mountBeginnerQuickStartOverlay(
+  gameId: GameId,
+  opts?: { ctaLabel?: string; onDismiss?: () => void },
+): void {
+  if (typeof document === 'undefined') return;
+  markGameQuickStartSeenEverywhere(gameId);
+  let host = document.getElementById('quickstart-overlay-host');
+  if (!host) {
+    host = document.createElement('div');
+    host.id = 'quickstart-overlay-host';
+    document.body.appendChild(host);
+  }
+  host.innerHTML = renderBeginnerQuickStartCardHtml(gameId, { ctaLabel: opts?.ctaLabel });
+  const closeOverlay = () => {
+    markGameQuickStartSeenEverywhere(gameId);
+    if (host) host.innerHTML = '';
+    window.removeEventListener('keydown', onKey, true);
+    opts?.onDismiss?.();
+  };
+  const onKey = (ev: KeyboardEvent) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeOverlay();
+    }
+  };
+  window.addEventListener('keydown', onKey, true);
+  host.querySelectorAll<HTMLElement>('[data-quickstart-dismiss]').forEach((el) => {
+    el.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      closeOverlay();
+    });
+  });
+}
+
 // [Stage 5 #9] Explicit Numbered Seat-Slot Model + TRUE Tap-to-Deselect Helpers
 function buildInitialSeatSlots(opponents: readonly MascotId[], needed: number): Array<MascotId | null> {
   if (needed <= 0) return [];
@@ -1906,8 +2151,15 @@ export function renderParlorFolioModal(
 ): void {
   ensureParlorTextureVars();
   let trayKind: SpatialTrayKind = resolveSpatialTrayKind(normalizeFolioTabId(initialTab));
-  let dailySubTab: 'daily' | 'trophies' | 'career' =
-    initialTab === 'trophies' ? 'trophies' : initialTab === 'career' ? 'career' : 'daily';
+  let dailySubTab: 'daily' | 'trophies' | 'career' | 'vault' =
+    initialTab === 'trophies'
+      ? 'trophies'
+      : initialTab === 'career'
+        ? 'career'
+        : (initialTab as string) === 'vault'
+          ? 'vault'
+          : 'daily';
+  let vaultStatusToast = '';
   let trophyFilter: GameId | 'all' | 'club' = 'all';
   const initCfg = ctx.getConfig();
   const initNeededRivals =
@@ -2170,13 +2422,21 @@ export function renderParlorFolioModal(
             const backFallback = getDeckThumbFallbackDataUri(d.primaryColor, d.trimColor, 'back');
             const tuckFallback = getDeckThumbFallbackDataUri(d.primaryColor, d.trimColor, 'tuck');
             const faceFallback = getDeckFaceFallbackDataUri(d.primaryColor, d.trimColor);
-            const queenThumbImg = resolveOfflineSafeImgSrc(queenThumbRawUrl, faceFallback);
+            const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+            const versionedQueenUrl = withAssetVersion(queenThumbRawUrl);
+            const versionedBackUrl = customUrl ?? withAssetVersion(backRawUrl);
+            const versionedTuckUrl = withAssetVersion(tuckRawUrl);
+            const queenThumbImg = isOfflineNow
+              ? resolveOfflineSafeImgSrc(versionedQueenUrl, faceFallback)
+              : { src: versionedQueenUrl, deferredOfflineUrl: null };
             const cachedFaceThumb = DECK_FACE_PREVIEW_CACHE.get(d.id);
             const resolvedFaceSrc = cachedFaceThumb ?? queenThumbImg.src;
-            const backImg = customUrl
-              ? { src: customUrl, deferredOfflineUrl: null }
-              : resolveOfflineSafeImgSrc(backRawUrl, backFallback);
-            const tuckImg = resolveOfflineSafeImgSrc(tuckRawUrl, tuckFallback);
+            const backImg = customUrl || !isOfflineNow
+              ? { src: versionedBackUrl, deferredOfflineUrl: null }
+              : resolveOfflineSafeImgSrc(versionedBackUrl, backFallback);
+            const tuckImg = isOfflineNow
+              ? resolveOfflineSafeImgSrc(versionedTuckUrl, tuckFallback)
+              : { src: versionedTuckUrl, deferredOfflineUrl: null };
             const selected = canonicalDeck === d.id;
             const railLabel = shortDeckRailTitle(d.name);
             const fanMarkup = `
@@ -2321,9 +2581,27 @@ export function renderParlorFolioModal(
           : `Collector Trophies · ${activeFilterMeta.label} ${filteredUnlocked}/${filteredAchievements.length}`;
 
       const careerSnap = readUiCareerSnapshot(save);
+      const { vaultSummary, celebrationVault } = readStage14BankAndVault(save, canonicalWorld);
+      const humanBank = vaultSummary.humanAccount;
       subtitle = '';
       headerRightExtra = `
-        <div class="hairline-choices daily-subtab-switch" role="tablist" aria-label="Daily Challenge, Collector Trophies, and Club Career">
+        <div class="hairline-choices daily-subtab-switch" role="tablist" aria-label="Boss Tour, Bank and Celebrations Vault, Daily Challenge, and Collector Trophies">
+          <button
+            type="button"
+            role="tab"
+            class="hairline-choice ${dailySubTab === 'career' ? 'is-selected' : ''}"
+            data-daily-subtab="career"
+            data-testid="daily-subtab-career"
+            aria-selected="${dailySubTab === 'career' ? 'true' : 'false'}"
+          >♛ Boss Tour</button>
+          <button
+            type="button"
+            role="tab"
+            class="hairline-choice ${dailySubTab === 'vault' ? 'is-selected' : ''}"
+            data-daily-subtab="vault"
+            data-testid="daily-subtab-vault"
+            aria-selected="${dailySubTab === 'vault' ? 'true' : 'false'}"
+          >Bank &amp; Vault</button>
           <button
             type="button"
             role="tab"
@@ -2340,14 +2618,6 @@ export function renderParlorFolioModal(
             data-testid="daily-subtab-trophies"
             aria-selected="${dailySubTab === 'trophies' ? 'true' : 'false'}"
           >Trophies ${unlockedCount}/${totalTrophies}</button>
-          <button
-            type="button"
-            role="tab"
-            class="hairline-choice ${dailySubTab === 'career' ? 'is-selected' : ''}"
-            data-daily-subtab="career"
-            data-testid="daily-subtab-career"
-            aria-selected="${dailySubTab === 'career' ? 'true' : 'false'}"
-          >Career</button>
         </div>
       `;
       bodyHtml = `
@@ -2506,7 +2776,17 @@ export function renderParlorFolioModal(
                     nextRoomClean && careerSnap.nextTourTarget !== null
                       ? `Next Room Unlock · ${esc(nextRoomClean)} (${esc(fmtCareerChips(careerSnap.lifetimeEarnings))} / ${esc(fmtCareerChips(careerSnap.nextTourTarget))})`
                       : '★ All 6 Club Rooms Unlocked';
+                  const nextBossCfg = getNextBossTourChallengeConfig(save);
+                  const bossRoomClean = nextBossCfg.roomTitle.replace(/\s+(?:Amateur|Regular|Circuit|Classic|Invitational|High-Roller)$/i, '');
+                  const bossFirstName = nextBossCfg.bossName.split(/\s+/)[0] ?? nextBossCfg.bossName;
                   return `
+                    <button type="button" class="boss-tour-launch-plaque" data-career-challenge-boss="1" data-testid="career-next-boss-cta" aria-label="Next Tour Stop: ${esc(bossRoomClean)} Boss ${esc(bossFirstName)}">
+                      <span class="boss-tour-launch-plaque__copy">
+                        <span class="boss-tour-launch-plaque__kicker">♛ ${nextBossCfg.alreadyCrowned ? 'Title Defense' : `Next Tour Stop · Stop ${nextBossCfg.stopNumber} of 6`} · +$${nextBossCfg.crownBountyDollars.toLocaleString('en-US')} Crown Bounty</span>
+                        <span class="boss-tour-launch-plaque__title">${esc(bossRoomClean)} Boss (${esc(bossFirstName)}) · ${esc(getGameDef(nextBossCfg.gameId).title)}</span>
+                      </span>
+                      <span class="boss-tour-launch-plaque__cta">Challenge Boss ▸</span>
+                    </button>
                     <div class="career-unlock-progress">
                       <div class="career-tour-bar__meta">
                         <span>${nextUnlockLabel}</span>
@@ -2518,7 +2798,7 @@ export function renderParlorFolioModal(
                       <span>6-Room Boss Tour · Stop ${careerSnap.tourIndex + 1}/6</span>
                       <span>♛ ${bossCount}/6 Bosses</span>
                     </div>
-                    <div class="career-tour-boss-hint">Defeat each room’s Boss mascot to earn their crown.</div>
+                    <div class="career-tour-boss-hint">Tap any unlocked stop or Challenge Boss to play for the room’s Crown Bounty.</div>
                   `;
                 })()}
                 <div class="career-tour-stops" data-testid="career-tour-stops">
@@ -2553,7 +2833,7 @@ export function renderParlorFolioModal(
                             ? ' — Club Boss Defeated!'
                             : '';
                         return `
-                          <span class="career-tour-stop-item ${st.unlocked ? 'is-unlocked' : ''} ${st.isCurrent ? 'is-current' : ''} ${bossDefeated ? 'is-boss-defeated' : ''}" data-world-id="${esc(worldIdForStop)}" data-boss-defeated="${bossDefeated ? '1' : '0'}">
+                          <span class="career-tour-stop-item ${st.unlocked ? 'is-unlocked' : ''} ${st.isCurrent ? 'is-current' : ''} ${bossDefeated ? 'is-boss-defeated' : ''}" data-world-id="${esc(worldIdForStop)}" ${st.unlocked ? `data-career-boss-world="${esc(worldIdForStop)}" role="button" tabindex="0"` : ''} data-boss-defeated="${bossDefeated ? '1' : '0'}">
                             <span class="career-tour-stop ${st.unlocked ? 'is-unlocked' : ''} ${st.isCurrent ? 'is-current' : ''} ${bossDefeated ? 'is-boss-defeated' : ''}" title="${esc(st.title)} (${esc(fmtCareerChips(st.minEarnings))})${esc(bossTitleSuffix)}">${bossDefeated ? '♛' : st.index + 1}</span>
                             <span class="career-tour-stop__label">${esc(shortStop)}</span>
                             <span class="career-tour-stop__target">${bossDefeated ? 'BOSS ✓' : esc(targetShort)}</span>
@@ -2607,17 +2887,25 @@ export function renderParlorFolioModal(
 
             <div class="career-section-head">Head-to-Head Rival Records</div>
             <div class="career-rivals-grid" data-testid="career-rivals-grid">
-              ${careerSnap.rivalRecords
+              ${(careerSnap.rivalRecords.length > 0
+                ? careerSnap.rivalRecords
+                : MASCOTS_CATALOG.map((m) => ({ rivalId: m.id, wins: 0, losses: 0, netChips: 0 }))
+              )
                 .map((rr) => {
                   const m = getMascotDef(rr.rivalId);
                   const cameoFallback = getMascotCameoFallbackDataUri(m.name, m.accentColor);
-                  // Use compact head-framed `avatar.webp` (`m.artPath`) with eager sync decoding so ALL 10/10
-                  // rival portraits render immediately inside the Career Passport (zero blank lazy slots!)
-                  const cameoImg = resolveOfflineSafeImgSrc(
-                    withAssetVersion(resolvePublicAssetUrl(m.artPath)),
-                    cameoFallback,
-                  );
+                  const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+                  const versionedCameoUrl = withAssetVersion(resolvePublicAssetUrl(m.artPath));
+                  const cameoImg = isOfflineNow
+                    ? resolveOfflineSafeImgSrc(versionedCameoUrl, cameoFallback)
+                    : { src: versionedCameoUrl, deferredOfflineUrl: null };
                   const netCls = rr.netChips > 0 ? 'is-pos' : rr.netChips < 0 ? 'is-neg' : 'is-flat';
+                  const rivalLedgerEntry = vaultSummary.rivalDebtLeaderboard.find((e) => e.actorId === rr.rivalId);
+                  const rivalBankTag = rivalLedgerEntry
+                    ? rivalLedgerEntry.bankDebt > 0
+                      ? `${formatClubUsd(rivalLedgerEntry.ownCash)} · Owes ${formatClubUsd(rivalLedgerEntry.bankDebt)}`
+                      : `${formatClubUsd(rivalLedgerEntry.ownCash)} Cash`
+                    : '';
                   return `
                     <div class="career-rival-row" data-testid="career-rival-${rr.rivalId}">
                       <span class="career-rival-row__avatar-wrap" aria-hidden="true">
@@ -2625,9 +2913,127 @@ export function renderParlorFolioModal(
                       </span>
                       <div class="career-rival-row__body">
                         <span class="career-rival-row__name">${esc(m.name)}</span>
-                        <span class="career-rival-row__rec">${rr.wins}W–${rr.losses}L</span>
+                        <span class="career-rival-row__rec">${rr.wins}W–${rr.losses}L${rivalBankTag ? ` · ${esc(rivalBankTag)}` : ''}</span>
                       </div>
                       <span class="career-rival-row__net ${netCls}">${esc(fmtCareerChips(rr.netChips, true))}</span>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+          </div>
+
+          <div class="hairline-block hairline-block--vault" data-testid="club-bank-vault-panel" ${dailySubTab !== 'vault' ? 'hidden' : ''}>
+            <div class="career-hero-plaque club-vault-hero">
+              <div class="career-hero-plaque__top">
+                <div>
+                  <div class="career-hero-plaque__eyebrow">THE CLUB BANK &amp; MARKER LEDGER</div>
+                  <div class="career-hero-plaque__bankroll" data-testid="vault-own-cash">${esc(formatClubUsd(humanBank.ownCash))}</div>
+                </div>
+                <div class="career-hero-plaque__tier-wrap">
+                  <span class="career-hero-plaque__tier-badge" data-testid="vault-credit-standing">★ ${esc(vaultSummary.humanStanding.badgeLabel)}</span>
+                </div>
+              </div>
+              <div class="career-kpi-grid">
+                <div class="career-kpi">
+                  <span class="career-kpi__label">Your Cash</span>
+                  <span class="career-kpi__val" data-testid="vault-kpi-cash">${esc(formatClubUsd(humanBank.ownCash))}</span>
+                </div>
+                <div class="career-kpi">
+                  <span class="career-kpi__label">Your Bank Debt</span>
+                  <span class="career-kpi__val ${humanBank.bankDebt > 0 ? 'is-neg' : 'is-pos'}" data-testid="vault-kpi-debt">${humanBank.bankDebt > 0 ? esc(formatClubUsd(humanBank.bankDebt)) : '$0 · CLEAR'}</span>
+                </div>
+                <div class="career-kpi">
+                  <span class="career-kpi__label">Net Career Worth</span>
+                  <span class="career-kpi__val ${humanBank.netCareerWorth >= 0 ? 'is-pos' : 'is-neg'}" data-testid="vault-kpi-net-worth">${esc(formatClubUsd(humanBank.netCareerWorth, { signed: humanBank.netCareerWorth < 0 }))}</span>
+                </div>
+              </div>
+              ${
+                humanBank.bankDebt > 0
+                  ? `<div class="club-vault-repay-bar" data-testid="club-vault-repay-bar">
+                      <span class="club-vault-repay-bar__note">50% of positive winnings auto-sweep toward your Bank Tab — or pay down manually anytime:</span>
+                      <div class="club-vault-repay-btns">
+                        ${vaultSummary.manualRepaymentPresets
+                          .map(
+                            (p) =>
+                              `<button type="button" class="club-vault-repay-btn ${p.clearsFullTab ? 'is-clear-all' : ''}" data-bank-repay-amount="${p.amount}" data-testid="bank-repay-${p.id}">${esc(p.label)}</button>`,
+                          )
+                          .join('')}
+                      </div>
+                    </div>`
+                  : `<div class="club-vault-clean-note" data-testid="club-vault-clean-note">✓ Zero Club Bank Debt — 100% of table purses &amp; Celebration Vault unlocks are open!</div>`
+              }
+              ${vaultStatusToast ? `<div class="club-vault-toast" data-testid="club-vault-toast" role="status">${esc(vaultStatusToast)}</div>` : ''}
+            </div>
+
+            <div class="career-section-head">Victory Celebration Vault · Debt-Free Career Cash</div>
+            ${
+              humanBank.bankDebt > 0
+                ? `<div class="club-vault-debt-lock" data-testid="celebration-debt-lock">Clear your ${esc(formatClubUsd(humanBank.bankDebt))} Club Bank Marker above to unlock new Celebration purchases (owned styles stay equippable).</div>`
+                : ''
+            }
+            <div class="celebration-vault-grid" data-testid="celebration-vault-grid">
+              ${CLUB_CELEBRATION_VAULT_CATALOG.map((st) => {
+                const isOwned = celebrationVault.ownedStyleIds.includes(st.id);
+                const isEquipped = celebrationVault.equippedStyleId === st.id;
+                const isDebtLocked = !isOwned && humanBank.bankDebt > 0;
+                const canAfford = isOwned || (!isDebtLocked && humanBank.ownCash >= st.priceDollars);
+                const freeHint =
+                  !isOwned && st.freeUnlockCondition === 'all_six_parlor_purses'
+                    ? ' · Free: Win all 6 Parlor Purses'
+                    : !isOwned && st.freeUnlockCondition === 'out_of_the_red'
+                      ? ' · Free: Clear a Bank Marker'
+                      : !isOwned && st.freeUnlockCondition === 'six_boss_crowns'
+                        ? ' · Free: Defeat all 6 Room Bosses'
+                        : '';
+                const btnLabel = isEquipped
+                  ? 'Equipped ✓'
+                  : isOwned
+                    ? 'Equip'
+                    : isDebtLocked
+                      ? `Tab Lock · ${formatClubUsd(st.priceDollars)}`
+                      : `Unlock ${formatClubUsd(st.priceDollars)}`;
+                return `
+                  <div class="celebration-vault-item ${isEquipped ? 'is-equipped' : ''} ${isOwned ? 'is-owned' : ''}" data-testid="celebration-item-${st.id}">
+                    <span class="celebration-vault-item__swatch" style="background:linear-gradient(135deg, ${st.primaryColorHex} 0%, ${st.accentColorHex} 100%);" aria-hidden="true">★</span>
+                    <div class="celebration-vault-item__copy">
+                      <span class="celebration-vault-item__title">${esc(st.name)}</span>
+                      <span class="celebration-vault-item__desc">${esc(st.tagline)}${esc(freeHint)}</span>
+                    </div>
+                    <button
+                      type="button"
+                      class="celebration-vault-item__btn ${isEquipped ? 'is-equipped' : ''} ${!isOwned && !canAfford ? 'is-locked' : ''}"
+                      data-celebration-style="${st.id}"
+                      data-celebration-owned="${isOwned ? '1' : '0'}"
+                      data-testid="celebration-btn-${st.id}"
+                      ${isEquipped ? 'disabled' : ''}
+                    >${esc(btnLabel)}</button>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+
+            <div class="career-section-head">10-Rival Club Bank Debt Leaderboard</div>
+            <div class="career-rivals-grid club-debt-leaderboard" data-testid="rival-debt-leaderboard">
+              ${vaultSummary.rivalDebtLeaderboard
+                .map((entry) => {
+                  const mId = (entry.mascotId ?? entry.actorId) as MascotId;
+                  const m = getMascotDef(mId);
+                  const cameoFallback = getMascotCameoFallbackDataUri(m.name, m.accentColor);
+                  const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+                  const versionedUrl = withAssetVersion(resolvePublicAssetUrl(m.artPath));
+                  const cameoSrc = isOfflineNow ? resolveOfflineSafeImgSrc(versionedUrl, cameoFallback).src : versionedUrl;
+                  const hasDebt = entry.bankDebt > 0;
+                  return `
+                    <div class="career-rival-row" data-testid="debt-rival-${mId}">
+                      <span class="career-rival-row__avatar-wrap" aria-hidden="true">
+                        <img class="career-rival-row__avatar" src="${esc(cameoSrc)}" data-fallback-src="${esc(cameoFallback)}" loading="eager" decoding="sync" alt="${esc(m.name)}" />
+                      </span>
+                      <div class="career-rival-row__body">
+                        <span class="career-rival-row__name">${esc(m.name)}</span>
+                        <span class="career-rival-row__rec">${esc(formatClubUsd(entry.ownCash))} Cash · Net ${esc(formatClubUsd(entry.netCareerWorth, { signed: entry.netCareerWorth < 0 }))}</span>
+                      </div>
+                      <span class="career-rival-row__net ${hasDebt ? 'is-neg' : 'is-pos'}">${hasDebt ? `TAB ${esc(formatClubUsd(entry.bankDebt))}` : 'CLEAR'}</span>
                     </div>
                   `;
                 })
@@ -2733,6 +3139,33 @@ export function renderParlorFolioModal(
                 ).join('')}
               </div>
             </div>
+            <div class="hairline-row" data-testid="folio-setup-world-row">
+              <span class="hairline-row__label">Location</span>
+              <div class="hairline-choices hairline-choices--games">
+                ${WORLDS_CATALOG.map(
+                  (w) =>
+                    `<button type="button" class="hairline-choice ${w.id === canonicalWorld ? 'is-selected' : ''}" data-pick-world="${w.id}" data-testid="folio-world-${w.id}">${esc(shortSetupVenueChipLabel(w.name))}</button>`,
+                ).join('')}
+              </div>
+            </div>
+            <div class="hairline-row" data-testid="folio-setup-rival-row">
+              <span class="hairline-row__label">Rivals</span>
+              <div class="hairline-choices hairline-choices--games">
+                ${MASCOTS_CATALOG.map(
+                  (m) =>
+                    `<button type="button" class="hairline-choice ${cfg.opponents.includes(m.id) ? 'is-selected' : ''}" data-pick-partner="${m.id}" data-testid="folio-rival-${m.id}">${esc(m.name.split(/\s+/)[0] ?? m.name)}</button>`,
+                ).join('')}
+              </div>
+            </div>
+            <div class="hairline-row" data-testid="folio-setup-deck-row">
+              <span class="hairline-row__label">Deck</span>
+              <div class="hairline-choices hairline-choices--games">
+                ${DECKS_CATALOG.filter((d) => !d.isCustomPhoto).map(
+                  (d) =>
+                    `<button type="button" class="hairline-choice ${d.id === canonicalDeck ? 'is-selected' : ''}" data-pick-deck="${d.id}" data-testid="folio-deck-${d.id}">${esc(shortSetupDeckChipLabel(d.name))}</button>`,
+                ).join('')}
+              </div>
+            </div>
             ${
               gameDef.supportedPlayerCounts.length > 1
                 ? `
@@ -2832,7 +3265,8 @@ export function renderParlorFolioModal(
       const ambPct = Math.round(save.audio.ambienceVolume * 100);
       const sfxPct = Math.round(save.audio.sfxVolume * 100);
       const activeCameraView: CameraViewMode = getCameraViewMode(save);
-      const isClassicCamera = activeCameraView === 'classic_seated';
+      const isClassicCamera =
+        activeCameraView === 'felt_max' || activeCameraView === 'classic_seated';
       const isTvBroadcast = !isClassicCamera;
       const activePace: 'relaxed' | 'broadcast' | 'fast' =
         gpOpts.tablePace === 'fast' || gpOpts.gamePace === 'fast' || gpOpts.pacePreset === 'snappy'
@@ -2988,7 +3422,7 @@ export function renderParlorFolioModal(
 
           <div class="settings-console-prefs">
             <div class="settings-section-kicker" aria-hidden="true">Broadcast &amp; Table</div>
-            <!-- Row 2: Camera Mode (Stage 8 Lock: 2 Cameras ONLY — TV Broadcast / Table View) -->
+            <!-- Row 2: Camera Mode (Stage 14: 2 Cameras ONLY — TV Studio / Felt Max) -->
             <div class="hairline-row hairline-row--camera" data-settings-row="2">
               <span class="hairline-row__label">Camera</span>
               <div class="hairline-choices">
@@ -2998,7 +3432,7 @@ export function renderParlorFolioModal(
                   data-pick-camera="tv"
                   data-testid="folio-camera-eye_level"
                   aria-pressed="${isTvBroadcast ? 'true' : 'false'}"
-                >TV Broadcast</button>
+                >TV Studio</button>
                 <span class="hairline-switch__sep" aria-hidden="true">/</span>
                 <button
                   type="button"
@@ -3006,14 +3440,14 @@ export function renderParlorFolioModal(
                   data-pick-camera="classic"
                   data-testid="folio-camera-classic"
                   aria-pressed="${isClassicCamera ? 'true' : 'false'}"
-                >Table View</button>
+                >Felt Max</button>
               </div>
             </div>
             <p class="hairline-row--camera-note" data-testid="folio-camera-pov-note">
               ${
                 isTvBroadcast
-                  ? 'Multi-camera TV switcher — straight-on 0° studio feeds, live PiP & above-table felt.'
-                  : 'Fixed seated Table View across the full table.'
+                  ? 'Multi-camera TV Studio switcher — straight-on 0° feeds, live PiP & above-table felt.'
+                  : 'Felt Max overhead table view maximizing card scale and full-felt clarity.'
               }
             </p>
 
@@ -3133,6 +3567,12 @@ export function renderParlorFolioModal(
                 </span>
               </label>
               <div class="hairline-update-group">
+                <button
+                  type="button"
+                  class="hairline-choice hairline-choice--action"
+                  data-open-quickstart-settings="1"
+                  data-testid="settings-quickstart-btn"
+                >15s Guide ?</button>
                 <button
                   type="button"
                   class="hairline-choice hairline-choice--action"
@@ -3403,13 +3843,95 @@ export function renderParlorFolioModal(
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-daily-subtab]').forEach((b) => {
       b.addEventListener('click', () => {
         const raw = b.dataset.dailySubtab;
-        const nextTab: 'daily' | 'trophies' | 'career' =
-          raw === 'trophies' ? 'trophies' : raw === 'career' ? 'career' : 'daily';
+        const nextTab: 'daily' | 'trophies' | 'career' | 'vault' =
+          raw === 'trophies'
+            ? 'trophies'
+            : raw === 'career'
+              ? 'career'
+              : raw === 'vault'
+                ? 'vault'
+                : 'daily';
         if (nextTab === dailySubTab) return;
         dailySubTab = nextTab;
+        vaultStatusToast = '';
         void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
         render();
       });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-bank-repay-amount]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const amt = Number(b.dataset.bankRepayAmount);
+        if (!Number.isFinite(amt) || amt <= 0) return;
+        const bridge = SaveStoreApi as unknown as Stage14SaveStoreBridge;
+        if (typeof bridge.applyManualBankRepayment === 'function') {
+          const res = bridge.applyManualBankRepayment(amt, canonicalWorld);
+          vaultStatusToast = res.receipt?.headline ?? `Paid ${formatClubUsd(amt)} toward your Club Bank Tab.`;
+        } else {
+          const curSave = ctx.getSave();
+          const { ledger } = readStage14BankAndVault(curSave, canonicalWorld);
+          const paid = repayClubBankManual(ledger, 'human', amt, { worldId: canonicalWorld });
+          try {
+            localStorage.setItem(FALLBACK_BANK_STORAGE_KEY, JSON.stringify(paid.ledger));
+          } catch {
+            // Ignore storage errors
+          }
+          vaultStatusToast = paid.receipt?.headline ?? `Paid ${formatClubUsd(amt)} toward your Club Bank Tab.`;
+        }
+        void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
+        render();
+      });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-celebration-style]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const styleId = b.dataset.celebrationStyle as CelebrationStyleId | undefined;
+        if (!styleId) return;
+        const isOwned = b.dataset.celebrationOwned === '1';
+        const bridge = SaveStoreApi as unknown as Stage14SaveStoreBridge;
+        if (isOwned) {
+          if (typeof bridge.equipAndSaveCelebrationStyle === 'function') {
+            bridge.equipAndSaveCelebrationStyle(styleId);
+          } else {
+            const curSave = ctx.getSave();
+            const { celebrationVault } = readStage14BankAndVault(curSave, canonicalWorld);
+            const nextVault = equipCelebrationStyle(celebrationVault, styleId);
+            try {
+              localStorage.setItem(FALLBACK_CELEB_STORAGE_KEY, JSON.stringify(nextVault));
+            } catch {
+              // Ignore storage errors
+            }
+          }
+          vaultStatusToast = `Equipped ${getCelebrationStyleDef(styleId).name}!`;
+        } else if (typeof bridge.purchaseAndSaveCelebrationStyle === 'function') {
+          const res = bridge.purchaseAndSaveCelebrationStyle(styleId, canonicalWorld);
+          vaultStatusToast = res.message;
+        } else {
+          const curSave = ctx.getSave();
+          const { ledger, celebrationVault } = readStage14BankAndVault(curSave, canonicalWorld);
+          const res = purchaseCelebrationStyle(celebrationVault, ledger, styleId, {
+            autoEquip: true,
+            worldId: canonicalWorld,
+          });
+          if (res.ok) {
+            try {
+              localStorage.setItem(FALLBACK_CELEB_STORAGE_KEY, JSON.stringify(res.vault));
+              localStorage.setItem(FALLBACK_BANK_STORAGE_KEY, JSON.stringify(res.ledger));
+            } catch {
+              // Ignore storage errors
+            }
+          }
+          vaultStatusToast = res.message;
+        }
+        void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
+        render();
+      });
+    });
+
+    modalRoot.querySelector('[data-open-quickstart-settings]')?.addEventListener('click', () => {
+      resetAllGameQuickStartsEverywhere();
+      void ctx.audioEngine.playMenuUiFoley?.('tray_open');
+      mountBeginnerQuickStartOverlay(ctx.getConfig().gameId);
     });
 
     modalRoot.querySelector('[data-career-reload]')?.addEventListener('click', () => {
@@ -3545,7 +4067,7 @@ export function renderParlorFolioModal(
         void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
         const picked = b.dataset.pickCamera;
         const nextView: CameraViewMode =
-          picked === 'classic' ? 'classic_seated' : 'tv_broadcast';
+          picked === 'classic' ? 'felt_max' : 'tv_broadcast';
         const patch = cameraViewModeToProfilePatch(nextView, gpOpts.cameraIntensity);
         ctx.onUpdateProfile({
           cameraMode: patch.cameraMode,
@@ -3672,6 +4194,44 @@ export function renderParlorFolioModal(
       if (cfg.deckId === 'custom_photo') ctx.onUpdateConfig({ deckId: 'hoyle_heritage' });
       ctx.onCustomCardBackChanged(undefined);
       render();
+    });
+
+    modalRoot.querySelector('[data-career-challenge-boss]')?.addEventListener('click', () => {
+      const bossLaunch = getNextBossTourChallengeConfig(save);
+      void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
+      ctx.onDealGame({
+        gameId: bossLaunch.gameId,
+        variantId: bossLaunch.variantId,
+        worldId: bossLaunch.worldId,
+        playerCount: bossLaunch.playerCount,
+        opponents: [...bossLaunch.opponents],
+        difficulty: bossLaunch.difficulty,
+        targetMode: bossLaunch.targetMode,
+      });
+      modalRoot.classList.remove('is-open', 'is-drawer-mode', 'is-spatial-tray');
+      modalRoot.innerHTML = '';
+      if (typeof document !== 'undefined') document.body.classList.remove('has-modal-open');
+    });
+
+    modalRoot.querySelectorAll<HTMLElement>('[data-career-boss-world]').forEach((stopEl) => {
+      stopEl.addEventListener('click', () => {
+        const wId = stopEl.dataset.careerBossWorld as WorldId | undefined;
+        if (!wId) return;
+        const bossLaunch = getNextBossTourChallengeConfig(save, wId);
+        void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
+        ctx.onDealGame({
+          gameId: bossLaunch.gameId,
+          variantId: bossLaunch.variantId,
+          worldId: bossLaunch.worldId,
+          playerCount: bossLaunch.playerCount,
+          opponents: [...bossLaunch.opponents],
+          difficulty: bossLaunch.difficulty,
+          targetMode: bossLaunch.targetMode,
+        });
+        modalRoot.classList.remove('is-open', 'is-drawer-mode', 'is-spatial-tray');
+        modalRoot.innerHTML = '';
+        if (typeof document !== 'undefined') document.body.classList.remove('has-modal-open');
+      });
     });
 
     modalRoot.querySelector('[data-start-daily]')?.addEventListener('click', () => {
@@ -4885,6 +5445,14 @@ export function renderPregameSetupModal(
           <div class="spatial-tray__header-actions">
             <button
               type="button"
+              class="hairline-choice hairline-choice--action setup-quickstart-pin"
+              data-pregame-quickstart="1"
+              data-testid="pregame-quickstart-btn"
+              aria-label="How to Play ${esc(gameDef.title)} in 15 Seconds"
+              title="How to Play in 15 Seconds"
+            >? 15s</button>
+            <button
+              type="button"
               class="hairline-choice hairline-choice--action"
               data-pregame-open-rules="1"
               data-testid="pregame-rules-btn"
@@ -4902,6 +5470,36 @@ export function renderPregameSetupModal(
 
         <div class="spatial-hairline-sheet spatial-hairline-sheet--compact spatial-hairline-sheet--launch spatial-hairline-sheet--unified-setup" data-folio-body="1">
           <div class="launch-rows-col launch-rows-col--unified">
+            ${(() => {
+              const saveObj = ctx.getSave?.();
+              const stakesSpec = describeUniversalTableStakes(cfg.gameId, canonicalWorld, 'standard', cfg.playerCount);
+              const buyInPrev = previewStage14BuyIn(saveObj, cfg.gameId, canonicalWorld);
+              const stakesBarHtml = `
+                <div class="setup-table-stakes-bar ${buyInPrev.canAffordFromCash ? 'is-cash-covered' : 'is-marker-needed'}" data-testid="setup-table-stakes-bar" role="status">
+                  <div class="setup-table-stakes-bar__main">
+                    <span class="setup-table-stakes-bar__purse">${esc(stakesSpec.purseTitle)} · <strong>${esc(stakesSpec.hudStakesBadge)}</strong></span>
+                    <span class="setup-table-stakes-bar__status" data-testid="setup-marker-indicator">${
+                      buyInPrev.canAffordFromCash
+                        ? `✓ Covered from ${esc(formatClubUsd(buyInPrev.currentCash))} Cash${buyInPrev.currentDebt > 0 ? ` · Bank Tab ${esc(formatClubUsd(buyInPrev.currentDebt))}` : ''}`
+                        : `⚡ Auto-Draws ${esc(formatClubUsd(buyInPrev.projectedMarkerAmount))} Club Bank Marker`
+                    }</span>
+                  </div>
+                </div>
+              `;
+              const seatedForBoss = cfg.gameId === 'blackjack'
+                ? Array.from(new Set([...(setupSeatSlots.filter(Boolean) as MascotId[]), pregameHouseRules.blackjackDealerMascotId ?? 'bramwell']))
+                : (setupSeatSlots.filter(Boolean) as MascotId[]);
+              const activeBossHere = resolveActiveBossChallenge({ worldId: canonicalWorld, opponents: seatedForBoss.length > 0 ? seatedForBoss : cfg.opponents, save: saveObj });
+              const nextBoss = getNextBossTourChallengeConfig(saveObj);
+              if (activeBossHere) {
+                const rmShort = activeBossHere.bossMatchInfo.roomLabel.replace(/\s+(?:Amateur|Regular|Circuit|Classic|Invitational|High-Roller)$/i, '');
+                const bShort = activeBossHere.bossMatchInfo.bossName.split(/\s+/)[0] ?? activeBossHere.bossMatchInfo.bossName;
+                return `${stakesBarHtml}<div class="boss-tour-launch-plaque is-armed" data-testid="setup-boss-tour-plaque" role="status"><span class="boss-tour-launch-plaque__copy"><span class="boss-tour-launch-plaque__kicker">♛ Boss Table Armed · Stop ${activeBossHere.activeBossChallenge.stopNumber}/6</span><span class="boss-tour-launch-plaque__title">${esc(rmShort)} Boss (${esc(bShort)}) · +$${activeBossHere.bossMatchInfo.crownBountyDollars.toLocaleString('en-US')} Crown Bounty</span></span><span class="boss-tour-launch-plaque__cta">♛ Boss Seated</span></div>`;
+              }
+              const nextRmShort = nextBoss.roomTitle.replace(/\s+(?:Amateur|Regular|Circuit|Classic|Invitational|High-Roller)$/i, '');
+              const nextBShort = nextBoss.bossName.split(/\s+/)[0] ?? nextBoss.bossName;
+              return `${stakesBarHtml}<button type="button" class="boss-tour-launch-plaque" data-setup-arm-boss="1" data-testid="setup-boss-tour-plaque"><span class="boss-tour-launch-plaque__copy"><span class="boss-tour-launch-plaque__kicker">♛ Next Tour Stop · Stop ${nextBoss.stopNumber}/6</span><span class="boss-tour-launch-plaque__title">${esc(nextRmShort)} Boss (${esc(nextBShort)}) · +$${nextBoss.crownBountyDollars.toLocaleString('en-US')} Crown</span></span><span class="boss-tour-launch-plaque__cta">Seat Boss ▸</span></button>`;
+            })()}
             ${row1Html}
             ${setupSeatsSectionHtml}
             ${setupVenuesStripHtml}
@@ -4940,6 +5538,11 @@ export function renderPregameSetupModal(
         </div>
       </section>
     `;
+
+    modalRoot.querySelector('[data-pregame-quickstart]')?.addEventListener('click', () => {
+      void ctx.audioEngine.playMenuUiFoley?.('tray_open');
+      mountBeginnerQuickStartOverlay(cfg.gameId);
+    });
 
     modalRoot.querySelector('[data-pregame-open-rules]')?.addEventListener('click', () => {
       void ctx.audioEngine.playMenuUiFoley?.('tray_open');
@@ -5084,6 +5687,27 @@ export function renderPregameSetupModal(
         }
         render();
       });
+    });
+
+    modalRoot.querySelector<HTMLButtonElement>('[data-setup-arm-boss]')?.addEventListener('click', () => {
+      const nextBoss = getNextBossTourChallengeConfig(ctx.getSave?.());
+      void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
+      if (cfg.gameId === 'blackjack') {
+        const bjPatch = { blackjackDealerMascotId: nextBoss.bossMascotId } as Partial<HouseRulesOptions>;
+        if (ctx.onUpdateHouseRules) ctx.onUpdateHouseRules(bjPatch);
+        ctx.onUpdateConfig({ worldId: nextBoss.worldId, houseRules: { ...pregameHouseRules, ...bjPatch } });
+      } else {
+        const nextSlots = [...setupSeatSlots];
+        if (nextSlots.length > 0) {
+          const existingIdx = nextSlots.indexOf(nextBoss.bossMascotId);
+          if (existingIdx > 0) nextSlots[existingIdx] = nextSlots[0];
+          nextSlots[0] = nextBoss.bossMascotId;
+          setupSeatSlots = nextSlots;
+        }
+        const nextOpps = materializeOpponentsFromSlots(setupSeatSlots, [nextBoss.bossMascotId, ...cfg.opponents], true);
+        ctx.onUpdateConfig({ worldId: nextBoss.worldId, opponents: nextOpps });
+      }
+      render();
     });
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-setup-world]').forEach((b) => {

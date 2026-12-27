@@ -492,4 +492,52 @@ describe('Stage 2.0 — TableCameraOrchestrator & Compile-Time BroadcastAudioBri
     expect(mainSrc).toContain('if (!hasLiveBlackjackCardsOnTable) {\n          director?.triggerBlackjackReshuffleCeremony?.();');
     expect(mainSrc).toContain('this.getTableStageExt().setHandVisible?.(true);');
   });
+
+  it('locks Stage 13 Ultra Chunk 1 Lead invariants (oldMaidHud donor sync, 6-state PiP reaction & BJ BUST hold, Radio monitor preservation, 6-Max empty-chair guard & Go Fish 3P TV monitor lock)', () => {
+    const mainSrc = fs.readFileSync(path.resolve(__dirname, '../../src/main.ts'), 'utf8');
+    const orchSrc = fs.readFileSync(
+      path.resolve(__dirname, '../../src/orchestration/TableCameraOrchestrator.ts'),
+      'utf8',
+    );
+    // 1. S13-BACK-03: 4P Old Maid donor highlight telemetry forwarded to BroadcastDirector:
+    expect(mainSrc).toContain('oldMaidHud: visual.oldMaidHud ?? null,');
+    // 2. Stage 13 6-state persistent PiP reaction & anti-dead-stare thinking gaze + Clutch Spotlight & Boss Crown Victory:
+    expect(mainSrc).toContain('getActiveClutchSpotlightLevel');
+    expect(mainSrc).toContain('playClutchAnticipationHush');
+    expect(mainSrc).toContain('playClutchDecidingCardImpact');
+    expect(mainSrc).toContain('playReactionTellFoley');
+    expect(mainSrc).toContain('playBossCrownVictory');
+    expect(mainSrc).toContain("desiredRaw = 'busted_groan';");
+    expect(mainSrc).toContain("desiredRaw = 'study_cards';");
+    // 3. [U1-UI-04B] Opening bottom-half Club Radio (`activePopover === 'music'`) preserves top Studio Monitors:
+    expect(mainSrc).toContain(
+      "this.activePopover !== null && this.activePopover !== 'hint' && this.activePopover !== 'music'",
+    );
+    // 4. [BUG-TESTER-14] 6-Max Hold'em eliminated/departed North seat camera guard & [BUG-TESTER-27] Go Fish 3P TV monitor lock:
+    expect(mainSrc).toContain('const survivingRivals = normVisual.rivals.filter(');
+    expect(mainSrc).toContain('const fallbackLiveRival = activeRivals[0] ?? survivingRivals[0] ?? normVisual.rivals[0];');
+    expect(mainSrc).toContain('this.broadcastDirector.clearPipReactionFeed?.();');
+    // 5. Complete BroadcastAudioBridge hooks for Stage 13:
+    expect(orchSrc).toContain('playClutchAnticipationHush:');
+    expect(orchSrc).toContain('playClutchDecidingCardImpact:');
+    expect(orchSrc).toContain('playReactionTellFoley:');
+    expect(orchSrc).toContain('playBossCrownVictory:');
+  });
+
+  it('locks Stage 14 Final Gold Master Lead invariants (Felt Max replacing wide Table View, [BUG-TESTER-53] side-pot tie guard, 3-Tier Victory Celebrations & First-Time 15s Beginner Quick-Start)', () => {
+    const mainSrc = fs.readFileSync(path.resolve(__dirname, '../../src/main.ts'), 'utf8');
+    // 1. Felt Max routes `classic_seated` mode to pure `overhead_felt_action` (`steepTableOnlyOverhead: true`) with PiP/Dual Monitors cleared:
+    expect(mainSrc).toContain("if (viewMode === 'classic_seated') {");
+    expect(mainSrc).toContain("preset: 'overhead_felt_action',\n        steepTableOnlyOverhead: true,");
+    // 2. [BUG-TESTER-53 P0]: Multi-pot side-pot net loss never flagged as `isSplitPot: true` (`[PUSH]`):
+    expect(mainSrc).toContain('(pokerXRay.sidePots[0]?.winnerSeatIds?.length ?? 0) > 1');
+    expect(mainSrc).toContain("summary.handOutcome?.heroOutcome !== 'loss'");
+    // 3. 3-Tier Effort-Scaled Victory Celebrations (`resolveVictoryCelebrationPlan` -> `triggerVictorySpectacle` + `playVictoryCelebration`):
+    expect(mainSrc).toContain('resolveVictoryCelebrationPlan({');
+    expect(mainSrc).toContain('triggerVictorySpectacle?.(resolvedVictoryPlan)');
+    expect(mainSrc).toContain('playVictoryCelebration(resolvedVictoryPlan)');
+    // 4. First-Time Upfront 15-Second Beginner Quick-Start auto-popup before CPU loop runs:
+    expect(mainSrc).toContain('!hasSeenGameQuickStart(this.config.gameId, this.save)');
+    expect(mainSrc).toContain('mountBeginnerQuickStartOverlay(this.config.gameId, {');
+  });
 });

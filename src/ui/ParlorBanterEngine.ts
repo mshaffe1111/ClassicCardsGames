@@ -937,9 +937,28 @@ function buildTriggerCue(ctx: BanterContext, uSeed: number): { text: string; ton
         tone: 'positive',
       };
     }
-    case 'war_upset':
-    case 'war_clash':
-      return { text: 'Big War clash! Spoils swept!', tone: 'positive' };
+    case 'war_upset': {
+      const upsetLines = [
+        'Lost a face card on that flip!',
+        'Ouch—high card clipped clean.',
+        'Painful rank collision there.',
+        'Rough timing to burn a royal.',
+        'Sniped my high card—fair flip.',
+        'Heavy card lost on the felt.',
+      ];
+      return { text: upsetLines[safeIndex(uSeed, upsetLines.length)], tone: 'warning' };
+    }
+    case 'war_clash': {
+      const skirmishLines = [
+        'High card holds the felt.',
+        'Clean rank edge—stack grows.',
+        'Top rank takes those two.',
+        'Momentum holds on my side.',
+        'Sharp flip—banking both cards.',
+        'Rank edge pays right away.',
+      ];
+      return { text: skirmishLines[safeIndex(uSeed, skirmishLines.length)], tone: 'positive' };
+    }
     case 'hand_win_celebration':
     case 'match_win':
       return { text: voice.win[safeIndex(uSeed, voice.win.length)], tone: 'celebration' };

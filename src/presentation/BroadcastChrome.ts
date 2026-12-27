@@ -24,6 +24,7 @@ import {
   type BroadcastChromeState,
   type BroadcastChyronState,
   type BroadcastDualMonitorsState,
+  type BroadcastFeltMaxTickerState,
   type BroadcastGameBugState,
   type BroadcastNormalizedScissorRect,
   type BroadcastOddsMode,
@@ -1439,23 +1440,41 @@ function renderShowdownMarkup(
   const heroStanding = showdown.standings?.find((st) => /^you$/i.test(String(st?.name ?? '').trim()));
   const anyStandingWinner = Boolean(showdown.standings?.some((st) => st.isWinner));
   const safeWinnerLabel = String(showdown.winnerLabel ?? '').trim();
+  const earlyCareerDeltaNum =
+    typeof showdown.lastHandCareerDelta === 'number' && Number.isFinite(showdown.lastHandCareerDelta)
+      ? Math.round(showdown.lastHandCareerDelta * 100) / 100
+      : null;
+  const heroStandingDeltaStr = String(heroStanding?.deltaText ?? '').trim();
+  const bjDeltaStr = String(showdown.blackjackBreakdown?.netDeltaText ?? '').trim();
+  // Stage 14 `[BUG-TESTER-53 P0]`: A negative Hero net delta (`-$485` in a side-pot / main-pot split) MUST NEVER classify as `PUSH`!
+  const heroHasExplicitNetLoss =
+    (earlyCareerDeltaNum !== null && earlyCareerDeltaNum < 0) ||
+    heroStandingDeltaStr.startsWith('-') ||
+    bjDeltaStr.startsWith('-');
+  const heroHasExplicitNetWin =
+    (earlyCareerDeltaNum !== null && earlyCareerDeltaNum > 0) ||
+    heroStandingDeltaStr.startsWith('+') ||
+    bjDeltaStr.startsWith('+');
   const isPushOutcome =
-    /\b(?:push|tie|tied|split\s+pot|draw)\b/i.test(safeWinnerLabel) ||
-    Boolean(showdown.pokerBreakdown?.isSplitPot) ||
-    String(showdown.blackjackBreakdown?.netDeltaText ?? '').trim() === '$0';
-  const heroWonState: 'true' | 'false' | 'neutral' = isPushOutcome
-    ? 'neutral'
-    : heroStanding?.isWinner ||
-        String(showdown.blackjackBreakdown?.netDeltaText ?? '').trim().startsWith('+') ||
-        /^(?:you\s+(?:win|won|took|sweep|swept|claim|gin|undercut|escaped|avoided)|blackjack\s+3:2|gin!\s*you|victory)/i.test(
-          safeWinnerLabel,
-        )
-      ? 'true'
-      : anyStandingWinner ||
-          String(showdown.blackjackBreakdown?.netDeltaText ?? '').trim().startsWith('-') ||
-          /\b(?:wins?|dealer|busted|caught|lost|defeat)\b/i.test(safeWinnerLabel)
-        ? 'false'
-        : 'neutral';
+    !heroHasExplicitNetLoss &&
+    !heroHasExplicitNetWin &&
+    (/\b(?:push|tie|tied|split\s+pot|draw)\b/i.test(safeWinnerLabel) ||
+      Boolean(showdown.pokerBreakdown?.isSplitPot) ||
+      bjDeltaStr === '$0');
+  const heroWonState: 'true' | 'false' | 'neutral' = heroHasExplicitNetLoss
+    ? 'false'
+    : isPushOutcome
+      ? 'neutral'
+      : heroHasExplicitNetWin ||
+          heroStanding?.isWinner ||
+          /^(?:you\s+(?:win|won|took|sweep|swept|claim|gin|undercut|escaped|avoided)|blackjack\s+3:2|gin!\s*you|victory)/i.test(
+            safeWinnerLabel,
+          )
+        ? 'true'
+        : anyStandingWinner ||
+            /\b(?:wins?|dealer|busted|caught|lost|defeat)\b/i.test(safeWinnerLabel)
+          ? 'false'
+          : 'neutral';
   const outcomeTone: 'win' | 'loss' | 'push' =
     heroWonState === 'true' ? 'win' : heroWonState === 'false' ? 'loss' : 'push';
   const outcomePillLabel =
@@ -1487,15 +1506,24 @@ function renderShowdownMarkup(
       ? Math.round(showdown.careerBankrollAfter * 100) / 100
       : null;
   const rawCareerTierClean = String(showdown.careerTierLabel ?? '').trim();
-  // Stage 12 `[CRITIC #8 step_105]`: Replace generic venue rank strings (`MORNING KITCHEN REGULAR`)
-  // on Old Maid Showdown with crisp mode badge `CLASSIC OLD MAID`!
-  const careerTierClean =
+  const isTellHunterShowdown = Boolean(
     showdown.gameId === 'old_maid' &&
-    rawCareerTierClean &&
-    /\b(?:morning\s+kitchen|park\s+bench|pullman|aquarium|velvet|conservatory)\b/i.test(rawCareerTierClean) &&
-    !/old\s+maid|tell\s+hunter/i.test(rawCareerTierClean)
-      ? 'CLASSIC OLD MAID'
-      : rawCareerTierClean;
+      (showdown.oldMaidMode === 'tell_hunter' ||
+        /tell[-\s]*hunter/i.test(
+          `${rawCareerTierClean} ${payoutLabelClean} ${sanitizedScoreSummary ?? ''} ${showdown.scoreSummary ?? ''} ${showdown.matchHighlight ?? ''}`,
+        )),
+  );
+  // Stage 12 + Stage 13 Chunk 1 `[S13-BACK-04]`: Replace generic venue rank strings (`MORNING KITCHEN REGULAR`)
+  // on Old Maid Showdown with accurate mode badge `TELL-HUNTER CLUB` or `CLASSIC OLD MAID`!
+  const careerTierClean =
+    showdown.gameId === 'old_maid' && isTellHunterShowdown
+      ? 'TELL-HUNTER CLUB'
+      : showdown.gameId === 'old_maid' &&
+          rawCareerTierClean &&
+          /\b(?:morning\s+kitchen|park\s+bench|pullman|aquarium|velvet|conservatory)\b/i.test(rawCareerTierClean) &&
+          !/old\s+maid|tell[-\s]*hunter/i.test(rawCareerTierClean)
+        ? 'CLASSIC OLD MAID'
+        : rawCareerTierClean;
   const matchHighlightClean = String(showdown.matchHighlight ?? '').trim();
   const rawCareerDeltaText =
     careerDeltaNum !== null && careerDeltaNum !== 0
@@ -1518,11 +1546,32 @@ function renderShowdownMarkup(
       </div>
     `
     : '';
+  // Stage 13 `[BUG-TESTER-11.2]`: Clarify Hold'em uncontested pot Showdown summary (`You took $45 pot (+$35 net)`)
+  // whenever gross pot collected exceeds Hero's net profit after subtracting Hero's own committed blind/bet!
+  const clarifiedScoreSummary = (() => {
+    if (!sanitizedScoreSummary) return sanitizedScoreSummary;
+    if (
+      showdown.gameId === 'poker_holdem' &&
+      outcomeTone === 'win' &&
+      careerDeltaNum !== null &&
+      careerDeltaNum > 0 &&
+      !/\bnet\b/i.test(sanitizedScoreSummary)
+    ) {
+      const potM = sanitizedScoreSummary.match(/\b(?:took|won|scooped|claimed)\s+\$([\d,]+)(?:\s+pot)?\b/i);
+      if (potM) {
+        const grossPot = Number(potM[1].replace(/,/g, ''));
+        if (Number.isFinite(grossPot) && grossPot > Math.round(careerDeltaNum)) {
+          return `${sanitizedScoreSummary} (+${fmtUsdPrecise(careerDeltaNum)} net)`;
+        }
+      }
+    }
+    return sanitizedScoreSummary;
+  })();
   const matchHighlightNorm = matchHighlightClean.replace(/\s*\([^)]*\)/g, '').trim().toLowerCase();
   const matchHighlightDeduped =
     matchHighlightClean &&
     (
-      (sanitizedScoreSummary && sanitizedScoreSummary.toLowerCase().includes(matchHighlightNorm)) ||
+      (clarifiedScoreSummary && clarifiedScoreSummary.toLowerCase().includes(matchHighlightNorm)) ||
       (safeWinnerLabel && safeWinnerLabel.toLowerCase().includes(matchHighlightNorm))
     )
       ? ''
@@ -1580,21 +1629,34 @@ function renderShowdownMarkup(
       (showdown.isMatchOver ||
         (showdown.gameId !== 'hearts' && showdown.gameId !== 'crazy_eights')),
   );
+  const normalizedWinnerHeadline = normalizeBroadcastWinnerLabel(showdown.winnerLabel);
+  const celebPlan = showdown.victoryCelebration ?? null;
+  const celebTier = celebPlan?.tier ?? '';
+  const celebrationFlairHtml =
+    celebPlan && (celebPlan.tier === 'club_match_ovation' || celebPlan.tier === 'grand_marathon_spectacle')
+      ? `<div class="bc-celebration-flair bc-celebration-flair--${esc(celebPlan.tier)}" data-testid="bc-celebration-flair" data-style="${esc(celebPlan.styleId)}"><svg class="bc-celebration-flair__crest" viewBox="0 0 18 14" width="16" height="12" aria-hidden="true"><polygon points="9,1 12,5 17,3 15,11 3,11 1,3 6,5" fill="currentColor"/><rect x="3" y="12" width="12" height="1.5" fill="currentColor"/></svg><span class="bc-celebration-flair__kicker">${esc(celebPlan.bannerKicker)}</span>${
+          celebPlan.marathonEnduranceBonusDollars > 0
+            ? `<span class="bc-celebration-flair__bonus" data-testid="bc-celebration-endurance-bonus">+${fmtUsdPrecise(celebPlan.marathonEnduranceBonusDollars)} ENDURANCE BONUS</span>`
+            : ''
+        }</div>`
+      : '';
 
   return `
     <section
-      class="bc-showdown bc-showdown--${outcomeTone} ${showdown.xrayOpen ? 'is-xray-open' : ''}"
+      class="bc-showdown bc-showdown--${outcomeTone} ${showdown.xrayOpen ? 'is-xray-open' : ''}${celebTier ? ` bc-showdown--celeb-${esc(celebTier)}` : ''}"
       data-testid="bc-showdown-bar"
       data-game="${esc(showdown.gameId ?? '')}"
       data-match-over="${showdown.isMatchOver ? 'true' : 'false'}"
       data-hero-won="${heroWonState}"
       data-outcome-tone="${outcomeTone}"
       data-result-beat="${esc(effectiveResultBeat)}"
+      ${celebTier ? `data-celebration-tier="${esc(celebTier)}"` : ''}
       aria-label="Hand Showdown"
     >
       ${xrayPanelHtml}
       ${bountyHtml}
       <div class="bc-showdown__dock">
+        ${celebrationFlairHtml}
         <div class="bc-showdown__crown" aria-hidden="true">
           <span class="bc-showdown__crown-rule"></span>
           <span class="bc-showdown__crown-suits bc-showdown__crown-suits--left">♠ <em>♥</em></span>
@@ -1607,9 +1669,9 @@ function renderShowdownMarkup(
           <div class="bc-showdown__verdict">
             <div class="bc-showdown__headline-row">
               <span class="bc-showdown__verdict-pill bc-showdown__verdict-pill--${outcomeTone}" data-testid="bc-showdown-outcome-pill">${outcomePillLabel}</span>
-              <span class="bc-showdown__winner" data-testid="bc-showdown-winner">${esc(normalizeBroadcastWinnerLabel(showdown.winnerLabel))}</span>
+              <span class="bc-showdown__winner" data-testid="bc-showdown-winner">${esc(normalizedWinnerHeadline)}</span>
               ${hotStreakBadgeHtml}
-              ${sanitizedScoreSummary ? `<span class="bc-showdown__score">${esc(sanitizedScoreSummary)}</span>` : ''}
+              ${clarifiedScoreSummary ? `<span class="bc-showdown__score">${esc(clarifiedScoreSummary)}</span>` : ''}
             </div>
             ${careerRowHtml}
             ${showdownSparklineHtml}
@@ -2213,9 +2275,38 @@ function renderAllInEquityMarkup(state: BroadcastChromeState): string {
   const splitMounted = Boolean(state.splitScreen?.active);
   const tone = eq.dramaTone ?? 'dominant';
   const outsHtml = eq.outsCallout
-    ? `<span class="bc-equity-strip__outs" data-testid="bc-allin-outs">${tintRedSuitGlyphsHtml(eq.outsCallout)}</span>`
+    ? (() => {
+        const rawOuts = eq.outsCallout.trim();
+        const alreadyPrefixed = /^(?:your|danger)\s+outs\b/i.test(rawOuts);
+        const strippedBody = rawOuts.replace(/^outs\s*[:•·-]\s*/i, '').trim();
+        const prefixHtml =
+          !alreadyPrefixed && eq.outsOwnerRole === 'hero'
+            ? `<span class="bc-equity-strip__outs-tag bc-equity-strip__outs-tag--hero" data-testid="bc-allin-outs-role">YOUR OUTS:</span>`
+            : !alreadyPrefixed && eq.outsOwnerRole === 'rival'
+              ? `<span class="bc-equity-strip__outs-tag bc-equity-strip__outs-tag--danger" data-testid="bc-allin-outs-role">DANGER OUTS${eq.outsOwnerName ? ` (${esc(eq.outsOwnerName)})` : ''}:</span>`
+              : '';
+        return `<span class="bc-equity-strip__outs-wrap">${prefixHtml}<span class="bc-equity-strip__outs" data-testid="bc-allin-outs">${tintRedSuitGlyphsHtml(prefixHtml ? strippedBody : rawOuts)}</span></span>`;
+      })()
     : `<span class="bc-equity-strip__outs" data-testid="bc-allin-outs">${esc(eq.street.toUpperCase())}</span>`;
   const multiTail = eq.rows.length > 2 ? ` +${eq.rows.length - 2}` : '';
+  const revealedRivalOwners = eq.rows.filter(
+    (r) =>
+      r.seatId !== 'human' &&
+      r.compass !== 'south' &&
+      !/^you$/i.test(r.name.trim()) &&
+      Array.isArray(r.cards) &&
+      r.cards.length >= 2,
+  );
+  const ownersRowHtml =
+    revealedRivalOwners.length > 0
+      ? `<div class="bc-equity-strip__owners" data-testid="bc-allin-owners">${revealedRivalOwners
+          .slice(0, 3)
+          .map(
+            (r) =>
+              `<span class="bc-allin-owner-pill"><span class="bc-allin-owner-pill__name">${esc(r.name.trim().toUpperCase())}:</span><span class="bc-allin-owner-pill__cards">${renderInlineCardChipsHtml(r.cards!.slice(0, 2).join(' '))}</span></span>`,
+          )
+          .join('')}</div>`
+      : '';
 
   return `
     <aside
@@ -2223,6 +2314,7 @@ function renderAllInEquityMarkup(state: BroadcastChromeState): string {
       data-testid="bc-allin-equity"
       data-street="${esc(eq.street)}"
       data-drama-tone="${esc(tone)}"
+      data-outs-role="${esc(eq.outsOwnerRole ?? 'neutral')}"
       data-pulse-seq="${eq.pulseSeq ?? 1}"
       role="status"
       aria-live="polite"
@@ -2242,6 +2334,7 @@ function renderAllInEquityMarkup(state: BroadcastChromeState): string {
         <span class="bc-equity-strip__fill bc-equity-strip__fill--rival"></span>
         <span class="bc-equity-strip__pivot" style="left:${heroPct}%;"></span>
       </div>
+      ${ownersRowHtml}
     </aside>
   `;
 }
@@ -2719,13 +2812,35 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
               .join('<span class="bc-street-pip__sep" aria-hidden="true">•</span>')}</div>`;
           })()
         : '';
+    const formattedTickerLineHtml = (() => {
+      if (!tickerLine) return '';
+      const dangerM = tickerLine.match(/^(DANGER\s+OUTS(?:\s*\([^)]+\))?:)\s*(.+)$/i);
+      if (dangerM) {
+        return `<span class="bc-equity-strip__outs-tag bc-equity-strip__outs-tag--danger">${esc(dangerM[1].toUpperCase())}</span> ${tintRedSuitGlyphsHtml(dangerM[2])}`;
+      }
+      const heroM = tickerLine.match(/^(YOUR\s+OUTS:)\s*(.+)$/i);
+      if (heroM) {
+        return `<span class="bc-equity-strip__outs-tag bc-equity-strip__outs-tag--hero">${esc(heroM[1].toUpperCase())}</span> ${tintRedSuitGlyphsHtml(heroM[2])}`;
+      }
+      return tintRedSuitGlyphsHtml(tickerLine);
+    })();
+    const splitOwnerPillHtml =
+      split.gameId === 'poker_holdem' &&
+      isTrueAllIn &&
+      split.primaryName &&
+      !/^you$/i.test(split.primaryName.trim()) &&
+      Array.isArray(split.primaryCards) &&
+      split.primaryCards.length >= 2
+        ? `<div class="bc-equity-strip__owners" data-testid="bc-split-allin-owners"><span class="bc-allin-owner-pill"><span class="bc-allin-owner-pill__name">${esc(split.primaryName.trim().toUpperCase())}:</span><span class="bc-allin-owner-pill__cards">${renderInlineCardChipsHtml(split.primaryCards.slice(0, 2).join(' '))}</span></span></div>`
+        : '';
     const tickerHtml =
-      boardHtml || tickerLine || formattedLeader || pokerStreetPipsHtml
+      boardHtml || formattedTickerLineHtml || formattedLeader || pokerStreetPipsHtml || splitOwnerPillHtml
         ? `
           <div class="bc-split-ticker" data-testid="bc-split-ticker">
             ${pokerStreetPipsHtml}
             ${boardHtml}
-            ${tickerLine ? `<div class="bc-split-ticker__outs">${tintRedSuitGlyphsHtml(tickerLine)}</div>` : ''}
+            ${formattedTickerLineHtml ? `<div class="bc-split-ticker__outs">${formattedTickerLineHtml}</div>` : ''}
+            ${splitOwnerPillHtml}
             ${formattedLeader ? `<div class="bc-split-ticker__leader">${esc(formattedLeader)}</div>` : ''}
           </div>
         `
@@ -2977,8 +3092,11 @@ function renderPipFeedMarkup(
 
   const pipName = String(pip.name ?? 'Rival').trim() || 'Rival';
   const pipStatus = String(pip.statusLabel ?? 'WATCHING').trim() || 'WATCHING';
-  const compactWatchMatch = bpmHtml ? pipStatus.match(/^WATCHING\s*[·•]\s*(\d+c)$/i) : null;
-  const pipStatusDisplay = compactWatchMatch ? compactWatchMatch[1] : pipStatus;
+  const compactWatchMatch = bpmHtml ? pipStatus.match(/^WATCHING\s*[·•]\s*(\d+)\s*(?:c|cards?)$/i) : null;
+  const rawPipStatusDisplay = compactWatchMatch
+    ? `${compactWatchMatch[1]} ${Number(compactWatchMatch[1]) === 1 ? 'card' : 'cards'}`
+    : pipStatus.replace(/\b(\d+)c\b/gi, (_m, n) => `${n} ${Number(n) === 1 ? 'card' : 'cards'}`);
+  const pipStatusDisplay = rawPipStatusDisplay;
   const askAskerRaw = String(pip.askBanner?.askerName ?? '').trim();
   const askSpeakerLabel = pip.askBanner
     ? /^you$/i.test(askAskerRaw)
@@ -2986,12 +3104,27 @@ function renderPipFeedMarkup(
       : `${(askAskerRaw || 'RIVAL').toUpperCase()} ASKS`
     : '';
   const askQuestionLabel = pip.askBanner ? formatBroadcastAskText(pip.askBanner.questionText) : '';
-  const askOutcomeLabel = pip.askBanner?.outcomeLabel ? String(pip.askBanner.outcomeLabel).trim() : '';
+  const isPendingHumanGoFishReplyDom =
+    typeof document !== 'undefined' &&
+    Boolean(
+      document.querySelector(
+        '.gofish-human-reply-stage:not([hidden]), [data-testid="gofish-reply-go-fish"]:not([hidden]), [data-testid="gofish-reply-hand-over"]:not([hidden])',
+      ),
+    );
+  const askOutcomeTone = pip.askBanner?.outcomeTone ?? 'pending';
+  const suppressStalePendingOutcome =
+    isPendingHumanGoFishReplyDom ||
+    Boolean(state.dualMonitors?.awaitingHumanReply) ||
+    askOutcomeTone === 'pending';
+  const askOutcomeLabel =
+    !suppressStalePendingOutcome && pip.askBanner?.outcomeLabel
+      ? String(pip.askBanner.outcomeLabel).trim()
+      : '';
   const askSublineLabel = pip.askBanner?.subline
     ? condenseGoFishWaveformSubline(pip.askBanner.subline, askOutcomeLabel)
     : '';
-  const askOutcomeTone = pip.askBanner?.outcomeTone ?? 'pending';
   const showInlineOutcome =
+    !suppressStalePendingOutcome &&
     Boolean(askOutcomeLabel) &&
     !askQuestionLabel.toUpperCase().includes(askOutcomeLabel.toUpperCase());
   const askOutcomeHtml = showInlineOutcome
@@ -3014,25 +3147,33 @@ function renderPipFeedMarkup(
     `
     : '';
 
+  const pipMascotLow = String(pip.mascotId ?? '').trim().toLowerCase();
+  const pipHighBpmThreshold =
+    pipMascotLow === 'pip' || pipMascotLow === 'magpie' || pipMascotLow === 'glimmer' || pipMascotLow === 'rocco' || pipMascotLow === 'monkey'
+      ? 132
+      : 104;
   const isHighBpm =
-    typeof pip.heartRateBpm === 'number' && Number.isFinite(pip.heartRateBpm) && pip.heartRateBpm >= 96;
+    typeof pip.heartRateBpm === 'number' && Number.isFinite(pip.heartRateBpm) && pip.heartRateBpm >= pipHighBpmThreshold;
   const pipTempHtml =
     pip.temperament === 'tilted'
       ? `<span class="bc-temp-badge bc-temp-badge--tilted" data-testid="bc-pip-temperament">${BC_FLAME_ICON_SVG}<span>${esc(pip.temperamentLabel || 'TILTED')}</span></span>`
       : pip.temperament === 'ice_cold'
         ? `<span class="bc-temp-badge bc-temp-badge--ice" data-testid="bc-pip-temperament">${BC_FROST_ICON_SVG}<span>${esc(pip.temperamentLabel || 'LOCKED IN')}</span></span>`
         : '';
+  const pipRxCls = pip.reactionEmotion ? ` bc-pip-cam--rx-${esc(pip.reactionEmotion)}` : '';
   return `
     <div class="bc-pip-layer" data-testid="bc-pip-layer">
       <aside
-        class="bc-pip-cam${isHighBpm ? ' is-high-bpm' : ''}${pip.showdownReaction ? ' is-showdown-reaction' : ''}"
+        class="bc-pip-cam${isHighBpm ? ' is-high-bpm' : ''}${pip.showdownReaction ? ' is-showdown-reaction' : ''}${pipRxCls}"
         data-testid="bc-pip-cam"
         data-seat-id="${esc(pip.seatId)}"
         data-mascot-id="${esc(pip.mascotId)}"
+        ${pip.reactionEmotion ? `data-reaction="${esc(pip.reactionEmotion)}"` : ''}
         style="${formatRectNormInlineStyle(rectNorm)}"
         aria-label="${esc(`${pipName} reaction camera: ${pipStatus}`)}"
       >
         <div class="bc-pip-cam__window" data-testid="bc-pip-viewport" aria-hidden="true">
+          <span class="bc-bezel-miters" aria-hidden="true"></span>
           <span class="bc-pip-cam__rec" aria-hidden="true"></span>
         </div>
         <div class="bc-pip-cam__caption" data-testid="bc-pip-caption">
@@ -3121,15 +3262,18 @@ function renderDualMonitorsMarkup(
   let isLiveDrawPondCta = false;
   if (dual.gameId === 'go_fish' && !isStudioStrip && typeof document !== 'undefined') {
     const primaryBtn = document.querySelector<HTMLElement>(
-      '.parlor-table-chrome .primary-cta-btn, .parlor-table-chrome button.primary-action, .parlor-table-chrome .parlor-primary-cta, [data-testid="primary-action-btn"]',
+      '[data-testid="console-primary-cta"], .parlor-table-chrome .primary-cta-btn, .parlor-table-chrome button.primary-action, .parlor-table-chrome .parlor-primary-cta, [data-testid="primary-action-btn"]',
     );
     const btnTxt = (primaryBtn?.textContent ?? '').replace(/\s+/g, ' ').trim();
     if (/^draw\s+(?:from\s+)?pond\b|^go\s+fish\b/i.test(btnTxt)) {
       isLiveDrawPondCta = true;
     } else {
-      const askMatch = btnTxt.match(/^ASK\s+([A-Z][A-Z0-9 '\-]{0,16}):\s*([2-9]|10|[JQKA]|ACES|KINGS|QUEENS|JACKS)S?\b/i);
+      const askMatch = btnTxt.match(/^ASK\s+([A-Z0-9 '\-]{1,18}):\s*([2-9]|10|[JQKA]|ACES|KINGS|QUEENS|JACKS)S?\b/i);
       if (askMatch) {
-        stagedGoFishAskLabel = `READY: ASK ${askMatch[1].trim().toUpperCase()} FOR ${formatBroadcastAskText(askMatch[2])}${/^(?:ACES|KINGS|QUEENS|JACKS)$/i.test(askMatch[2]) ? '' : 's'}`;
+        const rankRaw = askMatch[2].trim();
+        const rankFormatted = formatBroadcastAskText(rankRaw);
+        const rankPlural = /s$/i.test(rankFormatted) ? rankFormatted : `${rankFormatted}s`;
+        stagedGoFishAskLabel = `ASK ${askMatch[1].trim().toUpperCase()} FOR ${rankPlural} · TAP ASK`;
       }
     }
   }
@@ -3227,9 +3371,9 @@ function renderDualMonitorsMarkup(
           const bookWord = Number(booksNum) === 1 ? 'Book' : 'Books';
           const cardWord = Number(cardsNum) === 1 ? 'Card' : 'Cards';
           const vw = state.tableCam?.viewportWidth || 448;
-          // Stage 10 Extension [Zero `0B` Jargon + Zero Name Cutoff]: Plain-English `Books` everywhere
-          // (`5 Cards · 0 Books` on spacious widths, `5c · 0 Books` on narrow 390px/short-Landscape).
-          if (isCompactLandscape || (state.orientation === 'portrait' && (vw <= 420 || feedCount >= 3))) {
+          // Stage 10E + Stage 13 Batch #1B-3 (`09` North Star Go Fish): Plain-English `5 Cards · 0 Books`
+          // across modern phones (`412x915`, `448x998`), `915x412` 2-Up, `998x448`, and Desktop (`390x844` `vw<=405` compacts to `5c · 0 Books`).
+          if (isCompactLandscape || (state.orientation === 'portrait' && (vw <= 405 || feedCount >= 3))) {
             cleanedStat = `${cardsNum}c · ${booksNum} ${bookWord}`;
           } else {
             cleanedStat = `${cardsNum} ${cardWord} · ${booksNum} ${bookWord}`;
@@ -3498,9 +3642,36 @@ function renderDualMonitorsMarkup(
           : ' bc-dual-monitor--redzone-mini'
         : '';
       const loupeCls = isCornerLoupes ? ' bc-dual-monitor--corner-loupe' : '';
+      const feedRxEmotion = !feed.isFolded && !isShowdownStrip ? feed.reactionEmotion ?? null : null;
+      const feedRxCls = feedRxEmotion ? ` bc-dual-monitor--rx-${esc(feedRxEmotion)}` : '';
+      const hasTopLeftPassOrDonorBadge = cornerStatusTagHtml.includes('status-badge--pass');
+      const reactionMicroPillHtml =
+        !hasFooterStreetActionPill && !isShowdownStrip && !hasTopLeftPassOrDonorBadge && feedRxEmotion && feed.reactionLabel
+          ? `<span class="bc-monitor-reaction-pill bc-monitor-reaction-pill--glass bc-monitor-reaction-pill--${esc(feedRxEmotion)}" data-testid="bc-monitor-reaction-pill">${esc(feed.reactionLabel)}</span>`
+          : '';
+      // [BUG-TESTER-84]: In Go Fish 2-Up/3-Up monitors, never duplicate top-left glass emotion pills
+      // with an inline footer temperament badge, and compact `4 Cards · 0 Books` -> `4c · 0 Books`
+      // whenever a footer temperament badge is active so `0 Books` NEVER truncates to `0 Bool`!
+      const footerTempBadgeHtml =
+        dual.gameId === 'go_fish' && reactionMicroPillHtml ? '' : tempBadgeHtmlSafe;
+      const effectiveCompactStat =
+        dual.gameId === 'go_fish' && footerTempBadgeHtml && compactStat
+          ? compactStat.replace(/\b(\d+)\s+cards\b/i, '$1c')
+          : compactStat;
+      const goFishMemorySubHtml = (() => {
+        if (dual.gameId !== 'go_fish' || isShowdownStrip || !feed.memoryClue) return '';
+        const memM = String(feed.memoryClue).match(/^(?:LAST\s+(?:SOUGHT|ASKED)|ASKED)\s*:\s*([A-Z0-9]+)/i);
+        if (!memM) return '';
+        const rawRankWord = memM[1].trim();
+        const prettyRank =
+          /^(?:ACES|KINGS|QUEENS|JACKS)$/i.test(rawRankWord)
+            ? rawRankWord.charAt(0).toUpperCase() + rawRankWord.slice(1).toLowerCase()
+            : rawRankWord.replace(/S$/i, 's');
+        return `<div class="bc-dual-monitor__memory-row" data-testid="bc-gofish-last-asked">Last Asked: <strong>${esc(prettyRank)}</strong></div>`;
+      })();
       return `
         <div
-          class="bc-dual-monitor${isTriple ? ' bc-dual-monitor--triple' : ''}${isShowdownStrip ? ' bc-dual-monitor--showdown' : ''}${loupeCls}${rzRoleCls}${monitorSelectedCls ? ' is-selected' : ''}${isHeartsPassTarget ? ' is-pass-target' : ''}${canAsk ? ' is-targetable' : ' is-disabled'}${isStudioStrip ? ' is-studio-strip' : ''}${isReactionStrip ? ' is-reaction-strip' : ''}${foldCls}${bjBustCls}${allInCls}${dangerCls}${thinkingCls}${dimmedIdleCls}${speakingCls}${shakingCls}${goldFlashCls}${stareDownCls}"
+          class="bc-dual-monitor${isTriple ? ' bc-dual-monitor--triple' : ''}${isShowdownStrip ? ' bc-dual-monitor--showdown' : ''}${loupeCls}${rzRoleCls}${monitorSelectedCls ? ' is-selected' : ''}${isHeartsPassTarget ? ' is-pass-target' : ''}${canAsk ? ' is-targetable' : ' is-disabled'}${isStudioStrip ? ' is-studio-strip' : ''}${isReactionStrip ? ' is-reaction-strip' : ''}${foldCls}${bjBustCls}${allInCls}${dangerCls}${thinkingCls}${dimmedIdleCls}${speakingCls}${shakingCls}${goldFlashCls}${stareDownCls}${feedRxCls}"
           data-testid="bc-dual-monitor-${idx}"
           data-seat-id="${esc(feed.seatId)}"
           data-mascot-id="${esc(feed.mascotId)}"
@@ -3514,6 +3685,7 @@ function renderDualMonitorsMarkup(
           ${feed.isShaking ? 'data-shaking="true"' : ''}
           ${feed.isGoldFlash ? 'data-gold-flash="true"' : ''}
           ${streetPillKind ? `data-street-action="${esc(streetPillKind)}"` : ''}
+          ${feedRxEmotion ? `data-reaction="${esc(feedRxEmotion)}"` : ''}
           ${feed.temperament && feed.temperament !== 'calm' ? `data-temperament="${esc(feed.temperament)}"` : ''}
           style="${formatRectNormInlineStyle(rect)}"
         >
@@ -3522,7 +3694,9 @@ function renderDualMonitorsMarkup(
             data-testid="bc-dual-monitor-viewport-${idx}"
             ${canAsk ? `data-action="dual-monitor-ask" data-seat-id="${esc(feed.seatId)}"` : ''}
           >
+            <span class="bc-bezel-miters" aria-hidden="true"></span>
             ${cornerStatusTagHtml}
+            ${reactionMicroPillHtml}
             <div class="bc-dual-monitor__panel${hasFooterStreetActionPill ? ' has-street-pill' : ''}">
               <div class="bc-dual-monitor__meta-row${hasFooterStreetActionPill ? ' has-street-pill' : ''}">
                 ${
@@ -3532,25 +3706,26 @@ function renderDualMonitorsMarkup(
                   ${roleBadgeHtml}
                 </span>
                 <span class="bc-dual-monitor__stat-pill-row">
-                  ${compactStat ? `<span class="bc-dual-monitor__stats">${tintRedSuitGlyphsHtml(compactStat)}</span>` : ''}
+                  ${effectiveCompactStat ? `<span class="bc-dual-monitor__stats">${tintRedSuitGlyphsHtml(effectiveCompactStat)}</span>` : ''}
                   ${streetActionPillHtml}
                 </span>`
                     : state.orientation === 'portrait' && !isDesktopMonitorLayout && hasFooterStreetActionPill
                       ? `<span class="bc-dual-monitor__name-line bc-dual-monitor__name-line--with-stat">
                   <span class="bc-dual-monitor__name">${esc(feedName.toUpperCase())}</span>
                   ${roleBadgeHtml}
-                  ${compactStat ? `<span class="bc-dual-monitor__stats">${tintRedSuitGlyphsHtml(compactStat)}</span>` : ''}
+                  ${effectiveCompactStat ? `<span class="bc-dual-monitor__stats">${tintRedSuitGlyphsHtml(effectiveCompactStat)}</span>` : ''}
                 </span>
                 ${streetActionPillHtml}`
                       : `<span class="bc-dual-monitor__name-line">
                   <span class="bc-dual-monitor__name">${esc(feedName.toUpperCase())}</span>
                   ${roleBadgeHtml}
-                  ${tempBadgeHtmlSafe}
+                  ${footerTempBadgeHtml}
                 </span>
-                ${compactStat ? `<span class="bc-dual-monitor__stats">${tintRedSuitGlyphsHtml(compactStat)}</span>` : ''}
+                ${effectiveCompactStat ? `<span class="bc-dual-monitor__stats">${tintRedSuitGlyphsHtml(effectiveCompactStat)}</span>` : ''}
                 ${streetActionPillHtml}`
                 }
               </div>
+              ${goFishMemorySubHtml}
               ${
                 !isStudioStrip
                   ? isCpuGoFishLocked
@@ -3620,7 +3795,16 @@ function renderDualMonitorsMarkup(
       const ry = (r.y * bayVh).toFixed(2);
       const rw = (r.w * bayVw).toFixed(2);
       const rh = (r.h * bayVh).toFixed(2);
-      return `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" rx="10" ry="10" fill="#000000" />`;
+      return `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" rx="5" ry="5" fill="#000000" />`;
+    })
+    .join('');
+  const bayRabbetFramesHtml = resolvedRects
+    .map((r) => {
+      const rx = Math.max(0, r.x * bayVw - 1.25).toFixed(2);
+      const ry = Math.max(0, r.y * bayVh - 1.25).toFixed(2);
+      const rw = (r.w * bayVw + 2.5).toFixed(2);
+      const rh = (r.h * bayVh + 2.5).toFixed(2);
+      return `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" rx="6" ry="6" fill="none" stroke="url(#bc-monitor-bay-brass)" stroke-width="1.4" opacity="0.72" />`;
     })
     .join('');
   const bayTightFramed = Boolean(isCompactLandscape || isDesktopViewportBay);
@@ -3631,18 +3815,23 @@ function renderDualMonitorsMarkup(
   const bayRectW = bayTightFramed
     ? Math.min(bayVw - bayRectX, Math.round((bayMaxX - bayMinX) * bayVw) + bayPadX * 2)
     : bayVw;
-  const bayCornerRx = bayTightFramed ? 10 : 0;
+  const bayCornerRx = bayTightFramed ? 6 : 0;
   const monitorBayBackdropSvgHtml = !isCornerLoupes
     ? `<svg class="bc-dual-monitors__bay-svg" data-testid="bc-monitor-bay-backdrop" data-bay-top-px="${bayTopPx}" viewBox="0 0 ${bayVw} ${bayVh}" preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <linearGradient id="bc-monitor-bay-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#0b0e16" stop-opacity="0.98" />
-            <stop offset="58%" stop-color="#101522" stop-opacity="0.96" />
-            <stop offset="100%" stop-color="#090b12" stop-opacity="0.99" />
+            <stop offset="0%" stop-color="#28190e" stop-opacity="0.98" />
+            <stop offset="48%" stop-color="#1b1109" stop-opacity="0.97" />
+            <stop offset="100%" stop-color="#120b06" stop-opacity="0.99" />
+          </linearGradient>
+          <linearGradient id="bc-monitor-bay-brass" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#f5dc9b" stop-opacity="0.92" />
+            <stop offset="52%" stop-color="#c99642" stop-opacity="0.88" />
+            <stop offset="100%" stop-color="#7c561b" stop-opacity="0.94" />
           </linearGradient>
           <linearGradient id="bc-monitor-bay-shadow" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#05070d" stop-opacity="0.62" />
-            <stop offset="100%" stop-color="#05070d" stop-opacity="0" />
+            <stop offset="0%" stop-color="#0c0602" stop-opacity="0.68" />
+            <stop offset="100%" stop-color="#0c0602" stop-opacity="0" />
           </linearGradient>
           <mask id="bc-monitor-bay-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="${bayVw}" height="${bayVh}">
             <rect x="${bayRectX}" y="${bayTopPx}" width="${bayRectW}" height="${bayHeightPx}" rx="${bayCornerRx}" ry="${bayCornerRx}" fill="#ffffff" />
@@ -3650,7 +3839,9 @@ function renderDualMonitorsMarkup(
           </mask>
         </defs>
         <rect x="0" y="${bayTopPx}" width="${bayVw}" height="${bayHeightPx}" fill="url(#bc-monitor-bay-fill)" mask="url(#bc-monitor-bay-mask)" />
-        <rect x="${bayRectX}" y="${Math.max(0, bayBottomPx - 1.5).toFixed(1)}" width="${bayRectW}" height="1.5" fill="rgba(226,190,114,0.46)" />
+        <rect x="${bayRectX + 0.75}" y="${bayTopPx + 0.75}" width="${Math.max(1, bayRectW - 1.5)}" height="${Math.max(1, bayHeightPx - 1.5)}" rx="${bayCornerRx}" ry="${bayCornerRx}" fill="none" stroke="url(#bc-monitor-bay-brass)" stroke-width="1.5" opacity="0.82" />
+        ${bayRabbetFramesHtml}
+        <rect x="${bayRectX}" y="${Math.max(0, bayBottomPx - 1.8).toFixed(1)}" width="${bayRectW}" height="1.8" fill="url(#bc-monitor-bay-brass)" />
         <rect x="${bayRectX}" y="${bayBottomPx}" width="${bayRectW}" height="${bayShadowH}" fill="url(#bc-monitor-bay-shadow)" />
       </svg>`
     : '';
@@ -3807,6 +3998,37 @@ function renderDualMonitorsMarkup(
       }
     </section>
   `;
+}
+
+function renderFeltMaxTickerMarkup(
+  ticker: BroadcastFeltMaxTickerState | null | undefined,
+  suppressed: boolean,
+): string {
+  if (suppressed || !ticker || !ticker.active) return '';
+  const seatsHtml = ticker.seats
+    .map((s, idx) => {
+      const cls = `bc-felt-max-seat${s.isActiveTurn ? ' is-active-turn' : ''}${s.isTargetable ? ' is-targetable' : ''}${s.isSelectedTarget ? ' is-selected-target' : ''}${s.isFolded ? ' is-folded' : ''}${s.isDanger ? ' is-danger' : ''}`;
+      const dotHtml = s.isActiveTurn || s.isSelectedTarget
+        ? `<span class="bc-felt-max-seat__led" aria-hidden="true"></span>`
+        : '';
+      const extraTag = s.actionOrMemoryText
+        ? `<span class="bc-felt-max-seat__tag">${tintRedSuitGlyphsHtml(s.actionOrMemoryText)}</span>`
+        : '';
+      const bankTag = s.bankStatusText
+        ? `<span class="bc-felt-max-seat__debt" data-testid="bc-felt-max-debt">${esc(s.bankStatusText)}</span>`
+        : '';
+      const inner = `${dotHtml}<span class="bc-felt-max-seat__name">${esc(s.name.toUpperCase())}</span><span class="bc-felt-max-seat__stat">${tintRedSuitGlyphsHtml(s.statText)}</span>${extraTag}${bankTag}`;
+      if (s.isTargetable) {
+        return `<button type="button" class="${cls}" data-testid="bc-felt-max-seat-${idx}" data-action="dual-monitor-ask" data-seat-id="${esc(s.seatId)}" aria-pressed="${s.isSelectedTarget ? 'true' : 'false'}">${inner}</button>`;
+      }
+      return `<span class="${cls}" data-testid="bc-felt-max-seat-${idx}" data-seat-id="${esc(s.seatId)}">${inner}</span>`;
+    })
+    .join('');
+  return `<aside class="bc-felt-max-ticker" data-testid="bc-felt-max-ticker" data-game="${esc(ticker.gameId)}" role="region" aria-label="Felt Max Live Table Strip"><span class="bc-felt-max-ticker__badge"><svg class="bc-felt-max-ticker__glyph" viewBox="0 0 12 14" width="11" height="12" aria-hidden="true"><rect x="1" y="1" width="10" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><polygon points="6,3.5 8.6,7 6,10.5 3.4,7" fill="currentColor"/></svg><span>${esc(ticker.modeBadge || 'FELT MAX')}</span></span>${
+    ticker.promptOrPurseText
+      ? `<span class="bc-felt-max-ticker__purse">${esc(ticker.promptOrPurseText)}</span>`
+      : ''
+  }<div class="bc-felt-max-ticker__seats">${seatsHtml}</div></aside>`;
 }
 
 function renderInlineCardChipsHtml(text: string): string {
@@ -4180,6 +4402,7 @@ export function renderBroadcastChromeMarkup(state: BroadcastChromeState): string
     ${renderSplitScreenSeamMarkup(state)}
     ${renderPipFeedMarkup(state)}
     ${renderDualMonitorsMarkup(state)}
+    ${renderFeltMaxTickerMarkup(state.feltMaxTicker, suppressOverlay || state.cameraViewMode !== 'classic_seated')}
     ${renderActionStatementMarkup(state.actionStatement, suppressOverlay || Boolean(state.splitScreen?.active))}
     ${renderAllInEquityMarkup(state)}
     ${renderTableCueMarkup(state.tableCue, state.splitScreen?.sweatCueText, suppressOverlay)}
@@ -4238,7 +4461,7 @@ function showdownStructureKey(
       ? showdown.dossierUnlockNote
       : `${showdown.dossierUnlockNote.speakerName ?? ''}:${showdown.dossierUnlockNote.note}`
     : '';
-  return `${oddsMode}|${showdown.gameId ?? ''}|${showdown.resultStageBeat ?? 'result_strip'}|${showdown.payoutLabel ?? ''}|${showdown.bountyLabel ?? ''}|${showdown.tapeBreakdownLine ?? ''}|${showdown.hotStreakMultiplier ?? 1}|${showdown.lastHandCareerDelta ?? ''}|${showdown.careerBankrollAfter ?? ''}|${showdown.careerTierLabel ?? ''}|${showdown.matchHighlight ?? ''}|${showdown.suppressRedundantCardPills ? 1 : 0}|${showdown.fourColorSuits ? 1 : 0}|${showdown.winnerLabel}|${showdown.scoreSummary}|${showdown.canDealNextHand ? 1 : 0}|${showdown.isMatchOver ? 1 : 0}|${showdown.showMatchActions ? 1 : 0}|${showdown.xrayOpen ? 1 : 0}|${tp}|${confs}|${dossierKey}|${steps}|${standingsKey}|${trophiesKey}|${handsKey}|${ginKey}|${pokerKey}|${bjKey}`;
+  return `${oddsMode}|${showdown.gameId ?? ''}|${showdown.oldMaidMode ?? ''}|${showdown.victoryCelebration?.tier ?? ''}|${showdown.victoryCelebration?.styleId ?? ''}|${showdown.clubSettlementHeadline ?? ''}|${showdown.resultStageBeat ?? 'result_strip'}|${showdown.payoutLabel ?? ''}|${showdown.bountyLabel ?? ''}|${showdown.tapeBreakdownLine ?? ''}|${showdown.hotStreakMultiplier ?? 1}|${showdown.lastHandCareerDelta ?? ''}|${showdown.careerBankrollAfter ?? ''}|${showdown.careerTierLabel ?? ''}|${showdown.matchHighlight ?? ''}|${showdown.suppressRedundantCardPills ? 1 : 0}|${showdown.fourColorSuits ? 1 : 0}|${showdown.winnerLabel}|${showdown.scoreSummary}|${showdown.canDealNextHand ? 1 : 0}|${showdown.isMatchOver ? 1 : 0}|${showdown.showMatchActions ? 1 : 0}|${showdown.xrayOpen ? 1 : 0}|${tp}|${confs}|${dossierKey}|${steps}|${standingsKey}|${trophiesKey}|${handsKey}|${ginKey}|${pokerKey}|${bjKey}`;
 }
 
 export class BroadcastChrome {
@@ -4251,6 +4474,7 @@ export class BroadcastChrome {
   private splitSeamSlot: HTMLDivElement | null = null;
   private pipSlot: HTMLDivElement | null = null;
   private dualMonitorsSlot: HTMLDivElement | null = null;
+  private feltMaxTickerSlot: HTMLDivElement | null = null;
   private allInEquitySlot: HTMLDivElement | null = null;
   private tableCueSlot: HTMLDivElement | null = null;
   private viewfinderSlot: HTMLDivElement | null = null;
@@ -4276,6 +4500,7 @@ export class BroadcastChrome {
   private lastSplitSeamKey = '';
   private lastPipKey = '';
   private lastDualMonitorsKey = '';
+  private lastFeltMaxTickerKey = '';
   private lastScissorEmitKey = '';
   private lastAllInEquityKey = '';
   private lastTableCueKey = '';
@@ -4345,6 +4570,7 @@ export class BroadcastChrome {
     this.splitSeamSlot = makeSlot('splitSeam');
     this.pipSlot = makeSlot('pipFeed');
     this.dualMonitorsSlot = makeSlot('dualMonitors');
+    this.feltMaxTickerSlot = makeSlot('feltMaxTicker');
     this.allInEquitySlot = makeSlot('allInEquity');
     this.tableCueSlot = makeSlot('tableCue');
     this.viewfinderSlot = makeSlot('viewfinder');
@@ -4391,6 +4617,7 @@ export class BroadcastChrome {
     el.appendChild(this.splitSeamSlot);
     el.appendChild(this.pipSlot);
     el.appendChild(this.dualMonitorsSlot);
+    el.appendChild(this.feltMaxTickerSlot);
     el.appendChild(this.allInEquitySlot);
     el.appendChild(this.tableCueSlot);
     el.appendChild(this.viewfinderSlot);
@@ -4452,6 +4679,7 @@ export class BroadcastChrome {
     this.lastSplitSeamKey = '';
     this.lastPipKey = '';
     this.lastDualMonitorsKey = '';
+    this.lastFeltMaxTickerKey = '';
     this.lastScissorEmitKey = '';
     this.lastAllInEquityKey = '';
     this.lastTableCueKey = '';
@@ -4758,6 +4986,8 @@ export class BroadcastChrome {
         : 0;
     this.rootEl.dataset.dualMonitors = dualActive ? 'true' : 'false';
     this.rootEl.dataset.monitorCount = String(dualRectEntries.length);
+    const clutchSpotNow = typeof state.clutchSpotlightLevel01 === 'number' ? state.clutchSpotlightLevel01 : 0;
+    this.rootEl.dataset.clutchActive = clutchSpotNow > 0 ? 'true' : 'false';
     if (monitorsBottomPct > 0) {
       this.rootEl.style.setProperty('--bc-monitors-bottom', `${monitorsBottomPct.toFixed(2)}%`);
       if (typeof document !== 'undefined' && document.documentElement) {
@@ -4823,7 +5053,7 @@ export class BroadcastChrome {
       dualActive && state.dualMonitors?.gameId === 'go_fish' && typeof document !== 'undefined'
         ? (
             document.querySelector<HTMLElement>(
-              '.parlor-table-chrome .primary-cta-btn, .parlor-table-chrome button.primary-action, [data-testid="primary-action-btn"]',
+              '[data-testid="console-primary-cta"], .parlor-table-chrome .primary-cta-btn, .parlor-table-chrome button.primary-action, [data-testid="primary-action-btn"]',
             )?.textContent ?? ''
           )
             .replace(/\s+/g, ' ')
@@ -4834,26 +5064,68 @@ export class BroadcastChrome {
     );
     const dualKey =
       dualActive && state.dualMonitors
-        ? `on:${state.orientation}|${state.tableCam.viewportWidth}x${state.tableCam.viewportHeight}|${dualFeedList.length}|${actionStmtActive ? 1 : 0}|${livePondWaitKey ? 1 : 0}|${state.dualMonitors.isCpuTurnActive ? 1 : 0}|${state.dualMonitors.activeThinkingSeatId ?? ''}|${state.dualMonitors.exchangeStripText ?? ''}|${state.dualMonitors.exchangeStripTone ?? ''}|${state.dualMonitors.fishedWishBanner ?? ''}|${state.dualMonitors.askArrow ? `${state.dualMonitors.askArrow.fromSeatId}>${state.dualMonitors.askArrow.toSeatId}:${state.dualMonitors.askArrow.rankLabel ?? ''}:${state.dualMonitors.askArrow.outcome}` : ''}|${state.dualMonitors.gameId}|${state.dualMonitors.mode ?? 'interactive_target'}|${state.dualMonitors.promptTitle}|${state.dualMonitors.promptSubtitle ?? ''}|${state.dualMonitors.tickerText ?? ''}|${dualFeedList
+        ? `on:${state.orientation}|${state.tableCam.viewportWidth}x${state.tableCam.viewportHeight}|${dualFeedList.length}|${actionStmtActive ? 1 : 0}|${livePondWaitKey ? 1 : 0}|${livePrimaryCtaTxt}|${state.dualMonitors.isCpuTurnActive ? 1 : 0}|${state.dualMonitors.activeThinkingSeatId ?? ''}|${state.dualMonitors.exchangeStripText ?? ''}|${state.dualMonitors.exchangeStripTone ?? ''}|${state.dualMonitors.fishedWishBanner ?? ''}|${state.dualMonitors.askArrow ? `${state.dualMonitors.askArrow.fromSeatId}>${state.dualMonitors.askArrow.toSeatId}:${state.dualMonitors.askArrow.rankLabel ?? ''}:${state.dualMonitors.askArrow.outcome}` : ''}|${state.dualMonitors.gameId}|${state.dualMonitors.mode ?? 'interactive_target'}|${state.dualMonitors.promptTitle}|${state.dualMonitors.promptSubtitle ?? ''}|${state.dualMonitors.tickerText ?? ''}|${dualFeedList
             .map((f, idx) => {
               const r = dualRectEntries[idx]?.rectNorm;
-              return `${f.seatId}:${f.mascotId}:${f.statLine}:${f.subtitle ?? ''}:${f.askButtonLabel}:${f.temperament ?? ''}:${f.memoryClue ?? ''}:${f.roleBadge ?? ''}:${f.streetActionKind ?? ''}:${f.streetActionLabel ?? ''}:${f.speechBubbleText ?? ''}:${f.speechBubbleTone ?? ''}:${f.isTargetable ? 1 : 0}:${f.isSelected ? 1 : 0}:${f.isFolded ? 1 : 0}:${f.isAllIn ? 1 : 0}:${f.isDanger ? 1 : 0}:${f.isThinking ? 1 : 0}:${f.isSpeaking ? 1 : 0}:${f.isShaking ? 1 : 0}:${f.isGoldFlash ? 1 : 0}:${f.isStareDown ? 1 : 0}:${r ? `${r.x},${r.y},${r.w},${r.h}` : ''}`;
+              return `${f.seatId}:${f.mascotId}:${f.statLine}:${f.subtitle ?? ''}:${f.askButtonLabel}:${f.temperament ?? ''}:${f.memoryClue ?? ''}:${f.roleBadge ?? ''}:${f.streetActionKind ?? ''}:${f.streetActionLabel ?? ''}:${f.reactionEmotion ?? ''}:${f.reactionLabel ?? ''}:${f.speechBubbleText ?? ''}:${f.speechBubbleTone ?? ''}:${f.isTargetable ? 1 : 0}:${f.isSelected ? 1 : 0}:${f.isFolded ? 1 : 0}:${f.isAllIn ? 1 : 0}:${f.isDanger ? 1 : 0}:${f.isThinking ? 1 : 0}:${f.isSpeaking ? 1 : 0}:${f.isShaking ? 1 : 0}:${f.isGoldFlash ? 1 : 0}:${f.isStareDown ? 1 : 0}:${r ? `${r.x},${r.y},${r.w},${r.h}` : ''}`;
             })
             .join(';')}`
         : 'off';
+    const prevDualWasOff = this.lastDualMonitorsKey === 'off';
     if (this.dualMonitorsSlot) {
       if (!dualActive) {
+        if (this.lastDualMonitorsKey !== 'off') {
+          this.lastScissorEmitKey = '';
+        }
         this.lastDualMonitorsKey = 'off';
         if (this.dualMonitorsSlot.childElementCount > 0 || this.dualMonitorsSlot.innerHTML !== '') {
           this.dualMonitorsSlot.innerHTML = '';
         }
       } else if (dualKey !== this.lastDualMonitorsKey) {
+        if (prevDualWasOff) {
+          this.lastScissorEmitKey = '';
+        }
         this.lastDualMonitorsKey = dualKey;
         this.dualMonitorsSlot.innerHTML = renderDualMonitorsMarkup(
           state,
           dualRectEntries.map((e) => e.rectNorm),
         );
       }
+    }
+
+    const feltMaxActive = Boolean(
+      state.cameraViewMode === 'classic_seated' &&
+        state.feltMaxTicker?.active &&
+        !state.showdown?.active &&
+        !state.tableCam.active,
+    );
+    const feltMaxHasInteractiveGoFish = Boolean(
+      feltMaxActive &&
+        state.feltMaxTicker?.gameId === 'go_fish' &&
+        state.feltMaxTicker.seats.some((s) => s.isTargetable),
+    );
+    if (typeof document !== 'undefined' && document.body) {
+      if (feltMaxActive) {
+        document.body.dataset.broadcastFeltMax = '1';
+      } else {
+        delete document.body.dataset.broadcastFeltMax;
+      }
+      if (feltMaxHasInteractiveGoFish) {
+        document.body.dataset.broadcastInteractiveGofish = '1';
+      }
+    }
+    const fmKey =
+      feltMaxActive && state.feltMaxTicker
+        ? `on:${state.orientation}|${state.feltMaxTicker.gameId}|${state.feltMaxTicker.modeBadge}|${state.feltMaxTicker.promptOrPurseText ?? ''}|${state.feltMaxTicker.seats
+            .map(
+              (s) =>
+                `${s.seatId}:${s.name}:${s.statText}:${s.actionOrMemoryText ?? ''}:${s.bankStatusText ?? ''}:${s.isActiveTurn ? 1 : 0}:${s.isTargetable ? 1 : 0}:${s.isSelectedTarget ? 1 : 0}:${s.isFolded ? 1 : 0}:${s.isDanger ? 1 : 0}`,
+            )
+            .join(';')}`
+        : 'off';
+    if (this.feltMaxTickerSlot && fmKey !== this.lastFeltMaxTickerKey) {
+      this.lastFeltMaxTickerKey = fmKey;
+      this.feltMaxTickerSlot.innerHTML = renderFeltMaxTickerMarkup(state.feltMaxTicker, !feltMaxActive);
     }
 
     const stmt = state.actionStatement;
@@ -4886,7 +5158,7 @@ export class BroadcastChrome {
     const eq = state.allInEquity;
     const eqKey =
       eqVisible && eq
-        ? `${splitActive ? 'sp' : 'fl'}|${eq.street}|${eq.dramaTone ?? ''}|${eq.leaderFlipped ? 1 : 0}|${eq.pulseSeq ?? 0}|${eq.tiePct ?? 0}|${eq.outsCallout ?? ''}|${eq.rows.map((r) => `${r.name}:${r.equityPct}`).join(',')}`
+        ? `${splitActive ? 'sp' : 'fl'}|${eq.street}|${eq.dramaTone ?? ''}|${eq.outsOwnerRole ?? ''}|${eq.outsOwnerName ?? ''}|${eq.leaderFlipped ? 1 : 0}|${eq.pulseSeq ?? 0}|${eq.tiePct ?? 0}|${eq.outsCallout ?? ''}|${eq.rows.map((r) => `${r.name}:${r.equityPct}:${(r.cards ?? []).join(',')}`).join(',')}`
         : 'off';
     if (this.allInEquitySlot && eqKey !== this.lastAllInEquityKey) {
       this.lastAllInEquityKey = eqKey;
@@ -5092,9 +5364,10 @@ export class BroadcastChrome {
     const rcGameId = state.dualMonitors?.gameId ?? state.gameBug?.gameId ?? null;
     const rcSuppressed = Boolean(
       baseLowerSuppressed ||
+        state.orientation === 'landscape' ||
+        (rcGameId !== null && rcGameId !== 'poker_holdem') ||
         Boolean(state.chyron) ||
         Boolean(state.gameBug?.alertText) ||
-        (dualActive && (rcGameId === 'crazy_eights' || rcGameId === 'hearts')) ||
         (state.gameBug?.gameId === 'crazy_eights' && /wild/i.test(state.gameBug.primaryText ?? '')),
     );
     const rcKey =
@@ -5437,6 +5710,7 @@ export class BroadcastChrome {
       delete document.body.dataset.tableHeat;
       delete document.body.dataset.splitScreenMode;
       delete document.body.dataset.broadcastDualMonitors;
+      delete document.body.dataset.broadcastFeltMax;
       delete document.body.dataset.broadcastInteractiveGofish;
       delete document.body.dataset.broadcastPipActive;
       document
@@ -5458,6 +5732,7 @@ export class BroadcastChrome {
     this.splitSeamSlot = null;
     this.pipSlot = null;
     this.dualMonitorsSlot = null;
+    this.feltMaxTickerSlot = null;
     this.allInEquitySlot = null;
     this.tableCueSlot = null;
     this.viewfinderSlot = null;
@@ -5479,6 +5754,7 @@ export class BroadcastChrome {
     this.lastSplitSeamKey = '';
     this.lastPipKey = '';
     this.lastDualMonitorsKey = '';
+    this.lastFeltMaxTickerKey = '';
     this.lastScissorEmitKey = '';
     this.lastAllInEquityKey = '';
     this.lastTableCueKey = '';

@@ -38,11 +38,12 @@ const RIVAL_SHOWDOWN_FELT_SLOTS: Record<
 > = {
   // Stage 5 C3 (`Exec Driver 08_poker_result_stage_l998` Gus All-In cards floating off Park wood edge FIX):
   // Keep all 5 Wide/Desktop Showdown hands 100% solidly grounded ON the table planks/baize & clear of 5-Up monitor bezels!
-  west_near: { x: -0.268, z: 0.118, yaw: 0.20 },
-  west_far: { x: -0.244, z: -0.214, yaw: 0.14 },
-  north: { x: 0.0, z: -0.228, yaw: 0.0 },
-  east_far: { x: 0.244, z: -0.214, yaw: -0.14 },
-  east_near: { x: 0.268, z: 0.118, yaw: -0.20 },
+  // Stage 13 [BUG-TESTER-12 + step_442]: Keep revealed All-In/Showdown rival hole cards cleanly north & outboard of Flop card 0!
+  west_near: { x: -0.276, z: 0.124, yaw: 0.20 },
+  west_far: { x: -0.258, z: -0.262, yaw: 0.14 },
+  north: { x: 0.0, z: -0.268, yaw: 0.0 },
+  east_far: { x: 0.258, z: -0.262, yaw: -0.14 },
+  east_near: { x: 0.276, z: 0.124, yaw: -0.20 },
 };
 // Stage 5 C4 (`Plate 13` + `[BUG-C3-P0-02]` `c3_07b` Showdown A♣ J♣ top pips chopped behind CLEO WINS banner FIX):
 // Pull Portrait Showdown rival pairs +44mm south (north z=-0.242, far z=-0.232, near z=-0.194) cleanly below Result banner!
@@ -477,6 +478,7 @@ function attachCardInstancedShader(
                // (compensates front-facing Velvet/Park key+pool warmth so Cleo/Hector held backs match flat Stock directly below!)
                vec3 roomHeldTone = mix(vec3(1.0), vec3(0.60, 0.61, 0.64), uprightHeld);
                diffuseColor.rgb *= heldShade * fanSunWrap * roomHeldTone;
+               diffuseColor.rgb = max(diffuseColor.rgb, vec3(0.024, 0.023, 0.022) * uprightHeld);
                float topRimKiss = uprightHeld * smoothstep(0.90, 0.99, localBackUv.y) * outerKeyline;
                float topIvoryLip = uprightHeld * smoothstep(0.960, 0.994, localBackUv.y) * outerKeyline;
                float rightEdgeLip = uprightHeld * smoothstep(0.950, 0.992, localBackUv.x) * outerKeyline;
@@ -552,14 +554,12 @@ function attachCardInstancedShader(
            float palmShade = mix(0.94, 1.02, smoothstep(0.02, 0.30, gCardLocalUv.y));
            diffuseColor.rgb *= mix(1.0, palmShade, isForegroundUpright * 0.65);
 
-           // Clean luxury unplayable cardstock shading: subtle warm ivory shadow falloff (0.89..0.92 — ZERO muddy gray!)
-           // relying primarily on clean -15px vertical tuck-down while legal cards clearly step up into the warm lamp pool!
-           bool isUnplayableDim = (vCardTint.r < 0.94 && vCardTint.r > 0.84 && vCardTint.r >= vCardTint.b);
+           // Stage 13 [BUG-TESTER-74a + 95c]: Crisp cool-neutral ivory unplayable cardstock (0.885 — ZERO muddy wet-cardboard brown!)
+           bool isUnplayableDim = (vCardTint.r < 0.96 && vCardTint.r > 0.55);
            if (isUnplayableDim) {
              float isLightStock = smoothstep(0.14, 0.30, rawPaperLuma);
-             vec3 softlyMuted = mix(diffuseColor.rgb, vec3(rawPaperLuma), 0.0);
-             vec3 shadeTint = mix(vec3(0.89, 0.87, 0.84), vec3(0.92, 0.90, 0.87), isLightStock);
-             diffuseColor.rgb = softlyMuted * shadeTint;
+             vec3 shadeTint = mix(vec3(0.875, 0.88, 0.89), vec3(0.895, 0.90, 0.91), isLightStock);
+             diffuseColor.rgb *= shadeTint;
            } else {
              diffuseColor.rgb *= pow(clamp(vCardTint, 0.0, 1.5), vec3(2.15));
            }
@@ -1562,8 +1562,12 @@ export class CardInstancedPool {
                diffuseColor *= vec4(brassRgb, 1.0);
              } else {
                vec2 sealUv = vSealUvRect.xy + clamp(vRawSealUv, 0.0, 1.0) * vSealUvRect.zw;
-               diffuseColor *= texture2D(map, sealUv, -0.35);
-               diffuseColor.rgb += vec3(0.14, 0.11, 0.04) * uSealFlipGlint;
+               vec4 sealSample = texture2D(map, sealUv, -0.35);
+               // Stage 13 [BUG-TESTER-35 / 39c]: Tame pure-white dome glare on Crazy Eights Suit Puck so saturated 4-Color suit enamel & antique brass pop crisply!
+               float domeWhite = smoothstep(0.62, 0.92, dot(sealSample.rgb, vec3(0.3333)));
+               sealSample.rgb *= mix(vec3(0.96, 0.94, 0.90), vec3(0.66, 0.61, 0.52), domeWhite);
+               diffuseColor *= sealSample;
+               diffuseColor.rgb += vec3(0.09, 0.07, 0.025) * uSealFlipGlint;
              }
            #endif`,
         );
@@ -5619,6 +5623,18 @@ export class CardInstancedPool {
       if (isIsolatedRivalPass && !inRivalFanSection) return;
       if (cardIdx >= MAX_CARD_INSTANCES) return;
       dummy.position.copy(pos);
+      // Stage 13 [BUG-TESTER-70 — P0]: Card geometry is flat in XZ at euler.x=0! Only lift pitched/rolled cards (|sin(euler.x)| or |sin(euler.z)| > 0.08) so bottom edge never dips under 3D felt!
+      if (!inRivalFanSection && Math.abs(pos.x) < 0.48 && pos.z > -0.44 && pos.z < 0.38) {
+        const sinPitch = Math.abs(Math.sin(euler.x));
+        const sinRoll = Math.abs(Math.sin(euler.z));
+        if (sinPitch > 0.08 || sinRoll > 0.08) {
+          const halfVertDrop = 0.148 * 0.51 * scale * sinPitch + 0.105 * 0.51 * scale * sinRoll;
+          const minSafeFeltY = 0.0034 + halfVertDrop;
+          if (dummy.position.y < minSafeFeltY) {
+            dummy.position.y = minSafeFeltY;
+          }
+        }
+      }
       dummy.rotation.copy(euler);
       dummy.scale.set(scale, scale * thickScaleY, scale);
       dummy.updateMatrix();
@@ -5791,10 +5807,11 @@ export class CardInstancedPool {
         this.handShadowMesh.setMatrixAt(shadowIdx, dummy.matrix);
         shadowIdx += 1;
       }
-      const castDist = 0.0056 + effStackH * 0.56;
+      // Stage 13 [U1-GFX-08 / PROPOSAL-TESTER-02]: Tight 3.5mm resting-card contact AO shadow crease beneath cards on felt/wood!
+      const castDist = 0.0036 + effStackH * 0.48;
       const offX = venueShadowDirX * castDist;
       const offZ = venueShadowDirZ * castDist;
-      const spreadScale = scale * (1.06 + Math.min(0.06, effStackH * 1.35));
+      const spreadScale = scale * (1.038 + Math.min(0.055, effStackH * 1.25));
       dummy.position.set(x + offX, 0.0012, z + offZ);
       dummy.rotation.set(0, rotY, 0);
       dummy.scale.set(spreadScale, 1.0, spreadScale);
@@ -5923,8 +5940,10 @@ export class CardInstancedPool {
     }
     const isRiffleActive = Boolean(this.riffleShuffleAnim);
 
-    const isPokerMode = this.pokerBlackjackState?.mode === 'poker';
-    const isBlackjackMode = this.pokerBlackjackState?.mode === 'blackjack';
+    // Stage 13 [RC1-TESTER-P0-02]: Gate isPokerMode / isBlackjackMode on BOTH pokerBlackjackState AND state.gameId
+    // so Texas Hold'em seats NEVER fall through to 5-card fans before setPokerBlackjackState syncs!
+    const isPokerMode = this.pokerBlackjackState?.mode === 'poker' || state.gameId === 'poker_holdem';
+    const isBlackjackMode = this.pokerBlackjackState?.mode === 'blackjack' || state.gameId === 'blackjack';
     const isGinShowdown =
       state.gameId === 'gin_rummy' &&
       (state.phase === 'hand_over' || state.phase === 'match_over');
@@ -6544,16 +6563,24 @@ export class CardInstancedPool {
                 : 'south');
         if (inferredCompass === 'north') {
           adjX = 0.0;
-          adjZ = isPortraitCenter ? -0.158 : isShortLandscapeHearts ? -0.168 : -0.052;
+          adjZ = isPortraitCenter ? -0.142 : isShortLandscapeHearts ? -0.128 : -0.052;
         } else if (inferredCompass === 'west') {
           adjX = -heartsSideX;
-          adjZ = isPortraitCenter ? -0.076 : isShortLandscapeHearts ? -0.088 : 0.0;
+          adjZ = isPortraitCenter ? -0.074 : isShortLandscapeHearts ? -0.072 : 0.0;
         } else if (inferredCompass === 'east') {
           adjX = heartsSideX;
-          adjZ = isPortraitCenter ? -0.076 : isShortLandscapeHearts ? -0.088 : 0.0;
+          adjZ = isPortraitCenter ? -0.074 : isShortLandscapeHearts ? -0.072 : 0.0;
         } else {
           adjX = 0.0;
-          adjZ = isPortraitCenter ? 0.008 : isShortLandscapeHearts ? -0.006 : 0.052;
+          adjZ = isPortraitCenter ? 0.004 : isShortLandscapeHearts ? -0.016 : 0.052;
+        }
+        // Stage 13 [BUG-TESTER-31b]: Perspective-compensate N/E/S/W Hearts trick cards relative to camera distance so all 4 baize trick cards match within <= +-4% screen size!
+        if (camera) {
+          const refDist = Math.hypot(camera.position.y, camera.position.z - (-0.072));
+          const cardDist = Math.hypot(camera.position.x - adjX, camera.position.y, camera.position.z - adjZ);
+          if (refDist > 0.15 && cardDist > 0.15) {
+            centerScale *= THREE.MathUtils.clamp(cardDist / refDist, 0.90, 1.10);
+          }
         }
         const heartsHudExt = (state as TableSceneVisualState & {
           heartsHud?: { trickHighHolderSeatId?: string | null };
@@ -6728,7 +6755,7 @@ export class CardInstancedPool {
       }
       if (smCenter.active) {
         pos.y += smCenter.liftY;
-        centerScale *= smCenter.scaleMul;
+        centerScale *= state.gameId === 'hearts' ? Math.min(1.04, smCenter.scaleMul) : smCenter.scaleMul;
         euler.x += smCenter.tiltAddX;
         euler.y += smCenter.yawAdd;
       }
@@ -6953,7 +6980,8 @@ export class CardInstancedPool {
         if (pb.revealedRivalHoleCards) {
           // Stage 5 C3 (`Plate 13` + Auditor `[BUG-C2-01]` Gus 50% chopped Showdown card FIX):
           // Compact 0.66x Portrait Showdown cards with snug 0.048m spacing keep ALL revealed rival pairs 100% unclipped inside 448px!
-          const rScale = isPortraitPokerView ? 0.66 : 0.80;
+          // Stage 13 [BUG-TESTER-13]: Scale Portrait Showdown rival hole cards >= 0.80x so revealed pairs match community board legibility!
+          const rScale = isPortraitPokerView ? 0.80 : 0.82;
           const slotTable = isPortraitPokerView ? PORTRAIT_RIVAL_SHOWDOWN_FELT_SLOTS : RIVAL_SHOWDOWN_FELT_SLOTS;
           for (const [seatKey, cards] of Object.entries(pb.revealedRivalHoleCards) as Array<
             [PokerSeatKey, Array<Card & { faceUp?: boolean }> | undefined]
@@ -7144,6 +7172,9 @@ export class CardInstancedPool {
       }
 
       if (pb.mode === 'blackjack') {
+        // Stage 13 [PROPOSAL-TESTER-02]: Zero-draw-call 3.5mm contact AO footprints beneath Blackjack Deal Shoe & Discard Tray via handShadowMesh (keeps Pullman BJ <= 20 draws!)
+        pushTableCardShadow(0.246, -0.192, -0.16, 1.04, 0.016);
+        pushTableCardShadow(-0.246, -0.192, 0.16, 0.98, 0.016);
         if (pb.blackjackDealerCards && pb.blackjackDealerCards.length > 0) {
           const dealerCards = pb.blackjackDealerCards.slice(0, 8);
           dealerCards.forEach((entry, di) => {
@@ -7308,6 +7339,25 @@ export class CardInstancedPool {
                 compass: safeComp,
                 cards: tmCards,
                 isActive: Boolean((tm as { isActive?: boolean }).isActive),
+              });
+            }
+          }
+        } else if ((state.blackjackHud as { seatSnapshots?: Array<{ isHuman?: boolean; compass?: string; seatCompass?: string; cards?: Card[]; isActive?: boolean }> } | null | undefined)?.seatSnapshots?.length) {
+          // Stage 13 [BUG-TESTER-09]: Fallback to blackjackHud.seatSnapshots so [Classic/Table] 4P Blackjack always renders AI tablemate cards on felt!
+          const snaps = (state.blackjackHud as { seatSnapshots: Array<{ isHuman?: boolean; compass?: string; seatCompass?: string; cards?: Card[]; isActive?: boolean }> }).seatSnapshots;
+          for (const tm of snaps.filter((s) => !s.isHuman).slice(0, 4)) {
+            if (tm.cards && tm.cards.length > 0) {
+              const rawComp = tm.compass ?? tm.seatCompass ?? 'west';
+              const safeComp: 'west' | 'east' | 'west_near' | 'east_near' | 'west_far' | 'east_far' =
+                rawComp === 'east' || rawComp === 'east_near' || rawComp === 'east_far'
+                  ? rawComp
+                  : rawComp === 'west_near' || rawComp === 'west_far'
+                    ? rawComp
+                    : 'west';
+              resolvedTablemates.push({
+                compass: safeComp,
+                cards: tm.cards,
+                isActive: Boolean(tm.isActive),
               });
             }
           }
@@ -8040,9 +8090,11 @@ export class CardInstancedPool {
                 ? -0.095
                 : -0.108
               : liftSouthClearOfTabletHand
-                ? isShortLandscape
-                  ? 0.138
-                  : 0.158
+                ? isShortLandscape && isStudioMonitorOverheadActive
+                  ? 0.088
+                  : isShortLandscape
+                    ? 0.126
+                    : 0.158
                 : (bay.minZ + bay.maxZ) * 0.5;
           const openFeltOverride = liftSouthOntoOpenFelt
             ? state.gameId === 'old_maid'
@@ -8051,7 +8103,7 @@ export class CardInstancedPool {
             : shiftNorthClearOfMonitors
               ? { minX: -0.22, maxX: 0.22, minZ: -0.165, maxZ: -0.045 }
               : liftSouthClearOfTabletHand
-                ? { minX: -0.20, maxX: 0.20, minZ: 0.095, maxZ: 0.22 }
+                ? { minX: -0.20, maxX: 0.20, minZ: 0.045, maxZ: 0.22 }
                 : undefined;
           const spanMinX = openFeltOverride ? openFeltOverride.minX : bay.minX;
           const spanMaxX = openFeltOverride ? openFeltOverride.maxX : bay.maxX;
@@ -8662,9 +8714,15 @@ export class CardInstancedPool {
           : isPortraitStacks || isShortLandscape
             ? Math.min(0.205, Math.max(0.075, count * 0.0195))
             : Math.min(0.245, Math.max(0.085, count * 0.023));
-      // Stage 3 [CAND3-P0-02]: Snug overlapping 2-card Poker fan (`0.092m` North / `0.084m` Side, `baseRollSpan=0.14`)
-      // matching 02b_TARGET & 04b_TARGET while tucking BOTH outer lower corners cleanly behind Layer-3 hooves/paws/hands!
-      const baseFanWidth = isPokerTwoCardHold ? (isNorthSeat ? 0.092 : 0.084) : rawBaseFanWidth;
+      // Stage 3 [CAND3-P0-02] + Stage 14 P0 Paw-Sandwich Lock: Snug overlapping 2-card Poker fan (`0.086m` North / `0.082m` Side, `baseRollSpan=0.13`)
+      // matching 02b_TARGET & 04b_TARGET while tucking BOTH outer lower corners cleanly inside Layer-3 hooves/paws/hands!
+      const baseFanWidth = isPokerTwoCardHold
+        ? isNorthSeat
+          ? rival.mascotId === 'bramwell'
+            ? 0.062
+            : 0.086
+          : 0.082
+        : rawBaseFanWidth;
       const actionSpreadMult = fanActionMod ? fanActionMod.spreadMult : 1.0;
       const anchorWidthScale = anchor.fanWidthScale ?? 1.0;
       // Stage 12 [S12-P0-GFX-04]: Plate `06` Final-2 (`isBlindPick && count === 2`) widens [CARD A] vs [CARD B] dramatically (`0.116m`)!
@@ -8688,11 +8746,11 @@ export class CardInstancedPool {
           ? Math.min(0.052, Math.max(minSmallNorthSpan, rawScaledFanWidth))
           : Math.max(minSmallNorthSpan, rawScaledFanWidth);
       const smallHandHoofShiftX =
-        isNorthSeat && !isPokerTwoCardHold && count === 1 && (rival.mascotId === 'mochi' || rival.mascotId === 'barnaby')
+        isNorthSeat && !anchor.isV3GripLocked && !isPokerTwoCardHold && count === 1 && (rival.mascotId === 'mochi' || rival.mascotId === 'barnaby')
           ? 0.056
-          : isNorthSeat && !isPokerTwoCardHold && count === 2 && (rival.mascotId === 'mochi' || rival.mascotId === 'barnaby')
+          : isNorthSeat && !anchor.isV3GripLocked && !isPokerTwoCardHold && count === 2 && (rival.mascotId === 'mochi' || rival.mascotId === 'barnaby')
             ? 0.042
-            : isNorthSeat && !isPokerTwoCardHold && count === 3 && rival.mascotId === 'mochi'
+            : isNorthSeat && !anchor.isV3GripLocked && !isPokerTwoCardHold && count === 3 && rival.mascotId === 'mochi'
               ? 0.018
               : 0.0;
 
@@ -8710,8 +8768,8 @@ export class CardInstancedPool {
                 : 0.84
         : isPokerTwoCardHold && isNorthSeat
           ? isCompact4PPortrait
-            ? 0.88
-            : 0.92
+            ? 0.84
+            : 0.86
           : isCompact4PPortrait
             ? 0.78
             : isShortLandscape
@@ -8728,20 +8786,29 @@ export class CardInstancedPool {
           ? Math.min(rawCardScale, isBlindPick ? 0.78 : 0.78)
           : rawCardScale;
       const baseRollSpan = isPokerTwoCardHold
-        ? 0.14
+        ? 0.13
         : isBlindPick
-          ? 0.56
+          ? isNorthSeat && anchor.isV3GripLocked
+            ? 0.40
+            : 0.56
           : isStudioMonitorFan
-            ? 0.34
-            : isCompact4PPortrait
-              ? 0.48
-              : 0.52;
-      const fanRollSpan = baseRollSpan * postureSpreadMult * actionSpreadMult;
+            ? 0.28
+            : isNorthSeat && anchor.isV3GripLocked
+              ? 0.34
+              : isCompact4PPortrait
+                ? 0.46
+                : 0.50;
+      const maxSafeNorthRoll =
+        isNorthSeat && anchor.isV3GripLocked && !isPokerTwoCardHold
+          ? isBlindPick
+            ? 0.44
+            : 0.38
+          : 99.0;
+      const fanRollSpan = Math.min(maxSafeNorthRoll, baseRollSpan * postureSpreadMult * actionSpreadMult);
       const nowSecForFan = now * 0.001;
       const phaseSeed = rIdx * 2.15 + 0.7;
 
-      // Coupled respiratory breath & posture shift on the entire held fan
-      const breathWave = Math.sin(nowSecForFan * 1.68 + phaseSeed);
+      // Stage 13 [BUG-TESTER-48]: Zero continuous idle fan sway/bob — cards stay 100% locked inside stationary paws!
       const fanForwardZ = isCelebrateLean
         ? 0.032
         : isStudyingHand
@@ -8760,21 +8827,9 @@ export class CardInstancedPool {
             : isCelebrateLean
               ? -0.06
               : 0.0;
-      const fanSwayX =
-        posture === 'head_shake_deny'
-          ? Math.sin(nowSecForFan * 11.5 + phaseSeed) * 0.012
-          : Math.sin(nowSecForFan * 0.75 + phaseSeed) * 0.004;
-      const fanTapBounceY = isCelebrateLean
-        ? Math.abs(Math.sin(nowSecForFan * 6.8 + phaseSeed)) * 0.012
-        : isGroanDroop
-          ? -0.014
-          : isJolted
-            ? 0.016
-            : 0.0;
+      const fanSwayX = 0;
+      const fanTapBounceY = 0;
 
-      const activeScanFloat = isStudyingHand
-        ? ((nowSecForFan * (rival.isDeliberatingHeavy ? 1.65 : 2.45)) % Math.max(1, count))
-        : -99;
       const isLobbyPreviewRival = rival.playerId.startsWith('lobby-preview-');
       const fidgetState = this.rivalFidgetStates.get(rival.playerId);
       const effectiveGestureKind: RivalThinkingGestureKind | null =
@@ -8788,7 +8843,8 @@ export class CardInstancedPool {
               ? 'considering_card'
               : 'scanning_hand'
             : 'idle'));
-      const isIdleStudyHabit = Boolean(fidgetState?.isIdleStudyingHand && effectivePhase === 'idle');
+      const _isIdleStudyHabit = Boolean(fidgetState?.isIdleStudyingHand && effectivePhase === 'idle');
+      void _isIdleStudyHabit;
       const fidgetPrimaryIdx =
         fidgetState?.candidateSlot !== null && fidgetState?.candidateSlot !== undefined
           ? Math.min(Math.max(0, fidgetState.candidateSlot), Math.max(0, count - 1))
@@ -8802,15 +8858,9 @@ export class CardInstancedPool {
             ? 1 - fidgetPrimaryIdx
             : -1;
       const sagTiltRad = fanActionMod?.sagTiltRad ?? 0;
-      // Stage 5 (#14): Zero out idle rotating/rocking card fans (Producer: "I don't need to see the rotating cards")!
-      const studyFanSwayX =
-        effectivePhase === 'scanning_hand'
-          ? Math.sin(nowSecForFan * 2.1 + phaseSeed) * 0.0045
-          : 0;
-      const studyFanRoll =
-        effectivePhase === 'scanning_hand'
-          ? Math.sin(nowSecForFan * 2.1 + phaseSeed) * 0.024
-          : 0;
+      // Stage 13 [BUG-TESTER-89 — P0 12x HEATMAP STILLNESS]: Zero ALL idle sin/cos translation & rotation on rival held card fans!
+      const studyFanSwayX = 0;
+      const studyFanRoll = 0;
 
       const activeHoverBlindIdx =
         isBlindPick && this.hoveredBlindSlot?.rivalId === rival.playerId
@@ -8898,44 +8948,20 @@ export class CardInstancedPool {
             fidgetTiltZ += (i >= riffleIdx ? 1 : -1) * 0.048 * fi * w;
             fidgetPeelZ = 0.0018 * fi * w;
           }
-        } else if (!isLobbyPreviewRival && isIdleStudyHabit && i === fidgetPrimaryIdx) {
-          const gentle = 0.5 + 0.5 * Math.sin(nowSecForFan * 1.45 + phaseSeed);
-          fidgetLiftY = 0.005 * gentle;
-          fidgetTiltZ += 0.024 * gentle;
-        } else if (fidgetState && fidgetState.intensity > 0.01) {
-          const isPrimary = i === fidgetPrimaryIdx;
-          const isSecondary = i === fidgetSecondaryIdx;
-          if (isPrimary || isSecondary) {
-            const wave = 0.5 + 0.5 * Math.sin(fElapsed * 4.2 + (isSecondary ? 1.7 : 0));
-            fidgetLiftY = 0.009 * fi * wave;
-            fidgetTiltZ += (isPrimary ? 1 : -1) * 0.036 * fi * wave;
-          }
         }
+        // Stage 13 [BUG-TESTER-89 — P0]: Zero idle sine-wave fidgetLiftY / fidgetTiltZ / fidgetPeelZ on resting rival fans!
+        fidgetLiftY = 0;
+        fidgetTiltZ = 0;
+        fidgetPeelZ = 0;
         // Gus crooked uneven fan sag on groan/bust beats
         const sagDropY = sagTiltRad > 0.001 ? -Math.abs(t) * 0.014 - (i % 2 === 0 ? 0.004 : 0) : 0;
 
-        // Visible human card-thumbing & candidate inspection lift as opponent scans across their hand
-        const scanDist = isStudyingHand ? Math.abs(i - activeScanFloat) : 99;
-        const thinkingCardPulse =
-          scanDist < 1.15
-            ? Math.cos((scanDist / 1.15) * Math.PI * 0.5) *
-              (rival.isDeliberatingHeavy ? 0.028 : 0.018)
-            : 0;
-        const thinkingCardTiltZ =
-          (scanDist < 1.15
-            ? Math.sin(((i - activeScanFloat) / 1.15) * Math.PI * 0.5) * 0.075
-            : 0) +
-          fidgetTiltZ +
-          (sagTiltRad > 0.001 ? sagTiltRad * (i % 2 === 0 ? 1 : -0.55) : 0);
-        const tellJitterY =
-          isTellSlot && rival.activeTellKind === 'pair_bounce'
-            ? Math.abs(Math.sin(nowSecForFan * 6.4 + i)) * 0.014
-            : isTellSlot && rival.activeTellKind === 'nervous_jitter'
-              ? Math.sin(nowSecForFan * 12.0 + i) * 0.006
-              : 0;
-        const breathFanBob =
-          breathWave * 0.0045 +
-          Math.sin(nowSecForFan * 1.85 + i * 0.42 + phaseSeed) * (isStudyingHand ? 0.0032 : 0.0016);
+        // Stage 13 [BUG-TESTER-48 — PRODUCER LIVE MOTION P0]: Zero out continuous idle sine-wave floating/riffle/scan bobbing
+        // on held rival cards so cards sit 100% gravity-planted inside stationary gripping paws until hovered or played!
+        const thinkingCardPulse = 0;
+        const thinkingCardTiltZ = sagTiltRad > 0.001 ? sagTiltRad * (i % 2 === 0 ? 1 : -0.55) : 0;
+        const tellJitterY = 0;
+        const breathFanBob = 0;
 
         const rawLiftY =
           (isHoveredSlot ? 0.030 : 0) +
@@ -8943,7 +8969,6 @@ export class CardInstancedPool {
           (isHintSlot ? 0.020 : 0) +
           (isTellSlot ? 0.024 : 0) +
           (isBlindPick ? 0.008 : 0) +
-          fidgetLiftY +
           sagDropY +
           thinkingCardPulse +
           tellJitterY +
@@ -8968,7 +8993,7 @@ export class CardInstancedPool {
         const baseHeightY = presentOverheadPluckFan
           ? 0.014 + i * 0.0022
           : (anchor.isV3GripLocked
-              ? CARD_HEIGHT_M * cardScale * (isNorthSeat ? 0.24 : 0.21)
+              ? CARD_HEIGHT_M * cardScale * (isNorthSeat ? 0.48 : 0.30)
               : isBlindPick
                 ? 0.086
                 : isShortLandscape
@@ -8999,12 +9024,15 @@ export class CardInstancedPool {
             THREE.MathUtils.clamp(actionShiftZ + safeFidgetPeelZ, isNorthV3Grip ? 0.0 : -0.020, 0.012)
           : rawBaseArcZ + actionShiftZ + safeFidgetPeelZ;
         const arcDepthZ = isNorthV3Grip ? Math.max(0.0070, rawArcDepthZ) : rawArcDepthZ;
-        const arcArchY = Math.cos(t * 1.95) * (isHighCountNorthV3 ? 0.0035 : anchor.isV3GripLocked ? 0.008 : 0.016);
-        // VS1-FINAL-06B FIX: Prevent 10-14c Gin Rummy / Hearts North fans from collapsing into thin vertical slivers on the left!
+        const arcArchY = Math.cos(t * 1.95) * (isHighCountNorthV3 ? 0.0035 : anchor.isV3GripLocked ? 0.0065 : 0.016);
+        // VS1-FINAL-06B + Stage 14 P0 Paw-Sandwich Lock: Keep 10-14c North fans cleanly framed inside palm/forearm cradle
+        // (zero outer lower corners drooping past wrists, zero left vertical-sliver collapse)!
         const effectiveFanSpan =
-          anchor.isV3GripLocked && count >= 10
-            ? Math.max(0.156, fanWidth * 0.96)
-            : fanWidth;
+          anchor.isV3GripLocked && isNorthSeat && count >= 10 && !isBlindPick
+            ? Math.min(0.215, Math.max(0.148, fanWidth * 0.88))
+            : anchor.isV3GripLocked && count >= 10
+              ? Math.max(0.156, fanWidth * 0.94)
+              : fanWidth;
         // Stage 12 [S12-P0-GFX-04 / S12-OM-04]: 1:1 Tactile blind-fan neighbor parting when hovering/focusing a pluckable Old Maid slot!
         const blindPartOffsetX =
           activeHoverBlindIdx >= 0 && i !== activeHoverBlindIdx
@@ -10774,15 +10802,14 @@ export class CardInstancedPool {
           !isDragged &&
           !isKbFocused &&
           Boolean(hc.hasPairMate);
+        // Stage 13 [BUG-TESTER-37b]: Only Go Fish ready sets show resting pair-mate frame (never outline unformed 2-card deadwood pairs in Gin Rummy!)
         const isGoFishRestingPairMate =
           !hc.isSelected &&
           !isHovered &&
           !isDragged &&
           !isKbFocused &&
-          ((activeGameId === 'go_fish' &&
-            Boolean(hc.isGoFishSetReady || hc.isGoFishCapReady)) ||
-            (activeGameId === 'gin_rummy' &&
-              Boolean(hc.hasPairMate)));
+          activeGameId === 'go_fish' &&
+          Boolean(hc.isGoFishSetReady || hc.isGoFishCapReady);
         const shakeActive = Boolean(this.sampleRejectShake(nowMs, hc.card.id, hc.clickKey));
         const isFrontFocal =
           isDragged ||
@@ -10807,17 +10834,17 @@ export class CardInstancedPool {
         if (isDragged) {
           scaleMult = isDragPlayZoneReady && !isDimmed ? 0.94 : isShortLandscape ? 1.06 : 1.10;
         } else if (isFocalProminent) {
-          scaleMult = isShortLandscape ? 1.07 : 1.12;
+          scaleMult = activeGameId === 'go_fish' ? 1.06 : isShortLandscape ? 1.07 : 1.12;
         } else if (hc.isSelected && !isDimmed) {
           scaleMult = isUniformPassMultiSelect
             ? 1.04
-            : selectedCountInRow > 1
+            : selectedCountInRow > 1 || activeGameId === 'go_fish'
               ? 1.05
               : isShortLandscape
-                ? 1.07
-                : 1.10;
+                ? 1.06
+                : 1.08;
         } else if (hc.isHinted && !isDimmed) {
-          scaleMult = 1.05;
+          scaleMult = 1.04;
         }
 
         const effScale = cardScale * scaleMult;
@@ -10830,16 +10857,17 @@ export class CardInstancedPool {
             : rawFanRoll;
 
         let targetLz: number;
-        const rowFrontRestingLz = -dist + zDepthOffset + (nCards - 1) * zStep;
         if (isFrontFocal) {
-          // Dragged cards pull ahead of ALL rows for cross-row dragging; hovered/selected focal cards pull cleanly ahead of their own row!
-          const anchorLz = isDragged ? frontMostHandRestingLz : rowFrontRestingLz;
-          const pullForward = isDragged
-            ? isShortLandscape ? 0.018 : 0.032
-            : isDimmed
-              ? isShortLandscape ? 0.006 : 0.014
-              : isShortLandscape ? 0.008 : 0.018;
-          targetLz = anchorLz + pullForward + focalSubCounter * zStep;
+          if (isDragged) {
+            // Dragged cards pull ahead of ALL rows for cross-row dragging
+            const pullForward = isShortLandscape ? 0.018 : 0.032;
+            targetLz = frontMostHandRestingLz + pullForward + focalSubCounter * zStep;
+          } else {
+            // Stage 13 [BUG-TESTER-28.1 + Auditor i13]: Selected/hovered card steps cleanly +2.4mm ahead of its immediate right neighbor
+            // WITHOUT catapulting left-side cards +5.2cm toward the camera lens (kills 2.1x perspective balloon burying neighbor & Go Fish Pond!)
+            const neighborFrontLz = -dist + zDepthOffset + Math.min(nCards - 1, idx + 1) * zStep;
+            targetLz = neighborFrontLz + 0.0024 + focalSubCounter * 0.0008;
+          }
           focalSubCounter += 1;
         } else {
           targetLz =
@@ -11256,7 +11284,7 @@ export class CardInstancedPool {
                   Math.PI,
               )
             : 0;
-        const handBreathY = isDragged ? 0 : Math.sin(nowMs * 0.00185 + idx * 0.42) * 0.00095;
+        const handBreathY = 0;
         let goalLx = targetSlotLx[idx];
         let goalLy = baseCenterY - normT * normT * archDrop + groupLift + stateLift + ginGlintWave * 0.016 + handBreathY;
         // Tactile physical 3D tilt: resting cards lean gently into the brass lamp light (~72 deg),

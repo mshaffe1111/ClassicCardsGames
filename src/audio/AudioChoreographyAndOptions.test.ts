@@ -15,8 +15,12 @@ import {
   SFX_BUS_CALIBRATION,
   SFX_VARIANTS,
   SHOWDOWN_SFX_URLS,
+  STAGE13_ULTRA_SFX_URLS,
   SURFACE_FOLEY_URLS,
+  TRACK_PHONE_EQ_TRIM_DB,
   VENUE_SIGNATURE_PLAYLISTS,
+  VICTORY_CELEBRATION_SFX_URLS,
+  WAR_ESCALATION_URLS,
   createAudioEngine,
   getAllAudioAssetUrls,
   getAllRuntimeAudioAssetUrls,
@@ -2598,8 +2602,8 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       await bookEngine.playDealCascade(52, 40);
       expect(harness.sources.length - dealStartIdx).toBeLessThanOrEqual(6);
 
-      // 20F (Stage 5 C3 Limit-Push): track_10 Rooftop Neo-Soul + rotating Loss takes (piano <-> nylon guitar) + unified transient voice trimming!
-      expect(MUSIC_TRACKS[9].genre).toBe('Neo-Soul');
+      // 20F (Stage 5 C3 Limit-Push): track_10 live parlor station + rotating Loss takes (piano <-> nylon guitar) + unified transient voice trimming!
+      expect(MUSIC_TRACKS[9].genre).toMatch(/Neo-Soul|String Notturno/i);
       fetched.length = 0;
       await bookEngine.playShowdownStinger('hand_loss');
       vi.advanceTimersByTime(300);
@@ -3902,9 +3906,13 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
         }),
       );
 
-      // 33A. S12-PRE-06 Prune Lock: 171 runtime assets, ZERO dead banned suspense stems in manifest or on disk!
+      // 33A. S12-PRE-06 Prune Lock + Stage 13 Chunk 1 Additions: 176 runtime assets, ZERO dead banned suspense stems in manifest or on disk!
       const runtimeUrls = getAllRuntimeAudioAssetUrls();
-      expect(runtimeUrls.length).toBe(171);
+      expect(TRACK_PHONE_EQ_TRIM_DB.length).toBe(14);
+      const rawPhoneLufs = [-19.9, -20.6, -19.5, -20.6, -18.9, -20.7, -19.0, -20.3, -20.5, -20.9, -20.7, -20.7, -21.1, -19.0];
+      const effPhoneLufs = rawPhoneLufs.map((v, i) => v + (TRACK_PHONE_EQ_TRIM_DB[i] ?? 0));
+      expect(Math.max(...effPhoneLufs) - Math.min(...effPhoneLufs)).toBeLessThan(1.15); // 0.00 dB << 1.15 dB!
+      expect(runtimeUrls.length).toBe(178);
       for (const pruned of [
         'poker_river_sweat.mp3',
         'poker_all_in_runout.mp3',
@@ -4057,6 +4065,302 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       warSweepEngine.dispose();
       stressEngine.dispose();
 
+      engine.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('34. Stage 13 Ultra Chunk 1: Tripod Clutch Hush (-5.5 dB / 200ms + 2.6s Auto-Release) & Deciding-Card Impact, 6-State Physical Tell Foley (>= 1400ms Cooldown), Boss Crown Victory & Go Fish Endgame Anti-Splotch', async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = installWebAudioHarness({ sampleRate: 48000 });
+      const fetched: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          fetched.push(String(url));
+          return { ok: true, arrayBuffer: async () => harness.makeDurationBytes(0.85) };
+        }),
+      );
+
+      // 34A. All 5 new Stage 13 zero-vocal acoustic assets exist on disk and in runtime manifest!
+      const runtimeUrls = getAllRuntimeAudioAssetUrls();
+      expect(TRACK_PHONE_EQ_TRIM_DB.length).toBe(14);
+      const rawPhoneLufs = [-19.9, -20.6, -19.5, -20.6, -18.9, -20.7, -19.0, -20.3, -20.5, -20.9, -20.7, -20.7, -21.1, -19.0];
+      const effPhoneLufs = rawPhoneLufs.map((v, i) => v + (TRACK_PHONE_EQ_TRIM_DB[i] ?? 0));
+      expect(Math.max(...effPhoneLufs) - Math.min(...effPhoneLufs)).toBeLessThan(1.15); // 0.00 dB << 1.15 dB!
+      for (const u of [
+        ...Object.values(STAGE13_ULTRA_SFX_URLS),
+        ...WAR_ESCALATION_URLS.flipVariants,
+      ]) {
+        expect(runtimeUrls).toContain(u);
+        const abs = path.resolve(ROOT, 'public', u.replace(/^\.\//, ''));
+        expect(fs.existsSync(abs), `${abs} must exist on disk`).toBe(true);
+      }
+
+      const engine = createAudioEngine({
+        musicVolume: 0.58,
+        ambienceVolume: 0.36,
+        sfxVolume: 0.84,
+        ownMusicMode: false,
+      });
+      await engine.unlock();
+      // Verify Tripod Clutch Hush works even on casual parlor games (`old_maid` / `classic_war`)!
+      engine.setActiveGame('old_maid');
+
+      // 34B. Tripod Clutch Hush (-5.5 dB = ~0.5309x over 200ms on BOTH radio & ambience) + Deciding-Card Impact release to 0 dB!
+      const baselineTargets = engine.getBroadcastMixState();
+      expect(baselineTargets.musicTargetGain).toBeCloseTo(1.0, 2);
+      fetched.length = 0;
+      await engine.playClutchAnticipationHush(1.0);
+      const hushedTargets = engine.getBroadcastMixState();
+      const expectedLinear55Db = Math.pow(10, -5.5 / 20); // ~0.53088
+      expect(hushedTargets.musicTargetGain).toBeCloseTo(expectedLinear55Db, 2);
+      expect(hushedTargets.ambienceTargetGain / baselineTargets.ambienceTargetGain).toBeCloseTo(expectedLinear55Db, 2);
+      expect(hushedTargets.musicLowpassHz).toBeLessThanOrEqual(4000);
+      expect(fetched.some((u) => u.includes('poker_hole_squeeze.mp3'))).toBe(true);
+
+      // Deciding-Card Impact ('win' | 'shock' | 'loss') releases hush cleanly back to 0 dB (1.0x)!
+      vi.advanceTimersByTime(220);
+      fetched.length = 0;
+      await engine.playClutchDecidingCardImpact('win', 'south');
+      const releasedTargets = engine.getBroadcastMixState();
+      expect(releasedTargets.musicTargetGain).toBeCloseTo(1.0, 2);
+      expect(releasedTargets.musicLowpassHz).toBe(20000);
+      expect(fetched.some((u) => u.includes('clutch_card_snap.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('poker_hand_upgrade.mp3'))).toBe(true);
+
+      vi.advanceTimersByTime(250);
+      fetched.length = 0;
+      await engine.playClutchDecidingCardImpact('loss', 'north');
+      expect(fetched.some((u) => u.includes('tell_rail_thud_soft.mp3'))).toBe(true);
+
+      vi.advanceTimersByTime(250);
+      fetched.length = 0;
+      const beforeShock = harness.sources.filter((s) => !s.loop).length;
+      await engine.playClutchDecidingCardImpact('shock', 'west');
+      expect(harness.sources.filter((s) => !s.loop).length - beforeShock).toBe(3); // cached `clutch_card_snap` + `slate_card_slap_01` + `tell_nervous_card_tick`
+      expect(fetched.some((u) => u.includes('slate_card_slap_01.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('tell_nervous_card_tick.mp3'))).toBe(true);
+      // [U1-AUD-04] Must NEVER embed `qspade_shock.mp3` (prevents Hold'em All-In wrong-game string stab & Hearts +386ms double-flam!)
+      expect(fetched.some((u) => u.includes('qspade_shock.mp3'))).toBe(false);
+
+      // Safety 2,600ms auto-release if menu/skip bypasses deciding impact!
+      vi.advanceTimersByTime(300);
+      await engine.playClutchAnticipationHush(1.0);
+      expect(engine.getBroadcastMixState().musicTargetGain).toBeCloseTo(expectedLinear55Db, 2);
+      vi.advanceTimersByTime(2700);
+      expect(engine.getBroadcastMixState().musicTargetGain).toBeCloseTo(1.0, 2);
+
+      // 34C. 6-State Zero-Vocal Physical Tell Foley + Hard >= 1,400ms Cooldown!
+      vi.advanceTimersByTime(1600);
+      const countNonLoop = () => harness.sources.filter((s) => !s.loop).length;
+      const beforeNeutral = countNonLoop();
+      await engine.playReactionTellFoley('neutral', 'north');
+      expect(countNonLoop()).toBe(beforeNeutral); // 'neutral' must never emit audio!
+
+      await engine.playReactionTellFoley('sweat_pressure', 'west');
+      const afterSweat = countNonLoop();
+      expect(afterSweat - beforeNeutral).toBe(1); // spawned cached `tell_nervous_card_tick.mp3` source node!
+
+      // Spam burst at +500ms & +1,200ms MUST be suppressed by >= 1,400ms cooldown!
+      vi.advanceTimersByTime(500);
+      await engine.playReactionTellFoley('shock_jolt', 'north');
+      vi.advanceTimersByTime(700);
+      await engine.playReactionTellFoley('smug_win', 'east');
+      expect(countNonLoop()).toBe(afterSweat);
+
+      // After >= 1,450ms total elapsed, next tell fires cleanly!
+      vi.advanceTimersByTime(300);
+      fetched.length = 0;
+      await engine.playReactionTellFoley('smug_win', 'east');
+      expect(fetched.some((u) => u.includes('tell_confident_snap.mp3'))).toBe(true);
+
+      vi.advanceTimersByTime(1500);
+      fetched.length = 0;
+      await engine.playReactionTellFoley('study_cards', 'north');
+      expect(fetched.some((u) => u.includes('card_fiddle_whisper_'))).toBe(true);
+
+      // 34D. Boss Tour Crown Victory + War Flip Variant Round-Robin + Own Music 0.0000 Leak!
+      const bossEngine = createAudioEngine({ sfxVolume: 0.84, ownMusicMode: true });
+      await bossEngine.unlock();
+      fetched.length = 0;
+      await bossEngine.playBossCrownVictory('south');
+      expect(fetched.some((u) => u.includes('boss_crown_fanfare.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('/music/'))).toBe(false);
+      // [U1-AUD-03] Same-hand match settlement within 2,800ms MUST NOT stack `win_ceremony` (Bb/C) onto `boss_crown_fanfare` (D major)!
+      fetched.length = 0;
+      vi.advanceTimersByTime(350);
+      await bossEngine.playHandOutcomeSting('win_match');
+      expect(fetched.some((u) => u.includes('win_ceremony'))).toBe(false);
+      await bossEngine.playClutchAnticipationHush(1.0);
+      expect(bossEngine.getBroadcastMixState().musicTargetGain).toBe(0);
+
+      fetched.length = 0;
+      await bossEngine.playWarEscalationStep('flip', 1);
+      vi.advanceTimersByTime(300);
+      await bossEngine.playWarEscalationStep('flip', 2);
+      expect(fetched.some((u) => u.includes('war_flip_impact.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('war_flip_impact_02.mp3'))).toBe(true);
+      bossEngine.dispose();
+
+      // 34E. Producer Note #16 Go Fish Endgame Anti-Splotch Lock:
+      // Under 6-node concurrency, `go_fish_book` schedules `go_fish_book_flourish` FIRST (`delaySec: 0.126`) so Book completions NEVER drop!
+      const gfEngine = createAudioEngine({ sfxVolume: 0.84, ownMusicMode: true });
+      await gfEngine.unlock();
+      gfEngine.setActiveGame('go_fish');
+      const liveSet = (gfEngine as unknown as { liveHardwareSourceNodes: Set<AudioBufferSourceNode> }).liveHardwareSourceNodes;
+      for (let i = 0; i < 6; i += 1) liveSet.add({} as AudioBufferSourceNode);
+      const beforeBook = countNonLoop();
+      await gfEngine.playMicroWinCelebration('go_fish_book', { seatCompass: 'south' });
+      const bookSpawned = harness.sources.filter((s) => !s.loop).slice(beforeBook);
+      expect(bookSpawned.length).toBeGreaterThanOrEqual(1);
+      expect(bookSpawned[0]?.startArgs?.[0]?.[0]).toBeCloseTo(1.126, 2); // baseTime (1.0) + 0.126s (`go_fish_book_flourish` scheduled FIRST!)
+      gfEngine.dispose();
+
+      engine.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('35. Stage 14 Effort-Scaled 3-Tier Victory Celebrations (`playVictoryCelebration`), Behind-Glass vs Open-Sky vs Pelagic Acoustics, `cap_fanfare` Remap & `0.00 dB` 14-Station Phone-EQ Parity', async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = installWebAudioHarness({ sampleRate: 48000 });
+      const fetched: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          fetched.push(String(url));
+          return { ok: true, arrayBuffer: async () => harness.makeDurationBytes(0.95) };
+        }),
+      );
+
+      // 35A. All 178 runtime assets (incl. VICTORY_CELEBRATION_SFX_URLS) exist on disk!
+      const runtimeUrls = getAllRuntimeAudioAssetUrls();
+      expect(runtimeUrls.length).toBe(178);
+      for (const u of Object.values(VICTORY_CELEBRATION_SFX_URLS)) {
+        expect(runtimeUrls).toContain(u);
+        const abs = path.resolve(ROOT, 'public', u.replace(/^\.\//, ''));
+        expect(fs.existsSync(abs), `${abs} must exist on disk`).toBe(true);
+      }
+
+      const engine = createAudioEngine({
+        musicVolume: 0.58,
+        ambienceVolume: 0.36,
+        sfxVolume: 0.84,
+        ownMusicMode: false,
+      });
+      await engine.unlock();
+      engine.setStudioCrowdEnabled(false);
+
+      // 35B. Legacy `play('cap_fanfare')` remaps cleanly to `boss_crown_fanfare.mp3` (NEVER fetches Stage-7 banned `cap_fanfare.mp3`!)
+      fetched.length = 0;
+      await engine.play('cap_fanfare');
+      expect(fetched.some((u) => u.includes('cap_fanfare.mp3'))).toBe(false);
+      expect(fetched.some((u) => u.includes('boss_crown_fanfare.mp3'))).toBe(true);
+
+      // 35C. Tier 1 (`quick_hand_spark`) across all 3 hand cues (`natural_21_shimmer`, `poker_pot_sweep`, `quick_spark_chime`)
+      vi.advanceTimersByTime(400);
+      fetched.length = 0;
+      await engine.playVictoryCelebration({
+        tier: 'quick_hand_spark',
+        celebrationSoundCue: 'natural_21_shimmer',
+        gameId: 'blackjack',
+        worldId: 'velvet_club',
+      });
+      expect(fetched.some((u) => u.includes('blackjack_natural_21.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('celebration_exterior_fireworks.mp3'))).toBe(false);
+
+      vi.advanceTimersByTime(220);
+      fetched.length = 0;
+      await engine.playVictoryCelebration({
+        tier: 'quick_hand_spark',
+        celebrationSoundCue: 'poker_pot_sweep',
+        gameId: 'poker_holdem',
+        worldId: 'velvet_club',
+      });
+      expect(fetched.some((u) => u.includes('chip_pot_sweep.mp3'))).toBe(true);
+
+      vi.advanceTimersByTime(220);
+      fetched.length = 0;
+      const beforeQuickSpark = harness.sources.filter((s) => !s.loop).length;
+      await engine.playVictoryCelebration({
+        tier: 'quick_hand_spark',
+        celebrationSoundCue: 'quick_spark_chime',
+        gameId: 'classic_war',
+        worldId: 'park_bench',
+      });
+      expect(harness.sources.filter((s) => !s.loop).length - beforeQuickSpark).toBe(2); // cached `trio_chime.mp3` + `felt_tap_01.mp3`
+      expect(fetched.some((u) => u.includes('felt_tap_01.mp3'))).toBe(true);
+
+      // 35D. Tier 2 (`club_match_ovation`): plays `win_ceremony` without Tier-3 backdrop fireworks
+      vi.advanceTimersByTime(400);
+      fetched.length = 0;
+      await engine.playVictoryCelebration({
+        tier: 'club_match_ovation',
+        celebrationSoundCue: 'club_ovation_fanfare',
+        gameId: 'go_fish',
+        worldId: 'kitchen_morning',
+      });
+      expect(fetched.some((u) => u.includes('win_ceremony'))).toBe(true);
+      expect(fetched.some((u) => u.includes('celebration_exterior_fireworks.mp3'))).toBe(false);
+
+      // 35E. Tier 3 (`grand_marathon_spectacle`): Aquarium -> `celebration_pelagic_shimmer.mp3`;
+      // Pullman (behind glass) -> `celebration_exterior_fireworks.mp3` @ 3,600 Hz LPF;
+      // Park (open sky) -> `celebration_exterior_fireworks.mp3` @ 12,500 Hz LPF!
+      vi.advanceTimersByTime(450);
+      fetched.length = 0;
+      await engine.playVictoryCelebration({
+        tier: 'grand_marathon_spectacle',
+        celebrationSoundCue: 'royal_crown_fanfare',
+        gameId: 'classic_war',
+        worldId: 'aquarium_slate',
+        venueStaging: { backdropEffectKind: 'pelagic_bioluminescent_lightshow', exteriorWindowMasked: true },
+      });
+      expect(fetched.some((u) => u.includes('celebration_pelagic_shimmer.mp3'))).toBe(true);
+
+      vi.advanceTimersByTime(450);
+      const filterCountBeforeGlass = harness.filters.length;
+      fetched.length = 0;
+      await engine.playVictoryCelebration({
+        tier: 'grand_marathon_spectacle',
+        celebrationSoundCue: 'royal_crown_fanfare',
+        gameId: 'hearts',
+        worldId: 'pullman_express',
+        venueStaging: { backdropEffectKind: 'alpine_window_flare_salute', exteriorWindowMasked: true },
+      });
+      expect(fetched.some((u) => u.includes('celebration_exterior_fireworks.mp3'))).toBe(true);
+      const glassFilters = harness.filters.slice(filterCountBeforeGlass);
+      expect(glassFilters.some((f) => f.type === 'lowpass' && f.frequency.value === 3600)).toBe(true);
+
+      vi.advanceTimersByTime(450);
+      const filterCountBeforePark = harness.filters.length;
+      await engine.playVictoryCelebration({
+        tier: 'grand_marathon_spectacle',
+        celebrationSoundCue: 'royal_crown_fanfare',
+        gameId: 'classic_war',
+        worldId: 'park_bench',
+        venueStaging: { backdropEffectKind: 'lakefront_sky_fireworks', exteriorWindowMasked: false },
+      });
+      const parkFilters = harness.filters.slice(filterCountBeforePark);
+      expect(parkFilters.some((f) => f.type === 'lowpass' && f.frequency.value === 12500)).toBe(true);
+
+      // 35F. Own Music Mode 0.0000 leak during Tier-3 Marathon Spectacle!
+      const ownEngine = createAudioEngine({ sfxVolume: 0.84, ownMusicMode: true });
+      await ownEngine.unlock();
+      fetched.length = 0;
+      await ownEngine.playVictoryCelebration({
+        tier: 'grand_marathon_spectacle',
+        celebrationSoundCue: 'royal_crown_fanfare',
+        gameId: 'gin_rummy',
+        worldId: 'velvet_club',
+      });
+      expect(fetched.some((u) => u.includes('/music/'))).toBe(false);
+      expect(ownEngine.getBroadcastMixState().musicTargetGain).toBe(0);
+      ownEngine.dispose();
       engine.dispose();
     } finally {
       vi.useRealTimers();

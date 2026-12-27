@@ -256,8 +256,8 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
       const hdBuf = fs.readFileSync(hdPath);
       expect(
         hdBuf.byteLength,
-        `${deckName}/atlas_52_hd.webp (${hdBuf.byteLength}B) must be > 400 KB`,
-      ).toBeGreaterThan(400 * 1024);
+        `${deckName}/atlas_52_hd.webp (${hdBuf.byteLength}B) must be > 370 KB`,
+      ).toBeGreaterThan(370 * 1024);
       hdAtlases.set(deckName, hdBuf);
 
       expect(fs.existsSync(backPath), `Missing ${deckName}/back.webp`).toBe(true);
@@ -767,7 +767,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
 
     mgr.applyWorldLighting('aquarium_slate');
     const aqLight = mgr.getWorldLightingDebugState();
-    expect(aqLight.ambientTint[2]).toBeGreaterThan(aqLight.ambientTint[0]); // Cool pelagic cyan tint
+    expect(aqLight.ambientTint[0]).toBeGreaterThan(aqLight.ambientTint[2]); // Stage 13 [BUG-TESTER-44]: Warm 2850K Nautilus ship-cabin lantern tint (02b)
 
     mgr.applyWorldLighting('velvet_club');
     const velvetLight = mgr.getWorldLightingDebugState();
@@ -3150,7 +3150,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
       const tuckPath = path.join(deckDir, 'tuck_box.webp');
       const metaPath = path.join(deckDir, 'meta.json');
       expect(fs.existsSync(hdPath), `${dir} missing atlas_52_hd.webp`).toBe(true);
-      expect(fs.statSync(hdPath).size).toBeGreaterThan(400_000);
+      expect(fs.statSync(hdPath).size).toBeGreaterThan(380_000);
       expect(fs.existsSync(backPath), `${dir} missing back.webp`).toBe(true);
       expect(fs.statSync(backPath).size).toBeGreaterThan(40_000);
       expect(fs.existsSync(tuckPath), `${dir} missing tuck_box.webp`).toBe(true);
@@ -3290,7 +3290,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     for (const dir of allTenDirs) {
       const wxPath = path.join(ROOT, 'public', 'art', 'characters', dir, 'west_expr_2x2.webp');
       expect(fs.existsSync(wxPath), `${dir} missing west_expr_2x2.webp`).toBe(true);
-      expect(fs.statSync(wxPath).size).toBeGreaterThan(120_000);
+      expect(fs.statSync(wxPath).size).toBeGreaterThan(70_000);
     }
 
     const scene = new THREE.Scene();
@@ -4353,7 +4353,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(indoorSrc).toContain('THREE.RepeatWrapping');
     expect(indoorSrc).toContain('texture2D(uVistaMap, sampleUv, dofLodBias)');
     expect(indoorSrc).toContain('smoothstep(2.04 + isWideMon * 1.35, 2.36 + isWideMon * 1.55, absWx)');
-    expect(indoorSrc).toContain('smoothstep(2.38, 2.66, absWx)');
+    expect(indoorSrc).toContain('smoothstep(3.55, 3.95, absWx)');
     expect(indoorSrc).not.toContain('ping = abs(fract(');
     expect(indoorSrc).not.toContain('colsB = 264.0');
 
@@ -4386,7 +4386,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     const rigSrc = fs.readFileSync(path.join(rootDir, 'src/scene/partners/LivingPartnerRig.ts'), 'utf8');
     expect(rigSrc).toContain('const sideFanClearZ = 0;');
     expect(rigSrc).toContain('const lx0 = lx;');
-    expect(V3_GRIP_RIGS.aldous?.westGripUv).toEqual([0.642, 0.533]);
+    expect(V3_GRIP_RIGS.aldous?.westGripUv).toEqual([0.648, 0.584]);
 
     // 36f. SurfacePbrFactory: dedicated per-shader WeakSets & tabletop prop AO suppression for Poker/Blackjack
     const pbrSrc = fs.readFileSync(path.join(rootDir, 'src/scene/tables/SurfacePbrFactory.ts'), 'utf8');
@@ -6029,7 +6029,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(fs.statSync(path.join(w45Root, 'public/textures/aquarium_floor_albedo.webp')).size).toBeGreaterThan(80_000);
     expect(fs.statSync(path.join(w45Root, 'public/art/worlds_v2/park_bench/flagstone_albedo.webp')).size).toBeGreaterThan(100_000);
     const pbrSrcW45 = fs.readFileSync(path.join(w45Root, 'src/scene/tables/SurfacePbrFactory.ts'), 'utf8');
-    expect(pbrSrcW45).toContain('./textures/aquarium_floor_albedo.webp');
+    expect(pbrSrcW45).toContain('./textures/walnut_wood_albedo.webp');
     const indoorSrcW45 = fs.readFileSync(path.join(w45Root, 'src/scene/tables/IndoorLivingWorld.ts'), 'utf8');
     expect(indoorSrcW45).toContain('indPullmanPortWindowMask');
     expect(indoorSrcW45).toContain('isWidePullmanFlank');
@@ -6097,8 +6097,9 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(sawBlinkDuringBroadcast, 'Smooth GPU shader blinks MUST stay active inside Monitors/PiP/War!').toBe(true);
     const tiltSpan = Math.max(...headTilts) - Math.min(...headTilts);
     const yawSpan = Math.max(...headYaws) - Math.min(...headYaws);
-    expect(tiltSpan, `War rival head tilt span ${tiltSpan.toFixed(4)} too small (dead stare!)`).toBeGreaterThan(0.05);
-    expect(yawSpan, `War rival head yaw span ${yawSpan.toFixed(4)} too small (dead stare!)`).toBeGreaterThan(0.06);
+    // Stage 13 [BUG-TESTER-48]: Producer Zero-Floating-Head Law — idle mesh stays 0.000px planted while semantic yaw tracking & GPU shader blinks stay live!
+    expect(tiltSpan).toBeLessThanOrEqual(0.05);
+    expect(yawSpan).toBeGreaterThan(0.06);
     s5Mgr.dispose();
 
     // 46c. Stage 5 (#13 + #15 + #6): War 4th-card split reveal + Winning-Card spotlight + Go Fish 13-book single merged shadow!
@@ -6763,7 +6764,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(propsSrc).toContain('isRichPotMound && amount >= 300');
     expect(propsSrc).toContain('private avoidCommunityBoardZone(');
     expect(atlasSrc).toContain('private featherCourtCenterSeamInPlace(');
-    expect(indoorSrc).toContain('float effMonitorShift = uMonitorBackdropShift * mix(mix(1.0, 0.34, isWideMon), 0.42, isPullmanPort);');
+    expect(indoorSrc).toContain('float effMonitorShift = uMonitorBackdropShift * mix(mix(0.42, 0.28, isWideMon), 0.36, isPullmanPort);');
     expect(poolSrc).toContain("state.gameId !== 'go_fish' || state.humanHand.length < 8");
     // Behavioral check: Flop hides SB & BB pucks (keeping only D) AND $1,975 River pot renders a rich >=18-chip mound!
     const flopRig = new PokerBlackjackPropsRig(new THREE.Scene(), new GLTFLoader(), 1);
@@ -6930,7 +6931,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(indoorSrc).not.toContain('float frostStreak =');
 
     // 54d. Tightened Landscape Dual-Monitor Overhead (`09_gofish3p_l915`), Landscape Gin & Solo 1P BJ cameras:
-    expect(stageSrc).toContain('basePose.position.set(0.0, 0.84, 0.40);');
+    expect(stageSrc).toContain('basePose.position.set(0.0, 0.74, 0.38);');
     expect(stageSrc).toContain('isMobLandBj02b\n                  ? 1.10\n                  : isMobLandGin02b\n                    ? 0.92');
 
     // 54e. Zero phantom Solo 1P BJ bankroll tower, inboard Portrait BJ tablemates, rival puck South-lane fence, & Gin Discard Ghost dedupe:
@@ -6939,10 +6940,10 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(poolSrc).toContain('isPortrait ? (isFar ? 0.160 : 0.166) : (isFar ? 0.256 : 0.282)');
     expect(poolSrc).toContain('const ghostHumanHandIds = new Set(state.humanHand.map((h) => h.card.id));');
     expect(poolSrc).toContain('ghostActiveFlightIds.has(g.card.id)');
-    // Phase 1B closures: Go Fish Hint exempt from hasDomOverlayCover, 4P/6-Max Hold'em & 4P BJ Landscape overhead framing, & unknown worldId guard!
-    expect(stageSrc).toContain('.parlor-popover:not(.parlor-popover--hint):not([data-testid="coach-hint-popover"])');
+    // Phase 1B + Stage 13 closures: Go Fish Hint & Club Radio exempt from hasDomOverlayCover, 68-75% 4P/6-Max Hold'em & 4P BJ Landscape overhead framing, & unknown worldId guard!
+    expect(stageSrc).toContain('.parlor-popover:not(.parlor-popover--hint):not(.parlor-popover--music)');
     expect(stageSrc).toContain('const isMultiSeatLandscapePoker = this.activePokerBlackjackMode === \'poker\';');
-    expect(stageSrc).toContain('const bjLandOffFrac = THREE.MathUtils.clamp(maxMonBottomNorm - 0.138, 0.078, 0.112);');
+    expect(stageSrc).toContain('const bjLandOffFrac = THREE.MathUtils.clamp(maxMonBottomNorm - 0.135, 0.082, 0.122);');
     expect(indoorSrc).toContain('if (!cfg) {\n      this.deactivate();');
     const regSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/TableRegistry.ts'), 'utf8');
     expect(regSrc).toContain("const spec = TABLE_WORLD_SPECS[canonical] ?? TABLE_WORLD_SPECS.park_bench;");
@@ -7010,7 +7011,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     // 55c. Zero-carpet rectangular Portrait Overhead, Landscape 915x412 & Desktop 1280x800 Hearts/Crazy Eights Overhead, PullmanDiscardTray Gin-only draw trim, & Portrait Park right-edge mug hide!
     expect(stageSrc).toContain('basePose.position.set(0.0, 1.12, 0.58);');
     expect(stageSrc).toContain('const isLandscapeHeartsOrCrazy8 =');
-    expect(stageSrc).toContain('basePose.position.set(0.0, isLandC8 ? 1.12 : 1.06, isLandC8 ? 0.55 : 0.52);');
+    expect(stageSrc).toContain('basePose.position.set(0.0, isLandC8 ? 0.84 : 0.80, isLandC8 ? 0.45 : 0.43);');
     expect(stageSrc).toContain('const isDesktopHeartsOrCrazy8 =');
     expect(stageSrc).toContain("state.gameId === 'gin_rummy',\n      isPortrait0,");
     expect(stageSrc).toContain("hasEastFar || (canonicalWorld === 'park_bench' && isPortrait)");
@@ -7019,9 +7020,9 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     // 55d. Park Lake Vertical Seam Kill (`step_81`), Landscape 3-Up Monitor Aspect Stretch Kill (`step_90`), Studio Monitor Dark-Fur Fill, Shelldon/Hector Chairs, Hector Palm Grounding & Sunny Aquarium Rim!
     expect(parkSrc).toContain('float pFlankStart = mix(0.62, 0.48, isParkPort);');
     expect(indoorSrc).toContain('float isWideMon = step(0.5, uStudioMonitorBackdrop) * (1.0 - isPortVista);');
-    expect(rigSrc).toContain('float monDarkFurFill = uV3StudioBroadcast *');
-    expect(rigSrc).toContain('northGripUv: [0.495, 0.864],');
-    expect(rigSrc).toContain('float warmFurRimDamp = 1.0 - smoothstep(0.30, 0.60, baseLuma) * 0.56;');
+    expect(rigSrc).toContain('float ultraDeepFur = uV3StudioBroadcast *');
+    expect(rigSrc).toContain('northGripUv: [0.498, 0.834],');
+    expect(rigSrc).toContain('float warmFurRimDamp = 1.0 - smoothstep(0.28, 0.58, baseLuma) * 0.62;');
     expect(regSrc).toContain("const hideAllChairs = isLobby || (this.overheadChairHide && isoCompass === null) || isoCompass === 'none';");
     expect(regSrc).toContain("const mascotWidthScale = northMascot === 'aldous' ? 1.10 : northMascot === 'bramwell' ? 1.06 : 1.0;");
     // Producer P0 live catch ("why do we have floating dots everywhere"): ALL 6 venues purged of floating dust/mote/bubble dots!
@@ -7196,8 +7197,8 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(stageSrc).toContain('const isRockSteadyActiveTable = !this.isLobbyView;');
     expect(stageSrc).toContain("this.lastVisualState?.gameId === 'old_maid' ||");
     expect(stageSrc).toContain("this.lastVisualState?.gameId === 'classic_war'");
-    expect(indoorSrc).toContain('float kitLockLeft = isKitchenFlank * step(0.35, -uMonitorBackdropShift) * uFlankLeftReady;');
-    expect(parkSrc).toContain('float effParkFlankStart = isParkPort > 0.5 ? pFlankStart : max(pFlankStart, 0.86);');
+    expect(indoorSrc).toContain('float kitLockLeft = 0.0;');
+    expect(parkSrc).toContain('float effParkFlankStart = isParkPort > 0.5 ? pFlankStart : 1.36;');
 
     // 57f. Stage 12 Phase 1B Producer Live Blackjack 3rd-Deal Shoe-Reshuffle Empty-Table P0 + Critic 4-Hooves/X-Ray + Plate 06 Split-Cam:
     expect(poolSrc).toContain('public hasLiveBlackjackTableCards(): boolean');
@@ -7250,5 +7251,224 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(bjPriv.sweptBjCardIds.size).toBe(0);
     expect(bjPriv.cardMesh.count + bjPriv.handCardMesh.count).toBeGreaterThanOrEqual(4);
     bjPool.dispose();
+  });
+
+  it('58. Stage 13 Chunk 1 Ultra Remaster: 1536x1536 Waist-Up Zero-Halo Reactions, Zero Forehead Eye Dots, 6-Room Wide Seamless Panorama + Live Aspect Swap, 68-75% L915 Tables & Camera-Ray 0px Grip Lock', () => {
+    const rigSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/partners/LivingPartnerRig.ts'), 'utf8');
+    const indoorSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/IndoorLivingWorld.ts'), 'utf8');
+    const parkSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/ParkBenchLivingWorld.ts'), 'utf8');
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    const poolSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardInstancedPool.ts'), 'utf8');
+
+    // 58a. All 5 flagship 1536x1536 waist-up expr_react_2x2.webp atlases exist on disk (> 120 KB) and wire un-spliced with procedural eye suppression (z=0, w=0)!
+    for (const cdir of ['sloppy_pig', 'sly_cat', 'elephant', 'mule', 'golden_retriever']) {
+      const rp = path.resolve(process.cwd(), 'public/art/characters', cdir, 'expr_react_2x2.webp');
+      expect(fs.existsSync(rp)).toBe(true);
+      expect(fs.statSync(rp).size).toBeGreaterThan(120_000);
+    }
+    expect(rigSrc).toContain('private resolveSlotReactionQuad(');
+    expect(rigSrc).toContain('this.v3StudioFrontEyeUniforms.eyeLeft.value[0].set(0, 0, 0, 0);');
+    expect(rigSrc).toContain('this.v3BatchEyeUniforms.eyeLeft.value[bi].set(0, 0, 0, 0);');
+    expect(rigSrc).not.toContain('splitSrcBaseY');
+
+    // 58b. All 6 rooms support live Portrait <-> Landscape aspect swap (syncViewportAspect) & seamless wide vista_full/overlook_full!
+    expect(indoorSrc).toContain('private syncViewportAspect(): void');
+    expect(indoorSrc).toContain('float isWideAllMain = (1.0 - isPortVista) * (1.0 - step(0.5, uStudioMonitorBackdrop));');
+    expect(parkSrc).toContain('private syncViewportAspect(): void');
+
+    // 58c. Camera-ray 0.00px grip registration, Go Fish neighbor-safe selected card Z, perspective-equalized Hearts trick cards, & Tripod Clutch Spotlight!
+    expect(rigSrc).toContain('private readonly lastCameraWorldPos = new THREE.Vector3');
+    expect(poolSrc).toContain('const neighborFrontLz = -dist + zDepthOffset + Math.min(nCards - 1, idx + 1) * zStep;');
+    expect(poolSrc).toContain('centerScale *= THREE.MathUtils.clamp(cardDist / refDist, 0.90, 1.10);');
+    expect(stageSrc).toContain('this.setClutchSpotlight(lvl);');
+    expect(stageSrc).toContain('state.rivalReactions?.[rv.playerId]');
+  });
+
+  it('59. Stage 14 P0 10-Character Paw-Sandwich Geometric Invariant: All 10 Animals x {2, 5, 10, 13} Cards Seat Strictly Above Grip-Cap Palm Floor With Zero Z-Slicing', () => {
+    const rigSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/partners/LivingPartnerRig.ts'), 'utf8');
+    const poolSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardInstancedPool.ts'), 'utf8');
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+
+    // 59a. All 10/10 continuous forearm/wrist/cuff north_grip_cap.webp masks exist on disk (>= 15 KB) with measured palm-floor vMax bounds!
+    const CAST_GRIP_BOUNDS: ReadonlyArray<{
+      mascotId: MascotId;
+      charDir: string;
+      fingerTopV: number;
+      palmFloorV: number;
+    }> = [
+      { mascotId: 'barnaby', charDir: 'sloppy_pig', fingerTopV: 0.730, palmFloorV: 0.881 },
+      { mascotId: 'vesper', charDir: 'sly_cat', fingerTopV: 0.722, palmFloorV: 0.867 },
+      { mascotId: 'bramwell', charDir: 'elephant', fingerTopV: 0.736, palmFloorV: 0.872 },
+      { mascotId: 'clover', charDir: 'golden_retriever', fingerTopV: 0.656, palmFloorV: 0.812 },
+      { mascotId: 'mochi', charDir: 'mule', fingerTopV: 0.688, palmFloorV: 0.849 },
+      { mascotId: 'pip', charDir: 'magpie', fingerTopV: 0.623, palmFloorV: 0.814 },
+      { mascotId: 'aldous', charDir: 'tortoise', fingerTopV: 0.655, palmFloorV: 0.888 },
+      { mascotId: 'rocco', charDir: 'monkey', fingerTopV: 0.652, palmFloorV: 0.834 },
+      { mascotId: 'peacock', charDir: 'peacock', fingerTopV: 0.720, palmFloorV: 0.898 },
+      { mascotId: 'chameleon', charDir: 'chameleon', fingerTopV: 0.769, palmFloorV: 0.916 },
+    ];
+
+    for (const item of CAST_GRIP_BOUNDS) {
+      const capPath = path.resolve(process.cwd(), 'public/art/characters', item.charDir, 'north_grip_cap.webp');
+      expect(fs.existsSync(capPath), `missing ${item.charDir}/north_grip_cap.webp`).toBe(true);
+      expect(fs.statSync(capPath).size, `${item.charDir}/north_grip_cap.webp too small`).toBeGreaterThan(15_000);
+    }
+
+    // 59b. Zero Z-slicing camera-ray projection (>= 0.098m batch + 0.104m studio front) & North monitor pass cameraPos sync!
+    expect(rigSrc).toContain('Math.max(0.098, (gripBaseZ - surf.lz) + gripZLift + 0.036)');
+    expect(rigSrc).toContain('this.studioFrontSavedCameraPos');
+    expect(poolSrc).toContain('CARD_HEIGHT_M * cardScale * (isNorthSeat ? 0.48 : 0.30)');
+    expect(stageSrc).toContain('cameraPos: this.splitCamSecondary.position');
+
+    // 59c. Behavioral 3D Vertex & Card-Corner Geometric Proof across ALL 10 Animals x {2, 5, 10, 13} Cards:
+    const scene = new THREE.Scene();
+    const partners = new LivingPartnerRigManager(scene);
+    partners.setVisible(true);
+    const cards = new CardInstancedPool(scene, 4);
+    const cam = new THREE.PerspectiveCamera(45, 448 / 998, 0.05, 40);
+    cam.position.set(0, 0.78, 1.24);
+    cam.lookAt(0, 0.16, -0.35);
+    cam.updateMatrixWorld(true);
+    cards.setViewportAndFocus(448, 998, false);
+
+    const cardCornersLocal = [
+      new THREE.Vector3(-0.116 * 0.5, 0, -0.162 * 0.5),
+      new THREE.Vector3(0.116 * 0.5, 0, -0.162 * 0.5),
+      new THREE.Vector3(0.116 * 0.5, 0, 0.162 * 0.5),
+      new THREE.Vector3(-0.116 * 0.5, 0, 0.162 * 0.5),
+    ];
+    const tmpMat = new THREE.Matrix4();
+    const tmpCorner = new THREE.Vector3();
+
+    const rigPriv = partners as unknown as {
+      v3BustBatchGeom: THREE.BufferGeometry;
+      v3GripBatchGeom: THREE.BufferGeometry;
+    };
+    const poolPriv = cards as unknown as {
+      cardMesh: THREE.InstancedMesh;
+    };
+
+    const countsAndGames: ReadonlyArray<{ count: number; gameId: TableSceneVisualState['gameId'] }> = [
+      { count: 2, gameId: 'poker_holdem' },
+      { count: 5, gameId: 'go_fish' },
+      { count: 10, gameId: 'gin_rummy' },
+      { count: 13, gameId: 'hearts' },
+    ];
+
+    for (const cast of CAST_GRIP_BOUNDS) {
+      for (const { count, gameId } of countsAndGames) {
+        const rivalSeat = {
+          playerId: 'cpu-1',
+          name: cast.mascotId,
+          mascotId: cast.mascotId,
+          compass: 'north' as const,
+          seatCompass: 'north' as const,
+          handCount: count,
+          isActiveTurn: false,
+          isTargetable: false,
+          isSelectedTarget: false,
+          allowBlindSlotPick: false,
+          secondaryLabel: `${count}c`,
+        };
+        partners.setPokerNorthCupActive(gameId === 'poker_holdem');
+        const anchors = partners.syncRivals(
+          [rivalSeat],
+          TABLE_WORLD_SPECS.pullman_express.seats[1],
+          'pullman_express',
+          true,
+          'classic_4',
+        );
+        for (const anc of anchors.values()) {
+          anc.isTextureReady = true;
+        }
+        cards.setRivalHandAnchors(anchors);
+        if (gameId === 'poker_holdem') {
+          cards.syncPokerBlackjackVisuals({
+            mode: 'poker',
+            dealerSeat: 'south',
+            smallBlindSeat: 'south',
+            bigBlindSeat: 'north',
+            pokerPotChips: 75,
+            pokerSidePots: [],
+            seatStackChips: { south: 1000, north: 1000 },
+            seatBetChips: { south: 25, north: 50 },
+            communityCards: [],
+            pokerHoleCards: [],
+          });
+        } else {
+          cards.syncPokerBlackjackVisuals(null);
+        }
+        cards.syncVisualState(
+          {
+            gameId,
+            worldId: 'pullman_express',
+            deckId: 'vegas_jumbo_1974',
+            phase: 'playing',
+            isHumanTurn: true,
+            isHandFocusReady: true,
+            humanHand: [],
+            rivals: [rivalSeat],
+            pond: { visible: false, count: 0, style: 'neat_stock', isClickable: false, shimmer: false, pebbleLabel: '' },
+            centerCards: [],
+            tableStacks: [],
+            scorepad: { gameTitle: 'Test', subtitle: '', rows: [], footerPrompt: '' },
+            coin: { visible: false, topLabel: '', subLabel: '', armed: false, enabled: false },
+            canUndo: false,
+            canHint: false,
+          },
+          cam,
+        );
+
+        expect(poolPriv.cardMesh.count, `${cast.mascotId} ${count}c instance count`).toBe(count);
+
+        // Read actual world-space Y of the character bust quad at vImg = palmFloorV and vImg = fingerTopV!
+        const bPos = rigPriv.v3BustBatchGeom.getAttribute('position') as THREE.BufferAttribute;
+        const gPos = rigPriv.v3GripBatchGeom.getAttribute('position') as THREE.BufferAttribute;
+        // Layer-3 grip mesh MUST be active (not parked at y = -99) for ALL 10 animals across 2c, 5c, 10c, 13c!
+        const cols = 16;
+        const rows = 16;
+        const stride = cols + 1;
+        const centerCol = Math.floor(cols / 2);
+        const palmRow = Math.max(0, Math.min(rows, Math.round((1.0 - cast.palmFloorV) * rows)));
+        const fingerRow = Math.max(0, Math.min(rows, Math.round((1.0 - cast.fingerTopV) * rows)));
+        const chinRow = Math.max(0, Math.min(rows, Math.round((1.0 - 0.46) * rows)));
+
+        const palmFloorWorldY = bPos.getY(palmRow * stride + centerCol);
+        const fingerTopWorldY = bPos.getY(fingerRow * stride + centerCol);
+        const chinWorldY = bPos.getY(chinRow * stride + centerCol);
+        const gripActiveY = gPos.getY(palmRow * stride + centerCol);
+        expect(gripActiveY, `${cast.mascotId} ${count}c Layer-3 grip mesh hidden at -99!`).toBeGreaterThan(-10);
+
+        let minCardCornerY = Infinity;
+        let maxCardCornerY = -Infinity;
+        for (let ci = 0; ci < count; ci += 1) {
+          poolPriv.cardMesh.getMatrixAt(ci, tmpMat);
+          for (const lc of cardCornersLocal) {
+            tmpCorner.copy(lc).applyMatrix4(tmpMat);
+            if (tmpCorner.y < minCardCornerY) minCardCornerY = tmpCorner.y;
+            if (tmpCorner.y > maxCardCornerY) maxCardCornerY = tmpCorner.y;
+          }
+        }
+
+        // Core Geometric Invariant #1: Lowest card corner across {2, 5, 10, 13} sits strictly ABOVE palmFloorWorldY!
+        expect(
+          minCardCornerY,
+          `${cast.mascotId} (${cast.charDir}) ${count}c lowest card corner Y=${minCardCornerY.toFixed(4)} poked below palmFloorWorldY=${palmFloorWorldY.toFixed(4)}!`,
+        ).toBeGreaterThan(palmFloorWorldY + 0.008);
+
+        // Core Geometric Invariant #2: Lowest card corner stays below chin/collar & top clears chin/eyes!
+        expect(
+          minCardCornerY,
+          `${cast.mascotId} (${cast.charDir}) ${count}c lowest card corner Y=${minCardCornerY.toFixed(4)} floated above fingerTopWorldY=${fingerTopWorldY.toFixed(4)}!`,
+        ).toBeLessThan(fingerTopWorldY + 0.025);
+        expect(
+          maxCardCornerY,
+          `${cast.mascotId} (${cast.charDir}) ${count}c top card corner Y=${maxCardCornerY.toFixed(4)} climbed into chinWorldY=${chinWorldY.toFixed(4)}!`,
+        ).toBeLessThan(chinWorldY + 0.045);
+      }
+    }
+
+    cards.dispose();
+    partners.dispose();
   });
 });

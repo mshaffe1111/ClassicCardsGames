@@ -163,6 +163,11 @@ const EXPECTED_MICRO_FOLEY = [
   'crowd_studio_murmur.mp3',
   'crowd_studio_gasp.mp3',
   'crowd_studio_applause.mp3',
+  'tell_nervous_card_tick.mp3',
+  'tell_rail_thud_soft.mp3',
+  'tell_confident_snap.mp3',
+  'boss_crown_fanfare.mp3',
+  'war_flip_impact_02.mp3',
 ];
 
 function parseWavFile(filePath) {
@@ -729,6 +734,7 @@ function main() {
     { file: 'tv_match_point_crest.mp3', cueGain: 0.78 },
     { file: 'hand_loss_cadence.mp3', cueGain: 0.68 },
     { file: 'mascot_vesper.mp3', cueGain: 0.64 },
+    { file: 'boss_crown_fanfare.mp3', cueGain: 0.88 },
   ];
   let worstSfxDeltaDb = -99;
   let worstSfxName = '';
@@ -755,7 +761,7 @@ function main() {
   const stingerOutlierCheck = [
     'win_ceremony.mp3', 'blackjack_natural_21.mp3', 'tv_match_point_crest.mp3', 'tv_splitscreen_slam.mp3',
     'cap_fanfare.mp3', 'undercut_twist.mp3', 'hand_loss_cadence.mp3', 'mascot_vesper.mp3',
-    'mascot_bramwell.mp3', 'mascot_mochi.mp3',
+    'mascot_bramwell.mp3', 'mascot_mochi.mp3', 'boss_crown_fanfare.mp3',
   ];
   for (const sf of stingerOutlierCheck) {
     const pcm = decodeAudioToStereoPcm(path.join(AUDIO_DIR, 'sfx', sf));
@@ -774,8 +780,8 @@ function main() {
     return measurePhoneBandStats(pcm.left, pcm.right, pcm.sampleRate).phoneRmsDb;
   });
   const ambSpreadDb = Math.max(...venueAmbPhoneDbs) - Math.min(...venueAmbPhoneDbs);
-  if (ambSpreadDb > 1.4) {
-    failures.push(`6-venue ambience phoneRMS spread ${ambSpreadDb.toFixed(2)} dB > 1.40 dB`);
+  if (ambSpreadDb > 1.15) {
+    failures.push(`6-venue ambience phoneRMS spread ${ambSpreadDb.toFixed(2)} dB > 1.15 dB`);
   }
   const railPassPcm = decodeAudioToStereoPcm(path.join(AUDIO_DIR, 'ambience', 'pullman_rail_pass.mp3'));
   const railPassPhoneDb = measurePhoneBandStats(railPassPcm.left, railPassPcm.right, railPassPcm.sampleRate).phoneRmsDb;

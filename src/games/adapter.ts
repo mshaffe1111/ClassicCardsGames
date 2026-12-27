@@ -1,5 +1,8 @@
 import type {
+  ActiveBossChallengeSpec,
   AudioEventId,
+  BossMatchInfoSpec,
+  BossTourChallengeLaunchConfig,
   CanonicalDeckId,
   CanonicalWorldId,
   Card,
@@ -11,10 +14,13 @@ import type {
   PokerStareDownTellType,
   Rank,
   RivalActiveVisualTell,
+  RivalEmotionalReactionId,
+  RivalEmotionalReactionSpec,
   RivalTemperamentState,
   SeatCompass6Max,
   Suit,
   TellKind,
+  VenueId,
   WorldId,
 } from '../core/types';
 import type {
@@ -571,6 +577,8 @@ export interface VisualRivalSeat {
   temperamentLabel?: string | null;
   /** Stage 5 C4 Pillar 2: Species-authentic visual shader tell cue (`ear_perk` | `shell_duck` | `hue_shift` | `slow_fan` | `sweat_spike`). */
   activeVisualTell?: RivalActiveVisualTell | null;
+  /** Stage 13 Chunk 1: Canonical 6-state rival emotional reaction & gaze state mirrored 1:1 with `visual.rivalReactions[playerId]`. */
+  emotionalReaction?: RivalEmotionalReactionSpec;
   /** Monotonic impulse token so consecutive physical reactions re-trigger crisp spring motion */
   reactionSeq?: number;
   isDeliberatingHeavy?: boolean;
@@ -592,8 +600,9 @@ export interface VisualRivalSeat {
   heartRateTone?: HeartRatePulseTone;
   /** Pure public-memory list of ranks recently requested by this rival in Go Fish (zero peeking). */
   lastSoughtRanks?: Rank[];
-  /** Direct UI micro-tag aliases (`Asked: 8`), synced 1:1 with `lastSoughtRanks`. */
+  /** Direct UI micro-tag aliases (`Asked: 8` / `Last Asked: 8s`), synced 1:1 with `lastSoughtRanks`. */
   lastAskedRank?: Rank;
+  lastAskedLabel?: string;
   askedRanks?: Rank[];
   betChips?: number;
   stackChips?: number;
@@ -1568,6 +1577,11 @@ export interface ClassicWarHudTelemetry {
   tacticalChoicesRemaining: number;
   /** Strictly public unseen Royals remaining in the current 52-card deck cycle (zero hidden-card peeking!). */
   royalsRemaining?: { aces: number; kings: number; queens: number };
+  /** Stage 13 (`[PROPOSAL-TESTER-22]`): Crisp settled-flip winner / royal-capture / streak callout (`YOU TOOK K♥!`, `HECTOR 3× STREAK!`, `HECTOR +2 (3♦>2♥)`). */
+  lastDuelCallout?: string | null;
+  /** Active consecutive duel win streak count & seat ID in Classic War (`>= 1`). */
+  winStreakCount?: number;
+  winStreakSeatId?: string | null;
   /** Honest mode stakes badge (`CLASSIC WAR · 26v26`, `BLITZ 26 · R1/26`, `TACTICAL WAR · 3-CARD`). */
   stakesLabel: string;
   /** Clean top status pill (`WAR! BURN 2/3 · 8 POT`, `ROUND 7/26 · 29–23`, `28–24 CARDS`). */
@@ -1827,14 +1841,51 @@ export interface TableSceneVisualState {
   pendingWarCollectCount?: number;
   /** Stage 5 C4 Pillar 1: Unified Clutch Drama telemetry (room dim, golden spotlight, slow-mo card flip & chip sweep). */
   clutchDrama?: ClutchDramaSpec | null;
+  /** Stage 13 Chunk 1: Canonical 6-state live rival emotional reaction & gaze map (`playerId -> RivalEmotionalReactionSpec`). */
+  rivalReactions?: Readonly<Record<string, RivalEmotionalReactionSpec>>;
+  /** Stage 13 Chunk 1: Active 6-Room Boss Tour challenge state when facing a room's reigning Boss mascot in their home room. */
+  activeBossChallenge?: ActiveBossChallengeSpec | null;
+  /** Stage 13 Chunk 1: Mobile UI ergonomic alias mirrored 1:1 with `activeBossChallenge`. */
+  bossMatchInfo?: BossMatchInfoSpec | null;
+  /** Stage 14 (Chunk 2): Universal 8-game Club table buy-in & purse stakes metadata for the active room/tier. */
+  clubTableStakes?: import('../core/clubBankLedger').UniversalTableStakesSpec | null;
+  /** Stage 14 (Chunk 2): Active escrowed prize pool across seated participants for parlor match games. */
+  activeMatchEscrow?: import('../core/clubBankLedger').ClubMatchEscrowPot | null;
+  /** Stage 14 (Chunk 2): Live mid-match purse tension & projected Bank Debt payoff delta. */
+  livePurseTension?: import('../core/clubBankLedger').LiveMidMatchPurseTension | null;
+  /** Stage 14 (Chunk 2): Broadcast storyline chyron tracking human & seated rival Club Bank markers. */
+  debtStoryline?: import('../core/clubBankLedger').BroadcastDebtStoryline | null;
+  /** Stage 14 (Chunk 2): Per-seat compact & named bank/debt status pills (`seatId -> pill`). */
+  seatBankPills?: Readonly<
+    Record<
+      string,
+      {
+        compactPill: string;
+        namedPill: string;
+        ownCash: number;
+        bankDebt: number;
+        creditStanding: import('../core/clubBankLedger').ClubCreditStandingId;
+      }
+    >
+  >;
+  /** Stage 14 (Chunk 2): Upfront 15-second plain-English Beginner Quick-Start guide for the active game. */
+  quickStartGuide?: import('../core/types').BeginnerQuickStartGuide | null;
+  /** Stage 14 (Chunk 2): True when the player has not yet dismissed the upfront 15-second Quick-Start for this game. */
+  shouldShowQuickStart?: boolean;
 }
 
 export type {
+  ActiveBossChallengeSpec,
+  BossMatchInfoSpec,
+  BossTourChallengeLaunchConfig,
   ClutchDramaReason,
   ClutchDramaSpec,
   PlayerTableEmoteId,
   RivalActiveVisualTell,
+  RivalEmotionalReactionId,
+  RivalEmotionalReactionSpec,
   RivalTemperamentState,
+  VenueId,
 };
 
 export type TableSceneState = TableSceneVisualState;

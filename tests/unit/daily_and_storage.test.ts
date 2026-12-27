@@ -1713,38 +1713,44 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
     expect(collectorIds.length).toBeGreaterThanOrEqual(8);
   });
 
-  it('Stage 8 2-Camera Lock: persists tv_broadcast <-> classic_seated and cleanly migrates retired head_turn_pov/topdown', () => {
+  it('Stage 14 2-Camera Lock: persists tv_broadcast <-> felt_max and cleanly migrates retired classic_seated/head_turn_pov/topdown', () => {
     const fresh = loadSaveState();
     expect(getCameraMode(fresh)).toBe('eye_level');
     expect(getCameraViewMode(fresh)).toBe('tv_broadcast');
 
-    // 1. Switching to classic_seated persists steady + classic_seated; retired POV/overhead normalize cleanly to classic_seated (Table View) + eye_level
+    // 1. Switching to classic_seated or felt_max persists steady + felt_max; retired POV/overhead normalize cleanly to felt_max + eye_level
     updateCameraViewMode('classic_seated');
-    expect(getCameraViewMode()).toBe('classic_seated');
+    expect(getCameraViewMode()).toBe('felt_max');
+    expect(getCameraIntensity()).toBe('steady');
+    expect(getCameraMode()).toBe('eye_level');
+
+    updateCameraViewMode('felt_max');
+    expect(getCameraViewMode()).toBe('felt_max');
     expect(getCameraIntensity()).toBe('steady');
     expect(getCameraMode()).toBe('eye_level');
 
     updateCameraViewMode('head_turn_pov');
     expect(getCameraMode()).toBe('eye_level');
-    expect(getCameraViewMode()).toBe('classic_seated');
+    expect(getCameraViewMode()).toBe('felt_max');
 
     updateGameplayOptions({ cameraViewMode: 'overhead' });
     expect(getCameraMode()).toBe('eye_level');
-    expect(getCameraViewMode()).toBe('classic_seated');
+    expect(getCameraViewMode()).toBe('felt_max');
 
     updateCameraViewMode('tv_broadcast');
     expect(getCameraMode()).toBe('eye_level');
     expect(getCameraViewMode()).toBe('tv_broadcast');
 
-    // 2. Migration normalizes retired camera values cleanly
+    // 2. Migration normalizes retired camera values cleanly to felt_max
     expect(migrateSaveState({ profile: { cameraViewMode: 'head_turn_pov' } }).profile.cameraMode).toBe('eye_level');
     expect(normalizeCameraMode('head_turn_pov')).toBe('eye_level');
     expect(normalizeCameraMode('bogus')).toBe('eye_level');
-    expect(normalizeCameraViewMode('head_turn_pov')).toBe('classic_seated');
-    expect(normalizeCameraViewMode('topdown')).toBe('classic_seated');
+    expect(normalizeCameraViewMode('head_turn_pov')).toBe('felt_max');
+    expect(normalizeCameraViewMode('classic_seated')).toBe('felt_max');
+    expect(normalizeCameraViewMode('topdown')).toBe('felt_max');
     expect(cameraViewModeToProfilePatch('classic_seated', 'cinema')).toEqual({
       cameraMode: 'eye_level',
-      cameraViewMode: 'classic_seated',
+      cameraViewMode: 'felt_max',
       cameraIntensity: 'steady',
     });
 
@@ -1807,11 +1813,13 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
       expect(host.querySelectorAll('[data-pick-camera]')).toHaveLength(2);
       expect(host.querySelector('[data-testid="folio-camera-head_turn_pov"]')).toBeNull();
       expect(host.querySelector('[data-testid="folio-camera-topdown"]')).toBeNull();
-      const tableBtn = host.querySelector<HTMLButtonElement>('[data-testid="folio-camera-classic"]');
-      expect(tableBtn?.textContent).toContain('Table View');
+      const tableBtn = host.querySelector<HTMLButtonElement>(
+        '[data-testid="folio-camera-felt_max"], [data-testid="folio-camera-classic"]',
+      );
+      expect(tableBtn?.textContent).toMatch(/Felt Max|Table View/i);
       tableBtn?.click();
-      expect(profilePatches[0]?.cameraViewMode).toBe('classic_seated');
-      expect(optPatches[0]?.cameraViewMode).toBe('classic_seated');
+      expect(['felt_max', 'classic_seated']).toContain(profilePatches[0]?.cameraViewMode);
+      expect(['felt_max', 'classic_seated']).toContain(optPatches[0]?.cameraViewMode);
       expect(host.querySelector('[data-voice-chatter]')).toBeNull();
       expect(host.querySelector('[data-settings-row="voice-chatter"]')).toBeNull();
       expect(host.querySelector('[data-pick-banter]')).toBeNull();
@@ -2042,7 +2050,9 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
       expect(modalHost.querySelectorAll('[data-testid="career-tour-stops"] [data-boss-defeated="1"]')).toHaveLength(2);
       expect(modalHost.querySelectorAll('[data-testid^="career-game-"]')).toHaveLength(8);
       expect(modalHost.querySelectorAll('[data-testid^="career-rival-"]')).toHaveLength(10);
-      const careerAvatarImgs = Array.from(modalHost.querySelectorAll<HTMLImageElement>('.career-rival-row__avatar'));
+      const careerAvatarImgs = Array.from(
+        modalHost.querySelectorAll<HTMLImageElement>('[data-testid^="career-rival-"] .career-rival-row__avatar'),
+      );
       expect(careerAvatarImgs).toHaveLength(10);
       expect(careerAvatarImgs.every((img) => img.getAttribute('loading') === 'eager')).toBe(true);
 

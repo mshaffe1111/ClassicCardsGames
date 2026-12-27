@@ -1,12 +1,12 @@
-﻿{
+{
   "gamesPlayed": 8,
-  "indexBundle": "index-tH-PlVsO.js",
-  "cssBundle": "index-BD385tMo.css",
-  "buildId": "20261227-040240-g4",
+  "indexBundle": "index-RRyvW1eR.js",
+  "cssBundle": "index-DmrroEOU.css",
+  "buildId": "20261227-142743-g4",
   "auditorInteractiveSignOff": true,
   "safeAreaTested": true,
-  "verifiedAtIso": "2026-12-27T04:10:00Z",
-  "verifiedAtEpoch": 1798344600,
+  "verifiedAtIso": "2026-12-27T14:33:02Z",
+  "verifiedAtEpoch": 1798381982,
   "tscErrors": 0,
   "vitestPassed": true,
   "rawAudioEarChecked": true,
@@ -25,22 +25,19 @@
     "kitchen_morning"
   ],
   "rawAudioFiles": [
-    "war_flip_impact.mp3",
-    "war_burn_step_01.mp3",
-    "war_burn_step_02.mp3",
-    "war_burn_step_03.mp3",
-    "war_royal_shimmer.mp3",
-    "reef.mp3",
-    "war_tie_clash.mp3",
-    "tv_fight_bell_clash.mp3",
-    "tell_monster_calm_breath.mp3",
-    "tell_monster_calm_breath_02.mp3",
+    "track_04.mp3",
+    "track_06.mp3",
+    "track_09.mp3",
+    "track_10.mp3",
+    "track_13.mp3",
+    "celebration_pelagic_shimmer.mp3",
+    "celebration_exterior_fireworks.mp3",
     "crowd_studio_gasp.mp3",
     "crowd_studio_murmur.mp3",
     "emote_bluff_stare.mp3"
   ],
-  "vitestSummary": "Whole-repo TSC_EXIT=0; 51/51 Vitest suites (854/854 tests PASS, 0 failures, 0 skipped): table_camera_orchestrator 16/16, stage12_oldmaid_war_storytelling 6/6 (incl. 36-hand Single-Deck/6-Deck Blackjack Rebet & Deal shoe-reshuffle stress test), broadcast_presentation 61/61 (incl. Stage 12.1 TV X-Ray & 4P donor-lock regressions), broadcast_controller_integration 91/91, parlor_chrome_plumbing 64/64 (incl. P11, P39 & BJ 915 bottomPx=70), daily_and_storage 20/20, hand_reorder_and_selection 9/9, wave4_redo_verification 6/6, Graphics 69/69 (incl. 57f Blackjack reshuffle sweep behavioral test), Audio 39/39 (incl. 33F live hardware concurrency test).",
-  "verifyAudioPassed": "171/171 PASS + LIVE-MIX PHONE-EQ BALANCE GATE PASS (14.57 MB <= 15.50 MB, 171/171 bit-exact disk===dist SHA-256 + 34/34 HTTP SHA-256 parity on 20261227-040240-g4, 35/35 live WebAudio decode PASS, [S12-AUD-ALPHA-01] live Old Maid pairLifts=6 & [S12-AUD-ALPHA-02] 12/12 War flips unstarved, 0 voices [ZERO-VOICE GATE PASS], 0 action music, Own Music Mode leak = 0.0000 [-140 dBFS], 6-Venue Amb spread = 1.13 dB <= 1.40 dB, unanimous 3-ear Lead+Auditor+Critic certification on all 13/13 Stage 12 rebuilt cues + 48s Studio/Phone-EQ mix proof).",
-  "aestheticParitySummary": "4/4 official North Star Visual Gate V2 PASS (buildId=20261227-040240-g4, failedChecks=0): 01b_park_hector (charSharp 120.1%, tblSharp 96.5%, hudCraft 118.7%, eyeMinLum 90.5, paletteSim 0.845), 02b_aquarium_gus (charSharp 147.4%, tblSharp 109.8%, hudCraft 123.3%, eyeMinLum 87.2, paletteSim 0.861), 03c_pullman_cleo (charSharp 105.1%, tblSharp 91.6%, hudCraft 97.6%, eyeMinLum 81.0, paletteSim 0.892), 04b_park_6max (charSharp 109.8%, tblSharp 112.4%, hudCraft 88.7%, eyeMinLum 93.6, paletteSim 0.911). Graphics ZONAL_BLUR_GATE=PASS --strict (0 blur fails, 0 warns, 0 clonedMon, 0 rawAssetOffenders, 15 draws, 22.6k tris on War). NON_AUDIO_MB=34.746 <= 35.00; APP_IMP=2,629 (-14 net), BC_IMP=355 (-3 net); DIST_API_LEAKS=0.",
-  "auditorSummary": "Stage 12.1 Producer Hotfix Gold Master (buildId=20261227-040240-g4): Unanimous 5/5 Coding Lanes + Fenced Principal Auditor (b80bf3d8) Official GATE A PASS [GO] + GATE B PASS [GO] (0 P0, 0 P1, errors=0, failed404=0). Closed Producer's urgent Hank floating brow-eye catchlight bug PLUS audited and pixel-plotted ALL 30/30 cast plates (60/60 eyes across BASE, REST & WEST — fixing Hank mochi, Sunny clover cheeks, Shelldon aldous, Glimmer pip, Camille chameleon, Beau peacock; verified 100% clean in live 400% GPU macros), plus 3 bundled Critic P0s: Blackjack 915x412 settled banner cleared off Rebet bar (overlapPx=0, +156px gap), 2P Old Maid [TV] mode X-Ray staying locked iso_actor_0deg -> iso_actor_0deg with full uncropped head, and 4P Old Maid <- DRAW monitor badge locked strictly to canonical donor (wrongDonorCount=0, minMon=3), alongside Stage 12's full 8/8 game lineup completion and Producer Live Single-Deck Blackjack shoe-reshuffle empty-table fix."
+  "vitestSummary": "Whole-repo TSC_EXIT=0; all lane suites PASS: Gameplay 25/25 suites (418/418 tests incl. club_bank_ledger 11/11, victory_celebrations 4/4, beginner_quick_start 2/2, north_star_broadcast_telemetry 27/27), Graphics 4/4 suites (81/81 tests incl. Test #59 40/40 10-cast x 2c/5c/10c/13c 3D paw-cradle vertex invariant), Broadcast 154/154 (63/63 + 91/91), Mobile UI 4/4 suites (101/101 incl. parlor_chrome_plumbing 66/66 P41), Audio 45/45, Lead table_camera_orchestrator 18/18.",
+  "verifyAudioPassed": "178/178 PASS + LIVE-MIX PHONE-EQ BALANCE GATE PASS (14.74 MB <= 15.50 MB, 178/178 bit-exact disk===dist SHA-256 + 48/48 HTTP SHA-256 + 43/43 live WebAudio decode PASS without --autoplay-policy + 8-game/14-station live hardware endurance soak PASS with 0.000% node leaks, 0 voices [ZERO-VOICE GATE PASS], Own Music Mode leak = 0.0000 [-140 dBFS], 14-Track Phone-EQ spread = 0.00 dB, 6-Venue Amb spread = 1.13 dB).",
+  "aestheticParitySummary": "4/4 official North Star Visual Gate V2 PASS (buildId=20261227-142743-g4, failedChecks=0): 01b_park_hector (charSharp 88.8%, tblSharp 101.2%, hudCraft 113.5%, eyeMinLum 82.7, paletteSim 0.875), 02b_aquarium_gus (charSharp 108.3%, tblSharp 93.0%, hudCraft 128.2%, eyeMinLum 74.0, paletteSim 0.848), 03c_pullman_cleo (charSharp 83.0%, tblSharp 81.3%, hudCraft 102.3%, eyeMinLum 72.3, paletteSim 0.895), 04b_park_6max (charSharp 93.6%, tblSharp 105.3%, hudCraft 87.7%, eyeMinLum 63.3, paletteSim 0.886). Cold 32-frame 10-cast x 2c/5c/10c/13c Paw-Grip Contact Sheets verified 0px card/border below paws/wrists and 0 Z-slicing across all 10 characters. NON_AUDIO_MB=34.875 <= 35.00; APP_IMP=2,450 (-179 net), BC_IMP=320 (-35 net); DIST_API_LEAKS=0.",
+  "auditorSummary": "Stage 13-14 Gold Master (buildId=20261227-142743-g4): Fenced Principal Auditor (b80bf3d8) Official GATE A PASS [GO] + GATE B PASS [GO] + cold 32-frame 10-cast x 2c/5c/10c/13c paw-grip contact sheet certification. Shipped Felt Max overhead replacement (0% wide Table View), 0.0000 idle stillness, warm 2850K mahogany Aquarium relight, 3-point character lighting, 10/10 wrist-continuous north_grip_cap.webp + lower-third palm cradle + camera-sightline monitor projection, Club Bank & 10-Rival Debt/Auto-Repayment Ledger + 8-game chip buy-ins, 3-Tier Effort-Scaled Victory Celebrations & Vault, 15-Second Beginner Quick-Start onboarding, 820x810 foldable Hearts monolith kill, and 5 studio acoustic track upgrades."
 }

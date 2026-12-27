@@ -270,8 +270,8 @@ const OLD_MAID_MASCOT_TELL_CAPTIONS: Record<MascotId, readonly string[]> = {
     'Rocco bounced impatiently right behind card #{slot}.',
   ],
   clover: [
-    'Sunny’s ears shot straight up over card #{slot}!',
-    'Sunny tried way too hard not to stare at card #{slot}.',
+    'Sunny’s ears drooped flat over card #{slot}!',
+    'Sunny flinched and looked away from card #{slot}.',
     'Sunny’s tail stopped thumping the second you eyed card #{slot}.',
   ],
   peacock: [

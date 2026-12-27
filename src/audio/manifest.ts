@@ -139,13 +139,13 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
   },
   {
     id: 'track_04',
-    title: 'Midnight Rhodes Lounge',
-    subtitle: 'Midnight Lounge • Dreamy felt piano, muted Rhodes chords & velvety vinyl pocket',
+    title: 'Bayou Muted Flugelhorn',
+    subtitle: 'Midnight Horn Quartet • Warm live muted flugelhorn, grand piano, upright bass & soft brushes',
     genre: 'Midnight Lounge',
     url: './audio/music/track_04.mp3',
     bpm: 84,
     durationHintSec: 48.0,
-    ensemble: 'midnight_lofi',
+    ensemble: 'jazz_piano_trio',
   },
   {
     id: 'track_05',
@@ -159,13 +159,13 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
   },
   {
     id: 'track_06',
-    title: 'Golden Afternoon Rhodes',
-    subtitle: 'Warm Rhodes Chillhop • Dreamy electric piano harmonies, deep bass & gentle vinyl beat',
-    genre: 'Warm Rhodes',
+    title: 'Pullman Harp & Strings',
+    subtitle: 'Impressionist Harp & Strings • Live concert harp arpeggios & velvet string ensemble',
+    genre: 'Harp & Strings',
     url: './audio/music/track_06.mp3',
     bpm: 86,
     durationHintSec: 48.0,
-    ensemble: 'lounge_chillhop',
+    ensemble: 'harp_and_strings',
   },
   {
     id: 'track_07',
@@ -189,23 +189,23 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
   },
   {
     id: 'track_09',
-    title: 'Parkside Spring Breeze',
-    subtitle: 'Parkside Chill • Sunlit acoustic keys, gentle percussion & relaxed lakeside warmth',
+    title: 'Parkside Fingerstyle Guitar',
+    subtitle: 'Lakeside Acoustic Guitar • Live fingerpicked steel-string guitar chords & warm parlor resonance',
     genre: 'Parkside Chill',
     url: './audio/music/track_09.mp3',
     bpm: 88,
     durationHintSec: 48.0,
-    ensemble: 'lounge_chillhop',
+    ensemble: 'acoustic_folk_guitar',
   },
   {
     id: 'track_10',
-    title: 'Rooftop Neo-Soul Lounge',
-    subtitle: 'Rooftop Neo-Soul • Warm Fender Rhodes, acoustic piano chords & dusty chillhop pocket',
-    genre: 'Neo-Soul',
+    title: 'Evening Cello Notturno',
+    subtitle: 'Romantic String Notturno • Live singing solo cello & warm string quartet harmonies',
+    genre: 'String Notturno',
     url: './audio/music/track_10.mp3',
     bpm: 86,
     durationHintSec: 48.0,
-    ensemble: 'lounge_chillhop',
+    ensemble: 'string_quartet_notturno',
   },
   {
     id: 'track_11',
@@ -229,13 +229,13 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
   },
   {
     id: 'track_13',
-    title: 'Warm Cup of Tea Lounge',
-    subtitle: 'Tea-House Soul • Silky warm Rhodes, soft mellow groove & unhurried parlor calm',
-    genre: 'Tea-House Soul',
+    title: 'Maria Salon Gavotte',
+    subtitle: 'Classical Salon Gavotte • Playful live nylon-string guitar dance & warm wood resonance',
+    genre: 'Salon Gavotte',
     url: './audio/music/track_13.mp3',
-    bpm: 84,
+    bpm: 92,
     durationHintSec: 48.0,
-    ensemble: 'midnight_lofi',
+    ensemble: 'classical_guitar_chamber',
   },
   {
     id: 'track_14',
@@ -474,6 +474,10 @@ export const WAR_ESCALATION_URLS = {
     './audio/sfx/war_burn_step_03.mp3',
   ] as readonly string[],
   flip: './audio/sfx/war_flip_impact.mp3',
+  flipVariants: [
+    './audio/sfx/war_flip_impact.mp3',
+    './audio/sfx/war_flip_impact_02.mp3',
+  ] as readonly string[],
   royalShimmer: './audio/sfx/war_royal_shimmer.mp3',
 } as const;
 
@@ -529,6 +533,20 @@ export const STAGE6_STORYTELLING_SFX_URLS = {
 /** Stage 9 Physical Card/Chip Storytelling & Hero Hand-Upgrade Glint (160 kbps genuine solo acoustic, 0 voices, 0 action music). */
 export const STAGE9_STORYTELLING_SFX_URLS = {
   pokerHandUpgrade: './audio/sfx/poker_hand_upgrade.mp3',
+} as const;
+
+/** Stage 13 Overnight Ultra Chunk 1 — Physical 6-State PiP Reaction Tells & Boss Tour Crown Fanfare (160 kbps genuine acoustic, 0 voices). */
+export const STAGE13_ULTRA_SFX_URLS = {
+  tellNervousCardTick: './audio/sfx/tell_nervous_card_tick.mp3',
+  tellRailThudSoft: './audio/sfx/tell_rail_thud_soft.mp3',
+  tellConfidentSnap: './audio/sfx/tell_confident_snap.mp3',
+  bossCrownFanfare: './audio/sfx/boss_crown_fanfare.mp3',
+} as const;
+
+/** Stage 14 Effort-Scaled Tier-3 Victory Celebration Backdrop Spectacle SFX (144 kbps genuine acoustic, 0 voices). */
+export const VICTORY_CELEBRATION_SFX_URLS = {
+  exteriorFireworks: './audio/sfx/celebration_exterior_fireworks.mp3',
+  pelagicShimmer: './audio/sfx/celebration_pelagic_shimmer.mp3',
 } as const;
 
 export const SHOWDOWN_SFX_URLS = {
@@ -638,6 +656,8 @@ export const AUDIO_MANIFEST = {
   casinoSuspenseSfx: CASINO_SUSPENSE_SFX_URLS,
   grandSlamCasinoSfx: GRAND_SLAM_CASINO_SFX_URLS,
   northStarBroadcastSfx: NORTH_STAR_BROADCAST_SFX_URLS,
+  stage13UltraSfx: STAGE13_ULTRA_SFX_URLS,
+  victoryCelebrationSfx: VICTORY_CELEBRATION_SFX_URLS,
 } as const;
 
 /**
@@ -691,6 +711,9 @@ export function getAllRuntimeAudioAssetUrls(): string[] {
     urls.add(u);
   }
   urls.add(WAR_ESCALATION_URLS.flip);
+  for (const u of WAR_ESCALATION_URLS.flipVariants) {
+    urls.add(u);
+  }
   urls.add(WAR_ESCALATION_URLS.royalShimmer);
   for (const u of Object.values(MICRO_WIN_SFX_URLS)) {
     urls.add(u);
@@ -709,6 +732,12 @@ export function getAllRuntimeAudioAssetUrls(): string[] {
     urls.add(u);
   }
   for (const u of Object.values(STAGE9_STORYTELLING_SFX_URLS)) {
+    urls.add(u);
+  }
+  for (const u of Object.values(STAGE13_ULTRA_SFX_URLS)) {
+    urls.add(u);
+  }
+  for (const u of Object.values(VICTORY_CELEBRATION_SFX_URLS)) {
     urls.add(u);
   }
   for (const u of Object.values(SHOWDOWN_SFX_URLS)) {

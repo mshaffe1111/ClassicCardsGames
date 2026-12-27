@@ -679,9 +679,15 @@ function buildReactionCutaway(input: TvBroadcastDirectorInput): TvReactionCutawa
   );
   if (!isBigSwing) return null;
 
+  const isOpeningLowHeat = input.turnNumber <= 1 && input.tableHeat01 < 0.45 && !input.isHandOver;
   const actorId = input.actionStatement?.actorSeatId ?? input.recommendedCameraBeat?.actorSeatId;
   const ranked = input.silentReactions
-    .filter((sr) => sr.seatId !== actorId && sr.expression !== 'neutral')
+    .filter(
+      (sr) =>
+        sr.seatId !== actorId &&
+        sr.expression !== 'neutral' &&
+        !(isOpeningLowHeat && sr.expression === 'sweat'),
+    )
     .sort((a, b) => {
       const score = (e: SilentReactionExpression) =>
         e === 'flinch' || e === 'surprise' ? 4 : e === 'sweat' ? 3 : e === 'smug' || e === 'grin' ? 2 : 1;

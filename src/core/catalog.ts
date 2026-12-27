@@ -1698,3 +1698,129 @@ export const BEGINNER_RULEBOOK_CHAPTERS: Readonly<Record<GameId, CanonicalRulebo
     ],
   },
 };
+
+export type { BeginnerQuickStartGuide } from './types';
+import type { BeginnerQuickStartGuide } from './types';
+
+/**
+ * Stage 14 (Chunk 2): Upfront First-Time Beginner `"How to Play in 15 Seconds"` Guides across ALL 8 Games.
+ * Plain-English Goal / On Your Turn / How You Win bullets with zero casino jargon walls.
+ */
+export const BEGINNER_QUICK_START_GUIDES: Readonly<Record<GameId, BeginnerQuickStartGuide>> = {
+  go_fish: {
+    gameId: 'go_fish',
+    title: 'Go Fish in 15 Seconds',
+    oneLineHook: 'Ask rivals for card ranks you already hold and collect 4-of-a-kind Books.',
+    goalBullet: 'Collect more 4-card Books (like all four 7s) than your rivals out of 13 total Books.',
+    turnBullet: 'Tap a card in your hand to pick its rank, tap a rival screen to ask—keep asking on a match, or draw 1 from the Pond on "Go Fish!"',
+    winBullet: 'When the Pond and every hand run out, the player with the most Books takes the Pond Purse!',
+    proTip: 'Watch each rival’s "Last Asked" badge—if Gus asked for Kings, he is holding at least one King!',
+    bullets: [
+      'Collect more 4-card Books (like all four 7s) than your rivals out of 13 total Books.',
+      'Tap a card in your hand to pick its rank, tap a rival screen to ask—keep asking on a match, or draw 1 from the Pond on "Go Fish!"',
+      'When the Pond and every hand run out, the player with the most Books takes the Pond Purse!',
+    ],
+  },
+  classic_war: {
+    gameId: 'classic_war',
+    title: 'Classic War in 15 Seconds',
+    oneLineHook: 'Flip head-to-head—highest rank sweeps both cards, and ties trigger a 3-down War!',
+    goalBullet: 'Capture all 52 cards (or finish ahead after 26 rounds in Blitz 26). Aces beat Kings down to 2s.',
+    turnBullet: 'Tap your deck to flip against your rival (or pick 1 of your 3 face-up Reserve cards in Tactical War).',
+    winBullet: 'Matching ranks trigger WAR: stake 3 face-down burn cards and flip 1 face-up Champion to sweep the whole pot!',
+    proTip: 'Every buried Royal stolen during a War flips face-up before you tap Collect Spoils.',
+    bullets: [
+      'Capture all 52 cards (or finish ahead after 26 rounds in Blitz 26). Aces beat Kings down to 2s.',
+      'Tap your deck to flip against your rival (or pick 1 of your 3 face-up Reserve cards in Tactical War).',
+      'Matching ranks trigger WAR: stake 3 face-down burn cards and flip 1 face-up Champion to sweep the whole pot!',
+    ],
+  },
+  crazy_eights: {
+    gameId: 'crazy_eights',
+    title: 'Crazy Eights in 15 Seconds',
+    oneLineHook: 'Match the center card’s suit or rank, drop any Wild 8 to switch suits, and shed out first.',
+    goalBullet: 'Empty your hand before anyone else to score points for every card trapped in rivals’ hands.',
+    turnBullet: 'Tap any bright card matching the top discard’s Suit or Rank (any 8 is Wild!), or tap Draw if you have no match.',
+    winBullet: 'First player to hit the match target sweeps the Shedder’s Purse (watch out: getting caught holding an 8 costs 50 pts!).',
+    proTip: 'In Action Club mode, 2s force Draw +2, Queens Skip, and Jacks Reverse turn order!',
+    bullets: [
+      'Empty your hand before anyone else to score points for every card trapped in rivals’ hands.',
+      'Tap any bright card matching the top discard’s Suit or Rank (any 8 is Wild!), or tap Draw if you have no match.',
+      'First player to hit the match target sweeps the Shedder’s Purse (watch out: getting caught holding an 8 costs 50 pts!).',
+    ],
+  },
+  old_maid: {
+    gameId: 'old_maid',
+    title: 'Old Maid in 15 Seconds',
+    oneLineHook: 'Clear every matching pair, pluck blind from your neighbor, and dodge the lone Queen!',
+    goalBullet: 'Pair off every card in your hand until you hold 0 cards (SAFE!)—never get stuck last with the unpairable Queen.',
+    turnBullet: 'Tap Lay Pairs whenever matching ranks glow in your hand, then tap 1 face-down card in your neighbor’s fan to draw.',
+    winBullet: 'Every SAFE player escapes clean (and splits the loser’s forfeited stake in 3P/4P); only the final Queen holder loses!',
+    proTip: 'In Tell-Hunter mode, Q♠ is always the Old Maid—drag across a rival’s fan to spot nervous ear/eye tells (or bluffs!).',
+    bullets: [
+      'Pair off every card in your hand until you hold 0 cards (SAFE!)—never get stuck last with the unpairable Queen.',
+      'Tap Lay Pairs whenever matching ranks glow in your hand, then tap 1 face-down card in your neighbor’s fan to draw.',
+      'Every SAFE player escapes clean (and splits the loser’s forfeited stake in 3P/4P); only the final Queen holder loses!',
+    ],
+  },
+  gin_rummy: {
+    gameId: 'gin_rummy',
+    title: 'Gin Rummy in 15 Seconds',
+    oneLineHook: 'Build 3+ card Sets and Runs, shrink unmatched Deadwood to 10 or less, and Knock or cry Gin!',
+    goalBullet: 'Group your 10 cards into Sets (7-7-7) or same-suit Runs (9♥-10♥-J♥) so leftover unmatched cards ("Deadwood") total ≤ 10.',
+    turnBullet: '1) Draw 1 card from Stock or face-up Discard, then 2) tap 1 card in your hand to Discard (or Knock / Declare Gin!).',
+    winBullet: 'Pure 0-Deadwood Gin earns +25 bonus; if you Knock with 1–10 Deadwood and your rival ties or beats you, they Undercut (+25)!',
+    proTip: 'Your formed Melds lift automatically on the left of your hand—only ungrouped cards count as Deadwood.',
+    bullets: [
+      'Group your 10 cards into Sets (7-7-7) or same-suit Runs (9♥-10♥-J♥) so leftover unmatched cards ("Deadwood") total ≤ 10.',
+      '1) Draw 1 card from Stock or face-up Discard, then 2) tap 1 card in your hand to Discard (or Knock / Declare Gin!).',
+      'Pure 0-Deadwood Gin earns +25 bonus; if you Knock with 1–10 Deadwood and your rival ties or beats you, they Undercut (+25)!',
+    ],
+  },
+  hearts: {
+    gameId: 'hearts',
+    title: 'Hearts in 15 Seconds',
+    oneLineHook: 'Follow the led suit, dodge Hearts (+1) and the Queen of Spades (+13)—LOWEST score wins!',
+    goalBullet: 'Finish with the LOWEST penalty total when any player hits the match limit. Every ♥ = +1 pt; Q♠ = +13 pts!',
+    turnBullet: 'Pass 3 risky cards before Trick 1 (2♣ leads first). You must follow the led suit if able; if void, dump Q♠ or Hearts!',
+    winBullet: 'Lowest total sweeps the 4-way Moonshot Purse—or capture ALL 13 Hearts + Q♠ to Shoot the Moon (+26 to every rival)!',
+    proTip: 'Hearts cannot be led until broken off-suit, and no points can drop on Trick 1.',
+    bullets: [
+      'Finish with the LOWEST penalty total when any player hits the match limit. Every ♥ = +1 pt; Q♠ = +13 pts!',
+      'Pass 3 risky cards before Trick 1 (2♣ leads first). You must follow the led suit if able; if void, dump Q♠ or Hearts!',
+      'Lowest total sweeps the 4-way Moonshot Purse—or capture ALL 13 Hearts + Q♠ to Shoot the Moon (+26 to every rival)!',
+    ],
+  },
+  poker_holdem: {
+    gameId: 'poker_holdem',
+    title: 'Texas Hold’em in 15 Seconds',
+    oneLineHook: 'Combine your 2 private cards with 5 shared board cards to make the best 5-card poker hand.',
+    goalBullet: 'Win the pot at Showdown with the strongest 5-card hand—or bet convincingly so every rival Folds first.',
+    turnBullet: 'Across 4 streets (Pre-Flop, 3-card Flop, Turn, River), choose Fold, Check/Call, or Raise (½ Pot, Pot, or All-In).',
+    winBullet: 'Your live best hand name sits beside your stack; going All-In protects your main-pot share while deeper stacks contest a Side Pot.',
+    proTip: 'Tap Hint anytime for plain-English pot odds and exact outs—no poker math required.',
+    bullets: [
+      'Win the pot at Showdown with the strongest 5-card hand—or bet convincingly so every rival Folds first.',
+      'Across 4 streets (Pre-Flop, 3-card Flop, Turn, River), choose Fold, Check/Call, or Raise (½ Pot, Pot, or All-In).',
+      'Your live best hand name sits beside your stack; going All-In protects your main-pot share while deeper stacks contest a Side Pot.',
+    ],
+  },
+  blackjack: {
+    gameId: 'blackjack',
+    title: 'Blackjack in 15 Seconds',
+    oneLineHook: 'Beat the House Dealer’s total without going over 21—you play only against the Dealer.',
+    goalBullet: 'Finish closer to 21 than the Dealer without busting over 21 (J/Q/K = 10; Aces count as 11 or 1 automatically).',
+    turnBullet: 'Stake chips and tap Deal, then Hit (draw 1), Stand (hold), Double 2× (double bet for 1 final card), or Split equal pairs.',
+    winBullet: 'Standard wins pay 1:1, ties ("Push") return your bet, and a 2-card Ace + 10 ("Natural 21") pays 3:2 instantly!',
+    proTip: 'The Dealer must draw to 17+ after you finish—tap Hint anytime for optimal Vegas Basic Strategy.',
+    bullets: [
+      'Finish closer to 21 than the Dealer without busting over 21 (J/Q/K = 10; Aces count as 11 or 1 automatically).',
+      'Stake chips and tap Deal, then Hit (draw 1), Stand (hold), Double 2× (double bet for 1 final card), or Split equal pairs.',
+      'Standard wins pay 1:1, ties ("Push") return your bet, and a 2-card Ace + 10 ("Natural 21") pays 3:2 instantly!',
+    ],
+  },
+};
+
+export function getBeginnerQuickStartGuide(gameId: GameId): BeginnerQuickStartGuide {
+  return BEGINNER_QUICK_START_GUIDES[gameId] ?? BEGINNER_QUICK_START_GUIDES.go_fish;
+}

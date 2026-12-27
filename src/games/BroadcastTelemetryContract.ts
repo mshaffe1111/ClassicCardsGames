@@ -1,4 +1,14 @@
-import type { Card, GameId, MascotId, Rank, SeatCompass6Max, Suit } from '../core/types';
+import type {
+  ActiveBossChallengeSpec,
+  Card,
+  GameId,
+  MascotId,
+  Rank,
+  RivalEmotionalReactionId,
+  RivalEmotionalReactionSpec,
+  SeatCompass6Max,
+  Suit,
+} from '../core/types';
 import type { DirectorGameplayBeat, SeatCompass } from './adapter';
 
 /**
@@ -329,16 +339,22 @@ export type ClutchDramaReason =
   | 'all_in'
   | 'river_sweat'
   | 'bj_double'
+  | 'bj_high_stakes'
   | 'hearts_moon'
+  | 'hearts_qspade'
   | 'war_fourth'
   | 'gin_knock'
   | 'old_maid_final2'
+  | 'crazy_last_card'
+  | 'gofish_deciding_book'
   | 'match_point';
 
 export interface ClutchDramaSpec {
   active: boolean;
   level01: number;
   reason: ClutchDramaReason;
+  /** Focal seat ID (`'human'`, `'dealer'`, `'cpu-1'`, `'seat-2'`) for the Tripod Clutch Pool Spotlight. */
+  spotlightSeatId?: string | null;
   decidingCardId?: string | null;
   potSweepWinnerSeatId?: string | null;
 }
@@ -915,6 +931,30 @@ export interface HandOutcomeCeremonySpec {
   /** Stage 5 C4 Pillar 3: Consecutive cross-game win streak count & active payout multiplier (`1 | 1.5 | 2 | 3`). */
   hotStreakCount?: number;
   hotStreakMultiplier?: number;
+  /** Stage 13 Chunk 1: Active 6-Room Boss Tour table & Crown Victory payload (`justDefeatedBoss`, `crownBountyDollars`). */
+  bossChallenge?: ActiveBossChallengeSpec | null;
+  crownBountyAwardedDollars?: number;
+  /** Stage 14 (Chunk 2): Effort-scaled 3-tier Victory Celebration plan (`quick_hand_spark` | `club_match_ovation` | `grand_marathon_spectacle`). */
+  victoryCelebration?: import('../core/victoryCelebrations').VictoryCelebrationPlan | null;
+  /** Stage 14 (Chunk 2): Live Club Bank purse, 50% marker repayment sweep & cash/debt settlement receipt. */
+  clubSettlement?: ClubHandSettlementSummary | null;
+  /** Ergonomic alias of `clubSettlement` for Broadcast/UI consumers. */
+  bankRepaymentSummary?: ClubHandSettlementSummary | null;
+}
+
+export interface ClubHandSettlementSummary {
+  purseTitle: string;
+  totalPotDollars: number;
+  buyInDollars: number;
+  netProfitBeforeRepay: number;
+  repaidToBankDollars: number;
+  clearedFullTab: boolean;
+  debtRemainingDollars: number;
+  cashAfterDollars: number;
+  marathonBonusDollars: number;
+  markersIssuedCount: number;
+  headline: string;
+  tickerLines: string[];
 }
 
 export type SeatDepartureReason = 'poker_bust_out' | 'old_maid_safe_out';
@@ -1055,8 +1095,9 @@ export interface GoFishRivalMonitorTelemetry {
   /** Strictly public ask history (most recent first, max 3 distinct ranks; zero hidden-card peeking). */
   lastSoughtRanks: Rank[];
   lastSoughtRank?: Rank;
-  /** Direct aliases for UI micro-tags (`Asked: 8`), synced 1:1 with `lastSoughtRank` / `lastSoughtRanks`. */
+  /** Direct aliases for UI micro-tags (`Asked: 8` / `Last Asked: 8s`), synced 1:1 with `lastSoughtRank` / `lastSoughtRanks`. */
   lastAskedRank?: Rank;
+  lastAskedLabel?: string;
   askedRanks: Rank[];
   suspicionMeter: GoFishSuspicionMeter;
   isWatchingPip: boolean;
@@ -1581,4 +1622,8 @@ export interface NorthStarBroadcastTelemetry {
   laydownRevealBeat?: LaydownRevealBeatSpec | null;
   /** Stage 5 #13: Active War 4th-card split reveal + face-up spoils tap-to-collect hold. */
   warFourthCardReveal?: WarFourthCardRevealSpec | null;
+  /** Stage 13 Chunk 1: Canonical 6-state rival emotional reaction & gaze map (`seatId -> RivalEmotionalReactionSpec`). */
+  rivalReactions?: Readonly<Record<string, RivalEmotionalReactionSpec>>;
 }
+
+export type { RivalEmotionalReactionId, RivalEmotionalReactionSpec };

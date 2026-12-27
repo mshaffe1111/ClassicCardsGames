@@ -463,7 +463,12 @@ export interface BroadcastAudioBridgeDeps {
  */
 export function createCompleteBroadcastAudioBridge(
   deps: BroadcastAudioBridgeDeps,
-): Required<BroadcastAudioBridge> {
+): Required<BroadcastAudioBridge> & {
+  playClutchAnticipationHush: (_gameId: string, intensity01?: number) => Promise<void> | undefined;
+  playClutchDecidingCardImpact: (_gameId: string, heroWon: boolean) => Promise<void> | undefined;
+  playReactionTellFoley: (mascotId: string, emotion: string) => Promise<void> | undefined;
+  playBossCrownVictory: (_venueId?: string) => Promise<void> | undefined;
+} {
   const { audioEngine } = deps;
   const isCasualLowTensionGame = (): boolean => {
     const gameId = deps.getVisualState()?.gameId;
@@ -541,5 +546,33 @@ export function createCompleteBroadcastAudioBridge(
       }));
       return audioEngine.playFlashBluffReveal?.(reactors.length > 0 ? reactors : undefined);
     },
+    playClutchAnticipationHush: (_gameId, intensity01) =>
+      (
+        audioEngine as AudioEngine & {
+          playClutchAnticipationHush?: (i?: number) => Promise<void>;
+        }
+      ).playClutchAnticipationHush?.(intensity01),
+    playClutchDecidingCardImpact: (_gameId, heroWon) =>
+      (
+        audioEngine as AudioEngine & {
+          playClutchDecidingCardImpact?: (outcome: 'win' | 'loss' | 'shock') => Promise<void>;
+        }
+      ).playClutchDecidingCardImpact?.(heroWon ? 'win' : 'loss'),
+    playReactionTellFoley: (mascotId, emotion) => {
+      const vis = deps.getVisualState();
+      const rv = vis?.rivals?.find((r) => r.mascotId === mascotId);
+      const compass = (rv?.seatCompass6Max ?? rv?.seatCompass ?? rv?.compass ?? 'north') as AnySeatCompass;
+      return (
+        audioEngine as AudioEngine & {
+          playReactionTellFoley?: (reaction: string, seatCompass?: AnySeatCompass) => Promise<void>;
+        }
+      ).playReactionTellFoley?.(String(emotion ?? ''), compass);
+    },
+    playBossCrownVictory: (_venueId) =>
+      (
+        audioEngine as AudioEngine & {
+          playBossCrownVictory?: () => Promise<void>;
+        }
+      ).playBossCrownVictory?.(),
   };
 }

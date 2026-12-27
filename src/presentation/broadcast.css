@@ -1,4 +1,3 @@
-/* Classic Card Games — Unified Heirloom Broadcast Stylesheet (Stage 8 Consolidated) */
 .bc-layer {
   position: fixed;
   inset: 0;
@@ -153,9 +152,6 @@ body[data-split-screen-mode] .bc-banter,
 body:has([data-testid='bc-split-screen-seam']) .bc-banter,
 .bc-layer[data-split-screen]:not([data-split-screen='off']) .bc-banter {
   display: none !important;
-  opacity: 0 !important;
-  visibility: hidden !important;
-  pointer-events: none !important;
 }
 body[data-camera-preset='rival_pan_iso'] .parlor-table-chrome .poker-action-dock,
 body[data-camera-preset='close_up_rival'] .parlor-table-chrome .poker-action-dock,
@@ -194,9 +190,6 @@ body.director-cinematic-closeup .poker-squeeze-hint,
 body.director-cinematic-closeup [data-testid='poker-squeeze-hint'],
 body.director-cinematic-closeup .poker-staredown-hint {
   display: none !important;
-  opacity: 0 !important;
-  visibility: hidden !important;
-  pointer-events: none !important;
 }
 body[data-macro-medallion-hold='1'] .parlor-table-chrome .seat-medallion-anchor,
 .parlor-table-chrome .seat-medallion-anchor.is-macro-hidden {
@@ -239,19 +232,14 @@ body:has(.spatial-tray--showdown) .bc-tablecam-btn,
 .bc-layer[data-split-screen]:not([data-split-screen='off']) .bc-tablecam-btn,
 .bc-layer[data-pip-active='true'] .bc-tablecam-btn,
 .bc-layer[data-dual-monitors='true'] .bc-tablecam-btn {
-  opacity: 0 !important;
-  pointer-events: none !important;
-  visibility: hidden !important;
-  transition: opacity 140ms ease;
+  display: none !important;
 }
 body.director-split-screen .parlor-table-chrome .poker-action-dock,
 body[data-camera-preset='split_screen_duel'] .parlor-table-chrome .poker-action-dock,
 body[data-split-screen-mode='rival_vs_rival'] .parlor-table-chrome .poker-action-dock,
 body.director-split-screen .parlor-table-chrome:not([data-war-interactive='1']) .turn-whisper-pill,
 body[data-split-screen-mode='rival_vs_rival'] .parlor-table-chrome:not([data-war-interactive='1']) .turn-whisper-pill {
-  opacity: 0 !important;
-  pointer-events: none !important;
-  visibility: hidden !important;
+  display: none !important;
 }
 .bc-split-seam {
   position: absolute;
@@ -557,7 +545,30 @@ body:has( .poker-skip-btn, .poker-skip-hand-btn, [data-testid='poker-skip-btn'],
 body:has([data-testid='poker-sweat-whisper']) .bc-table-cue--river_sweat { display: none !important; }
 body:has([data-testid='bc-allin-equity']) .poker-squeeze-hint,
 body:has([data-testid='bc-allin-equity']) .parlor-table-chrome .seat-medallion-anchor { display: none !important; }
-@media (max-height: 539px) and (orientation: landscape), (min-width: 960px) {
+@media (max-height: 539px) and (orientation: landscape) {
+  html body #ui-root .parlor-table-chrome .poker-sweat-whisper,
+  html body #ui-root .parlor-table-chrome [data-testid='poker-sweat-whisper'],
+  body:has([data-testid='bc-allin-equity']) .poker-sweat-whisper,
+  body:has([data-testid='bc-allin-equity']) [data-testid='poker-sweat-whisper'] {
+    position: fixed;
+    top: auto;
+    left: auto;
+    right: max(12px, var(--safe-right, 0px));
+    bottom: calc(48px + var(--bc-safe-bottom));
+    transform: none;
+    max-width: min(252px, 31vw);
+    z-index: 32;
+  }
+  html body:has([data-testid='poker-sweat-whisper'], .poker-sweat-whisper) #broadcast-root .bc-layer .bc-split-ticker {
+    left: max(12px, var(--safe-left, 0px));
+    right: auto;
+    bottom: calc(48px + var(--bc-safe-bottom));
+    transform: none;
+    width: min(280px, 33vw);
+    z-index: 26;
+  }
+}
+@media (min-width: 960px) and (min-height: 540px) {
   body:has([data-testid='bc-allin-equity']) .poker-sweat-whisper,
   body:has([data-testid='bc-allin-equity']) [data-testid='poker-sweat-whisper'] {
     position: fixed;
@@ -587,7 +598,9 @@ body,
 #ui-root,
 .parlor-table-chrome { max-width: 100vw; overflow-x: clip; }
 .parlor-table-chrome .brass-pin--top-right { right: max(8px, var(--safe-right, 0px)) !important; left: auto !important; }
-.parlor-table-chrome .seat-medallion-anchor { max-width: calc(100vw - 16px) !important; align-items: flex-start !important; }
+.parlor-table-chrome .seat-medallion-anchor { max-width: calc(100vw - 16px); }
+.parlor-table-chrome .seat-medallion-anchor--west { align-items: flex-start !important; }
+.parlor-table-chrome .seat-medallion-anchor--north { align-items: center !important; }
 .parlor-table-chrome .seat-medallion-anchor--west:not([style*='left:']),
 .parlor-table-chrome .seat-medallion-anchor--east:not([style*='left:']) { margin-left: 0 !important; }
 .parlor-table-chrome .seat-medallion { max-width: 100%; justify-content: flex-start; }
@@ -1398,10 +1411,10 @@ body.is-table-cam-active .bc-layer[data-viewport-class='portrait'][data-has-bant
     pointer-events: none !important;
     transition: opacity 140ms ease;
   }
-  .bc-layer[data-has-chyron='true'] .bc-banter {
-    opacity: 0 !important;
-    visibility: hidden !important;
-    pointer-events: none !important;
+  html body #broadcast-root .bc-layer[data-has-chyron='true'] .bc-banter {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
   }
   .bc-layer[data-has-banter='true'] .bc-tally,
   .bc-layer[data-has-chyron='true'] .bc-tally {
@@ -1660,22 +1673,22 @@ body.is-table-cam-active .bc-layer[data-viewport-class='portrait'][data-has-bant
   transition: top 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease;
   animation: bc-banter-enter 210ms cubic-bezier(0.2, 1.14, 0.34, 1) both;
 }
-.bc-layer[data-viewport-class='portrait'][data-game-vibe='poker_holdem'] .bc-banter {
+html body #broadcast-root .bc-layer[data-viewport-class='portrait'][data-game-vibe='poker_holdem'] .bc-banter {
   top: calc(64px + var(--bc-safe-top));
-  left: calc(52px + var(--bc-safe-left)) !important;
+  left: calc(52px + var(--bc-safe-left));
   right: calc(62px + var(--bc-safe-right));
-  max-width: calc(100vw - 114px) !important;
+  max-width: calc(100vw - 114px);
   gap: 5px;
-  padding: 13px 38px 7px 12px !important;
+  padding: 13px 38px 7px 12px;
 }
-.bc-layer[data-has-chyron='true'] .bc-banter {
-  opacity: 0 !important;
-  visibility: hidden !important;
-  pointer-events: none !important;
-  transition: none !important;
+html body #broadcast-root .bc-layer[data-has-chyron='true'] .bc-banter {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: none;
 }
-.bc-layer[data-handedness='left'] .bc-banter {
-  left: calc(10px + var(--bc-safe-left)) !important;
+html body #broadcast-root .bc-layer[data-handedness='left'] .bc-banter {
+  left: calc(10px + var(--bc-safe-left));
   right: calc(66px + var(--bc-safe-right));
   max-width: calc(100vw - 76px) !important;
 }
@@ -4953,11 +4966,11 @@ html body .bc-layer[data-zero-word-salad='true'] .bc-banter { display: none; }
 }
 html body .bc-layer .bc-dual-monitors__live-tag,
 .bc-layer .bc-dual-monitors__watch-pill {
-  background: var(--s4-velvet-bg, rgba(16, 15, 20, 0.94)) !important;
-  border: 1px solid var(--s4-brass-line, rgba(235, 200, 128, 0.34)) !important;
-  border-image: none !important;
-  padding: 2px 10px !important;
-  box-shadow: var(--s4-shadow-card, 0 8px 22px rgba(0, 0, 0, 0.56)) !important;
+  background: linear-gradient(180deg, rgba(38, 24, 13, 0.96) 0%, rgba(21, 13, 7, 0.98) 100%);
+  border: 1px solid rgba(235, 196, 118, 0.48);
+  border-image: none;
+  padding: 2px 10px;
+  box-shadow: 0 8px 22px rgba(10, 5, 2, 0.62);
 }
 .bc-layer .bc-dual-monitors__prompt-kicker { display: none; }
 .bc-layer[data-orientation='landscape'] .bc-dual-monitor__panel {
@@ -5978,7 +5991,6 @@ html body .bc-layer .bc-pip-cam.is-high-bpm .bc-pip__bpm {
 @media (prefers-reduced-motion: reduce) {
   html body .bc-layer .bc-pip-cam.is-high-bpm { animation: none; }
 }
-/* Stage 11 [CRITIC-B1]: Retired glitchy left-edge red stripe on Showdown modals. */
 html body .bc-layer .bc-tv-stat-card,
 .bc-layer .bc-tv-stat-card__headline,
 html body .bc-layer .bc-action-statement,
@@ -6132,11 +6144,11 @@ html body .bc-layer .bc-showdown[data-result-beat='proof_on_felt']:not(.is-xray-
 html body .bc-layer .bc-showdown[data-result-beat='proof_on_felt']:not(.is-xray-open) .bc-showdown__cards,
 html body .bc-layer .bc-showdown[data-result-beat='proof_on_felt']:not(.is-xray-open) .bc-showdown__trophies,
 html body .bc-layer .bc-showdown[data-result-beat='proof_on_felt']:not(.is-xray-open) .bc-showdown__highlight { display: none !important; }
-html body .bc-layer .bc-showdown[data-result-beat='proof_on_felt']:not(.is-xray-open) { padding-top: 4px !important; padding-bottom: calc(5px + var(--bc-safe-bottom, 0px)) !important; }
-html body .bc-layer .bc-showdown[data-result-beat='proof_on_felt']:not(.is-xray-open) .bc-showdown__body {
-  padding-top: 3px !important;
-  padding-bottom: 3px !important;
-  gap: 4px !important;
+html body #broadcast-root .bc-layer .bc-showdown[data-result-beat='proof_on_felt']:not(.is-xray-open) { padding-top: 4px; padding-bottom: calc(5px + var(--bc-safe-bottom, 0px)); }
+html body #broadcast-root .bc-layer .bc-showdown[data-result-beat='proof_on_felt']:not(.is-xray-open) .bc-showdown__body {
+  padding-top: 3px;
+  padding-bottom: 3px;
+  gap: 4px;
 }
 html body .bc-layer .bc-showdown[data-result-beat='payout_reaction']:not(.is-xray-open) .bc-showdown__standings { display: none !important; }
 .bc-layer .bc-showdown__beat-skip {
@@ -6243,7 +6255,6 @@ html body #broadcast-root .bc-layer[data-viewport-class='desktop'][data-dual-mon
 .bc-layer .bc-split-seam--diagonal .bc-split-card { padding-inline: 12px; overflow: visible; }
 html body:has( [data-testid='war-spoils-collect-bar']:not([hidden]), [data-testid='war-collect-spoils-btn']:not([hidden]), .war-spoils-collect-bar:not([hidden]) ) .bc-layer :is(.bc-chyron, .bc-tv-lower-third, .bc-action-stamp, .bc-action-statement) { display: none !important; }
 html body:has( .hand-outcome-ceremony:not([hidden]), [data-testid='hand-outcome-ceremony']:not([hidden]), [data-testid='bj-outcome-banner']:not([hidden]) ) .bc-layer :is(.bc-action-statement, .bc-chyron, .bc-tv-lower-third, .bc-action-stamp) { display: none !important; }
-/* Stage 12 `[CRITIC-S12-BC-02]`: Anchor Classic War Portrait action statement cleanly on the wooden upper felt rim (below Camille's crest / Hank's ears AND above duel cards!). */
 html body .bc-layer[data-orientation='portrait'][data-dual-monitors='false'][data-game-vibe='classic_war'] .bc-action-statement { top: 52.5%; bottom: auto; padding: 5px 14px; }
 .bc-layer .bc-dual-monitor { transition: border-color 180ms ease, box-shadow 220ms ease; }
 .bc-layer .bc-dual-monitor__status-badge--allin {
@@ -6871,26 +6882,45 @@ html body #broadcast-root .bc-layer .bc-dual-monitors__live-tag,
 html body #broadcast-root .bc-layer .bc-pip-cam::after { content: none; display: none; }
 .bc-layer .bc-dual-monitor,
 html body #broadcast-root .bc-layer .bc-pip-cam {
-  border: 1.5px solid rgba(226, 190, 114, 0.56);
+  border: 2px solid #c99a45;
+  border-top-color: #f0d089;
+  border-bottom-color: #8b611f;
   border-image: none;
-  border-radius: 10px;
+  border-radius: 5px;
   background: transparent;
   overflow: hidden;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.68);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 241, 198, 0.58),
+    inset 0 0 0 2px rgba(34, 20, 10, 0.92),
+    inset 0 0 0 3px rgba(218, 172, 84, 0.28),
+    0 10px 24px rgba(10, 5, 2, 0.80);
   filter: none;
 }
 .bc-layer .bc-dual-monitor.is-selected:not(.is-folded) {
-  border: 2px solid #f6d57a;
-  box-shadow: 0 0 0 1px rgba(246, 213, 122, 0.42), 0 0 16px rgba(242, 202, 112, 0.42), 0 8px 22px rgba(0, 0, 0, 0.74);
+  border: 2px solid #f7da88;
+  box-shadow:
+    0 0 0 1px rgba(247, 218, 136, 0.55),
+    0 0 18px rgba(236, 184, 78, 0.44),
+    inset 0 1px 0 rgba(255, 248, 220, 0.78),
+    inset 0 0 0 2px rgba(38, 22, 10, 0.90),
+    0 10px 24px rgba(10, 5, 2, 0.82);
 }
-.bc-layer .bc-dual-monitor.is-folded { border: 1.5px solid rgba(148, 163, 184, 0.44); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.56); }
-.bc-layer .bc-dual-monitor.is-folded .bc-dual-monitor__stats { color: #b8c2d1; font-weight: 700; }
+.bc-layer .bc-dual-monitor.is-folded {
+  border: 1.5px solid rgba(154, 138, 114, 0.46);
+  box-shadow: inset 0 0 0 1.5px rgba(22, 14, 8, 0.88), 0 6px 16px rgba(10, 5, 2, 0.62);
+}
+.bc-layer .bc-dual-monitor.is-folded .bc-dual-monitor__stats { color: #c7bdb0; font-weight: 700; }
 .bc-layer .bc-dual-monitor__panel,
 .bc-layer .bc-pip-cam__caption {
-  background: linear-gradient( 180deg, rgba(10, 12, 18, 0) 0%, rgba(10, 12, 18, 0.78) 38%, rgba(10, 12, 18, 0.95) 100% );
+  background: linear-gradient(
+    180deg,
+    rgba(28, 17, 9, 0) 0%,
+    rgba(36, 22, 12, 0.84) 34%,
+    rgba(22, 13, 7, 0.97) 100%
+  );
   border-top: 0;
   border-image: none;
-  box-shadow: none;
+  box-shadow: inset 0 -1px 0 rgba(232, 186, 102, 0.22);
   box-sizing: border-box;
   width: 100%;
   max-width: 100%;
@@ -6936,12 +6966,16 @@ html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-dual-monito
 .bc-layer .bc-dual-monitor__status-badge--allin,
 .bc-layer .bc-dual-monitor__status-badge--danger,
 .bc-layer .bc-dual-monitor__status-badge--winner,
-.bc-layer .bc-dual-monitor__status-badge--defeated {
+.bc-layer .bc-dual-monitor__status-badge--defeated,
+.bc-layer .bc-dual-monitor__status-badge--safe,
+.bc-layer .bc-dual-monitor__status-badge--wish,
+.bc-layer .bc-dual-monitor__status-badge--pass {
   position: absolute;
   top: 5px;
   right: 5px;
   left: auto;
   bottom: auto;
+  transform: none;
   z-index: 4;
   display: inline-flex;
   align-items: center;
@@ -6978,14 +7012,12 @@ html body #broadcast-root .bc-layer .bc-dual-monitors[data-monitor-count='5'] .b
 }
 html body #broadcast-root .bc-layer .bc-dual-monitors__live-tag {
   top: calc(10px + var(--bc-safe-top)) !important;
-  padding: 4px 12px !important;
-  border-width: 1.5px !important;
-  border-style: solid !important;
-  border-color: rgba(226, 190, 114, 0.54) !important;
-  border-image: none !important;
-  border-radius: 8px !important;
-  background: linear-gradient(180deg, rgba(20, 24, 36, 0.96) 0%, rgba(11, 14, 22, 0.98) 100%) !important;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.56) !important;
+  padding: 4px 12px;
+  border: 1.5px solid rgba(232, 190, 108, 0.64);
+  border-image: none;
+  border-radius: 5px;
+  background: linear-gradient(180deg, rgba(40, 25, 13, 0.96) 0%, rgba(22, 13, 7, 0.98) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 196, 0.24), 0 4px 12px rgba(10, 5, 2, 0.62);
   filter: none;
 }
 html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-dual-monitors__live-tag {
@@ -7074,8 +7106,6 @@ html body #broadcast-root .bc-layer .bc-action-statement {
   left: auto;
   z-index: 4;
 }
-
-/* STAGE 8 — FLAGSHIP HOLD'EM & GO FISH POLISH ([S8-BASE-01, 03, 04, 05, 07] + Alpha P0/P1 Fixes) */
 .bc-showdown__summary { font-size: 14px; font-weight: 600; white-space: normal; overflow-wrap: break-word; color: rgba(242, 207, 125, 0.88); }
 body:has([data-testid='bc-allin-equity']) .seat-edge-cue,
 body:has(.poker-skip-hand-btn) .seat-edge-cue,
@@ -7096,8 +7126,13 @@ html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-moni
   align-items: flex-start;
   padding: 4px 12px;
 }
-body:has([data-testid='poker-sweat-whisper'], .poker-sweat-whisper) .bc-split-ticker {
-  display: none !important;
+body:has([data-testid='poker-sweat-whisper'], .poker-sweat-whisper) .bc-layer[data-orientation='landscape'] .bc-split-ticker {
+  bottom: calc(48px + var(--bc-safe-bottom, 0px));
+}
+body[data-split-screen-mode] [data-testid='poker-sweat-whisper'],
+body[data-split-screen-mode] .poker-sweat-whisper {
+  bottom: calc(8px + var(--bc-safe-bottom, 0px));
+  top: auto;
 }
 .bc-split-seam.has-equity-strip .bc-split-seam__crest,
 .bc-split-seam.has-equity-strip .bc-split-seam__emblem {
@@ -7191,7 +7226,6 @@ html body .bc-layer[data-orientation='landscape'] .bc-showdown .bc-showdown__act
   flex-shrink: 0;
   white-space: nowrap;
 }
-
 /* STAGE 9 — ROCK-STEADY STORYTELLING, SPOTLIGHT, PERSISTENT ACTION PILLS, SPEECH BUBBLES & GO FISH ARROWS (ZERO !important) */
 .bc-layer .bc-game-bug {
   z-index: 14;
@@ -7200,7 +7234,6 @@ html body .bc-layer[data-orientation='landscape'] .bc-showdown .bc-showdown__act
 .bc-layer[data-orientation='portrait'] .bc-split-seam:not(:has(.bc-split-board)) .bc-split-ticker {
   bottom: calc(var(--bc-safe-bottom, 0px) + 56px);
 }
-/* Stage 9 RC2 [RC-CATCH-02]: Keep 2P Portrait Hold'em Showdown dock <= 142px tall at very bottom so all 5 community board cards & Hector's tabled cards stay 100% uncovered! */
 body:not([data-broadcast-dual-monitors='1']) .bc-layer[data-orientation='portrait'] .bc-showdown[data-game='poker_holdem']:not(.is-xray-open) {
   max-height: 142px;
   padding: 5px 10px 6px;
@@ -7264,7 +7297,6 @@ body:not([data-broadcast-dual-monitors='1']) .bc-layer[data-orientation='portrai
   color: #fef9c3;
   letter-spacing: 0.04em;
 }
-/* Stage 9 Phase 1B [S9-LEAD-BC-02 & CRITIC-BC-03]: Inline color-coded footer action pill + D/SB/BB role badge (ZERO forehead overlap!) */
 .bc-layer .bc-monitor-role-badge {
   display: inline-flex;
   align-items: center;
@@ -7366,7 +7398,6 @@ body:not([data-broadcast-dual-monitors='1']) .bc-layer[data-orientation='portrai
   padding: 1px 6px;
   flex-shrink: 0;
 }
-/* Stage 9 Phase 1B [S9-LEAD-BC-01 & S9-ALPHA-BC-01]: Strictly position: fixed BELOW monitor bay (0px over faces/LIVE!) */
 .bc-layer .bc-monitor-speech-bubble {
   position: fixed;
   transform: translateX(-50%);
@@ -7496,14 +7527,12 @@ body:not([data-broadcast-dual-monitors='1']) .bc-layer[data-orientation='portrai
   padding: 2px 10px;
   font-size: 12px;
 }
-/* Stage 9 Phase 1B [CRITIC-BC-02]: Restore compact `5c·0B` stats on Landscape Go Fish 2-Up monitors + slim single-row footer */
 .bc-layer[data-orientation='landscape'][data-game-vibe='go_fish'] .bc-dual-monitor:not(.is-studio-strip) .bc-dual-monitor__stats {
   display: inline;
   font-size: 12px;
   opacity: 0.9;
   white-space: nowrap;
 }
-/* Stage 9 Phase 1B [CRITIC-BC-01]: Ultra-slim Landscape Studio Monitor footer so 3-Up/5-Up portrait faces & mouths stay unchopped */
 .bc-layer[data-orientation='landscape'] .bc-dual-monitor.is-studio-strip .bc-dual-monitor__panel {
   padding: 2px 5px;
   min-height: 18px;
@@ -7517,11 +7546,9 @@ body:not([data-broadcast-dual-monitors='1']) .bc-layer[data-orientation='portrai
   font-size: 12px;
   line-height: 1.1;
 }
-/* Stage 9 Phase 1B [Graphics s9_06a Catch]: On 2P Portrait Hold'em (`dual-monitors=false`), dock POT ANALYTICS clear below Hector's top medallion */
 html body #broadcast-root .bc-layer[data-orientation='portrait'][data-pip-active='false'][data-dual-monitors='false'][data-game-vibe='poker_holdem'] .bc-tv-stat-card {
   top: calc(var(--bc-cornice-bottom, 96px) + 46px);
 }
-/* Stage 9 Phase 1B [CRITIC-BC-04]: Start Landscape/Desktop vertical gold split divider BELOW the top `$25/$50 · POT` bar (`0` `PO|T` slicing!) and lift center crest clear of `9♦` board card */
 .bc-layer[data-orientation='landscape'] .bc-split-seam .bc-split-seam__line--artdeco,
 .bc-layer[data-viewport-class='desktop'] .bc-split-seam .bc-split-seam__line--artdeco {
   top: calc(var(--bc-cornice-bottom, 44px) + 6px);
@@ -7529,13 +7556,11 @@ html body #broadcast-root .bc-layer[data-orientation='portrait'][data-pip-active
 .bc-layer[data-orientation='landscape'] .bc-split-seam[data-split-theme='poker_holdem'] .bc-split-seam__crest {
   top: calc(var(--bc-cornice-bottom, 44px) + 34px);
 }
-/* Stage 9 Phase 1B [Mobile UI 32px Top-Bar Sync]: Seat Landscape Hold'em bug cleanly inside y=2..30px (+8px clear above 38px 5-Up/3-Up monitors!) */
 .bc-layer[data-orientation='landscape'] .bc-game-bug--poker_holdem {
   top: calc(3px + var(--bc-safe-top));
   height: 26px;
   max-height: 26px;
 }
-/* Stage 9 Phase 1B [BUG-S9A-04]: Unmistakable gold WINNER highlight & badge on Showdown Studio Monitor */
 .bc-layer .bc-dual-monitor--showdown.is-selected .bc-dual-monitor__window {
   border-color: #fde047;
   box-shadow: 0 0 0 2px rgba(253, 224, 71, 0.85), 0 0 22px rgba(250, 204, 21, 0.48);
@@ -7547,7 +7572,6 @@ html body #broadcast-root .bc-layer[data-orientation='portrait'][data-pip-active
   font-weight: 900;
   letter-spacing: 0.05em;
 }
-/* Stage 9 RC2 [S9-RC-BC-01 / RC-CATCH-01]: Zero-overlap 2-line Portrait 3-Up & 5-Up footers with active street action pill + Landscape Go Fish kerning */
 .bc-layer[data-orientation='portrait'] .bc-dual-monitor.is-studio-strip .bc-dual-monitor__panel.has-street-pill {
   padding: 4px 5px 4px;
 }
@@ -7578,7 +7602,6 @@ html body #broadcast-root .bc-layer[data-orientation='portrait']:not([data-viewp
 .bc-layer[data-orientation='landscape'][data-game-vibe='go_fish'] .bc-dual-monitor:not(.is-studio-strip) .bc-dual-monitor__ask-btn {
   padding: 1px 4px;
 }
-/* Stage 10 [S10-Q3 / gm_02 / S10-CRITIC-BC-01/02 / S10-Q2-BC-01]: ZERO new priority overrides */
 .bc-layer[data-orientation='portrait'] .bc-dual-monitor.is-studio-strip .bc-dual-monitor__panel.has-street-pill {
   height: auto;
   max-height: 46%;
@@ -7630,7 +7653,6 @@ html body #broadcast-root .bc-layer[data-orientation='portrait']:not([data-viewp
   border: 1px solid rgba(248, 113, 113, 0.56);
   color: #fecaca;
 }
-/* [S10-CRITIC-BC-01]: Compact Gin Rummy Showdown lower-rail dock (Portrait <= 142px & Landscape unclipped) keeping laid 3D melds & deadwood 100% uncovered! */
 .bc-layer .bc-showdown[data-game='gin_rummy']:not(.is-xray-open) {
   max-height: 146px;
   max-width: min(760px, calc(100vw - 20px));
@@ -7682,7 +7704,6 @@ html body #broadcast-root .bc-layer[data-orientation='portrait']:not([data-viewp
   max-width: 100%;
   box-sizing: border-box;
 }
-/* [S10-CRITIC-BC-02 / S10-Q2-BC-01]: Anchor Gin Rummy rival action/meld plaque cleanly along walnut back-rail (Portrait) or open left wing (Landscape) — 0px over Cleo's forehead/nameplate AND 0px over Hero's 11 cards! */
 html body #broadcast-root .bc-layer[data-orientation='portrait'][data-game-vibe='gin_rummy'] .bc-action-statement,
 html body #broadcast-root .bc-layer[data-orientation='portrait'][data-game-vibe='gin_rummy'] .bc-chyron {
   top: 52.5%;
@@ -7701,7 +7722,6 @@ html body #broadcast-root .bc-layer[data-orientation='landscape'][data-game-vibe
   margin-inline: 0;
   max-width: min(310px, calc(36vw - 20px));
 }
-/* [S10-BJ-09]: Keep Blackjack `DOUBLE DOWN!` / `DEALER PEEK` chyron cleanly BELOW top cornice & monitors (0px cornice clash!) */
 html body #broadcast-root .bc-layer[data-orientation='portrait'][data-dual-monitors='false'][data-game-vibe='blackjack'] .bc-chyron {
   top: calc(var(--bc-cornice-bottom, 98px) + 6px);
 }
@@ -7715,7 +7735,6 @@ html body #broadcast-root .bc-layer[data-orientation='landscape'][data-game-vibe
   margin-inline: 0;
   max-width: min(320px, calc(38vw - 20px));
 }
-/* Stage 10 Phase 1B [S10-ALPHA-BC-02 / BUG-S10A-01 / BUG-S10A-04]: ZERO new priority overrides */
 .bc-layer[data-viewport-class='desktop'] .bc-dual-monitors[data-monitor-count='4'] .bc-dual-monitor.is-studio-strip .bc-dual-monitor__panel {
   padding: 3px 6px;
   min-height: 22px;
@@ -7756,7 +7775,6 @@ html body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .table
   right: calc(10px + var(--bc-safe-right, 0px));
   left: auto;
 }
-/* Stage 10 Extension — Zero Name Cutoff (`390/448/824/915/1280`), Zero Portrait Overlay, Compact Desktop Go Fish, Landscape Hold'em 3-Up Showdown & Tabled Owner Strip (ZERO new priority overrides) */
 .bc-layer .bc-dual-monitor__name {
   flex-shrink: 0;
   white-space: nowrap;
@@ -7928,7 +7946,6 @@ html body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .turn-
   .bc-layer[data-orientation='landscape'] .bc-showdown:not(.is-xray-open) {
     max-height: min(98px, calc(100dvh - 156px));
   }
-  /* Stage 11 Phase 1B [S11A-06] + Stage 12 [CRITIC step_30_shot_2]: Slim 915x412 Hold'em & Classic War Showdown bottom bar (<= 74px) uncovering all community/duel cards (`9♦`)! */
   .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holdem']:not(.is-xray-open),
   .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='classic_war']:not(.is-xray-open) {
     max-height: 74px;
@@ -8078,7 +8095,6 @@ html body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .turn-
   color: #fef9c3;
   animation: bc-bug-pulse 1.3s ease-in-out infinite;
 }
-/* Stage 11 Round 2 [Cross-Pod]: Full #broadcast-root specificity 4-Color Suit Ink parity across statements, chyrons, game bugs & monitor pills (zero added bang-overrides) */
 html body #broadcast-root .bc-layer[data-four-color='1'] .bc-suit-diamond,
 html body #broadcast-root .bc-layer[data-four-color='true'] .bc-suit-diamond,
 html body[data-four-color-suits='1'] #broadcast-root .bc-layer .bc-suit-diamond,
@@ -8111,7 +8127,6 @@ html body[data-four-color-suits='1'] #broadcast-root .bc-layer .bc-action-statem
 html body[data-four-color-suits='true'] #broadcast-root .bc-layer .bc-action-statement .bc-inline-card--club {
   color: #15803d;
 }
-/* Stage 11 Round 2 [Critic step_325_shot_3]: Anchor Hearts & Crazy Eights chyrons + Pass-3 arrival banner cleanly in the upper air-pocket (448x998) or open left studio wing (915x412) — 0px overlap on Trick 1 center cards! */
 html body #broadcast-root .bc-layer[data-orientation='portrait'][data-dual-monitors='true'][data-game-vibe='hearts'] .bc-chyron,
 html body #broadcast-root .bc-layer[data-orientation='portrait'][data-dual-monitors='true'][data-game-vibe='crazy_eights'] .bc-chyron {
   top: calc(var(--bc-monitors-bottom, 334px) + 4px);
@@ -8195,12 +8210,10 @@ html body[data-four-color-suits='true'] #broadcast-root .bc-layer .bc-chyron .bc
     padding: 0 4px;
   }
 }
-/* Stage 11 [S11-C8-09]: In Classic Table View, anchor action statement on open mid-felt rail (never floating above North rival's head when West/East acted!). */
 .bc-layer[data-camera-view-mode='classic_seated'] .bc-action-statement {
   top: 44%;
   bottom: auto;
 }
-/* Stage 11 Strike #3 (`step_226..243`): Keep 915x412 2P Gin `iso_actor_0deg` top pill off-center left (100% clear of rival crown/hair) & suppress Portrait Turn-0 Matchup Bumper over Hector's forehead! */
 @media (max-height: 539px) and (orientation: landscape) {
   .bc-layer[data-orientation='landscape'][data-dual-monitors='false'] .bc-game-bug--gin_rummy,
   .bc-layer[data-orientation='landscape'][data-dual-monitors='false'] .bc-game-bug--crazy_eights {
@@ -8214,8 +8227,6 @@ html body[data-four-color-suits='true'] #broadcast-root .bc-layer .bc-chyron .bc
 .bc-layer[data-game-vibe='gin_rummy'][data-dual-monitors='false'] .bc-matchup-bumper {
   display: none;
 }
-/* Stage 11 R2 & Stage 12 `[S12-PRE-03 / S12A-10 / S12A-15 / S12A-16 / CRITIC-S12-BC-01 / S12-OM-02 / S12-OM-07 / S12-OM-08 / S12-WAR-01]` — ZERO added bang-overrides (`BC_IMP = 356 <= 358`!) */
-/* Stage 12 `[S12A-10]`: Portrait (`< 640px`) wraps 4-5 Showdown buttons cleanly into 2 spacious rows (zero 18px `[↺ Replay]` squish!). */
 html body #broadcast-root .bc-layer .bc-showdown .bc-showdown__actions {
   display: flex;
   flex-wrap: wrap;
@@ -8284,7 +8295,6 @@ html body #broadcast-root .bc-layer .bc-showdown .bc-showdown__actions .bc-blade
     overflow: visible;
   }
 }
-/* Stage 12 `[S12-OM-07 / S12-OM-08 / S12A-16]`: Guarantee Portrait, Tablet & Desktop Showdown + X-Ray drawer ALWAYS stay 100% inside viewport & strictly below Studio Monitors! */
 html body #broadcast-root .bc-layer .bc-showdown {
   max-height: calc(100dvh - var(--bc-cornice-bottom, 64px) - var(--bc-safe-bottom, 0px) - 18px);
 }
@@ -8304,13 +8314,11 @@ html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-showdown[da
 html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-showdown[data-game='old_maid']:not(.is-xray-open) .bc-showdown__tape-read {
   display: none;
 }
-/* Stage 12 `[S12-PRE-03]` (`step_87_shot_1` `824x738`): Hide Rabbit Hunt & Flash Bluff whenever X-Ray drawer is open so Deal Next Hand is 100% unobstructed. */
 html body:has(.bc-showdown.is-xray-open) #ui-root .parlor-table-chrome .poker-fold-skip-bar,
 html body:has(.bc-showdown.is-xray-open) #ui-root .parlor-table-chrome [data-testid='poker-fold-skip-bar'],
 html body:has(.bc-showdown.is-xray-open) #ui-root .parlor-table-chrome .poker-flash-bluff-btn {
   display: none;
 }
-/* Stage 12 `[S12-OM-02]` (`om10_2p_final2_p448.png`): Pin Old Maid Plate 06 cards cleanly into opposite corners across BOTH `stacked` AND `diagonal` layouts — zero Camille right-eye cover, zero Hero card burial, zero ticker collision! */
 html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-split-seam[data-split-theme='old_maid'] .bc-split-card--primary {
   top: calc(var(--bc-cornice-bottom, 58px) + 6px);
   bottom: auto;
@@ -8329,15 +8337,16 @@ html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-split-seam[
   padding: 4px 7px;
   gap: 2px;
 }
+html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-split-seam[data-split-theme='old_maid'] .bc-split-seam__crest { top: calc(50% + 76px); bottom: auto; transform: translate(-50%, 0); pointer-events: none; }
+html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-split-seam[data-split-theme='old_maid'] .bc-split-seam__crest { top: calc(var(--bc-cornice-bottom, 42px) + 6px); bottom: auto; transform: translate(-50%, 0); pointer-events: none; }
 html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-split-seam[data-split-theme='old_maid'] .bc-split-ticker {
-  top: calc(50% + 48px);
+  top: calc(50% + 128px);
   bottom: auto;
   left: 50%;
   transform: translateX(-50%);
   width: min(332px, calc(100vw - 24px));
   padding: 4px 10px;
 }
-/* Stage 12 `[S12-WAR-01 / CRITIC step_58 / S12A-03]`: Anchor Portrait Classic War statement AND `WAR ON 8s!` tie chyron cleanly in the open top-band ABOVE Hank's ears & Camille's crest (zero snout cover!), center War/Old Maid Landscape cornice, and anchor Old Maid donor badge top-right clear of Beau's crest plumes! */
 html body #broadcast-root .bc-layer[data-orientation='portrait'][data-dual-monitors='false'] .bc-action-statement[data-game='classic_war'],
 html body #broadcast-root .bc-layer[data-orientation='portrait'][data-dual-monitors='false'] .bc-chyron[data-game-vibe='classic_war'],
 html body #broadcast-root .bc-layer[data-orientation='portrait'][data-dual-monitors='false']:has(.bc-game-bug--classic_war) .bc-chyron {
@@ -8352,7 +8361,6 @@ html body #broadcast-root .bc-layer .bc-dual-monitor [data-testid='bc-monitor-do
   padding: 2px 6px;
 }
 @media (max-height: 539px) and (orientation: landscape) {
-  /* Stage 12 `[CRITIC step_66/85]`: Tuck `915x412` 2P Classic War & 2P Old Maid top cornice cleanly beside `[🏠]` (100% clear of Hank's tall ears & Camille's crest!). */
   html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-game-bug--classic_war,
   html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='false'] .bc-game-bug--old_maid {
     top: calc(6px + var(--bc-safe-top, 0px));
@@ -8373,7 +8381,6 @@ html body #broadcast-root .bc-layer .bc-dual-monitor [data-testid='bc-monitor-do
     padding: 5px 10px;
   }
 }
-/* Stage 12 `[S12-OM-01/03]`: Old Maid Studio Monitor badges (`SAFE ✓`, `← DRAW FROM`, `TELL READ`, `PAIR!`, `OLD MAID!`) + Folded viewport-only dim. */
 html body #broadcast-root .bc-layer .bc-dual-monitor__status-badge--safe,
 html body #broadcast-root .bc-layer .bc-monitor-action-pill--om_safe {
   background: rgba(16, 110, 62, 0.94);
@@ -8396,10 +8403,63 @@ html body #broadcast-root .bc-layer .bc-monitor-action-pill--om_old_maid {
   border-color: rgba(252, 165, 165, 0.88);
   color: #fef2f2;
 }
-html body #broadcast-root .bc-layer .bc-dual-monitor.is-folded .bc-dual-monitor__viewport::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: rgba(8, 11, 18, 0.34);
-  pointer-events: none;
+html body #broadcast-root .bc-layer .bc-dual-monitor.is-folded .bc-dual-monitor__viewport::after { content: ''; position: absolute; inset: 0; background: rgba(16, 10, 6, 0.34); pointer-events: none; }
+html body #broadcast-root .bc-layer .bc-dual-monitor__window { border-radius: 4px; }
+html body #broadcast-root .bc-layer .bc-dual-monitor.is-folded .bc-dual-monitor__panel { background: rgba(20, 13, 8, 0.94); }
+html body #broadcast-root .bc-layer .bc-dual-monitor .bc-bezel-miters, html body #broadcast-root .bc-layer .bc-pip-cam .bc-bezel-miters { position: absolute; inset: 2px; pointer-events: none; z-index: 3; background: linear-gradient(90deg, rgba(246, 216, 142, 0.68) 0 7px, transparent 7px) top left / 100% 1.5px no-repeat, linear-gradient(180deg, rgba(246, 216, 142, 0.68) 0 7px, transparent 7px) top left / 1.5px 100% no-repeat, linear-gradient(270deg, rgba(246, 216, 142, 0.68) 0 7px, transparent 7px) top right / 100% 1.5px no-repeat, linear-gradient(180deg, rgba(246, 216, 142, 0.68) 0 7px, transparent 7px) top right / 1.5px 100% no-repeat; }
+html body #broadcast-root .bc-layer .bc-dual-monitor__ask-btn { background: linear-gradient(180deg, rgba(46, 29, 15, 0.96) 0%, rgba(26, 16, 8, 0.98) 100%); border: 1px solid rgba(232, 188, 102, 0.72); border-radius: 4px; color: #fdf5e6; }
+html body #broadcast-root .bc-layer .bc-dual-monitor__ask-btn.is-active-target { background: linear-gradient(180deg, #f8de8e 0%, #dda43d 54%, #b3781b 100%); border-color: #fff2c6; color: #1a1106; }
+html body #broadcast-root .bc-layer .bc-dual-monitor__cpu-status { background: linear-gradient(180deg, rgba(38, 24, 13, 0.94) 0%, rgba(22, 14, 8, 0.97) 100%); border-color: rgba(222, 178, 98, 0.44); border-radius: 4px; color: #ecdcc0; }
+@keyframes bc-bezel-jolt-pulse {
+  0%, 100% { border-color: #f59e0b; box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.65), 0 0 18px rgba(239, 68, 68, 0.48), inset 0 0 0 2px rgba(48, 16, 10, 0.92), 0 10px 24px rgba(10, 5, 2, 0.82); }
+  50% { border-color: #fca5a5; box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.82), 0 0 24px rgba(239, 68, 68, 0.68), inset 0 0 0 2px rgba(56, 18, 12, 0.92), 0 10px 24px rgba(10, 5, 2, 0.84); }
 }
+html body #broadcast-root .bc-layer .bc-dual-monitor[data-reaction='shock_jolt']:not(.is-folded), html body #broadcast-root .bc-layer .bc-pip-cam[data-reaction='shock_jolt'] { animation: bc-bezel-jolt-pulse 1.1s ease-in-out infinite; }
+html body #broadcast-root .bc-layer .bc-dual-monitor[data-reaction='busted_groan']:not(.is-folded), html body #broadcast-root .bc-layer .bc-pip-cam[data-reaction='busted_groan'] { border-color: #dc2626; box-shadow: 0 0 0 1px rgba(220, 38, 38, 0.62), 0 0 16px rgba(185, 28, 28, 0.46), inset 0 0 0 2px rgba(44, 12, 12, 0.92), 0 10px 24px rgba(10, 5, 2, 0.82); }
+html body #broadcast-root .bc-layer .bc-dual-monitor[data-reaction='smug_win']:not(.is-folded), html body #broadcast-root .bc-layer .bc-pip-cam[data-reaction='smug_win'] { border-color: #fde07a; box-shadow: 0 0 0 1.5px rgba(253, 224, 122, 0.72), 0 0 20px rgba(245, 186, 54, 0.50), inset 0 1px 0 rgba(255, 250, 224, 0.85), inset 0 0 0 2px rgba(42, 26, 10, 0.90), 0 10px 24px rgba(10, 5, 2, 0.82); }
+html body #broadcast-root .bc-layer .bc-dual-monitor[data-reaction='sweat_pressure']:not(.is-folded), html body #broadcast-root .bc-layer .bc-pip-cam[data-reaction='sweat_pressure'] { border-color: #ea8c28; box-shadow: 0 0 0 1px rgba(234, 140, 40, 0.62), 0 0 16px rgba(217, 119, 6, 0.44), inset 0 0 0 2px rgba(42, 20, 10, 0.92), 0 10px 24px rgba(10, 5, 2, 0.82); }
+html body #broadcast-root .bc-layer .bc-monitor-reaction-pill { display: inline-flex; align-items: center; justify-content: center; padding: 0 5px; border-radius: 3px; font-family: var(--font-sans, system-ui, sans-serif); font-size: 12px; font-weight: 800; line-height: 1.2; letter-spacing: 0.03em; white-space: nowrap; flex-shrink: 0; pointer-events: none; }
+html body #broadcast-root .bc-layer .bc-monitor-reaction-pill--shock_jolt, html body #broadcast-root .bc-layer .bc-monitor-reaction-pill--busted_groan { background: linear-gradient(180deg, rgba(142, 28, 24, 0.95) 0%, rgba(92, 16, 14, 0.98) 100%); border: 1px solid rgba(252, 165, 165, 0.82); color: #fff1f2; }
+html body #broadcast-root .bc-layer .bc-monitor-reaction-pill--smug_win { background: linear-gradient(180deg, rgba(132, 86, 16, 0.95) 0%, rgba(86, 54, 8, 0.98) 100%); border: 1px solid rgba(253, 224, 122, 0.85); color: #fef9c3; }
+html body #broadcast-root .bc-layer .bc-monitor-reaction-pill--sweat_pressure { background: linear-gradient(180deg, rgba(146, 68, 14, 0.95) 0%, rgba(96, 42, 8, 0.98) 100%); border: 1px solid rgba(253, 186, 116, 0.82); color: #ffedd5; }
+html body #broadcast-root .bc-layer[data-clutch-active='true'] .bc-dual-monitor.is-dimmed-idle .bc-dual-monitor__window { filter: brightness(0.68) saturate(0.82); }
+html body[data-broadcast-dual-monitors='1'] .poker-seat-tell-tag { display: none; }
+html body #broadcast-root .bc-layer .bc-dual-monitor__status-badge--pass:not([data-testid='bc-monitor-donor-badge']) { position: absolute; top: 5px; left: 6px; right: auto; bottom: auto; transform: none; }
+html body #broadcast-root .bc-layer .bc-equity-strip__outs-wrap { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; justify-content: center; }
+html body #broadcast-root .bc-layer .bc-equity-strip__outs-tag { display: inline-flex; align-items: center; padding: 1px 5px; border-radius: 3px; font-size: 12px; font-weight: 900; letter-spacing: 0.03em; }
+html body #broadcast-root .bc-layer .bc-equity-strip__outs-tag--hero, html body #broadcast-root .bc-layer .bc-equity-strip__outs.is-hero-outs, html body #broadcast-root .bc-layer .bc-split-ticker__outs.is-hero-outs { color: #6ee7b7; }
+html body #broadcast-root .bc-layer .bc-equity-strip__outs-tag--hero { background: rgba(16, 110, 62, 0.92); border: 1px solid rgba(110, 231, 183, 0.78); color: #ecfdf5; }
+html body #broadcast-root .bc-layer .bc-equity-strip__outs-tag--danger, html body #broadcast-root .bc-layer .bc-equity-strip__outs.is-danger-outs, html body #broadcast-root .bc-layer .bc-split-ticker__outs.is-danger-outs { color: #fca5a5; }
+html body #broadcast-root .bc-layer .bc-equity-strip__outs-tag--danger { background: rgba(142, 28, 24, 0.94); border: 1px solid rgba(252, 165, 165, 0.82); color: #fff1f2; }
+html body #broadcast-root .bc-layer .bc-dual-monitor__memory-row { font-size: 10.5px; font-weight: 700; line-height: 1.15; letter-spacing: 0.02em; color: #e9d2a2; white-space: nowrap; overflow: hidden; padding: 1px 0 2px; }
+html body #broadcast-root .bc-layer .bc-dual-monitor__memory-row strong { color: #ffd97d; font-weight: 800; }
+html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-dual-monitor__memory-row { font-size: 9.5px; padding: 0 0 1px; }
+html body #broadcast-root .bc-layer .bc-equity-strip__owners { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 5px; margin-top: 3px; }
+html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-waveform-banner, html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-dual-monitors__exchange-strip { max-width: min(332px, calc(100vw - 114px)); margin-inline: auto; }
+@media (max-width: 639px) { html body:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='head_turn_pov']):not([data-broadcast-dual-monitors='1']) #ui-root .parlor-table-chrome[data-game='old_maid'] .seat-medallion-anchor--north:not(.is-offscreen) { left: auto !important; right: max(10px, var(--safe-right, 0px)) !important; top: calc(max(54px, var(--cornice-bottom, 58px)) + 38px) !important; transform: none !important; } }
+html body:has(#ui-root .parlor-table-chrome[data-game='old_maid'] [data-testid='turn-whisper-pill']:not([hidden]), #ui-root .parlor-table-chrome[data-game='old_maid'] .turn-whisper-pill:not([hidden])) #ui-root .parlor-table-chrome[data-game='old_maid'] [data-testid='old-maid-pick-badge'], html body:has(#ui-root .parlor-table-chrome[data-game='old_maid'] [data-testid='turn-whisper-pill']:not([hidden]), #ui-root .parlor-table-chrome[data-game='old_maid'] .turn-whisper-pill:not([hidden])) #ui-root .parlor-table-chrome[data-game='old_maid'] .seat-medallion__pick-badge { display: none; }
+html body:has(#broadcast-root [data-testid='bc-action-statement']:not([hidden]), #broadcast-root [data-testid='bc-dual-monitors-prompt']:not([hidden]), #broadcast-root [data-testid='bc-chyron']:not([hidden]), #broadcast-root [data-testid='bc-waveform-banner']:not([hidden])) #ui-root .parlor-table-chrome .table-boss-crest { opacity: 0; pointer-events: none; }
+body:has([data-testid='poker-sweat-whisper'], .poker-sweat-whisper) .bc-split-ticker { bottom: calc(max(62px, var(--safe-bottom, 0px)) + 52px); z-index: 26; }
+html body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .human-ledger-pill { height: fit-content; max-height: 44px; align-self: flex-start; }
+@media (max-height: 539px) and (orientation: landscape) { html body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .table-event-pop { top: calc(var(--bc-monitors-bottom, 121px) + 6px); bottom: auto; right: calc(10px + var(--safe-right, 0px)); left: auto; transform: none; } }
+html body #broadcast-root .bc-layer .bc-dual-monitor__window > .bc-monitor-reaction-pill--glass { position: absolute; top: 5px; left: 6px; z-index: 4; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.72); }
+html body #broadcast-root .bc-layer .bc-felt-max-ticker { position: fixed; top: calc(max(50px, var(--bc-cornice-bottom, 54px)) + 4px); left: 50%; transform: translateX(-50%); z-index: 22; display: inline-flex; align-items: center; gap: 6px; max-width: calc(100vw - 14px); padding: 4px 9px; border-radius: 5px; background: linear-gradient(180deg, rgba(40, 25, 14, 0.96) 0%, rgba(20, 12, 6, 0.98) 100%); border: 1.5px solid rgba(236, 192, 104, 0.78); box-shadow: inset 0 1px 0 rgba(255, 240, 196, 0.32), 0 6px 18px rgba(6, 3, 1, 0.78); pointer-events: auto; overflow-x: auto; scrollbar-width: none; font-variant-numeric: lining-nums tabular-nums; }
+@media (max-height: 539px) and (orientation: landscape) { html body #broadcast-root .bc-layer .bc-felt-max-ticker { top: calc(max(36px, var(--bc-cornice-bottom, 40px)) + 3px); padding: 3px 8px; gap: 5px; } }
+html body #broadcast-root .bc-layer .bc-felt-max-ticker__badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 3px; background: linear-gradient(180deg, #f5d888 0%, #c88d28 100%); color: #1a1004; font-family: var(--font-sans, system-ui, sans-serif); font-size: 12px; font-weight: 900; letter-spacing: 0.04em; white-space: nowrap; flex-shrink: 0; }
+html body #broadcast-root .bc-layer .bc-felt-max-ticker__purse { font-size: 12px; font-weight: 800; color: #f6dc9c; white-space: nowrap; padding-right: 4px; border-right: 1px solid rgba(232, 188, 102, 0.32); flex-shrink: 0; }
+html body #broadcast-root .bc-layer .bc-felt-max-ticker__seats { display: inline-flex; align-items: center; gap: 5px; flex-wrap: nowrap; }
+html body #broadcast-root .bc-layer .bc-felt-max-seat { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 4px; background: rgba(28, 18, 10, 0.92); border: 1px solid rgba(222, 178, 98, 0.42); color: #fdf5e6; font-family: var(--font-sans, system-ui, sans-serif); font-size: 12px; font-weight: 700; line-height: 1.2; white-space: nowrap; flex-shrink: 0; }
+html body #broadcast-root .bc-layer button.bc-felt-max-seat { cursor: pointer; }
+html body #broadcast-root .bc-layer .bc-felt-max-seat.is-active-turn, html body #broadcast-root .bc-layer .bc-felt-max-seat.is-selected-target { border-color: #fde07a; background: linear-gradient(180deg, rgba(64, 42, 14, 0.96) 0%, rgba(36, 22, 8, 0.98) 100%); box-shadow: 0 0 0 1px rgba(253, 224, 122, 0.55); }
+html body #broadcast-root .bc-layer .bc-felt-max-seat.is-folded { opacity: 0.58; }
+html body #broadcast-root .bc-layer .bc-felt-max-seat__led { width: 6px; height: 6px; border-radius: 1px; background: #facc15; box-shadow: 0 0 6px rgba(250, 204, 21, 0.85); flex-shrink: 0; }
+html body #broadcast-root .bc-layer .bc-felt-max-seat__name { font-weight: 900; color: #fff4d6; }
+html body #broadcast-root .bc-layer .bc-felt-max-seat__stat { color: #e8d5b0; }
+html body #broadcast-root .bc-layer .bc-felt-max-seat__tag { padding: 0 4px; border-radius: 3px; background: rgba(242, 202, 112, 0.18); border: 1px solid rgba(242, 202, 112, 0.48); color: #fde68a; font-weight: 800; }
+html body #broadcast-root .bc-layer .bc-felt-max-seat__debt { padding: 0 4px; border-radius: 3px; background: rgba(142, 28, 24, 0.9); border: 1px solid rgba(252, 165, 165, 0.72); color: #fff1f2; font-weight: 800; }
+html body[data-broadcast-felt-max='1'] #ui-root .parlor-table-chrome :is(.seat-medallion-anchor, .seat-edge-cue, .gofish-target-strip, .table-boss-crest), html body:has(#broadcast-root [data-testid='bc-felt-max-ticker']:not([hidden])) #ui-root .parlor-table-chrome :is(.seat-medallion-anchor, .seat-edge-cue, .gofish-target-strip, .table-boss-crest), html body[data-camera-view-mode='classic_seated']:has(#ui-root .parlor-table-chrome .seat-medallion-anchor--west:not(.is-offscreen):not(.is-hidden)) #ui-root .parlor-table-chrome .seat-edge-cue--west, html body[data-camera-view-mode='classic_seated']:has(#ui-root .parlor-table-chrome .seat-medallion-anchor--east:not(.is-offscreen):not(.is-hidden)) #ui-root .parlor-table-chrome .seat-edge-cue--east { display: none !important; opacity: 0; pointer-events: none; }
+html body[data-broadcast-felt-max='1'] #broadcast-root .bc-layer .bc-action-statement { top: calc(max(52px, var(--bc-cornice-bottom, 54px)) + 36px); }
+html body #broadcast-root .bc-layer .bc-celebration-flair { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; padding: 3px 10px; margin-bottom: 3px; border-radius: 4px; background: linear-gradient(180deg, rgba(66, 44, 12, 0.94) 0%, rgba(36, 22, 6, 0.96) 100%); border: 1px solid rgba(248, 214, 122, 0.78); color: #fde68a; font-family: var(--font-sans, system-ui, sans-serif); font-size: 12px; font-weight: 900; letter-spacing: 0.05em; }
+html body #broadcast-root .bc-layer .bc-celebration-flair--grand_marathon_spectacle { border-color: #fff3c4; box-shadow: 0 0 14px rgba(245, 186, 54, 0.42), inset 0 1px 0 rgba(255, 250, 224, 0.65); }
+html body #broadcast-root .bc-layer .bc-celebration-flair__bonus { padding: 1px 6px; border-radius: 3px; background: rgba(16, 110, 62, 0.92); border: 1px solid rgba(110, 231, 183, 0.78); color: #ecfdf5; }
+html body #broadcast-root .bc-layer .bc-showdown--celeb-grand_marathon_spectacle .bc-showdown__dock { border-color: #fde07a; box-shadow: 0 0 0 1.5px rgba(253, 224, 122, 0.75), 0 14px 34px rgba(8, 4, 1, 0.88); }

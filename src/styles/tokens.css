@@ -353,6 +353,56 @@
   --s4-net-oldmaid: #a855f7;
   --s4-net-gin: #34d399;
   --s4-net-eights: #f59e0b;
+
+  /* ==========================================================================
+     STAGE 13 ULTRA REMASTER — PHYSICAL BRUSHED-WALNUT, BEVELED ANTIQUE-BRASS
+     & DOMED JEWEL-ENAMEL TABLE HARDWARE (02b_TARGET Parity — ZERO #0b0f19 Web Boxes!)
+     ========================================================================== */
+  --s13-walnut-solid: #26190e;
+  --s13-walnut-grain-bg:
+    radial-gradient(ellipse 86% 130% at 50% 0%, rgba(154, 106, 54, 0.28) 0%, transparent 66%),
+    repeating-linear-gradient(180deg, rgba(255, 228, 174, 0.048) 0 1px, rgba(16, 9, 3, 0.18) 1px 3px),
+    repeating-linear-gradient(90deg, rgba(242, 198, 118, 0.032) 0 2px, rgba(12, 7, 2, 0.12) 2px 7px),
+    linear-gradient(180deg, #47311d 0%, #312012 46%, #21150b 84%, #170e07 100%);
+  --s13-cornice-walnut-bg:
+    radial-gradient(ellipse 78% 120% at 50% 0%, rgba(176, 126, 64, 0.30) 0%, transparent 68%),
+    repeating-linear-gradient(180deg, rgba(255, 232, 180, 0.046) 0 1px, rgba(14, 8, 3, 0.17) 1px 3px),
+    repeating-linear-gradient(90deg, rgba(244, 204, 124, 0.03) 0 2px, transparent 2px 6px),
+    linear-gradient(180deg, #4d3520 0%, #352314 48%, #24170c 86%, #180f07 100%);
+  --s13-mahogany-plaque-bg:
+    radial-gradient(ellipse 92% 95% at 50% 0%, rgba(238, 190, 100, 0.19) 0%, transparent 62%),
+    repeating-linear-gradient(180deg, rgba(255, 230, 178, 0.032) 0 1px, rgba(10, 6, 2, 0.14) 1px 3px),
+    linear-gradient(180deg, #342315 0%, #22160d 54%, #150d07 100%);
+  --s13-plaque-win-bg:
+    radial-gradient(ellipse 95% 95% at 50% 0%, rgba(118, 236, 172, 0.22) 0%, transparent 62%),
+    linear-gradient(168deg, #1b4630 0%, #133121 48%, #18130c 100%);
+  --s13-plaque-loss-bg:
+    radial-gradient(ellipse 95% 95% at 50% 0%, rgba(244, 114, 128, 0.20) 0%, transparent 62%),
+    linear-gradient(168deg, #4c1923 0%, #311017 48%, #1a110b 100%);
+  --s13-plaque-push-bg:
+    radial-gradient(ellipse 95% 95% at 50% 0%, rgba(238, 198, 116, 0.20) 0%, transparent 62%),
+    linear-gradient(168deg, #382a1b 0%, #241a10 52%, #16100a 100%);
+  --s13-plaque-boss-bg:
+    radial-gradient(ellipse 96% 110% at 50% 0%, rgba(255, 214, 112, 0.30) 0%, transparent 64%),
+    linear-gradient(168deg, #4c2e12 0%, #301c0a 52%, #1b1006 100%);
+  --s13-svg-corner-rivets: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='64' viewBox='0 0 120 64' preserveAspectRatio='none'%3E%3Cdefs%3E%3CradialGradient id='r' cx='35%25' cy='30%25' r='70%25'%3E%3Cstop offset='0%25' stop-color='%23fff6d6'/%3E%3Cstop offset='55%25' stop-color='%23d6a74e'/%3E%3Cstop offset='100%25' stop-color='%23482e09'/%3E%3C/radialGradient%3E%3C/defs%3E%3Crect x='3.5' y='3.5' width='113' height='57' rx='2.5' fill='none' stroke='%23f5d78a' stroke-opacity='0.34' stroke-width='0.9'/%3E%3Crect x='5.5' y='5.5' width='2.6' height='2.6' fill='url(%23r)'/%3E%3Crect x='111.9' y='5.5' width='2.6' height='2.6' fill='url(%23r)'/%3E%3Crect x='5.5' y='55.9' width='2.6' height='2.6' fill='url(%23r)'/%3E%3Crect x='111.9' y='55.9' width='2.6' height='2.6' fill='url(%23r)'/%3E%3C/svg%3E");
+  --s13-brass-double-bevel-shadow:
+    inset 0 1.5px 0 rgba(255, 246, 212, 0.62),
+    inset 0 -2px 0 rgba(20, 12, 4, 0.92),
+    inset 0 0 0 2.5px rgba(20, 12, 5, 0.86),
+    inset 0 0 0 3.5px rgba(236, 194, 108, 0.32),
+    0 0 0 1.5px #261705,
+    0 12px 28px rgba(0, 0, 0, 0.82);
+  --s13-key-burgundy-bg: linear-gradient(180deg, #8b2638 0%, #631826 52%, #3f0d17 100%);
+  --s13-key-emerald-bg: linear-gradient(180deg, #2e7f56 0%, #1c583a 52%, #103723 100%);
+  --s13-key-gold-bg: linear-gradient(180deg, #fae094 0%, #d8a13c 52%, #9d6c1a 100%);
+  --s13-key-walnut-bg: linear-gradient(180deg, #62462b 0%, #432e1b 52%, #291b0f 100%);
+  --s13-key-bevel-shadow:
+    inset 0 1.5px 0 rgba(255, 248, 222, 0.56),
+    inset 0 -2px 0 rgba(12, 7, 2, 0.78),
+    inset 0 0 0 1.5px rgba(24, 15, 5, 0.52),
+    0 0 0 1px #241505,
+    0 6px 16px rgba(0, 0, 0, 0.68);
 }
 
 /* ==========================================================================

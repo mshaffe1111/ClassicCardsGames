@@ -7,7 +7,7 @@ import {
   getRankShortLabel,
   getSuitSymbol,
 } from '../core/catalog';
-import type { CameraMode, Card, HandednessMode, PlayerTableEmoteId, Rank, Suit } from '../core/types';
+import type { CameraMode, Card, HandednessMode, PlayerTableEmoteId, Rank, Suit, WorldId } from '../core/types';
 import {
   snapChipBetAmount,
   type CompletedTrickHold,
@@ -47,11 +47,21 @@ import {
   resolveBroadcastCameraViewMode,
   type CameraIntensityMode,
 } from '../presentation/BroadcastDirector';
-import { loadSaveState } from '../storage/saveStore';
+import { loadSaveState, resolveActiveBossChallenge } from '../storage/saveStore';
 import type { PlayerChatCategoryId, PlayerChatCategorySpec } from './ParlorBanterEngine';
-import type { FolioTabId } from './ParlorFolios';
+import {
+  hasSeenGameQuickStart,
+  mountBeginnerQuickStartOverlay,
+  type FolioTabId,
+} from './ParlorFolios';
 import { MUSIC_TRACKS, type MusicTrackDef } from '../audio/manifest';
 import type { MusicLoopMode } from '../audio/AudioEngine';
+
+const autoPoppedQuickStartGames = new Set<string>();
+const CAMERA_ICON_TV_PATH =
+  '<rect x="2.5" y="6" width="14" height="12" rx="2.2" /><path d="M17.5 10.2 22 7.5v9l-4.5-2.7Z" />';
+const CAMERA_ICON_FELT_MAX_PATH =
+  '<rect x="4" y="2.8" width="11.5" height="16.4" rx="1.8" /><path d="M17.2 6.2 20.6 7.4a1.6 1.6 0 0 1 1 2l-3.1 10.2a1.6 1.6 0 0 1-2 1.1l-3.4-1" fill="none" stroke="currentColor" stroke-width="1.8" />';
 
 export type TableConsolePopoverId = 'hint' | 'log' | 'pairs' | 'music' | null;
 export type { PlayerTableEmoteId };
@@ -273,6 +283,7 @@ export function resolveWarStepPromptInfo(visual: TableSceneVisualState): WarStep
 
 export interface ParlorTableChromeState {
   visual: TableSceneVisualState;
+  worldId?: WorldId;
   stagedCard: StagedHandCardSelection | null;
   hoverPreview?: SelectedCardPreview | null;
   activePopover: TableConsolePopoverId;
@@ -832,7 +843,7 @@ function formatSeatStatLine(
   if (visual.gameId === 'hearts') {
     const rawDeltaMatch = seatMeta?.secondaryStatLabel.match(HEARTS_PENALTY_TAG_REGEX);
     const deltaTag = normalizeLegacyHeartsPenaltyTag(rawDeltaMatch ? rawDeltaMatch[0] : '');
-    const cardUnit = typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth < 360 ? `${rival.handCount}c` : rival.handCount === 1 ? '1 card' : `${rival.handCount} cards`;
+    const cardUnit = rival.handCount === 1 ? '1 card' : `${rival.handCount} cards`;
     return { text: `${rival.score} pts${deltaTag ? ` ${deltaTag}` : ''} • ${cardUnit}`, penaltyTag: deltaTag || undefined, isOneCardAlert: false };
   }
 
@@ -853,8 +864,10 @@ function formatSeatStatLine(
 
   if (visual.gameId === 'go_fish' && !rival.secondaryLabel.includes('pts')) {
     const cleanSecondary = rival.secondaryLabel.replace(/(\S)\s*([•·])\s*(\S)/g, '$1 $2 $3');
+    const gfCardUnit = rival.handCount === 1 ? '1 card' : `${rival.handCount} cards`;
+    const gfAskedRk = rival.lastAskedRank ?? rival.lastSoughtRanks?.[0];
     return {
-      text: `${cleanSecondary} • ${rival.handCount}c`,
+      text: `${cleanSecondary} • ${gfCardUnit}${gfAskedRk ? '' : ''}`,
       isOneCardAlert: false,
     };
   }
@@ -867,12 +880,7 @@ function formatSeatStatLine(
     };
   }
 
-  const fallbackCardTxt =
-    typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth < 360
-      ? `${rival.handCount}c`
-      : rival.handCount === 1
-        ? '1 card'
-        : `${rival.handCount} cards`;
+  const fallbackCardTxt = rival.handCount === 1 ? '1 card' : `${rival.handCount} cards`;
   return {
     text: isOneCardAlert ? `${rival.score} pts` : `${rival.score} pts • ${fallbackCardTxt}`,
     isOneCardAlert,
@@ -892,6 +900,7 @@ function resolvePrimaryActionBlade(
   visual: TableSceneVisualState,
   stagedEntry: VisualHandCard | undefined,
   hoverPreview?: SelectedCardPreview | null,
+  _isHintPopoverOpen = false,
 ): ResolvedPrimaryCta {
   if (visual.phase === 'hand_over' || visual.phase === 'match_over') {
     return {
@@ -2072,6 +2081,26 @@ export function renderParlorTableChrome(
                       )
                     : esc(stat.text)
                 }</span>
+                ${(() => {
+                  if (visual.gameId !== 'blackjack' || !visual.blackjackHud || visual.blackjackHud.phase === 'betting' || visual.blackjackHud.phase === 'dealer_peek' || isBjDealerSeat) return '';
+                  const tm = (visual.blackjackBroadcastSnapshot?.tablemates ?? []).find((t) => t.seatId === rival.playerId || firstWordName(t.name).toLowerCase() === firstWordName(rival.name).toLowerCase());
+                  const h = tm?.hands?.[0];
+                  const snapSeat = !h ? (visual.blackjackHud.seatSnapshots ?? []).find((s) => s.role === 'tablemate' && (s.seatId === rival.playerId || firstWordName(s.name).toLowerCase() === firstWordName(rival.name).toLowerCase())) : undefined;
+                  const totStr = h
+                    ? h.isNaturalBlackjack
+                      ? 'BJ 21'
+                      : h.status === 'busted' || h.total > 21
+                        ? `${h.total} BUST`
+                        : `${h.isSoft ? 'Soft ' : ''}${h.total}`
+                    : (snapSeat?.totalLabel ?? '');
+                  if (!totStr) return '';
+                  return `<span class="seat-medallion__bj-tot" data-testid="seat-medallion-bj-tot-${esc(rival.playerId)}">· ${esc(totStr)}</span>`;
+                })()}
+                ${(() => {
+                  const bankPill = visual.seatBankPills?.[rival.playerId];
+                  if (!bankPill || !(bankPill.bankDebt > 0)) return '';
+                  return `<span class="seat-medallion__bank-tab" data-testid="seat-bank-tab-${esc(rival.playerId)}">TAB $${Math.round(bankPill.bankDebt)}</span>`;
+                })()}
                 ${
                   visual.gameId === 'poker_holdem' &&
                   rival.lastActionShort &&
@@ -2084,7 +2113,7 @@ export function renderParlorTableChrome(
                 ${
                   visual.gameId === 'go_fish' &&
                   (rival.lastAskedRank ?? rival.lastSoughtRanks?.[0])
-                    ? `<span class="seat-medallion__asked-tag" data-testid="gofish-asked-tag-${esc(rival.playerId)}">Asked: ${esc(getRankShortLabel((rival.lastAskedRank ?? rival.lastSoughtRanks?.[0])!))}</span>`
+                    ? `<span class="seat-medallion__asked-tag" data-testid="gofish-asked-tag-${esc(rival.playerId)}">Last Asked: ${esc(getRankShortLabel((rival.lastAskedRank ?? rival.lastSoughtRanks?.[0])!))}s</span>`
                     : ''
                 }
                 ${
@@ -2136,7 +2165,7 @@ export function renderParlorTableChrome(
             : rival.handCount === 1
               ? '1 card'
               : `${rival.handCount} cards`
-          : `${rival.handCount}c`;
+          : rival.handCount === 1 ? '1 card' : `${rival.handCount} cards`;
     if (visual.gameId === 'go_fish') {
       const bookSrc = `${seatMeta?.secondaryStatLabel ?? ''} ${rival.secondaryLabel ?? ''}`;
       const bookMatch = bookSrc.match(/(\d+)\s*(book|books|set|sets)\b/i);
@@ -2153,7 +2182,7 @@ export function renderParlorTableChrome(
           : isClubSets
             ? 0
             : Math.max(0, rival.score);
-      countTag = `${bookCount}${isClubSets ? 'S' : 'B'} · ${rival.handCount}c`;
+      countTag = `${bookCount} ${isClubSets ? (bookCount === 1 ? 'Set' : 'Sets') : (bookCount === 1 ? 'Book' : 'Books')} · ${rival.handCount === 1 ? '1 card' : `${rival.handCount} cards`}`;
     }
     const rawHeartDeltaMatch =
       visual.gameId === 'hearts'
@@ -2331,14 +2360,14 @@ export function renderParlorTableChrome(
             const cnt = suitCounts[suit];
             const isBest = bestCount > 0 && cnt === bestCount;
             const zeroCls = cnt === 0 ? ' is-zero-held' : '';
-            return `<button type="button" class="wild-suit-petal wild-suit-petal--${suit} wild-suit-petal--${compassDir}${isBest ? ' is-best-suit' : ''}${zeroCls}" style="--petal-ink:${suitHex};" data-suit="${suit}" data-wild-suit-petal="${suit}" data-compass="${compassDir}" data-testid="wild-suit-petal-${suit}" aria-label="Declare ${label} (${cnt} in hand)"><span class="wild-suit-petal__sym" aria-hidden="true">${sym}</span><span class="wild-suit-petal__name">${label}</span><span class="wild-suit-petal__count" data-testid="wild-suit-count-${suit}">${sym} ${cnt}</span></button>`;
+            return `<button type="button" class="wild-suit-petal wild-suit-petal--${suit} wild-suit-petal--${compassDir}${isBest ? ' is-best-suit' : ''}${zeroCls}" style="--petal-ink:${suitHex};" data-suit="${suit}" data-wild-suit-petal="${suit}" data-compass="${compassDir}" data-testid="wild-suit-petal-${suit}" aria-label="Declare ${label} (${cnt} in hand)"><span class="wild-suit-petal__sym" aria-hidden="true">${sym}</span><span class="wild-suit-petal__name">${label}</span><span class="wild-suit-petal__count" data-testid="wild-suit-count-${suit}">${cnt} in hand</span></button>`;
           })
           .join('')}<div class="wild-suit-overlay__window" aria-hidden="true"></div></div></div>`;
       })()
     : '';
 
   if (activePopover === 'hint') dismissedGinHintSig = '';
-  const primaryCta = resolvePrimaryActionBlade(visual, stagedEntry, hoverPreview);
+  const primaryCta = resolvePrimaryActionBlade(visual, stagedEntry, hoverPreview, activePopover === 'hint');
   const showGinPassUpcardChip =
     visual.gameId === 'gin_rummy' &&
     visual.isHumanTurn &&
@@ -2384,8 +2413,12 @@ export function renderParlorTableChrome(
   const hasHoldableOldMaidPairs = Boolean(
     visual.gameId === 'old_maid' && (visual.holdableOldMaidPairCount ?? 0) > 0,
   );
+  const isCompactLandForMix = typeof window !== 'undefined' && window.innerHeight > 0 && window.innerHeight < 540;
   const showMixHandChip =
-    visual.gameId === 'old_maid' && !hasHoldableOldMaidPairs && !primaryCta.enabled;
+    visual.gameId === 'old_maid' &&
+    (isCompactLandForMix
+      ? visual.phase === 'playing' && visual.humanHand.length > 1
+      : !hasHoldableOldMaidPairs && !primaryCta.enabled);
   const canMixHandLive =
     showMixHandChip && visual.phase === 'playing' && visual.humanHand.length > 1;
   const mixHandHtml = showMixHandChip
@@ -2643,7 +2676,14 @@ export function renderParlorTableChrome(
   const showBlackjackWagerDock = Boolean(
     bjHud && !showdownActive && activePopover === null && bjHud.phase === 'betting',
   );
-  const showBlackjackHandOverRebet = Boolean(bjHud && !showdownActive && activePopover === null && bjHud.phase === 'hand_over');
+  const bjHandOverBlockedByBcShowdown = Boolean(
+    showdownActive &&
+      (visual.gameId !== 'blackjack' ||
+        (state.useBroadcastHud &&
+          typeof document !== 'undefined' &&
+          Boolean(document.querySelector('#broadcast-root .bc-showdown:not([hidden])')))),
+  );
+  const showBlackjackHandOverRebet = Boolean(bjHud && !bjHandOverBlockedByBcShowdown && activePopover === null && bjHud.phase === 'hand_over');
   const showBlackjackInsuranceBar = Boolean(
     bjHud &&
       !showdownActive &&
@@ -3155,8 +3195,16 @@ export function renderParlorTableChrome(
     const isSplit = bjHud.playerHandTotals.length > 1;
     const bjSnapTablemates = visual.blackjackBroadcastSnapshot?.tablemates ?? [];
     const bjSeatTablemates = bjSnapTablemates.length > 0 ? [] : (bjHud.seatSnapshots ?? []).filter((s) => s.role === 'tablemate');
+    const isFeltMaxBjCam = (() => {
+      const m = resolveBroadcastCameraViewMode(
+        state.cameraMode ?? 'eye_level',
+        state.cameraIntensity ?? 'balanced',
+        Boolean(state.tableCamActive),
+      ) as string;
+      return m === 'classic_seated' || m === 'felt_max';
+    })();
     const tablemateBadgesHtml =
-      bjHud.phase !== 'dealer_peek' && (bjSnapTablemates.length > 0 || bjSeatTablemates.length > 0)
+      !isFeltMaxBjCam && bjHud.phase !== 'dealer_peek' && (bjSnapTablemates.length > 0 || bjSeatTablemates.length > 0)
         ? `<div class="bj-tablemate-totals-row" data-testid="bj-tablemate-totals-row">${
             bjSnapTablemates.length > 0
               ? bjSnapTablemates.map((tm) => {
@@ -3257,7 +3305,7 @@ export function renderParlorTableChrome(
       : '';
 
   const bjDealerBustBannerHtml = (() => {
-    if (showdownActive || activePopover !== null) return '';
+    if (bjHandOverBlockedByBcShowdown || activePopover !== null) return '';
     // [Critic #6 P0]: In TV Broadcast mode, `.bc-showdown` owns the single clean Hearts/Crazy Eights Round-End scoreboard (zero 2-stage modal morph!).
     if (state.useBroadcastHud && (visual.gameId === 'hearts' || visual.gameId === 'crazy_eights')) return '';
 
@@ -3330,6 +3378,17 @@ export function renderParlorTableChrome(
               : `Club -${formatCasinoChips(Math.abs(spec.payoutChips))}`,
           );
         }
+        const clubSettle = spec.clubSettlement ?? spec.bankRepaymentSummary ?? null;
+        if (clubSettle) {
+          if (clubSettle.clearedFullTab && clubSettle.repaidToBankDollars > 0) {
+            parts.push(`★ Cleared ${formatCasinoChips(clubSettle.repaidToBankDollars)} Bank Tab!`);
+          } else if (clubSettle.repaidToBankDollars > 0) {
+            parts.push(`-${formatCasinoChips(clubSettle.repaidToBankDollars)} Bank Sweep`);
+          }
+          if (clubSettle.marathonBonusDollars > 0) {
+            parts.push(`+${formatCasinoChips(clubSettle.marathonBonusDollars)} Marathon Bonus`);
+          }
+        }
         if (typeof spec.careerBankrollAfter === 'number' && Number.isFinite(spec.careerBankrollAfter)) {
           parts.push(`Bankroll ${formatCasinoChips(spec.careerBankrollAfter)}`);
         }
@@ -3381,12 +3440,35 @@ export function renderParlorTableChrome(
         `;
       }
 
+      const displayReasonLine =
+        visual.gameId === 'poker_holdem' &&
+        spec.reasonLine &&
+        /^You took \$\d[\d,]* uncontested\.?$/i.test(spec.reasonLine.trim()) &&
+        /\+\$(\d[\d,]*)/.test(displayHeadline)
+          ? `${spec.reasonLine.trim().replace(/\.$/, '')} (+$${displayHeadline.match(/\+\$(\d[\d,]*)/)?.[1]} net)`
+          : spec.reasonLine;
       const specExt = spec as typeof spec & {
         bountyLabel?: string | null;
         tapeBreakdownLine?: string | null;
         hotStreakCount?: number;
         hotStreakMultiplier?: number;
+        bossChallenge?: { roomTitle: string; bossName: string; bossTitle: string; crownBountyDollars: number; justDefeatedBoss: boolean; unlockedNextRoomTitle?: string | null } | null;
+        crownBountyAwardedDollars?: number;
       };
+      const liveBossForCeremony = (() => {
+        if (specExt.bossChallenge) return specExt.bossChallenge;
+        if (visual.bossMatchInfo?.isBossMatch) return { roomTitle: visual.bossMatchInfo.roomLabel, bossName: visual.bossMatchInfo.bossName, bossTitle: visual.bossMatchInfo.bossTitle, crownBountyDollars: visual.bossMatchInfo.crownBountyDollars, justDefeatedBoss: visual.bossMatchInfo.justDefeatedBoss, unlockedNextRoomTitle: visual.bossMatchInfo.unlockedNextRoomLabel ?? null };
+        const wId = (state as { worldId?: string }).worldId ?? (visual as unknown as { worldId?: string }).worldId;
+        if (!wId) return null;
+        try { return resolveActiveBossChallenge({ worldId: wId as never, opponents: visual.rivals.map((r) => r.mascotId).filter(Boolean) })?.activeBossChallenge ?? null; } catch { return null; }
+      })();
+      const bossJustCrowned = Boolean(liveBossForCeremony?.justDefeatedBoss || (specExt.crownBountyAwardedDollars ?? 0) > 0);
+      const bossBannerHtml = liveBossForCeremony
+        ? bossJustCrowned
+          ? `<div class="hand-outcome-ceremony__boss-banner is-crowned" data-testid="ceremony-boss-banner">♛ BOSS CROWN CLAIMED · ${esc(liveBossForCeremony.bossTitle)} (+$${liveBossForCeremony.crownBountyDollars})${liveBossForCeremony.unlockedNextRoomTitle ? ` · UNLOCKED ${esc(liveBossForCeremony.unlockedNextRoomTitle.toUpperCase())}` : ''}</div>`
+          : `<div class="hand-outcome-ceremony__boss-banner" data-testid="ceremony-boss-banner">♛ BOSS TABLE · ${esc(liveBossForCeremony.roomTitle)} (${esc(firstWordName(liveBossForCeremony.bossName))})</div>`
+        : '';
+      const emblemGlyph = bossJustCrowned || liveBossForCeremony ? '♛' : spec.heroOutcome === 'win' ? '★' : spec.heroOutcome === 'push' ? '◆' : '♠';
       const bountyStampHtml =
         specExt.bountyLabel && specExt.bountyLabel.trim()
           ? `<div class="hand-outcome-ceremony__bounty-stamp" data-testid="ceremony-bounty-stamp">${esc(specExt.bountyLabel.trim())}</div>`
@@ -3405,6 +3487,16 @@ export function renderParlorTableChrome(
         specExt.tapeBreakdownLine && specExt.tapeBreakdownLine.trim()
           ? `<div class="hand-outcome-ceremony__tape-read" data-testid="ceremony-tape-read">${esc(specExt.tapeBreakdownLine.trim())}</div>`
           : '';
+      const celebPlan = spec.victoryCelebration ?? null;
+      const celebTierAttr = celebPlan?.tier ? ` data-celebration-tier="${esc(celebPlan.tier)}"` : '';
+      const celebFoilStyle =
+        celebPlan && typeof celebPlan.foregroundFoilIntensity01 === 'number' && celebPlan.foregroundFoilIntensity01 > 0
+          ? ` style="--celeb-foil:${celebPlan.foregroundFoilIntensity01.toFixed(2)};"`
+          : '';
+      const celebEffortHtml =
+        celebPlan?.effortSubline && celebPlan.effortSubline.trim() && celebPlan.tier !== 'quick_hand_spark'
+          ? `<div class="hand-outcome-ceremony__effort" data-testid="ceremony-effort-subline">${esc(celebPlan.effortSubline.trim())}</div>`
+          : '';
 
       const showExplicitNextHandBtn = Boolean(
         !isSpecMatchOver &&
@@ -3414,15 +3506,18 @@ export function renderParlorTableChrome(
           visual.phase === 'hand_over',
       );
       return `
-        <div class="hand-outcome-ceremony ${toneCls}" data-testid="hand-outcome-ceremony" data-hero-outcome="${esc(spec.heroOutcome)}"${bustCompatAttr} role="status" aria-live="polite">
+        <div class="hand-outcome-ceremony ${toneCls}${bossJustCrowned ? ' hand-outcome-ceremony--boss-crown' : ''}" data-testid="hand-outcome-ceremony" data-hero-outcome="${esc(spec.heroOutcome)}"${celebTierAttr}${celebFoilStyle}${bustCompatAttr} role="status" aria-live="polite">
+          ${bossBannerHtml}
           ${bountyStampHtml}
           <div class="hand-outcome-ceremony__head">
-            <span class="hand-outcome-ceremony__headline${!spec.reasonLine ? bustCls : ''}"${!spec.reasonLine ? bustTestAttrs : ''}>${esc(displayHeadline)}</span>
+            <span class="hand-outcome-ceremony__emblem" aria-hidden="true">${emblemGlyph}</span>
+            <span class="hand-outcome-ceremony__headline${!displayReasonLine ? bustCls : ''}"${!displayReasonLine ? bustTestAttrs : ''}>${esc(displayHeadline)}</span>
             ${ceremonyStreakBadgeHtml}
             ${showSeparateDelta ? `<span class="hand-outcome-ceremony__delta">${esc(spec.heroDeltaLabel ?? '')}</span>` : ''}
             ${showExplicitNextHandBtn ? `<button type="button" class="hand-outcome-ceremony__next-btn" data-ceremony-next-hand="1" data-testid="ceremony-next-hand-btn">Next Hand ▸</button>` : ''}
           </div>
-          ${spec.reasonLine ? `<div class="hand-outcome-ceremony__reason${bustCls}"${bustTestAttrs}>${esc(spec.reasonLine)}</div>` : ''}
+          ${displayReasonLine ? `<div class="hand-outcome-ceremony__reason${bustCls}"${bustTestAttrs}>${esc(displayReasonLine)}</div>` : ''}
+          ${celebEffortHtml}
           ${pointTicksHtml}
           ${cardsHtml}
           ${careerTickHtml}
@@ -3526,21 +3621,8 @@ export function renderParlorTableChrome(
         ? 'bj-dealer-bust-banner'
         : 'bj-dealer-bust-banner bj-dealer-bust-banner--hero-busted'
       : '';
-    return `
-      <div
-        class="hand-outcome-ceremony hand-outcome-ceremony--${outcomeKind}"
-        data-testid="hand-outcome-ceremony"
-        data-outcome-banner="1"
-        data-hero-outcome="${outcomeKind}"
-        role="status"
-        aria-live="polite"
-      >
-        <div class="hand-outcome-ceremony__head">
-          <span class="hand-outcome-ceremony__headline">${esc(headline)}</span>
-        </div>
-        <div class="hand-outcome-ceremony__reason ${bustBannerCls}"${isDealerBust ? ` data-testid="bj-dealer-bust-banner"${!heroWon ? ' data-hero-busted="1"' : ''}` : ''}>${esc(reasonLine)}</div>
-      </div>
-    `;
+    const bjEmblem = outcomeKind === 'win' ? '★' : outcomeKind === 'push' ? '◆' : '♠';
+    return `<div class="hand-outcome-ceremony hand-outcome-ceremony--${outcomeKind}" data-testid="hand-outcome-ceremony" data-outcome-banner="1" data-hero-outcome="${outcomeKind}" role="status" aria-live="polite"><div class="hand-outcome-ceremony__head"><span class="hand-outcome-ceremony__emblem" aria-hidden="true">${bjEmblem}</span><span class="hand-outcome-ceremony__headline">${esc(headline)}</span></div><div class="hand-outcome-ceremony__reason ${bustBannerCls}"${isDealerBust ? ` data-testid="bj-dealer-bust-banner"${!heroWon ? ' data-hero-busted="1"' : ''}` : ''}>${esc(reasonLine)}</div></div>`;
   })();
 
   const bjCutCardWhisperHtml =
@@ -3726,12 +3808,22 @@ export function renderParlorTableChrome(
   ) {
     whisper.text = visual.coin.armed ? 'WAR! Tap to Flip ▸' : 'Tap your deck to flip ▸';
   }
+  const warStepPreCheck = visual.gameId === 'classic_war' ? resolveWarStepPromptInfo(visual) : null;
+  const isWarStepCtaMounted = Boolean(warStepPreCheck && (warStepPreCheck.mode === 'lay_burn' || warStepPreCheck.mode === 'champion_flip'));
+  const isFaceDownWarPre = visual.gameId === 'classic_war' && Boolean(visual.humanHand[0]?.faceDown);
+  const willMountBottomPrimaryCta = !(visual.gameId === 'poker_holdem' || visual.gameId === 'blackjack') && (((!(isFaceDownWarPre && !isWarStepCtaMounted)) && primaryCta.enabled) || (visual.gameId === 'hearts' && visual.phase === 'passing_cards'));
+  const isGinDrawActionBarActive = Boolean(
+    visual.gameId === 'gin_rummy' && visual.phase === 'playing' && !showdownActive && activePopover === null && visual.isHumanTurn &&
+    (visual.ginHud?.phase === 'drawing' || visual.ginFirstUpcardOption?.canPass || visual.centerCards.some((cc) => cc.isClickable && cc.clickActionId === 'gin_draw_discard')),
+  );
   const isWarDirectFlipWhisper = Boolean(
     visual.gameId === 'classic_war' &&
       visual.phase === 'playing' &&
       visual.isHumanTurn &&
       !whisper.isRejection &&
       !warSpoilsCollectDockHtml &&
+      !isWarStepCtaMounted &&
+      !willMountBottomPrimaryCta &&
       visual.coin.enabled &&
       Boolean(visual.humanHand[0]?.faceDown),
   );
@@ -3748,10 +3840,17 @@ export function renderParlorTableChrome(
       /(?:do you have|asked|asks|go fish!)/i.test(whisper.text) &&
       !/tap center pond|tap a card|your turn/i.test(whisper.text),
   );
+  const isHeartsReceivedBannerPre = visual.gameId === 'hearts' && Boolean(visual.heartsHud?.receivedPassBanner);
   const suppressRedundantCasinoWhisper =
     !whisper.isRejection &&
     (hasLiveBcGoFishAskDuplicate ||
-      (visual.gameId === 'old_maid' && hasHoldableOldMaidPairs) ||
+      (!stagedEntry &&
+        !hoverPreview &&
+        ((visual.gameId === 'classic_war' && willMountBottomPrimaryCta) ||
+          (visual.gameId === 'gin_rummy' && isGinDrawActionBarActive) ||
+          (visual.gameId === 'old_maid' && (hasHoldableOldMaidPairs || willMountBottomPrimaryCta)) ||
+          (visual.gameId === 'crazy_eights' && willMountBottomPrimaryCta && visual.humanHand.some((h) => h.isPlayable)) ||
+          (visual.gameId === 'hearts' && willMountBottomPrimaryCta && !isHeartsReceivedBannerPre && (visual.phase !== 'passing_cards' || primaryIsHeartsPassReady)))) ||
       showPokerActionDock ||
       showBlackjackWagerDock ||
       showBlackjackHandOverRebet ||
@@ -3951,25 +4050,14 @@ export function renderParlorTableChrome(
                       hasWestRival && hasNorthRival
                         ? compactName(s.name).replace(/^Capt\.\s+/i, '')
                         : compactName(s.name);
+                    const isChipStandingsGame = visual.gameId === 'poker_holdem' || visual.gameId === 'blackjack';
+                    const cleanStandingDetail = isChipStandingsGame
+                      ? (s.secondaryStatLabel ?? '').replace(/\s*[·•\-]\s*\$[\d,]+(?:\.\d{2})?\s*$/, '').trim()
+                      : (s.secondaryStatLabel ?? '');
                     const detailAlreadyHasScore =
                       visual.gameId === 'go_fish' &&
-                      /^\s*\d+\s+(?:books?|sets?)\b/i.test(s.secondaryStatLabel ?? '');
-                    return `
-                    <div class="popover-standing-row ${s.isActiveTurn ? 'is-active' : ''}">
-                      <span class="popover-standing-row__compass">${seatIdx + 1}</span>
-                      <span class="popover-standing-row__name">${esc(rowName)}</span>
-                      <span class="popover-standing-row__detail">${esc(s.secondaryStatLabel)}</span>
-                      ${
-                        detailAlreadyHasScore
-                          ? ''
-                          : `<span class="popover-standing-row__score">${
-                              visual.gameId === 'poker_holdem' || visual.gameId === 'blackjack'
-                                ? esc(formatCasinoChips(s.score))
-                                : s.score
-                            }</span>`
-                      }
-                    </div>
-                  `;
+                      /^\s*\d+\s+(?:books?|sets?)\b/i.test(cleanStandingDetail);
+                    return `<div class="popover-standing-row ${s.isActiveTurn ? 'is-active' : ''}"><span class="popover-standing-row__compass">${seatIdx + 1}</span><span class="popover-standing-row__name">${esc(rowName)}</span><span class="popover-standing-row__detail">${esc(cleanStandingDetail)}</span>${detailAlreadyHasScore ? '' : `<span class="popover-standing-row__score">${isChipStandingsGame ? esc(formatCasinoChips(s.score)) : s.score}</span>`}</div>`;
                   },
                 )
                 .join('')}
@@ -4407,7 +4495,7 @@ export function renderParlorTableChrome(
         ? `${customCasinoNameFull} • ${bankText} • Bet ${formatCasinoChips(visual.blackjackHud.currentBet)}`
         : `${customCasinoNameFull} • ${bankText}`;
     }
-    return normalizeCasinoCurrencyString(visual.humanHud?.summaryLabel ?? 'You');
+    return normalizeCasinoCurrencyString(visual.humanHud?.summaryLabel ?? 'You').replace(/\s*(?:[-–—]|·)\s*(?=\$)/g, ' • ');
   })();
   const compactHumanSummary = (() => {
     const isNarrowPhone =
@@ -4415,7 +4503,7 @@ export function renderParlorTableChrome(
     const isCompactLandscape =
       typeof window !== 'undefined' && window.innerHeight > 0 && window.innerHeight < 540;
     if ((isNarrowPhone || isCompactLandscape) && visual.gameId === 'poker_holdem' && visual.pokerHud) {
-      return `${customCasinoNameShort} · ${formatCasinoChips(visual.pokerHud.humanStack)}`;
+      return `${customCasinoNameShort} • ${formatCasinoChips(visual.pokerHud.humanStack)}`;
     }
     if ((isNarrowPhone || isCompactLandscape) && visual.gameId === 'go_fish') {
       const booksMatch = rawHumanSummary.match(/(\d+)\s*books?\b/i);
@@ -4423,20 +4511,13 @@ export function renderParlorTableChrome(
       return `Your Books · ${booksNum}/13`;
     }
     if ((isNarrowPhone || isCompactLandscape) && visual.gameId === 'blackjack' && visual.blackjackHud) {
-      return `${customCasinoNameShort} · ${formatCasinoChips(visual.blackjackHud.bankroll)}`;
-    }
-    const isUltraNarrow = typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth < 410;
-    if (!isUltraNarrow) {
-      return rawHumanSummary
-        .replace(/(\s*[•·]\s*)(\d+)\s*(?:tricks?|t)\b/gi, (_, sep: string, n: string) => `${sep}${n} ${Number(n) === 1 ? 'Trick' : 'Tricks'}`)
-        .replace(/(\s*[•·]\s*)(\d+)\s*(?:cards?|c)\b/gi, (_, sep: string, n: string) => `${sep}${n} ${Number(n) === 1 ? 'Card' : 'Cards'}`)
-        .replace(/(\s*[•·]\s*)(\d+)\s*pairs?\b/gi, (_, sep: string, n: string) => `${sep}${n} ${Number(n) === 1 ? 'Pair' : 'Pairs'}`)
-        .replace(/(\s*[•·]\s*)(\d+)\s*wars?\b(?!\s*won)/gi, (_, sep: string, n: string) => `${sep}${n} ${Number(n) === 1 ? 'War Won' : 'Wars Won'}`);
+      return `${customCasinoNameShort} • ${formatCasinoChips(visual.blackjackHud.bankroll)}`;
     }
     return rawHumanSummary
-      .replace(/\s*[•·]\s*(\d+)\s*tricks?\b/gi, ' · $1t')
-      .replace(/\s*[•·]\s*(\d+)\s*cards?\b/gi, ' · $1c')
-      .replace(/\s*•\s*/g, ' · ');
+      .replace(/(\s*[•·]\s*)(\d+)\s*(?:tricks?|t)\b/gi, (_, sep: string, n: string) => `${sep}${n} ${Number(n) === 1 ? 'Trick' : 'Tricks'}`)
+      .replace(/(\s*[•·]\s*)(\d+)\s*(?:cards?|c)\b/gi, (_, sep: string, n: string) => `${sep}${n} ${Number(n) === 1 ? 'Card' : 'Cards'}`)
+      .replace(/(\s*[•·]\s*)(\d+)\s*pairs?\b/gi, (_, sep: string, n: string) => `${sep}${n} ${Number(n) === 1 ? 'Pair' : 'Pairs'}`)
+      .replace(/(\s*[•·]\s*)(\d+)\s*wars?\b(?!\s*won)/gi, (_, sep: string, n: string) => `${sep}${n} ${Number(n) === 1 ? 'War Won' : 'Wars Won'}`);
   })();
   const heartsHandPenalty = resolveHeartsHumanHandPenaltyBreakdown(visual);
   const heartsHandPenaltyPts = heartsHandPenalty.pts;
@@ -4497,13 +4578,14 @@ export function renderParlorTableChrome(
   })();
   const ginDeadwoodDisplayLabel = (() => {
     if (!ginDeadwood) return '';
-    if (!isGinCompactPortraitLedger) return ginDeadwood.badgeLabel;
     const vw = typeof window !== 'undefined' ? window.innerWidth : 448;
-    const vh = typeof window !== 'undefined' ? window.innerHeight : 998;
-    const dwWord = vw >= 380 && vw < 760 && vh >= 540 ? 'Deadwood' : 'DW';
-    if (ginDeadwood.status === 'gin') return '· GIN 0 ★';
-    if (ginDeadwood.status === 'knock_ready') return `· ${dwWord} ${ginDeadwood.points} ★`;
-    return `· ${dwWord} ${ginDeadwood.points}`;
+    const dwWord = vw >= 380 ? 'Deadwood' : 'DW';
+    if (!isGinCompactPortraitLedger) {
+      return (ginDeadwood.badgeLabel ?? '').replace(/\bDW\b/g, dwWord).replace(/^\s*[-–—]\s*/, '• ');
+    }
+    if (ginDeadwood.status === 'gin') return '• GIN 0 ★';
+    if (ginDeadwood.status === 'knock_ready') return `• ${dwWord} ${ginDeadwood.points} ★`;
+    return `• ${dwWord} ${ginDeadwood.points}`;
   })();
   const warBlitzRoundBadge = resolveWarBlitzRoundBadge(visual);
   const goFishHumanBookPipsHtml = (() => {
@@ -4557,19 +4639,23 @@ export function renderParlorTableChrome(
     state.cameraIntensity ?? 'balanced',
     tableCamActive,
   );
-  // Stage 8 Producer Lock: 2 cameras ONLY — TV Broadcast (default) + Table View (`classic_seated`)
-  const camViewMode: 'tv_broadcast' | 'classic_seated' =
-    rawCamViewMode === 'classic_seated' ? 'classic_seated' : 'tv_broadcast';
+  // Stage 14 Producer Lock: 2 cameras ONLY — TV Studio (`tv_broadcast` default) + Felt Max (`felt_max` / `classic_seated`)
+  const isFeltMaxCamView =
+    rawCamViewMode === 'classic_seated' || (rawCamViewMode as string) === 'felt_max';
+  const camViewMode: 'tv_broadcast' | 'classic_seated' = isFeltMaxCamView
+    ? 'classic_seated'
+    : 'tv_broadcast';
   const camShortLabel = hasResettableView
     ? 'Reset View'
-    : camViewMode === 'classic_seated'
-      ? 'Table View'
-      : 'Broadcast';
+    : isFeltMaxCamView
+      ? 'Felt Max'
+      : 'TV Studio';
   const camTinyLabel = hasResettableView
     ? '↺'
-    : camViewMode === 'classic_seated'
-      ? 'Table'
+    : isFeltMaxCamView
+      ? 'Felt'
       : 'TV';
+  const camIconInnerSvg = isFeltMaxCamView ? CAMERA_ICON_FELT_MAX_PATH : CAMERA_ICON_TV_PATH;
   const cameraSwitchHtml = `
     <button
       type="button"
@@ -4578,12 +4664,11 @@ export function renderParlorTableChrome(
       data-custom-orbit="${hasResettableView ? '1' : '0'}"
       data-camera-view-mode="${camViewMode}"
       aria-label="Camera View (${camShortLabel})"
-      title="Switch Camera (TV Broadcast / Table View) or drag room to orbit"
+      title="Switch Camera (TV Studio / Felt Max) or drag room to orbit"
     >
       <span class="camera-view-btn__plate">
         <svg class="camera-view-btn__icon" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
-          <rect x="2.5" y="6" width="14" height="12" rx="2.6" />
-          <path d="M17.5 10.2 22 7.5v9l-4.5-2.7Z" />
+          ${camIconInnerSvg}
         </svg>
         <span class="camera-view-btn__label camera-view-btn__label--full">${esc(camShortLabel)}</span>
         <span class="camera-view-btn__label camera-view-btn__label--compact">${esc(camTinyLabel)}</span>
@@ -4703,25 +4788,24 @@ export function renderParlorTableChrome(
       ? `<div class="table-hot-streak-badge" data-testid="table-hot-streak-badge" data-streak-mult="${activeHotStreakMult}" role="status" aria-label="${activeHotStreakMult}x Hot Streak Active"><span class="table-hot-streak-badge__flame" aria-hidden="true"><svg class="streak-flame-svg" viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M8.7 1.3c.2 2.2-1.4 3.5-2.3 4.8-.9 1.2-1.2 2.5-.6 3.7.4.8 1.2 1.3 2.1 1.3 1.4 0 2.3-1.1 2.1-2.5-.1-.7-.5-1.3-.9-1.8 1.5.5 2.9 1.9 2.9 4.1 0 2.3-1.9 4.1-4.3 4.1S3.4 13.2 3.4 10.6c0-2.5 1.8-4.7 3.3-6.5.9-1.1 1.6-2 2-2.8Z"/></svg></span><span>${activeHotStreakMult}× STREAK</span></div>`
       : '';
 
+  const activeBossTableInfo = (() => {
+    if (visual.bossMatchInfo?.isBossMatch) return { roomLabel: visual.bossMatchInfo.roomLabel, bossName: visual.bossMatchInfo.bossName };
+    if (visual.activeBossChallenge) return { roomLabel: visual.activeBossChallenge.roomTitle, bossName: visual.activeBossChallenge.bossName };
+    const wId = state.worldId ?? (visual as unknown as { worldId?: string }).worldId;
+    if (!wId) return null;
+    try {
+      const res = resolveActiveBossChallenge({ worldId: wId as never, opponents: visual.rivals.map((r) => r.mascotId).filter(Boolean) });
+      return res ? { roomLabel: res.bossMatchInfo.roomLabel, bossName: res.bossMatchInfo.bossName } : null;
+    } catch { return null; }
+  })();
+  const tableBossCrestHtml =
+    activeBossTableInfo && !showdownActive && activePopover === null && !effectiveMusicPopoverOpen
+      ? `<div class="table-boss-crest" data-testid="table-boss-crest" role="status" aria-label="Boss Table: ${esc(activeBossTableInfo.roomLabel)} (${esc(activeBossTableInfo.bossName)})"><span class="table-boss-crest__title">♛ BOSS TABLE</span><span class="table-boss-crest__room"> · ${esc(activeBossTableInfo.roomLabel.replace(/\s+(?:Amateur|Regular|Circuit|Classic|Invitational|High-Roller)$/i, '').toUpperCase())}</span></div>`
+      : '';
   const emoteCooldownActive = Date.now() < tableEmoteCooldownUntil;
   const tableEmoteStripHtml =
     tableEmoteStripOpen && !showdownActive && activePopover === null && !effectiveMusicPopoverOpen
-      ? `
-        <div class="table-emote-strip ${emoteCooldownActive ? 'is-cooldown' : ''}" data-testid="table-emote-strip" role="toolbar" aria-label="Physical Table Actions">
-          <button type="button" class="table-emote-btn" data-table-emote="tap_felt" data-testid="table-emote-btn-tap_felt" aria-label="Tap Felt" title="Tap Felt" ${emoteCooldownActive ? 'disabled' : ''}>
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11m0-2.5a1.5 1.5 0 0 1 3 0V11m0-1.5a1.5 1.5 0 0 1 3 0V13a6 6 0 0 1-6 6h-1a5 5 0 0 1-4.5-2.8L5 13.5a1.5 1.5 0 0 1 2.4-1.7L8 13Z"/><path d="M5 21h14" stroke-dasharray="2 2"/></svg>
-          </button>
-          <button type="button" class="table-emote-btn" data-table-emote="tip_hat" data-testid="table-emote-btn-tip_hat" aria-label="Tip Hat" title="Tip Hat" ${emoteCooldownActive ? 'disabled' : ''}>
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 15.5c3.5 1.4 14.5 1.4 18 0"/><path d="M6.5 15.2 8.2 8.2c.4-1.4 1.6-2.2 3-1.8l.8.3.8-.3c1.4-.4 2.6.4 3 1.8l1.7 7"/><path d="M7.4 12.6c2.6.8 6.6.8 9.2 0"/></svg>
-          </button>
-          <button type="button" class="table-emote-btn" data-table-emote="bluff_stare" data-testid="table-emote-btn-bluff_stare" aria-label="Bluff Stare" title="Bluff Stare" ${emoteCooldownActive ? 'disabled' : ''}>
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5c2.2-1.8 4.8-1.8 7 0-2.2 1.6-4.8 1.6-7 0Z"/><path d="M14 10.5c2.2-1.8 4.8-1.8 7 0-2.2 1.6-4.8 1.6-7 0Z"/><path d="M3 8.2 10 9.4M21 8.2 14 9.4"/><circle cx="6.5" cy="10.5" r="1.1" fill="currentColor"/><circle cx="17.5" cy="10.5" r="1.1" fill="currentColor"/></svg>
-          </button>
-          <button type="button" class="table-emote-btn" data-table-emote="chip_riffle" data-testid="table-emote-btn-chip_riffle" aria-label="Chip Riffle" title="Chip Riffle" ${emoteCooldownActive ? 'disabled' : ''}>
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="7" height="3.2" rx="1"/><rect x="4" y="10.4" width="7" height="3.2" rx="1"/><rect x="4" y="14.8" width="7" height="3.2" rx="1"/><rect x="13" y="8" width="7" height="3.2" rx="1"/><rect x="13" y="12.4" width="7" height="3.2" rx="1"/><rect x="13" y="16.8" width="7" height="3.2" rx="1"/></svg>
-          </button>
-        </div>
-      `
+      ? `<div class="table-emote-strip ${emoteCooldownActive ? 'is-cooldown' : ''}" data-testid="table-emote-strip" role="toolbar" aria-label="Physical Table Actions"><button type="button" class="table-emote-btn" data-table-emote="tap_felt" data-testid="table-emote-btn-tap_felt" aria-label="Tap Felt" title="Tap Felt" ${emoteCooldownActive ? 'disabled' : ''}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11m0-2.5a1.5 1.5 0 0 1 3 0V11m0-1.5a1.5 1.5 0 0 1 3 0V13a6 6 0 0 1-6 6h-1a5 5 0 0 1-4.5-2.8L5 13.5a1.5 1.5 0 0 1 2.4-1.7L8 13Z"/><path d="M5 21h14" stroke-dasharray="2 2"/></svg></button><button type="button" class="table-emote-btn" data-table-emote="tip_hat" data-testid="table-emote-btn-tip_hat" aria-label="Tip Hat" title="Tip Hat" ${emoteCooldownActive ? 'disabled' : ''}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 15.5c3.5 1.4 14.5 1.4 18 0"/><path d="M6.5 15.2 8.2 8.2c.4-1.4 1.6-2.2 3-1.8l.8.3.8-.3c1.4-.4 2.6.4 3 1.8l1.7 7"/><path d="M7.4 12.6c2.6.8 6.6.8 9.2 0"/></svg></button><button type="button" class="table-emote-btn" data-table-emote="bluff_stare" data-testid="table-emote-btn-bluff_stare" aria-label="Bluff Stare" title="Bluff Stare" ${emoteCooldownActive ? 'disabled' : ''}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5c2.2-1.8 4.8-1.8 7 0-2.2 1.6-4.8 1.6-7 0Z"/><path d="M14 10.5c2.2-1.8 4.8-1.8 7 0-2.2 1.6-4.8 1.6-7 0Z"/><path d="M3 8.2 10 9.4M21 8.2 14 9.4"/><circle cx="6.5" cy="10.5" r="1.1" fill="currentColor"/><circle cx="17.5" cy="10.5" r="1.1" fill="currentColor"/></svg></button><button type="button" class="table-emote-btn" data-table-emote="chip_riffle" data-testid="table-emote-btn-chip_riffle" aria-label="Chip Riffle" title="Chip Riffle" ${emoteCooldownActive ? 'disabled' : ''}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="7" height="3.2" rx="1"/><rect x="4" y="10.4" width="7" height="3.2" rx="1"/><rect x="4" y="14.8" width="7" height="3.2" rx="1"/><rect x="13" y="8" width="7" height="3.2" rx="1"/><rect x="13" y="12.4" width="7" height="3.2" rx="1"/><rect x="13" y="16.8" width="7" height="3.2" rx="1"/></svg></button></div>`
       : '';
 
   const corniceLiveMeta = (() => {
@@ -4941,7 +5025,7 @@ export function renderParlorTableChrome(
     return '';
   })();
   const tableEventPopHtml = (() => {
-    if (showdownActive || activePopover !== null) return '';
+    if (bjHandOverBlockedByBcShowdown || activePopover !== null) return '';
     // [Critic #2 P0]: Never fire Q♠ +13! or trick felt pops during Hearts Pass-3 or Pass-3 arrival!
     if (visual.gameId === 'hearts' && (visual.phase === 'passing_cards' || Boolean(visual.heartsHud?.receivedPassBanner))) return '';
     const explicitPop = (
@@ -5029,42 +5113,17 @@ export function renderParlorTableChrome(
         ${corniceLiveMeta.meterHtml}
       </div>
       ${hotStreakCornerHtml}
+      ${tableBossCrestHtml}
       ${crazyActiveSuitMedallionHtml}
       ${crazyActionStatusHtml}
       ${tableEventPopHtml}
       ${goFishHumanReplyStageHtml}
       ${tableEmoteStripHtml}
-      <button
-        type="button"
-        class="brass-pin brass-pin--top-left"
-        data-testid="pin-home"
-        aria-label="Return to Start Screen"
-        title="Start Screen"
-      >
-        <span class="brass-pin__coin" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor">
-            <path d="M12 2.8 2.4 11h2.7v9.4a1 1 0 0 0 1 1h4.1v-6.2h3.6v6.2h4.1a1 1 0 0 0 1-1V11h2.7L12 2.8Z" />
-          </svg>
-        </span>
-      </button>
-
+      <button type="button" class="brass-pin brass-pin--top-left" data-testid="pin-home" aria-label="Return to Start Screen" title="Start Screen"><span class="brass-pin__coin" aria-hidden="true"><svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor"><path d="M12 2.8 2.4 11h2.7v9.4a1 1 0 0 0 1 1h4.1v-6.2h3.6v6.2h4.1a1 1 0 0 0 1-1V11h2.7L12 2.8Z" /></svg></span></button>
       ${humanLedgerHtml}
-
+      <button type="button" class="brass-pin brass-pin--quickstart" data-testid="pin-quickstart" aria-label="15-Second How to Play Guide" title="How to Play in 15 Seconds"><span class="brass-pin__coin" aria-hidden="true">?</span></button>
       ${cameraSwitchHtml}
-
-      <button
-        type="button"
-        class="brass-pin brass-pin--top-right"
-        data-testid="pin-folio"
-        aria-label="Settings & Menu"
-        title="Settings & Menu"
-      >
-        <span class="brass-pin__coin" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor">
-            <path fill-rule="evenodd" clip-rule="evenodd" d="M10.4 2.2h3.2l.55 2.45a7.7 7.7 0 0 1 1.85.77l2.13-1.34 2.26 2.26-1.34 2.13c.33.58.59 1.2.77 1.85l2.45.55v3.2l-2.45.55a7.7 7.7 0 0 1-.77 1.85l1.34 2.13-2.26 2.26-2.13-1.34a7.7 7.7 0 0 1-1.85.77l-.55 2.45h-3.2l-.55-2.45a7.7 7.7 0 0 1-1.85-.77l-2.13 1.34-2.26-2.26 1.34-2.13a7.7 7.7 0 0 1-.77-1.85l-2.45-.55v-3.2l2.45-.55c.18-.65.44-1.27.77-1.85L3.61 6.34l2.26-2.26 2.13 1.34c.58-.33 1.2-.59 1.85-.77l.55-2.45ZM12 8.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2Z" />
-          </svg>
-        </span>
-      </button>
+      <button type="button" class="brass-pin brass-pin--top-right" data-testid="pin-folio" aria-label="Settings & Menu" title="Settings & Menu"><span class="brass-pin__coin" aria-hidden="true"><svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor"><path fill-rule="evenodd" clip-rule="evenodd" d="M10.4 2.2h3.2l.55 2.45a7.7 7.7 0 0 1 1.85.77l2.13-1.34 2.26 2.26-1.34 2.13c.33.58.59 1.2.77 1.85l2.45.55v3.2l-2.45.55a7.7 7.7 0 0 1-.77 1.85l1.34 2.13-2.26 2.26-2.13-1.34a7.7 7.7 0 0 1-1.85.77l-.55 2.45h-3.2l-.55-2.45a7.7 7.7 0 0 1-1.85-.77l-2.13 1.34-2.26-2.26 1.34-2.13a7.7 7.7 0 0 1-.77-1.85l-2.45-.55v-3.2l2.45-.55c.18-.65.44-1.27.77-1.85L3.61 6.34l2.26-2.26 2.13 1.34c.58-.33 1.2-.59 1.85-.77l.55-2.45ZM12 8.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2Z" /></svg></span></button>
 
       ${visual.rivals.map(renderSeatMedallion).join('')}
 
@@ -5095,96 +5154,35 @@ export function renderParlorTableChrome(
           askBeat && !hasLiveBcWaveform
             ? (() => {
                 const rk = getRankShortLabel(askBeat.rank);
-                const askerShort =
-                  askBeat.askerId === 'human'
-                    ? 'YOU'
-                    : firstWordName(askBeat.askerName).toUpperCase();
-                const targetShort =
-                  askBeat.targetId === 'human'
-                    ? 'YOU'
-                    : firstWordName(askBeat.targetName).toUpperCase();
-                const resLabel =
-                  askBeat.outcome === 'gave_cards'
-                    ? `GOT ${askBeat.count}× ${rk}`
-                    : askBeat.outcome === 'go_fish'
-                      ? 'GO FISH!'
-                      : 'ASKING';
-                const toneCls =
-                  askBeat.outcome === 'gave_cards'
-                    ? 'is-hit'
-                    : askBeat.outcome === 'go_fish'
-                      ? 'is-miss'
-                      : 'is-pending';
-                return `
-                  <div class="gofish-ask-ribbon ${toneCls}" data-testid="gofish-ask-ribbon" data-ask-seq="${askBeat.seq}" role="status" aria-live="polite">
-                    <span class="gofish-ask-ribbon__wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-                    <span class="gofish-ask-ribbon__route">${esc(askerShort)} → ${esc(targetShort)}: <strong>${esc(rk)}s</strong></span>
-                    <span class="gofish-ask-ribbon__sep" aria-hidden="true">·</span>
-                    <span class="gofish-ask-ribbon__result">${esc(resLabel)}</span>
-                  </div>
-                `;
+                const askerShort = askBeat.askerId === 'human' ? 'YOU' : firstWordName(askBeat.askerName).toUpperCase();
+                const targetShort = askBeat.targetId === 'human' ? 'YOU' : firstWordName(askBeat.targetName).toUpperCase();
+                const resLabel = askBeat.outcome === 'gave_cards' ? `GOT ${askBeat.count}× ${rk}` : askBeat.outcome === 'go_fish' ? 'GO FISH!' : 'ASKING';
+                const toneCls = askBeat.outcome === 'gave_cards' ? 'is-hit' : askBeat.outcome === 'go_fish' ? 'is-miss' : 'is-pending';
+                return `<div class="gofish-ask-ribbon ${toneCls}" data-testid="gofish-ask-ribbon" data-ask-seq="${askBeat.seq}" role="status" aria-live="polite"><span class="gofish-ask-ribbon__wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="gofish-ask-ribbon__route">${esc(askerShort)} → ${esc(targetShort)}: <strong>${esc(rk)}s</strong></span><span class="gofish-ask-ribbon__sep" aria-hidden="true">·</span><span class="gofish-ask-ribbon__result">${esc(resLabel)}</span></div>`;
               })()
             : '';
         const targetableRivals = visual.rivals.filter((r) => !isRivalSeatDeparted(visual, r) && r.isTargetable);
-        // [BUG-Q12-02 & Stage 7.5 P0 Go Fish Unselectable Rivals Fix]:
-        // ONLY suppress `.gofish-target-strip` when Broadcast TV Dual Monitors are ACTUALLY mounted
-        // in `interactive_target` mode with live clickable `[data-action="dual-monitor-ask"]` buttons!
-        // NEVER hide `.gofish-target-strip` when `studio_strip` (non-interactive!) is mounted!
         const hasInteractiveGoFishMonitorsDom =
           typeof document !== 'undefined' &&
-          document.querySelectorAll(
-            '[data-testid="bc-dual-monitors"]:not([hidden]):not(.bc-dual-monitors--studio-strip) .bc-dual-monitor button[data-action="dual-monitor-ask"]:not([disabled])',
-          ).length >= 2;
-        const hasBcLayerDom =
-          typeof document !== 'undefined' &&
-          Boolean(document.querySelector('[data-testid="bc-layer"], .bc-layer'));
+          document.querySelectorAll('[data-testid="bc-dual-monitors"]:not([hidden]):not(.bc-dual-monitors--studio-strip) .bc-dual-monitor button[data-action="dual-monitor-ask"]:not([disabled])').length >= 2;
+        const hasBcLayerDom = typeof document !== 'undefined' && Boolean(document.querySelector('[data-testid="bc-layer"], .bc-layer'));
         const isBroadcastDualMonitorsActive = Boolean(
-          state.useBroadcastHud &&
-            state.cameraIntensity !== 'steady' &&
-            state.cameraMode !== 'topdown' &&
-            !state.tableCamActive &&
-            (hasInteractiveGoFishMonitorsDom
-              ? true
-              : hasBcLayerDom
-                ? false
-                : gfMonitor
-                  ? Boolean(gfMonitor.active && gfMonitor.mode === 'dual_target_select')
-                  : false),
+          state.useBroadcastHud && state.cameraIntensity !== 'steady' && state.cameraMode !== 'topdown' && !state.tableCamActive &&
+            (hasInteractiveGoFishMonitorsDom ? true : hasBcLayerDom ? false : gfMonitor ? Boolean(gfMonitor.active && gfMonitor.mode === 'dual_target_select') : false),
         );
+        const allTargetsHaveVisibleWideSeatPills =
+          !isNarrowViewport && (state.seatProjections ?? []).length >= targetableRivals.length &&
+          targetableRivals.every((r) => { const p = projectionByPlayerId.get(r.playerId); return Boolean(p && !p.isOffscreenLeft && !p.isOffscreenRight); });
         const showClassicTargetStrip =
-          visual.phase === 'playing' &&
-          visual.isHumanTurn &&
-          !visual.pond.isClickable &&
-          targetableRivals.length > 1 &&
-          !isBroadcastDualMonitorsActive;
+          visual.phase === 'playing' && visual.isHumanTurn && !visual.pendingGoFishReply && !Boolean(gfMonitor?.awaitingHumanReply) &&
+          !visual.pond.isClickable && targetableRivals.length > 1 && !isBroadcastDualMonitorsActive && !allTargetsHaveVisibleWideSeatPills;
         const targetStripHtml = showClassicTargetStrip
-          ? `
-            <div class="gofish-target-strip" data-testid="gofish-target-strip" role="group" aria-label="Choose Rival to Ask">
-              ${targetableRivals
-                .map((r) => {
-                  const avatar = resolveMascotAvatarImgSrc(r.mascotId, r.name);
-                  const askedRk = r.lastAskedRank ?? r.lastSoughtRanks?.[0];
-                  const activeCls = r.isSelectedTarget ? 'is-selected' : '';
-                  return `
-                    <button
-                      type="button"
-                      class="gofish-target-chip ${activeCls}"
-                      data-rival-seat="${esc(r.playerId)}"
-                      data-testid="gofish-target-chip-${esc(r.playerId)}"
-                      aria-pressed="${r.isSelectedTarget ? 'true' : 'false'}"
-                      aria-label="Ask ${esc(firstWordName(r.name))}, ${r.handCount} cards${askedRk ? `, recently asked for ${getRankShortLabel(askedRk)}s` : ''}"
-                    >
-                      <img class="gofish-target-chip__avatar" src="${esc(avatar.src)}" data-offline-fallback="${esc(avatar.fallback)}" alt="" aria-hidden="true" />
-                      <span class="gofish-target-chip__copy">
-                        <span class="gofish-target-chip__name">${esc(firstWordName(r.name))}</span>
-                        <span class="gofish-target-chip__meta">${r.handCount}c${askedRk ? ` · <em>Asked ${esc(getRankShortLabel(askedRk))}</em>` : ''}</span>
-                      </span>
-                    </button>
-                  `;
-                })
-                .join('')}
-            </div>
-          `
+          ? `<div class="gofish-target-strip" data-testid="gofish-target-strip" role="group" aria-label="Choose Rival to Ask">${targetableRivals.map((r) => {
+              const avatar = resolveMascotAvatarImgSrc(r.mascotId, r.name);
+              const askedRk = r.lastAskedRank ?? r.lastSoughtRanks?.[0];
+              const cardCntLbl = r.handCount === 1 ? '1 card' : `${r.handCount} cards`;
+              return `<button type="button" class="gofish-target-chip ${r.isSelectedTarget ? 'is-selected' : ''}" data-rival-seat="${esc(r.playerId)}" data-testid="gofish-target-chip-${esc(r.playerId)}" aria-pressed="${r.isSelectedTarget ? 'true' : 'false'}" aria-label="Ask ${esc(firstWordName(r.name))}, ${cardCntLbl}${askedRk ? `, recently asked for ${getRankShortLabel(askedRk)}s` : ''}"><img class="gofish-target-chip__avatar" src="${esc(avatar.src)}" data-offline-fallback="${esc(avatar.fallback)}" alt="" aria-hidden="true" /><span class="gofish-target-chip__copy"><span class="gofish-target-chip__name">${esc(firstWordName(r.name))}</span><span class="gofish-target-chip__meta">${cardCntLbl}${askedRk ? ` · <em>Last Asked: ${esc(getRankShortLabel(askedRk))}s</em>` : ''}</span></span></button>`;
+            }).join('')}</div>`
           : '';
         return `${askRibbonHtml}${targetStripHtml}`;
       })()}
@@ -5214,8 +5212,12 @@ export function renderParlorTableChrome(
             const gh = visual.ginHud;
             const upCard = visual.centerCards.find((cc) => cc.isClickable && cc.clickActionId === 'gin_draw_discard');
             const isGinDrawNow = Boolean(visual.isHumanTurn && (gh?.phase === 'drawing' || visual.ginFirstUpcardOption?.canPass || upCard));
-            const drawBarHtml = isGinDrawNow
-              ? `<div class="gin-draw-bar" data-testid="gin-draw-action-bar" role="group" aria-label="Gin Draw Actions">${upCard ? `<button type="button" class="gin-draw-btn gin-draw-btn--upcard ${gh?.upcardExtendsMeld ? 'is-meld-match' : ''}" data-gin-take-upcard="1" data-testid="gin-btn-take-upcard">Take ${renderInlineCardTokensHtml(esc(formatCardBadge(upCard.card)))}${gh?.upcardExtendsMeld ? ' · Meld!' : ' ▸'}</button>` : ''}${!visual.ginFirstUpcardOption?.canPass && visual.pond.isClickable ? `<button type="button" class="gin-draw-btn gin-draw-btn--stock" data-gin-draw-stock="1" data-testid="gin-btn-draw-stock">Draw Stock</button>` : ''}</div>`
+            const footerOwnsTakeUpcard = Boolean(willMountBottomPrimaryCta && /^Take\s/i.test(primaryCta.label));
+            const footerOwnsDrawStock = Boolean(willMountBottomPrimaryCta && /^Draw Stock\b/i.test(primaryCta.label));
+            const showFeltUpcardBtn = Boolean(upCard && !footerOwnsTakeUpcard);
+            const showFeltStockBtn = Boolean(!visual.ginFirstUpcardOption?.canPass && visual.pond.isClickable && !footerOwnsDrawStock);
+            const drawBarHtml = isGinDrawNow && (showFeltUpcardBtn || showFeltStockBtn)
+              ? `<div class="gin-draw-bar" data-testid="gin-draw-action-bar" role="group" aria-label="Gin Draw Actions">${showFeltUpcardBtn && upCard ? `<button type="button" class="gin-draw-btn gin-draw-btn--upcard ${gh?.upcardExtendsMeld ? 'is-meld-match' : ''}" data-gin-take-upcard="1" data-testid="gin-btn-take-upcard">Take ${renderInlineCardTokensHtml(esc(formatCardBadge(upCard.card)))}${gh?.upcardExtendsMeld ? ' · Meld!' : ' ▸'}</button>` : ''}${showFeltStockBtn ? `<button type="button" class="gin-draw-btn gin-draw-btn--stock" data-gin-draw-stock="1" data-testid="gin-btn-draw-stock">Draw Stock</button>` : ''}</div>`
               : '';
             return `${drawBarHtml}${whisperHtml}`;
           }
@@ -5244,148 +5246,27 @@ export function renderParlorTableChrome(
         ${handedness === 'left' ? 'style="flex-direction:row-reverse;"' : ''}
       >
         <div class="parlor-thumb-console__tools"${handedness === 'left' ? ` style="flex-direction:row-reverse;margin-right:0;margin-left:${showPrimaryCta ? '8px' : '0'};"` : ''}>
-          ${
-            showSortBtn
-              ? `<button
-                  type="button"
-                  class="console-tool-btn console-tool-btn--bottom"
-                  data-console-sort="1"
-                  data-testid="console-sort"
-                  aria-label="Sort Hand (Current: ${sortLabel})"
-                  title="${esc(sortCycleTitle)}"
-                >
-                  <span class="console-tool-btn__plate">
-                    <span class="console-tool-btn__short">Sort • ${sortLabel}</span>
-                    <span class="console-tool-btn__full">Sort • ${sortLabel}</span>
-                  </span>
-                </button>`
-              : ''
-          }
-
+          ${showSortBtn ? `<button type="button" class="console-tool-btn console-tool-btn--bottom" data-console-sort="1" data-testid="console-sort" aria-label="Sort Hand (Current: ${sortLabel})" title="${esc(sortCycleTitle)}"><span class="console-tool-btn__plate"><span class="console-tool-btn__short">Sort • ${sortLabel}</span><span class="console-tool-btn__full">Sort • ${sortLabel}</span></span></button>` : ''}
           ${mixHandHtml}
-
-          ${
-            showUndoBtn
-              ? `<button
-                  type="button"
-                  class="console-tool-btn console-tool-btn--bottom"
-                  data-console-undo="1"
-                  data-testid="console-undo"
-                  aria-label="Undo Last Move"
-                  title="Undo Last Move"
-                >
-                  <span>Undo</span>
-                </button>`
-              : ''
-          }
-
+          ${showUndoBtn ? `<button type="button" class="console-tool-btn console-tool-btn--bottom" data-console-undo="1" data-testid="console-undo" aria-label="Undo Last Move" title="Undo Last Move"><span>Undo</span></button>` : ''}
           <div class="parlor-utility-tray" data-testid="parlor-utility-tray"${(handedness === 'left' && !(isCasinoGame && isCompactLandscapeDockPos)) || (handedness !== 'left' && isCasinoGame && isCompactLandscapeDockPos) ? ' style="margin-left:0;margin-right:auto;"' : ''}>
-            <button
-              type="button"
-              class="console-tool-btn console-tool-btn--top-rail ${activePopover === 'pairs' ? 'is-active' : ''} ${isPokerPotPulsingNow ? 'is-pot-pulsing' : ''}"
-              data-console-pairs="1"
-              data-testid="console-pairs-tracker"
-              ${isPokerPotPulsingNow ? `data-pot-pulse="1" data-pot-delta="${pokerPotPulseDeltaChips}"` : ''}
-              aria-label="${esc(trackerFullLabel)}"
-              title="${esc(trackerFullLabel)} — ${trackerTooltipSuffix}"
-            >
-              <span class="console-tool-btn__coin" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor">
-                  <path d="M9.5 2.5h8.2A2.3 2.3 0 0 1 20 4.8v11.4a2.3 2.3 0 0 1-2.3 2.3h-.9V6.8a3 3 0 0 0-3-3H8.3A2.2 2.2 0 0 1 9.5 2.5Z" opacity="0.72" />
-                  <path fill-rule="evenodd" clip-rule="evenodd" d="M6.2 5.3h8a2.2 2.2 0 0 1 2.2 2.2v11.7a2.2 2.2 0 0 1-2.2 2.2h-8A2.2 2.2 0 0 1 4 19.2V7.5a2.2 2.2 0 0 1 2.2-2.2Zm4 3.5c-1.4 1.6-2.9 3.1-2.9 4.5 0 1 .8 1.8 1.8 1.8.5 0 .9-.2 1.1-.6.2.4.6.6 1.1.6 1 0 1.8-.8 1.8-1.8 0-1.4-1.5-2.9-2.9-4.5Zm-.7 6.8h1.4l.4 1.6H9.1l.4-1.6Z" />
-                </svg>
-                ${
-                  trackerBadgeCount > 0
-                    ? `<span class="console-tool-btn__badge">${visual.gameId === 'poker_holdem' ? `$${trackerBadgeCount.toLocaleString('en-US')}` : visual.gameId === 'go_fish' ? `All ${trackerBadgeCount}` : trackerBadgeCount}</span>`
-                    : ''
-                }
-              </span>
-              ${
-                renderRedundantTrackerShort
-                  ? `<span class="console-tool-btn__short console-tool-btn__rail-sr">${esc(trackerShortLabel)}</span>`
-                  : ''
-              }
+            <button type="button" class="console-tool-btn console-tool-btn--top-rail ${activePopover === 'pairs' ? 'is-active' : ''} ${isPokerPotPulsingNow ? 'is-pot-pulsing' : ''}" data-console-pairs="1" data-testid="console-pairs-tracker" ${isPokerPotPulsingNow ? `data-pot-pulse="1" data-pot-delta="${pokerPotPulseDeltaChips}"` : ''} aria-label="${esc(trackerFullLabel)}" title="${esc(trackerFullLabel)} — ${trackerTooltipSuffix}">
+              <span class="console-tool-btn__coin" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M9.5 2.5h8.2A2.3 2.3 0 0 1 20 4.8v11.4a2.3 2.3 0 0 1-2.3 2.3h-.9V6.8a3 3 0 0 0-3-3H8.3A2.2 2.2 0 0 1 9.5 2.5Z" opacity="0.72" /><path fill-rule="evenodd" clip-rule="evenodd" d="M6.2 5.3h8a2.2 2.2 0 0 1 2.2 2.2v11.7a2.2 2.2 0 0 1-2.2 2.2h-8A2.2 2.2 0 0 1 4 19.2V7.5a2.2 2.2 0 0 1 2.2-2.2Zm4 3.5c-1.4 1.6-2.9 3.1-2.9 4.5 0 1 .8 1.8 1.8 1.8.5 0 .9-.2 1.1-.6.2.4.6.6 1.1.6 1 0 1.8-.8 1.8-1.8 0-1.4-1.5-2.9-2.9-4.5Zm-.7 6.8h1.4l.4 1.6H9.1l.4-1.6Z" /></svg>${trackerBadgeCount > 0 ? `<span class="console-tool-btn__badge">${visual.gameId === 'poker_holdem' ? `$${trackerBadgeCount.toLocaleString('en-US')}` : visual.gameId === 'go_fish' ? `All ${trackerBadgeCount}` : trackerBadgeCount}</span>` : ''}</span>
+              ${renderRedundantTrackerShort ? `<span class="console-tool-btn__short console-tool-btn__rail-sr">${esc(trackerShortLabel)}</span>` : ''}
               <span class="console-tool-btn__full">${esc(trackerFullLabel)}</span>
             </button>
-
-            <button
-              type="button"
-              class="console-tool-btn console-tool-btn--top-rail console-tool-btn--emote ${tableEmoteStripOpen ? 'is-active' : ''} ${emoteCooldownActive ? 'is-cooldown' : ''}"
-              data-console-emote="1"
-              data-testid="console-emote-btn"
-              data-last-emote="${lastTriggeredTableEmote ?? ''}"
-              aria-label="Physical Table Actions"
-              aria-expanded="${tableEmoteStripOpen ? 'true' : 'false'}"
-              title="Table Actions (Tap Felt, Tip Hat, Bluff Stare, Chip Riffle)"
-            >
-              <span class="console-tool-btn__coin" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M8 13V6a1.5 1.5 0 0 1 3 0v5m0-2a1.5 1.5 0 0 1 3 0v2m0-1a1.5 1.5 0 0 1 3 0v3a5.5 5.5 0 0 1-5.5 5.5h-1a4.5 4.5 0 0 1-4-2.5L5.2 14a1.4 1.4 0 0 1 2.2-1.6L8 13Z" />
-                </svg>
-              </span>
-              <span class="console-tool-btn__short console-tool-btn__rail-sr">Action</span>
-              <span class="console-tool-btn__full">Action</span>
+            <button type="button" class="console-tool-btn console-tool-btn--top-rail console-tool-btn--emote ${tableEmoteStripOpen ? 'is-active' : ''} ${emoteCooldownActive ? 'is-cooldown' : ''}" data-console-emote="1" data-testid="console-emote-btn" data-last-emote="${lastTriggeredTableEmote ?? ''}" aria-label="Physical Table Actions" aria-expanded="${tableEmoteStripOpen ? 'true' : 'false'}" title="Table Actions (Tap Felt, Tip Hat, Bluff Stare, Chip Riffle)">
+              <span class="console-tool-btn__coin" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V6a1.5 1.5 0 0 1 3 0v5m0-2a1.5 1.5 0 0 1 3 0v2m0-1a1.5 1.5 0 0 1 3 0v3a5.5 5.5 0 0 1-5.5 5.5h-1a4.5 4.5 0 0 1-4-2.5L5.2 14a1.4 1.4 0 0 1 2.2-1.6L8 13Z" /></svg></span>
+              <span class="console-tool-btn__short console-tool-btn__rail-sr">Action</span><span class="console-tool-btn__full">Action</span>
             </button>
-
-            <button
-              type="button"
-              class="console-tool-btn console-tool-btn--top-rail console-tool-btn--music ${effectiveMusicPopoverOpen ? 'is-active' : ''}"
-              data-console-music="1"
-              data-testid="console-music-btn"
-              aria-label="Music & Radio Stations"
-              aria-expanded="${effectiveMusicPopoverOpen ? 'true' : 'false'}"
-              title="Music &amp; 14 Radio Stations"
-            >
-              <span class="console-tool-btn__coin" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M9 18V5l11-2v13" />
-                  <circle cx="6.5" cy="18" r="2.5" fill="currentColor" stroke="none" />
-                  <circle cx="17.5" cy="16" r="2.5" fill="currentColor" stroke="none" />
-                </svg>
-              </span>
-              <span class="console-tool-btn__short console-tool-btn__rail-sr">Music</span>
-              <span class="console-tool-btn__full">Radio</span>
+            <button type="button" class="console-tool-btn console-tool-btn--top-rail console-tool-btn--music ${effectiveMusicPopoverOpen ? 'is-active' : ''}" data-console-music="1" data-testid="console-music-btn" aria-label="Music & Radio Stations" aria-expanded="${effectiveMusicPopoverOpen ? 'true' : 'false'}" title="Music &amp; 14 Radio Stations">
+              <span class="console-tool-btn__coin" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13" /><circle cx="6.5" cy="18" r="2.5" fill="currentColor" stroke="none" /><circle cx="17.5" cy="16" r="2.5" fill="currentColor" stroke="none" /></svg></span>
+              <span class="console-tool-btn__short console-tool-btn__rail-sr">Music</span><span class="console-tool-btn__full">Radio</span>
             </button>
-
-            ${
-              showHintBtn
-                ? `<button
-              type="button"
-              class="console-tool-btn console-tool-btn--top-rail ${activePopover === 'hint' ? 'is-active' : ''}"
-              data-console-hint="1"
-              data-testid="console-hint"
-              aria-label="Coach Hint and Reasoning"
-              title="Coach Hint and Reasoning"
-            >
-              <span class="console-tool-btn__coin" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="10.5" cy="10.5" r="6.3" />
-                  <path d="M15.4 15.4L20.8 20.8" stroke-width="2.8" />
-                </svg>
-              </span>
-              <span class="console-tool-btn__short console-tool-btn__rail-sr">Hint</span>
-              <span class="console-tool-btn__full">Hint</span>
-            </button>`
-                : ''
-            }
-
-            <button
-              type="button"
-              class="console-tool-btn console-tool-btn--top-rail ${activePopover === 'log' ? 'is-active' : ''}"
-              data-console-log="1"
-              data-testid="console-log"
-              aria-label="Standings and Recent Plays Log"
-              title="Standings and Recent Plays Log"
-            >
-              <span class="console-tool-btn__coin" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor">
-                  <rect x="3.5" y="5" width="17" height="2.4" rx="1.2" />
-                  <rect x="3.5" y="10.8" width="17" height="2.4" rx="1.2" />
-                  <rect x="3.5" y="16.6" width="17" height="2.4" rx="1.2" />
-                </svg>
-              </span>
-              <span class="console-tool-btn__short console-tool-btn__rail-sr">Log</span>
-              <span class="console-tool-btn__full">Log</span>
+            ${showHintBtn ? `<button type="button" class="console-tool-btn console-tool-btn--top-rail ${activePopover === 'hint' ? 'is-active' : ''}" data-console-hint="1" data-testid="console-hint" aria-label="Coach Hint and Reasoning" title="Coach Hint and Reasoning"><span class="console-tool-btn__coin" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.3" /><path d="M15.4 15.4L20.8 20.8" stroke-width="2.8" /></svg></span><span class="console-tool-btn__short console-tool-btn__rail-sr">Hint</span><span class="console-tool-btn__full">Hint</span></button>` : ''}
+            <button type="button" class="console-tool-btn console-tool-btn--top-rail ${activePopover === 'log' ? 'is-active' : ''}" data-console-log="1" data-testid="console-log" aria-label="Standings and Recent Plays Log" title="Standings and Recent Plays Log">
+              <span class="console-tool-btn__coin" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><rect x="3.5" y="5" width="17" height="2.4" rx="1.2" /><rect x="3.5" y="10.8" width="17" height="2.4" rx="1.2" /><rect x="3.5" y="16.6" width="17" height="2.4" rx="1.2" /></svg></span>
+              <span class="console-tool-btn__short console-tool-btn__rail-sr">Log</span><span class="console-tool-btn__full">Log</span>
             </button>
           </div>
         </div>
@@ -5565,6 +5446,22 @@ export function renderParlorTableChrome(
       if (compass) callbacks.onFocusSeatCue?.(compass);
     });
   });
+  uiRoot
+    .querySelector('[data-testid="pin-quickstart"]')
+    ?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      mountBeginnerQuickStartOverlay(visual.gameId);
+    });
+  if (
+    typeof navigator !== 'undefined' &&
+    !navigator.webdriver &&
+    typeof document !== 'undefined' &&
+    !autoPoppedQuickStartGames.has(visual.gameId) &&
+    !hasSeenGameQuickStart(visual.gameId)
+  ) {
+    autoPoppedQuickStartGames.add(visual.gameId);
+    mountBeginnerQuickStartOverlay(visual.gameId);
+  }
   uiRoot
     .querySelector('[data-testid="pin-folio"]')
     ?.addEventListener('click', () => callbacks.onOpenFolio('settings'));
@@ -6372,46 +6269,26 @@ export function syncBroadcastPostRenderChrome(root?: Document | HTMLElement | nu
   }
 }
 
-export function getLiveSafeAreaInsets(): {
-  top: number;
-  bottom: number;
-  left: number;
-  right: number;
-  corniceBottom: number;
-  bottomRailHeight: number;
-} {
-  let top = 0;
-  let bottom = 0;
-  let left = 0;
-  let right = 0;
+export function getLiveSafeAreaInsets(): { top: number; bottom: number; left: number; right: number; corniceBottom: number; bottomRailHeight: number } {
+  let top = 0, bottom = 0, left = 0, right = 0;
   if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const rootStyle = window.getComputedStyle(document.documentElement);
-    const parsedTop = Number.parseFloat(rootStyle.getPropertyValue('--safe-top') || '');
-    const parsedBottom = Number.parseFloat(rootStyle.getPropertyValue('--safe-bottom') || '');
-    const parsedLeft = Number.parseFloat(rootStyle.getPropertyValue('--safe-left') || '');
-    const parsedRight = Number.parseFloat(rootStyle.getPropertyValue('--safe-right') || '');
-    if (Number.isFinite(parsedTop) && parsedTop > 0) {
-      top = Math.round(parsedTop);
-    }
-    if (Number.isFinite(parsedBottom) && parsedBottom > 0) {
-      bottom = Math.round(parsedBottom);
-    }
-    if (Number.isFinite(parsedLeft) && parsedLeft > 0) {
-      left = Math.round(parsedLeft);
-    }
-    if (Number.isFinite(parsedRight) && parsedRight > 0) {
-      right = Math.round(parsedRight);
-    }
+    const pt = Number.parseFloat(rootStyle.getPropertyValue('--safe-top') || '');
+    const pb = Number.parseFloat(rootStyle.getPropertyValue('--safe-bottom') || '');
+    const pl = Number.parseFloat(rootStyle.getPropertyValue('--safe-left') || '');
+    const pr = Number.parseFloat(rootStyle.getPropertyValue('--safe-right') || '');
+    if (Number.isFinite(pt) && pt > 0) top = Math.round(pt);
+    if (Number.isFinite(pb) && pb > 0) bottom = Math.round(pb);
+    if (Number.isFinite(pl) && pl > 0) left = Math.round(pl);
+    if (Number.isFinite(pr) && pr > 0) right = Math.round(pr);
     let measuredCorniceBottom = 0;
-    const corniceEl = document.querySelector<HTMLElement>('.parlor-top-cornice');
-    const cr = corniceEl?.getBoundingClientRect();
+    const cr = document.querySelector<HTMLElement>('.parlor-top-cornice')?.getBoundingClientRect();
     if (cr && cr.height > 10 && cr.bottom < 180) {
       measuredCorniceBottom = Math.ceil(cr.bottom);
       if (top === 0) top = Math.max(0, Math.round(cr.top > 10 ? cr.top : cr.height - 52));
     }
     if (bottom === 0) {
-      const railEl = document.querySelector<HTMLElement>('.parlor-thumb-console');
-      const rr = railEl?.getBoundingClientRect();
+      const rr = document.querySelector<HTMLElement>('.parlor-thumb-console')?.getBoundingClientRect();
       if (rr && rr.height > 48) bottom = Math.max(0, Math.round(rr.height - 46));
     }
     return { top, bottom, left, right, corniceBottom: Math.max(top + 52, measuredCorniceBottom), bottomRailHeight: bottom + 46 };
@@ -6463,21 +6340,28 @@ export function syncLiveCameraProjectionChrome(
       state.cameraIntensity ?? 'balanced',
       Boolean(state.tableCamActive),
     );
-    const camViewMode: 'tv_broadcast' | 'classic_seated' =
-      rawCamViewMode === 'classic_seated' ? 'classic_seated' : 'tv_broadcast';
+    const isFeltMaxLive =
+      rawCamViewMode === 'classic_seated' || (rawCamViewMode as string) === 'felt_max';
+    const camViewMode: 'tv_broadcast' | 'classic_seated' = isFeltMaxLive
+      ? 'classic_seated'
+      : 'tv_broadcast';
     const camShortLabel = hasResettableView
       ? 'Reset View'
-      : camViewMode === 'classic_seated'
-        ? 'Table View'
-        : 'Broadcast';
+      : isFeltMaxLive
+        ? 'Felt Max'
+        : 'TV Studio';
     const camTinyLabel = hasResettableView
       ? '↺'
-      : camViewMode === 'classic_seated'
-        ? 'Table'
+      : isFeltMaxLive
+        ? 'Felt'
         : 'TV';
     camBtn.dataset.customOrbit = hasResettableView ? '1' : '0';
     camBtn.dataset.cameraViewMode = camViewMode;
     camBtn.setAttribute('aria-label', `Camera View (${camShortLabel})`);
+    const iconSvg = camBtn.querySelector<SVGElement>('.camera-view-btn__icon');
+    if (iconSvg) {
+      iconSvg.innerHTML = isFeltMaxLive ? CAMERA_ICON_FELT_MAX_PATH : CAMERA_ICON_TV_PATH;
+    }
     const fullLbl = camBtn.querySelector('.camera-view-btn__label--full');
     const tinyLbl = camBtn.querySelector('.camera-view-btn__label--compact');
     if (fullLbl) fullLbl.textContent = camShortLabel;
@@ -6491,7 +6375,7 @@ export function syncLiveCameraProjectionChrome(
   }
   const isPortraitQuickPos = vpProfile === 'portrait' || vpProfile === 'portrait_narrow';
   const isCompactLandscapeQuickPos = vpProfile === 'landscape_compact';
-  const isDesktopScreen = vpProfile === 'desktop' && vw >= 960 && vh >= 540;
+  const isDesktopScreen = vpProfile === 'desktop' && vw >= 760 && vh >= 540;
   const gameBugEl =
     typeof document !== 'undefined'
       ? document.querySelector<HTMLElement>('[data-testid="bc-game-bug"]')
@@ -6564,7 +6448,9 @@ export function syncLiveCameraProjectionChrome(
       'is-rail-embedded-left',
       'is-staged-yielded',
     );
-    humanLedgerEl.style.top = '';
+    humanLedgerEl.style.setProperty('top', 'auto', 'important');
+    humanLedgerEl.style.setProperty('height', 'fit-content', 'important');
+    humanLedgerEl.style.setProperty('max-height', '44px', 'important');
     humanLedgerEl.style.bottom = '';
     humanLedgerEl.style.left = '';
     humanLedgerEl.style.right = '';
@@ -6591,7 +6477,7 @@ export function syncLiveCameraProjectionChrome(
       if (isCasinoLedgerGame) {
         const isLeftHandedPortraitCasino = state.handedness === 'left';
         humanLedgerEl.classList.add('is-rail-embedded-left');
-        humanLedgerEl.style.top = 'auto';
+        humanLedgerEl.style.setProperty('top', 'auto', 'important');
         humanLedgerEl.style.setProperty(
           'bottom',
           'var(--safe-bottom, 0px)',
@@ -6676,7 +6562,7 @@ export function syncLiveCameraProjectionChrome(
           }
         }
       } else {
-      humanLedgerEl.style.top = 'auto';
+      humanLedgerEl.style.setProperty('top', 'auto', 'important');
       const ctaBtnEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-primary-cta"]');
       const ctaVisible = Boolean(
         ctaBtnEl && !ctaBtnEl.hidden && !ctaBtnEl.classList.contains('is-idle-hidden'),
@@ -6816,7 +6702,7 @@ export function syncLiveCameraProjectionChrome(
               .map((el) => el.getBoundingClientRect())
               .filter((r) => r.width > 1 && r.height > 1)
           : [];
-        humanLedgerEl.style.top = 'auto';
+        humanLedgerEl.style.setProperty('top', 'auto', 'important');
         humanLedgerEl.style.setProperty('bottom', 'var(--safe-bottom, 0px)', 'important');
         if (isLeftHandedLandCasino) {
           const minChildLeft =
@@ -6855,7 +6741,7 @@ export function syncLiveCameraProjectionChrome(
           humanLedgerEl.style.maxWidth = `${Math.max(108, Math.min(196, Math.floor(vw - 270 - trayRight)))}px`;
         }
       } else {
-      humanLedgerEl.style.top = 'auto';
+      humanLedgerEl.style.setProperty('top', 'auto', 'important');
       humanLedgerEl.style.setProperty('bottom', 'var(--safe-bottom, 0px)', 'important');
       const mixBtnClean = uiRoot.querySelector<HTMLElement>('[data-testid="console-mix-hand"]');
       if (mixBtnClean) {
@@ -6906,7 +6792,7 @@ export function syncLiveCameraProjectionChrome(
             : `${Math.min(200, Math.round(vw * 0.25))}px`;
       } else {
         let leftToolRight = 0;
-        for (const toolEl of [ctaBtnLandEl, sortBtnEl, mixBtnEl, tactBtnEl, utilTrayEl]) {
+        for (const toolEl of [sortBtnEl, mixBtnEl, tactBtnEl, utilTrayEl]) {
           if (!toolEl || toolEl.hidden || toolEl.classList.contains('is-idle-hidden')) continue;
           const target =
             toolEl.querySelector<HTMLElement>('.console-tool-btn__plate') ?? toolEl;
@@ -6915,19 +6801,31 @@ export function syncLiveCameraProjectionChrome(
             leftToolRight = Math.max(leftToolRight, Math.ceil(tr.right));
           }
         }
+        const leftPx = leftToolRight > 0 ? leftToolRight + 10 : Math.max(10, Math.ceil(safeInsets.left));
         humanLedgerEl.style.setProperty('right', 'auto', 'important');
         humanLedgerEl.style.setProperty(
           'left',
           leftToolRight > 0 ? `${leftToolRight + 10}px` : 'max(10px, var(--safe-left, 0px))',
           'important',
         );
-        humanLedgerEl.style.maxWidth =
+        const ctaLandR =
+          ctaBtnLandEl && !ctaBtnLandEl.hidden && !ctaBtnLandEl.classList.contains('is-idle-hidden')
+            ? ctaBtnLandEl.getBoundingClientRect()
+            : null;
+        const maxBeforeCta =
+          ctaLandR && ctaLandR.width > 1 && ctaLandR.bottom > vh - 68 && ctaLandR.left > leftPx + 96
+            ? Math.floor(ctaLandR.left - leftPx - 12)
+            : 9999;
+        const baseMaxW =
           state.visual.gameId === 'classic_war' && leftToolRight === 0
-            ? `${Math.min(264, Math.round(vw * 0.32))}px`
-            : `${Math.min(200, Math.round(vw * 0.25))}px`;
+            ? Math.min(264, Math.round(vw * 0.32))
+            : Math.min(200, Math.round(vw * 0.25));
+        humanLedgerEl.style.maxWidth = `${Math.max(96, Math.min(baseMaxW, maxBeforeCta))}px`;
       }
       }
     } else if (isDesktopScreen && !hideHandForTableCam && !isShowdown) {
+      humanLedgerEl.style.setProperty('top', 'auto', 'important');
+      humanLedgerEl.style.setProperty('bottom', 'max(4px, var(--safe-bottom, 0px))', 'important');
       const mixBtnCleanDesk = uiRoot.querySelector<HTMLElement>('[data-testid="console-mix-hand"]');
       if (mixBtnCleanDesk) {
         mixBtnCleanDesk.style.removeProperty('left');
@@ -6938,11 +6836,17 @@ export function syncLiveCameraProjectionChrome(
       const mixBtnEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-mix-hand"]');
       const utilTrayEl = uiRoot.querySelector<HTMLElement>('[data-testid="parlor-utility-tray"]');
       let leftToolRight = 0;
-      for (const toolEl of [ctaBtnDeskEl, sortBtnEl, mixBtnEl, utilTrayEl]) {
+      for (const toolEl of [sortBtnEl, mixBtnEl, utilTrayEl]) {
         if (!toolEl || toolEl.hidden || toolEl.classList.contains('is-idle-hidden')) continue;
         const tr = toolEl.getBoundingClientRect();
-        if (tr.width > 1 && tr.bottom > vh - 84 && tr.right < vw * 0.52) {
+        if (tr.width > 1 && tr.bottom > vh - 84 && tr.right < vw * 0.45) {
           leftToolRight = Math.max(leftToolRight, Math.ceil(tr.right));
+        }
+      }
+      if (ctaBtnDeskEl && !ctaBtnDeskEl.hidden && !ctaBtnDeskEl.classList.contains('is-idle-hidden')) {
+        const cr = ctaBtnDeskEl.getBoundingClientRect();
+        if (cr.width > 1 && cr.bottom > vh - 84 && cr.right < vw * 0.42) {
+          leftToolRight = Math.max(leftToolRight, Math.ceil(cr.right));
         }
       }
       if (leftToolRight > 0) {
@@ -8769,7 +8673,8 @@ export function syncLiveCameraProjectionChrome(
       const isGinPortraitTopRightSky =
         compass === 'north' &&
         isPortraitView &&
-        state.visual.gameId === 'gin_rummy' &&
+        (state.visual.gameId === 'gin_rummy' ||
+          (state.visual.gameId === 'old_maid' && !hasPortraitSideRivals)) &&
         !hasActiveUpperBanter;
       const preferPortraitNorthSky =
         compass === 'north' &&
@@ -8908,6 +8813,10 @@ export function syncLiveCameraProjectionChrome(
           if (isGinPortraitTopRightSky) {
             const ginRightX = clampX(ginTopRightLimit - w, w);
             const ginTopY = Math.max(minTop + 2, row0ClearY);
+            if (portraitTopStatRight <= 0) {
+              push(centeredX, ginTopY);
+              push(centeredX, minTop + 2);
+            }
             if ((portraitTopStatRight <= 0 || ginRightX >= portraitTopStatRight) && ginRightX + w <= ginTopRightLimit) {
               push(ginRightX, ginTopY);
               push(ginRightX, minTop + 2);
@@ -9050,6 +8959,14 @@ export function syncLiveCameraProjectionChrome(
             minTop + 2,
             minTop,
           ];
+          const isCentered2pLandOldMaid = state.visual.gameId === 'old_maid' && !hasMultiVisibleRivalsWide;
+          if (isCentered2pLandOldMaid) {
+            const centerOmX = clampX((vw - w) * 0.5, w);
+            for (const ty of [Math.max(minTop, aboveHeadY), minTop + 4, minTop + 10, Math.min(Math.round(vh * 0.36), Math.max(minTop + 14, belowHeadY))]) {
+              push(centerOmX, ty);
+              push(clampX(headCenterX, w), ty);
+            }
+          }
           for (const ty of northTopYs) {
             push(headCenterX, ty);
             push(headCenterX - 10, ty);
@@ -9067,16 +8984,18 @@ export function syncLiveCameraProjectionChrome(
             Math.min(maxFlankTop, 72),
             Math.min(maxFlankTop, 92),
           ];
+          const northFlankMinX = hasMultiVisibleRivalsWide ? Math.floor(vw * 0.20) : edgeMarginX;
+          const northFlankMaxX = hasMultiVisibleRivalsWide ? Math.ceil(vw * 0.80 - w) : vw - edgeMarginX - w;
           for (const ty of flankCrownYs) {
-            if (outerRightX + w <= vw - edgeMarginX) {
+            if (outerRightX + w <= vw - edgeMarginX && outerRightX <= northFlankMaxX) {
               push(outerRightX, ty);
-              push(outerRightX + 8, ty);
-              if (outerRightX + 20 + w <= vw - edgeMarginX) push(outerRightX + 20, ty);
+              if (outerRightX + 8 <= northFlankMaxX) push(outerRightX + 8, ty);
+              if (outerRightX + 20 <= northFlankMaxX && outerRightX + 20 + w <= vw - edgeMarginX) push(outerRightX + 20, ty);
             }
-            if (outerLeftX >= edgeMarginX) {
+            if (outerLeftX >= northFlankMinX) {
               push(outerLeftX, ty);
-              push(outerLeftX - 8, ty);
-              if (outerLeftX - 20 >= edgeMarginX) push(outerLeftX - 20, ty);
+              if (outerLeftX - 8 >= northFlankMinX) push(outerLeftX - 8, ty);
+              if (outerLeftX - 20 >= northFlankMinX) push(outerLeftX - 20, ty);
             }
           }
         } else {
@@ -9315,7 +9234,7 @@ export function syncLiveCameraProjectionChrome(
             push(headCenterX, belowHeadY + dy);
           }
         }
-        if (!isPortraitView) {
+        if (!isPortraitView && !hasMultiVisibleRivalsWide) {
           for (const ty of [minTop + 2, topClearY, headRect.top, headRect.bottom - visualH]) {
             if (outerLeftX >= edgeMarginX) push(outerLeftX, ty);
             if (outerRightX + w <= vw - edgeMarginX) push(outerRightX, ty);
@@ -9354,14 +9273,28 @@ export function syncLiveCameraProjectionChrome(
       const stepY = 10;
       const gridStartY =
         lockPortraitNorthRail || lockPortraitSideRail ? Math.max(minTop, belowHeadY) : minTop;
+      const gridMinX = !isPortraitView && hasMultiVisibleRivalsWide
+        ? compass === 'east'
+          ? Math.max(edgeMarginX, Math.floor(vw * 0.58 - w * 0.5))
+          : compass === 'north'
+            ? Math.max(edgeMarginX, Math.floor(vw * 0.28))
+            : edgeMarginX
+        : edgeMarginX;
+      const gridMaxX = !isPortraitView && hasMultiVisibleRivalsWide
+        ? compass === 'west'
+          ? Math.min(vw - edgeMarginX - w, Math.ceil(vw * 0.42 - w * 0.5))
+          : compass === 'north'
+            ? Math.min(vw - edgeMarginX - w, Math.ceil(vw * 0.72 - w))
+            : vw - edgeMarginX - w
+        : vw - edgeMarginX - w;
       for (let ty = gridStartY; ty <= maxMedallionBottom - visualH; ty += stepY) {
-        for (let lx = edgeMarginX; lx <= vw - edgeMarginX - w; lx += stepX) {
+        for (let lx = gridMinX; lx <= Math.max(gridMinX, gridMaxX); lx += stepX) {
           const laneBias =
-            compass === 'west' && lx > vw * 0.52
-              ? 400
-              : compass === 'east' && lx + w < vw * 0.48
-                ? 400
-                : compass === 'north' && isPortraitView
+            compass === 'west' && lx > vw * 0.48
+              ? 1200
+              : compass === 'east' && lx + w < vw * 0.52
+                ? 1200
+                : compass === 'north'
                   ? Math.abs(lx - idealX) * 3.5
                   : 0;
           const dist = Math.hypot(lx - idealX, ty - idealY) + laneBias;
@@ -10369,15 +10302,27 @@ export function syncLiveCameraProjectionChrome(
               : isSoloBjNorth
                 ? Math.max(minTop, Math.min(safeInsets.top + (isPortraitView ? 64 : 52), Math.round(entry.top)))
                 : entry.top;
-      entry.item.anchor.style.left = `${clampedLeft}px`;
-      entry.item.anchor.style.top = `${finalTop}px`;
+      const prevLockedL = Number(entry.item.anchor.dataset.lockedLeftPx ?? NaN);
+      const prevLockedT = Number(entry.item.anchor.dataset.lockedTopPx ?? NaN);
+      const steadyLeft =
+        Number.isFinite(prevLockedL) && Math.abs(clampedLeft - prevLockedL) <= 2.5
+          ? prevLockedL
+          : clampedLeft;
+      const steadyTop =
+        Number.isFinite(prevLockedT) && Math.abs(finalTop - prevLockedT) <= 2.5
+          ? prevLockedT
+          : finalTop;
+      entry.item.anchor.dataset.lockedLeftPx = String(steadyLeft);
+      entry.item.anchor.dataset.lockedTopPx = String(steadyTop);
+      entry.item.anchor.style.left = `${steadyLeft}px`;
+      entry.item.anchor.style.top = `${steadyTop}px`;
       entry.item.anchor.style.right = 'auto';
       entry.item.anchor.style.bottom = 'auto';
       entry.item.anchor.style.maxWidth = `${Math.max(120, vw - edgeMarginX * 2)}px`;
       entry.item.anchor.style.alignItems = 'flex-start';
       entry.item.anchor.style.margin = '0';
       entry.item.anchor.style.transform = 'none';
-      resolvedMedallionRects.set(entry.item.anchor, { left: clampedLeft, top: finalTop, right: clampedLeft + entry.item.w, bottom: finalTop + entry.item.visualH });
+      resolvedMedallionRects.set(entry.item.anchor, { left: steadyLeft, top: steadyTop, right: steadyLeft + entry.item.w, bottom: steadyTop + entry.item.visualH });
     }
   }
 
@@ -10917,8 +10862,17 @@ export function syncLiveCameraProjectionChrome(
         (state.visual.blackjackHud?.phase === 'betting' ||
           (isPortraitCueNow && (state.visual.blackjackBroadcastSnapshot?.tablemates?.length ?? 0) > 0)),
     );
+    const isFeltMaxCueMode = (() => {
+      const m = resolveBroadcastCameraViewMode(
+        state.cameraMode ?? 'eye_level',
+        state.cameraIntensity ?? 'balanced',
+        Boolean(state.tableCamActive),
+      ) as string;
+      return m === 'classic_seated' || m === 'felt_max';
+    })();
     const shouldShowForViewport = Boolean(
       !isTableCam &&
+        !isFeltMaxCueMode &&
         !isShowdown &&
         !isMacroFeltCam &&
         !isCloseUpReactionCam &&
@@ -11826,7 +11780,9 @@ export function syncLiveCameraProjectionChrome(
           })();
           const safeBottomFloorPx = Math.max(72, 76 + safeInsets.bottom, ledgerFloorPx);
           const minTopAllowed = Math.max(
-            state.visual.gameId === 'gin_rummy' ? Math.round(vh * 0.44) : 84,
+            vh >= 900 && state.visual.gameId === 'gin_rummy' && Boolean(aboveStack.querySelector('[data-testid="gin-draw-action-bar"]'))
+              ? Math.round(vh * 0.44)
+              : 84,
             Math.round(vh * 0.24),
             northMedBottom + 6,
             pipAvoidFloorY,
@@ -12340,23 +12296,20 @@ export function syncLiveCameraProjectionChrome(
               const railTopY = vh - railBottom - stackHeight;
               const ledgerRightRoom = ledgerRectGin && ledgerRectGin.width > 20 ? (isLeftHandedGin ? ledgerRectGin.left - 16 : vw - ledgerRectGin.right - 16) : vw - 160;
               const railHandSlack = vh >= 900 ? 10 : -4;
+              const lowerApronBottom = 86 + safeInsets.bottom;
+              const lowerApronTopY = vh - lowerApronBottom - stackHeight;
+              const hasLiveGinDrawBarDom = Boolean(aboveStack.querySelector('[data-testid="gin-draw-action-bar"]'));
               if (!ginPassBtnVisible && ledgerRightRoom >= 155 && (maxHandBottomGin <= 0 || railTopY + railHandSlack >= maxHandBottomGin)) {
                 aboveStack.classList.add(isLeftHandedGin ? 'is-rail-docked-left' : 'is-rail-docked-right');
                 finalBottomPx = railBottom; ginDockedOnBottomRail = true;
+              } else if (hasLiveGinDrawBarDom && vh >= 900 && maxHandBottomGin > 0 && lowerApronTopY >= maxHandBottomGin + 4) {
+                finalBottomPx = lowerApronBottom;
+              } else if (hasLiveGinDrawBarDom && vh >= 900) {
+                const bolsterFloorTopY = Math.round(vh * 0.56);
+                const safeUpperTop = Math.max(bolsterFloorTopY, Math.min(Math.floor(centerHandMinYGin - stackHeight - 8), Math.round(vh * 0.60)));
+                finalBottomPx = Math.max(82 + safeInsets.bottom, Math.round(vh - (safeUpperTop + stackHeight)));
               } else {
-                const realCardTopLimit = (() => {
-                  let minRealTop = realCardTop;
-                  if (!Number.isFinite(minRealTop)) {
-                    const tightHalfH = Math.round(vh * 0.050);
-                    for (const pt of state.projectedTargets ?? []) {
-                      if (pt.kind !== 'pond' && pt.kind !== 'center_card' && pt.kind !== 'table_stack') continue;
-                      if (!Number.isFinite(pt.y) || pt.y < vh * 0.30 || pt.y > minHandY + 12) continue;
-                      minRealTop = Math.min(minRealTop, pt.y - tightHalfH);
-                    }
-                  }
-                  return Math.min(handLimitTop, Number.isFinite(minRealTop) ? minRealTop : Math.round(vh * 0.50) + 14);
-                })();
-                if (curPromptBottomY <= realCardTopLimit + 6) finalBottomPx = Math.max(Math.max(72, Math.round(vh - realCardTopLimit)), finalBottomPx - 14);
+                finalBottomPx = Math.max(72, finalBottomPx - 12);
               }
             }
           }
@@ -12534,7 +12487,7 @@ export function syncLiveCameraProjectionChrome(
               }
             });
           resolvedTop = Math.min(Math.round(vh * 0.58), Math.max(baseTop, clearFloorY));
-          dockLeftEdge = true;
+          dockLeftEdge = vh >= 540;
         } else {
           const rightZoneLeft = vw - 155;
           document
@@ -12838,7 +12791,7 @@ export function syncLiveCameraProjectionChrome(
           { selector: '[data-testid="bj-dealer-bust-banner"]', bottomPx: 54 },
           {
             selector: '[data-testid="hand-outcome-ceremony"]',
-            bottomPx: state.visual.gameId === 'blackjack' ? 70 + safeInsets.bottom : state.visual.gameId === 'poker_holdem' ? 50 + safeInsets.bottom : 54,
+            bottomPx: state.visual.gameId === 'blackjack' ? 82 + safeInsets.bottom : state.visual.gameId === 'poker_holdem' ? 50 + safeInsets.bottom : 54,
             ...(state.visual.gameId === 'blackjack' || state.visual.gameId === 'poker_holdem' ? { leftPx: Math.max(12, safeInsets.left + 12) } : {}),
           },
           { selector: '[data-testid="poker-spectator-callout"]', bottomPx: 58 },
@@ -13182,10 +13135,17 @@ export function syncLiveCameraProjectionChrome(
           ));
 
       if (dealerHead && dealerHead.maxX > dealerHead.minX && !isMacroCardZoom) {
-        const rightOfHeadX = Math.max(
+        const isSoloLandBj = isLandscapeScreen && state.visual.rivals.length < 2;
+        const rightOfHeadRawX = Math.max(
           minSafeDealerLeft,
           Math.min(rightEdgeLimit, Math.ceil(dealerHead.maxX + 10)),
         );
+        const rightOfHeadX = isSoloLandBj
+          ? Math.max(
+              minSafeDealerLeft,
+              Math.min(rightEdgeLimit, Math.round(vw * 0.56), Math.ceil(dealerHead.maxX + 6)),
+            )
+          : rightOfHeadRawX;
         const leftOfHeadX = Math.max(
           minSafeDealerLeft,
           Math.min(rightEdgeLimit, Math.floor(dealerHead.minX - badgeW - 10)),
@@ -13202,6 +13162,16 @@ export function syncLiveCameraProjectionChrome(
         );
         const isMultiSeatLandBj = isLandscapeScreen && state.visual.rivals.length >= 2;
         const dealerCandidates: Array<{ left: number; top: number }> = [
+          ...(isSoloLandBj
+            ? [
+                {
+                  left: centeredAboveDealerX,
+                  top: Math.max(minSafeDealerTop, Math.min(maxSafeDealerTop, aboveHeadSafeY >= minSafeDealerTop ? aboveHeadSafeY : aboveMacroCardsY)),
+                },
+                { left: centeredAboveDealerX, top: aboveMacroCardsY },
+                { left: rightOfHeadX, top: topNearDealerY },
+              ]
+            : []),
           ...(isMultiSeatLandBj && northDealerMedRect
             ? [
                 {
