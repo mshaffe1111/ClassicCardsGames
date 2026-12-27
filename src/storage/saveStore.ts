@@ -234,7 +234,7 @@ function normalizeCareerState(
         losses: nonNegInt(rv.losses, 0),
         netChips:
           typeof rv.netChips === 'number' && Number.isFinite(rv.netChips)
-            ? Math.round(rv.netChips)
+            ? roundSaveChips(rv.netChips)
             : 0,
       };
     }
@@ -2368,13 +2368,14 @@ function applyCareerPayoutToSave(
     new Set((input.opponents ?? []).filter((m): m is MascotId => VALID_MASCOT_IDS_FOR_SAVE.has(m))),
   );
   if (uniqueOpponents.length > 0) {
-    const shareChips = Math.round(deltaChips / uniqueOpponents.length);
+    // Stage 12 [S12-PRE-05]: Keep 2-decimal precision (`roundSaveChips`) so Natural 21 `.50` profits stay 100% consistent.
+    const shareChips = roundSaveChips(deltaChips / uniqueOpponents.length);
     for (const opp of uniqueOpponents) {
       const prevRival = career.rivalRecords[opp] ?? { wins: 0, losses: 0, netChips: 0 };
       career.rivalRecords[opp] = {
         wins: prevRival.wins + (input.won ? 1 : 0),
         losses: prevRival.losses + (input.won || isPush ? 0 : 1),
-        netChips: prevRival.netChips + shareChips,
+        netChips: roundSaveChips(prevRival.netChips + shareChips),
       };
     }
   }
@@ -2393,8 +2394,13 @@ export function getCareerSnapshot(
   const currentStop = CLUB_TOUR_STOPS[tierIdx];
   const nextStop = tierIdx + 1 < CLUB_TOUR_STOPS.length ? CLUB_TOUR_STOPS[tierIdx + 1] : null;
   const span = nextStop ? Math.max(1, nextStop.minEarnings - currentStop.minEarnings) : 1;
-  const tourProgress01 = nextStop
+  const tierSpanProgress01 = nextStop
     ? Math.max(0, Math.min(1, (career.lifetimeEarnings - currentStop.minEarnings) / span))
+    : 1;
+  // Stage 12 [S12-PRE-05]: Align `tourProgress01` 1:1 with cumulative `($lifetimeEarnings / $nextTourTarget)` so
+  // e.g. `($12,693 / $18,000)` shows `71%` instead of confusing tier-relative `41%`!
+  const tourProgress01 = nextStop
+    ? Math.max(0, Math.min(1, career.lifetimeEarnings / Math.max(1, nextStop.minEarnings)))
     : 1;
 
   const defeatedBossSet = new Set<CanonicalWorldId>(career.defeatedVenueBosses);
@@ -2456,6 +2462,8 @@ export function getCareerSnapshot(
     nextTourStopName: nextStop ? nextStop.title : null,
     nextTourTarget: nextStop ? nextStop.minEarnings : null,
     tourProgress01,
+    currentStopMinEarnings: currentStop.minEarnings,
+    tierSpanProgress01,
     allTourStops,
     perGameStats,
     rivalRecords,

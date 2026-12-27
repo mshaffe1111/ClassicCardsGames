@@ -64,8 +64,8 @@ export const TV_CHANNEL_IDENTITIES: Readonly<Record<GameId, TvChannelIdentity>> 
   poker_holdem: { code: "HOLD'EM", title: "TEXAS HOLD'EM LIVE", accent: 'gold' },
   blackjack: { code: 'BLACKJACK', title: 'HIGH-LIMIT TWENTY-ONE', accent: 'emerald' },
   go_fish: { code: 'GO FISH', title: 'GO FISH SHOWDOWN', accent: 'cobalt' },
-  classic_war: { code: 'WBN', title: 'WAR ROOM LIVE', accent: 'crimson' },
-  old_maid: { code: 'OMTV', title: 'OLD MAID PRESSURE', accent: 'crimson' },
+  classic_war: { code: 'CLASSIC WAR', title: 'CLASSIC WAR LIVE', accent: 'crimson' },
+  old_maid: { code: 'OLD MAID', title: 'OLD MAID LIVE', accent: 'crimson' },
   hearts: { code: 'HEARTS', title: 'HEARTS CHAMPIONSHIP', accent: 'crimson' },
   gin_rummy: { code: 'GIN RUMMY', title: 'GIN MASTERS LIVE', accent: 'emerald' },
   crazy_eights: { code: 'CRAZY EIGHTS', title: 'CRAZY EIGHTS LIVE', accent: 'gold' },
@@ -484,8 +484,8 @@ export function buildMatchupTaleOfTheTapeBumper(
     poker_holdem: 'NO-LIMIT HOLD’EM',
     blackjack: 'CASINO 21 · 3:2',
     go_fish: 'GO FISH SHOWDOWN',
-    classic_war: 'WAR ROOM · 26v26',
-    old_maid: '51-CARD TELL HUNTER',
+    classic_war: 'CLASSIC WAR · 26v26',
+    old_maid: 'OLD MAID · 51 CARDS',
     hearts: 'HEARTS · TO 100',
     gin_rummy: dynamicGinStakes,
     crazy_eights: 'CLASSIC · WILD 8s',
@@ -1602,7 +1602,13 @@ function buildNetworkBugLabel(
 export function buildTvBroadcastDirectorSpec(
   input: TvBroadcastDirectorInput,
 ): TvBroadcastDirectorSpec {
-  const channel = TV_CHANNEL_IDENTITIES[input.gameId];
+  const baseChannel = TV_CHANNEL_IDENTITIES[input.gameId];
+  const channel: TvChannelIdentity =
+    input.gameId === 'classic_war' && /^TACTICAL WAR/i.test(input.stakesLabel ?? '')
+      ? { code: 'TACTICAL WAR', title: 'TACTICAL WAR LIVE', accent: 'crimson' }
+      : input.gameId === 'classic_war' && /^BLITZ 26/i.test(input.stakesLabel ?? '')
+        ? { code: 'BLITZ 26', title: 'WAR BLITZ 26', accent: 'crimson' }
+        : baseChannel;
   const isAllInOrFinalTwo = Boolean(
     input.pokerContext?.isAllInRunout ||
       input.oldMaidContext?.isFinalTwo ||

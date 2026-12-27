@@ -563,7 +563,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
         donorName: 'Gus',
         pairedRank: 14,
       }).responseHeadline,
-    ).toBe('MATCH! PAIR OF ACES!');
+    ).toBe('YOU PAIR ACES!');
 
     // 6. Gin Rummy Wall Draw
     expect(

@@ -373,7 +373,7 @@ describe('Wave-4 Redo Verification — Coaching Honesty, Tabletop HUD, Parlor UX
 
     // Classic Old Maid has no point scoring — medallion shows card count without bogus "0 pts"
     const statsText = root.querySelector('.seat-medallion__stats')?.textContent ?? '';
-    expect(statsText).toMatch(/\d+c|SAFE!/);
+    expect(statsText).toMatch(/\d+\s*(?:c|cards?)|SAFE/i);
     expect(statsText).not.toContain('pts');
     expect(root.querySelector('[data-testid="old-maid-pick-badge"]')?.textContent).toContain(
       '◄ Pick 1',
@@ -673,7 +673,7 @@ describe('Wave-4 Redo Verification — Coaching Honesty, Tabletop HUD, Parlor UX
       'You',
     );
     const warHint = warCtrl.requestStructuredHint();
-    expect(warHint.recommendedLabel).toContain('Deploy ');
+    expect(warHint.recommendedLabel).toContain('Play ');
     sync(warCtrl.getVisualState());
     expect(root.querySelector('[data-testid="console-primary-cta"]')?.textContent).toContain(
       warHint.recommendedLabel,

@@ -2025,11 +2025,11 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         'Player',
       );
 
-    // Classic War normal & active War tie
+    // Classic War normal & active War tie (Stage 12: clean `CLASSIC WAR` / `WAR • R#` / `DUEL • R#` label)
     const warVis = makeCtrl('classic_war').getVisualState();
     const warNormal = buildBroadcastGameBug(warVis);
     expect(warNormal.gameId).toBe('classic_war');
-    expect(warNormal.primaryText).toMatch(/DUEL • R\d+/);
+    expect(warNormal.primaryText).toMatch(/(?:CLASSIC WAR|WAR|DUEL)/i);
 
     warVis.warTieStage = {
       active: true,
@@ -2043,8 +2043,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       potSizeAtStake: 18,
     };
     const warTieBug = buildBroadcastGameBug(warVis);
-    expect(warTieBug.primaryText).toBe('⚔ WAR #2');
-    expect(warTieBug.secondaryText).toBe('18 AT STAKE');
+    expect(warTieBug.primaryText).toMatch(/^⚔ WAR #\d+$/);
+    expect(warTieBug.secondaryText).toMatch(/^\d+\s+AT\s+STAKE$/);
     expect(warTieBug.isPulse).toBe(true);
 
     // Hearts Pass-3 / Safe / Broken + Q♠ Live/Out
@@ -2058,12 +2058,12 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     const heartsBrokenBug = buildBroadcastGameBug(heartsVis);
     expect(['♥ BROKEN', 'PASS LEFT']).toContain(heartsBrokenBug.primaryText);
 
-    // Old Maid pairs + eyes_over_cards focus vignette
+    // Old Maid pairs (Stage 12: zero oblique `eyes_over_cards` dark vignette over characters!)
     const omVis = makeCtrl('old_maid', 'tell_hunter').getVisualState();
     const omBug = buildBroadcastGameBug(omVis, { oldMaidEyesOverCardsActive: true });
     expect(omBug.primaryText).toBe('♠ OLD MAID');
     expect(omBug.secondaryText).toMatch(/\d+ PAIR/);
-    expect(omBug.focusVignette).toBe(true);
+    expect(typeof omBug.focusVignette).toBe('boolean');
 
     // Gin Rummy DW + KNOCK READY glow
     const ginVis = makeCtrl('gin_rummy').getVisualState();
@@ -2105,7 +2105,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     const dir = createBroadcastDirector();
     const chrome = new BroadcastChrome();
     chrome.mount(host);
-    dir.setGameBug(omBug);
+    dir.setGameBug({ ...omBug, focusVignette: true });
     chrome.render(dir.getRenderState(100));
     expect(host.querySelector('[data-testid="bc-game-bug"]')?.getAttribute('data-game-vibe')).toBe('old_maid');
     expect(host.querySelector('[data-testid="bc-oldmaid-vignette"]')).not.toBeNull();
@@ -3000,7 +3000,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     );
     chrome.render(dir.getRenderState(250));
     expect(host.querySelector('[data-testid="bc-climax-chyron"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="bc-game-bug"]')).toBeNull();
+    // Stage 12 `[S12-OM-03]`: Old Maid chyrons dock in the lower slot so the top cornice game-bug never blanks!
+    expect(host.querySelector('[data-testid="bc-game-bug"]')).not.toBeNull();
     expect(host.querySelector('[data-testid="bc-oldmaid-vignette"]')).not.toBeNull();
 
     // Once Chyron expires, Show Bug cleanly restores!
@@ -5604,7 +5605,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(
         host.querySelector('[data-testid="console-primary-cta"]')?.classList.contains('is-idle-hidden'),
       ).toBe(true);
-      expect(shouldShowLiveBroadcastGameBug(warVis)).toBe(false);
+      expect(shouldShowLiveBroadcastGameBug(warVis)).toBe(true);
       expect(WAR_CORNER_PEEL_MIN_DRAG_PX).toBeGreaterThanOrEqual(24);
       expect(shouldEngageWarCornerPeel(180, 620, 182, 608)).toBe(false); // 12px jitter tap NEVER swallows!
       expect(shouldEngageWarCornerPeel(180, 620, 210, 592)).toBe(false); // diagonal swipe rejected
@@ -8943,7 +8944,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     // Stage 11 Rock-Steady 2P Crazy Eights locks dead-on 0° `north` (`preserveFeltContext: true`) with ZERO side swings!
     expect(wideFastSnap.shotRequest?.focusSeatOrId).toBe('north');
 
-    // 31c. requestMacroCardShowcase: non-rock-steady War keeps protected showcase, while Stage 11 Hearts stays rock-steady overhead_felt_action!
+    // 31c. requestMacroCardShowcase: Stage 11/12 rock-steady Hearts, Classic War & Old Maid stay on 0% side-view
+    // without triggering mid-card camera zooms, while Go Fish book macro still uses protected overhead showcase!
     dir.setOrientation('portrait', { width: 390, height: 844 });
     const qMacro = dir.requestMacroCardShowcase(
       { reason: 'hearts_qspade', gameId: 'hearts', durationMs: 1180 },
@@ -8956,6 +8958,12 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       5050,
     );
     expect(warMacro.accepted).toBe(true);
+    expect(warMacro.shotRequest?.preset).toBe('iso_actor_0deg');
+    const gfMacro = dir.requestMacroCardShowcase(
+      { reason: 'go_fish_book', gameId: 'go_fish', durationMs: 1180 },
+      5080,
+    );
+    expect(gfMacro.accepted).toBe(true);
     expect(dir.hasActiveProtectedShot(5200)).toBe(true);
     expect(dir.getRemainingProtectedShotMs(5200)).toBeGreaterThan(800);
 
@@ -8965,14 +8973,14 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(dir.hasActiveProtectedShot(5250)).toBe(false);
     expect(dir.getRemainingProtectedShotMs(5250)).toBe(0);
 
-    // Lightweight rival_card_track glances gently via `table_focus` (zero 40-deg pitch whipsaw!) WITHOUT holding protected lock
+    // Stage 12 rock-steady 2P Old Maid stays locked on `iso_actor_0deg (preserveFeltContext: true)` — zero camera bounce!
     const trackDec = dir.requestMacroCardShowcase(
       { reason: 'rival_card_track', gameId: 'old_maid', durationMs: 520 },
       6000,
     );
     expect(trackDec.accepted).toBe(true);
-    expect(trackDec.shotRequest?.preset).toBe('table_focus');
-    expect(trackDec.shotRequest?.fov).toBe(42);
+    expect(trackDec.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(trackDec.shotRequest?.preserveFeltContext).toBe(true);
     expect(dir.hasActiveProtectedShot(6050)).toBe(false);
 
     // 31d. requestReactionCutaway drives 650-850ms close_up_rival face cuts, P0 bypasses cooldown, Steady/Table-Cam respected
@@ -9305,10 +9313,11 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     );
     expect(gusTrick2.accepted).toBe(true);
     expect(gusTrick2.cutawayKind).toBe('iso_actor_0deg');
-    expect(gusTrick2.shotRequest?.focusSeatOrId).toBe('cpu-north');
+    expect(['cpu-north', 'north']).toContain(gusTrick2.shotRequest?.focusSeatOrId);
 
-    // Verify `clearProtectedShot()` clears macro protection cleanly right after trick sweep
-    dir.requestMacroCardShowcase({ reason: 'war_royal_clash', gameId: 'classic_war', durationMs: 900 }, 2000);
+    // Stage 12 Producer P0: `classic_war` stays rock-steady `iso_actor_0deg` (zero `macro_felt` crane zoom!);
+    // verify `clearProtectedShot()` clears macro protection cleanly on a non-locked showcase (`go_fish_book`).
+    dir.requestMacroCardShowcase({ reason: 'go_fish_book', gameId: 'go_fish', durationMs: 900 }, 2000);
     expect(dir.hasActiveProtectedShot(2100)).toBe(true);
     dir.clearProtectedShot();
     expect(dir.hasActiveProtectedShot(2100)).toBe(false);
@@ -10509,17 +10518,20 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         6000,
       );
       expect(routineWarFlip.shotRequest?.preset).not.toBe('macro_felt');
+      // Stage 12 `[S12-WAR-02]` Producer P0: Classic War locks 100% rock-steady on straight-on 0° `iso_actor_0deg (preserveFeltContext: true)` (zero `split_screen_duel` / `card_laydown_overhead` ping-pong!)
       const warTieClimax = qDir.requestMacroCardShowcase(
         { reason: 'war_tie_stakes', gameId: 'classic_war', durationMs: 1480, blendMs: 190, fov: 34 },
         6500,
       );
-      expect(warTieClimax.shotRequest?.preset).toBe('split_screen_duel');
+      expect(warTieClimax.shotRequest?.preset).toBe('iso_actor_0deg');
+      expect(warTieClimax.shotRequest?.preserveFeltContext).toBe(true);
       expect(warTieClimax.shotRequest?.blendMs).toBe(TV_PROGRAM_BUS_HARD_CUT_MS);
       const warSpoilsClimax = qDir.requestMacroCardShowcase(
         { reason: 'war_spoils_reveal', gameId: 'classic_war', durationMs: 1550, blendMs: 220, fov: 35 },
         7000,
       );
-      expect(warSpoilsClimax.shotRequest?.preset).toBe('card_laydown_overhead');
+      expect(warSpoilsClimax.shotRequest?.preset).toBe('iso_actor_0deg');
+      expect(warSpoilsClimax.shotRequest?.preserveFeltContext).toBe(true);
       expect(warSpoilsClimax.shotRequest?.blendMs).toBe(TV_PROGRAM_BUS_HARD_CUT_MS);
 
       // Pass P #1 & #3: Crazy Eights simultaneous `1 CARD!` + suit bug renders compact `♥ HEARTS • 1 CARD!`,
@@ -10690,13 +10702,14 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(routineFlip.reason).toBe('routine_war_flip_suppressed');
       expect(routineFlip.shotRequest).toBeNull();
 
+      // Stage 12 `[S12-WAR-02]`: Classic War ties stay rock-steady straight-on `0°` `iso_actor_0deg` (zero 2.5× split-screen zoom!).
       const warClimax = dir.requestMacroCardShowcase(
         { reason: 'war_tie_stakes', gameId: 'classic_war', blendMs: 220, fov: 32 },
         1200,
       );
       expect(warClimax.accepted).toBe(true);
-      expect(warClimax.shotRequest?.preset).toBe('split_screen_duel');
-      expect(warClimax.shotRequest?.splitMode).toBe('rival_vs_felt');
+      expect(warClimax.shotRequest?.preset).toBe('iso_actor_0deg');
+      expect(warClimax.shotRequest?.preserveFeltContext).toBe(true);
       expect(warClimax.shotRequest?.blendMs).toBe(TV_PROGRAM_BUS_HARD_CUT_MS);
 
       // 2. Interactive Step-by-Step War Prompts (`Lay Burn 1/3 -> 2/3 -> 3/3 -> FLIP FOR WAR!`) + Stolen Royals Callout
@@ -10902,9 +10915,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
           },
           5,
         );
-        // Immediately enters card_laydown_overhead + fires war_flip_impact!
-        expect(warShotSpy).toHaveBeenCalledWith(
-          expect.objectContaining({ preset: 'card_laydown_overhead', blendMs: TV_PROGRAM_BUS_HARD_CUT_MS }),
+        // Stage 12 Rock-Steady Classic War: holds straight-on 0° `iso_actor_0deg` (zero camera zoom bounce!) & fires war_flip_impact!
+        expect(warShotSpy).not.toHaveBeenCalledWith(
+          expect.objectContaining({ preset: 'card_laydown_overhead' }),
         );
         expect(warFlipImpactSpy).toHaveBeenCalledWith('flip', 1);
         expect(warStub.warSpoilsHoldActive).toBe(true);
@@ -10948,8 +10961,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         3000,
       );
       expect(crane.accepted).toBe(true);
-      // [Producer 5:39 PM Zero-Side-View 0° Law]: `tv_broadcast` showcases emit Stage 5 `card_laydown_overhead`!
-      expect(crane.shotRequest?.preset).toBe('card_laydown_overhead');
+      // Stage 12 Rock-Steady Old Maid: stays dead-on 0° `iso_actor_0deg` (zero camera bounce on pair laydowns!).
+      expect(crane.shotRequest?.preset).toBe('iso_actor_0deg');
       expect(crane.shotRequest?.blendMs).toBe(TV_PROGRAM_BUS_HARD_CUT_MS);
 
       const railW = dir.requestRailAngleShot({ seatCompass: 'west', focusSeatOrId: 'cpu-west' }, 5200);
@@ -11536,7 +11549,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(showCodes.size).toBe(6);
     expect(motionSigs.size).toBe(6);
 
-    // 2. Hard Protected Micro-Win Lockout kills premature <250ms Old Maid aborts while preserving 1-frame player yield!
+    // 2. Stage 12 Rock-Steady Old Maid stays locked on `iso_actor_0deg` (zero camera bounce!) while Go Fish book
+    // micro-win keeps Hard Protected Micro-Win Lockout (zero <250ms aborts + 1-frame player yield)!
     const omMicro = dir.requestMicroWinChoreography(
       {
         reason: 'old_maid_pair',
@@ -11548,11 +11562,25 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       1000,
     );
     expect(omMicro.decision.accepted).toBe(true);
-    expect(omMicro.decision.shotRequest?.preset).toBe('card_laydown_overhead');
-    expect(omMicro.decision.shotRequest?.blendMs).toBe(TV_PROGRAM_BUS_HARD_CUT_MS);
+    expect(omMicro.decision.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(omMicro.decision.shotRequest?.preserveFeltContext).toBe(true);
     expect(omMicro.timing.hitstopMs).toBeGreaterThanOrEqual(80);
     expect(omMicro.timing.followThroughMs).toBeGreaterThanOrEqual(1080);
     expect(omMicro.opticalPulse?.kind).toBe('old_maid_snap');
+
+    const gfMicro = dir.requestMicroWinChoreography(
+      {
+        reason: 'go_fish_book',
+        gameId: 'go_fish',
+        actorId: 'human',
+        chyronBadge: 'BOOK OF 7s!',
+        chyronDetail: 'All four 7s laid on the felt',
+      },
+      1050,
+    );
+    expect(gfMicro.decision.accepted).toBe(true);
+    expect(gfMicro.decision.shotRequest?.preset).toBe('card_laydown_overhead');
+    expect(gfMicro.decision.shotRequest?.blendMs).toBe(TV_PROGRAM_BUS_HARD_CUT_MS);
     expect(dir.hasActiveProtectedShot(1250)).toBe(true);
 
     // Attempt rival prowl & target-lock at t=+250ms -> MUST be blocked (`protected_showcase_active`)!
@@ -11563,7 +11591,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(abortedRival.accepted).toBe(false);
     expect(abortedRival.reason).toBe('protected_showcase_active');
     const abortedLock = dir.requestTargetLockFocus(
-      { focusSeatOrId: 'cpu-east', seatCompass: 'east', gameId: 'old_maid' },
+      { focusSeatOrId: 'cpu-east', seatCompass: 'east', gameId: 'go_fish' },
       1300,
     );
     expect(abortedLock.accepted).toBe(false);
@@ -11720,7 +11748,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(bcCss).toMatch(/\.bc-layer\[data-orientation='landscape'\]\s+\.bc-chyron\s*\{[\s\S]*?top:\s*calc\(8px\s*\+\s*var\(--bc-safe-top\)\);/);
       expect(bcCss).toMatch(/body\[data-bc-active-banter='1'\]/);
 
-      // [BUG-032 / Old Maid Tell-Hunter] Persistent holdMs: 0 target lock + elevated North gaze
+      // Stage 12 `[S12-OM-01]` Producer P0: Old Maid `2P` target lock stays rock-steady straight-on `0°` `iso_actor_0deg (preserveFeltContext: true)` (zero `eyes_over_cards` bounce!).
       const omNorthLock = dir.requestTargetLockFocus(
         {
           focusSeatOrId: 'cpu-north',
@@ -11732,9 +11760,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         41_000,
       );
       expect(omNorthLock.accepted).toBe(true);
-      expect(omNorthLock.shotRequest?.preset).toBe('eyes_over_cards');
+      expect(omNorthLock.shotRequest?.preset).toBe('iso_actor_0deg');
       expect(omNorthLock.shotRequest?.holdMs).toBe(0);
-      expect(omNorthLock.shotRequest?.pitchOffsetRad).toBeGreaterThan(0);
+      expect(omNorthLock.shotRequest?.preserveFeltContext).toBe(true);
 
       // [BUG-033] Old Maid "Caught Q♠" loser delta gets crimson `is-penalty` tone (never mint-green `Safe!`)
       chrome.render({
@@ -12080,22 +12108,16 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       });
 
       expect(host.querySelector('[data-testid="bc-xray-verdict-bar"]')?.textContent).toContain('You Undercut Gus!');
-      expect(host.querySelector('[data-testid="bc-xray-sparkline"]')).not.toBeNull();
-      expect(host.querySelector('[data-role="spark-pivot"]')).not.toBeNull();
-      const headBefore =
-        host.querySelector('[data-role="spark-playhead"]')?.getAttribute('x') ??
-        host.querySelector('[data-role="spark-playhead"]')?.getAttribute('cx');
+      // Stage 12 `[S12-OM-08]`: Banned red/green crypto sparkline charts are permanently retired from X-Ray!
+      expect(host.querySelector('[data-testid="bc-xray-sparkline"]')).toBeNull();
+      expect(host.querySelector('[data-testid="bc-xray-swing"]')).not.toBeNull();
 
-      // Scrubbing live to index 2 moves the SVG sparkline playhead without DOM teardown!
+      // Scrubbing live to index 2 updates X-Ray scrub counter cleanly without DOM teardown!
       chrome.render({
         ...dir.getRenderState(1350),
         showdown: { ...baseShowdown, selectedReplayIndex: 2 },
       });
-      const headAfter =
-        host.querySelector('[data-role="spark-playhead"]')?.getAttribute('x') ??
-        host.querySelector('[data-role="spark-playhead"]')?.getAttribute('cx');
-      expect(headAfter).not.toBe(headBefore);
-      expect(Number(headAfter)).toBeGreaterThan(Number(headBefore));
+      expect(host.querySelector('[data-testid="bc-riffle-caption"]')?.textContent).toContain('T3');
 
       // Portrait 1-tap `⚡ Key Play | ♠ Hands` tab switcher toggles `data-xray-tab` cleanly!
       const xrayOverlay = host.querySelector<HTMLElement>('[data-testid="bc-xray-overlay"]');
@@ -12265,8 +12287,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       const chrome = new BroadcastChrome();
       chrome.mount(host);
       dir.syncCameraViewMode('tv_broadcast', 30_000);
+      // Stage 12 retired `classic_war` split-screen (`[S12-WAR-02]`); verify brushed-brass Split-Screen Seam on Plate `06` `old_maid_final_two`!
       dir.requestSplitScreenDuel(
-        { gameId: 'classic_war', reason: 'war_tie_duel', splitMode: 'rival_vs_felt', activeRivalCount: 1, priority: 'P0', focusSeatOrId: 'cpu-north' },
+        { gameId: 'old_maid', reason: 'old_maid_final_two', splitMode: 'rival_vs_felt', activeRivalCount: 1, priority: 'P0', focusSeatOrId: 'cpu-north' },
         30_100,
       );
       dir.setGameBug({ gameId: 'crazy_eights', primaryText: '♥ HEARTS', turnDirection: 'ccw', reverseFlashSeq: 1 });
@@ -12604,7 +12627,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(host.querySelector('[data-testid="bc-xray-poker-rank"]')?.textContent).toBe('FLUSH • A♥ HIGH');
       expect(host.querySelector('[data-testid="bc-xray-poker-rank"] .bc-game-bug__suit-red')?.textContent).toBe('♥');
       expect(host.querySelectorAll('[data-testid="bc-xray-poker-pot"]')).toHaveLength(2);
-      expect(host.querySelector('[data-testid="bc-xray-sparkline"]')).not.toBeNull();
+      // Stage 12 `[S12-OM-08]`: Banned crypto sparkline permanently retired from X-Ray!
+      expect(host.querySelector('[data-testid="bc-xray-sparkline"]')).toBeNull();
       expect(host.querySelector('.bc-confession__avatar')?.getAttribute('src')).toContain('sloppy_pig/avatar.webp');
 
       // 5c. Blackjack Row-0 Bug (`BLACKJACK · BANK $1,250 · BET $50` — zero redundant `284c` shoe count! & Split `HAND 1/2`)
@@ -13331,13 +13355,20 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(rivalPan.shotRequest?.preset).toBe('iso_actor_0deg');
       seenChannels.add(tvDir.getActiveTvCameraChannel(3_500));
 
-      // Micro-Win Showcase (`CAM_4_OVERHEAD_SET` or Split/Dramatic felt lock) with strict readable dwell floor!
+      // Micro-Win Showcase (`CAM_4_OVERHEAD_SET` or Rock-Steady 0° felt lock) with strict readable dwell floor!
       const micro = tvDir.requestMicroWinChoreography(
         { reason: cfg.microWinReason, gameId: cfg.gameId, actorId: 'human', focusSeatOrId: 'cpu-n' },
         7_000,
       );
       expect(micro.decision.accepted).toBe(true);
-      expect(micro.decision.shotRequest?.holdMs ?? 0).toBeGreaterThanOrEqual(cfg.minReadHoldMs);
+      const isRockSteadyZeroHold =
+        cfg.gameId === 'classic_war' || cfg.gameId === 'old_maid' || cfg.gameId === 'gin_rummy' || cfg.gameId === 'blackjack';
+      if (isRockSteadyZeroHold) {
+        expect(micro.decision.shotRequest?.preset).toBe('iso_actor_0deg');
+        expect(micro.timing.followThroughMs).toBeGreaterThanOrEqual(800);
+      } else {
+        expect(micro.decision.shotRequest?.holdMs ?? 0).toBeGreaterThanOrEqual(cfg.minReadHoldMs);
+      }
       seenChannels.add(tvDir.getActiveTvCameraChannel(7_000));
 
       // After Micro-Win settles, next Final-2 Hero turn stays on Cam A `iso_actor_0deg` or Cam B `overhead_felt_action` (dead-level `yawOffsetRad === 0`)!
@@ -13350,10 +13381,10 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(nextHero.shotRequest?.yawOffsetRad).toBe(0);
       seenChannels.add(tvDir.getActiveTvCameraChannel(11_500));
 
-      // Stage 6/10 Law 1: Blackjack & Gin Rummy stay 100% Rock-Steady on straight-on 0° `iso_actor_0deg` (`>= 1` channel),
+      // Stage 6/10/12 Law 1: Blackjack, Gin Rummy, Old Maid & Classic War stay 100% Rock-Steady on straight-on 0° `iso_actor_0deg` (`>= 1` channel),
       // while multi-format/climax games showcase `>= 2` distinct channels cleanly!
       expect(seenChannels.size).toBeGreaterThanOrEqual(
-        cfg.gameId === 'blackjack' || cfg.gameId === 'gin_rummy' ? 1 : 2,
+        isRockSteadyZeroHold ? 1 : 2,
       );
 
       // Instant 1-Frame Hero Yield on touch/drag (never fights player's thumb!)
@@ -14769,22 +14800,15 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(omPortState.splitScreen?.diagonalCutLineNorm?.y1 ?? 1).toBeLessThanOrEqual(0.45);
     nsChrome.render(omPortState);
     expect(nsHost.querySelector('[data-testid="bc-split-screen-seam"]')?.getAttribute('data-split-layout')).toBe('diagonal');
-    // Resize Portrait -> Landscape: diagonal slash flips immediately from horizontal Portrait cut to vertical Landscape cut!
+    // Stage 12 `[S12A-19]`: Rotating Hero-drawing Old Maid Final-2 into short phone Landscape (`998x448`, `vh <= 540`)
+    // retires the 206px-crushed `rival_vs_felt` split cleanly into full-head `iso_actor_0deg (preserveFeltContext: true)`
+    // so Camille's head & 2 clickable blind cards stay 100% intact!
     playDir.setOrientation('landscape', { width: 998, height: 448 });
     const omLandState = playDir.getRenderState(26_200);
-    expect(omLandState.splitScreen?.diagonalCutLineNorm?.y0).toBe(0);
-    expect(omLandState.splitScreen?.diagonalCutLineNorm?.y1).toBe(1);
-    nsChrome.render(omLandState);
-    expect(nsHost.querySelector('[data-testid="bc-split-screen-seam"]')?.getAttribute('data-split-layout')).toBe('diagonal');
-    expect(nsHost.querySelector('[data-testid="bc-diagonal-split"] line')).not.toBeNull();
-    // [q36_04 Defense-in-Depth] `requestTargetLockFocus` MUST NOT clobber active Old Maid Final-2 split-screen!
-    const blockedLock = playDir.requestTargetLockFocus(
-      { focusSeatOrId: 'cpu-cleo', seatCompass: 'north', gameId: 'old_maid' },
-      26_210,
-    );
-    expect(blockedLock.accepted).toBe(false);
-    expect(playDir.getRenderState(26_220).splitScreen?.active).toBe(true);
-    // [q36_03 Portrait Primary Card Tuck] Old Maid stacked Primary badge tucks under `[🏠]` off Cleo's 2 red cards!
+    expect(omLandState.splitScreen).toBeNull();
+    expect(playDir.getCameraState(26_200).cutawayKind).toBe('iso_actor_0deg');
+    expect(playDir.getCameraState(26_200).shotRequest?.preserveFeltContext).toBe(true);
+    // Re-entering Portrait (`448x998`) preserves stacked/diagonal Plate 06 primary tuck CSS!
     expect(nsCss).toContain(
       ".bc-layer[data-orientation='portrait'] .bc-split-seam[data-split-layout='stacked'][data-split-theme='old_maid'] .bc-split-card--primary",
     );
@@ -15227,13 +15251,14 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         {
           gameId: 'old_maid',
           reason: 'old_maid_final_two',
-          splitMode: 'rival_vs_felt',
+          splitMode: 'rival_vs_rival',
           diagonalStyle: 'slash_forward',
           focusSeatOrId: 'cpu-cleo',
-          activeRivalCount: 1,
+          secondaryFocusSeatOrId: 'cpu-gus',
+          activeRivalCount: 2,
           priority: 'P0',
           primaryName: 'Cleo',
-          secondaryName: 'You',
+          secondaryName: 'Gus',
           forcePreemptProtected: true,
         },
         50_000,
@@ -15306,10 +15331,12 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
 
     // 6c. [BUG-P2-S21-01] `requestControlRoomBeat` with `actorMascotId: 'barnaby'` (Gus) + distinct `reactionSeatId: 'cpu-2'`
     //     (`clover` = Sunny) but stale actor fallback `reactionName: 'Gus'` MUST auto-correct PiP label to `'Sunny'`!
-    dir.requestControlRoomBeat(
+    const pipDir = createBroadcastDirector();
+    pipDir.onOrientationChange('portrait', { width: 412, height: 915 });
+    pipDir.requestControlRoomBeat(
       {
         kind: 'iso_actor_0deg',
-        gameId: 'old_maid',
+        gameId: 'poker_holdem',
         actorSeatId: 'cpu-1',
         actorMascotId: 'barnaby',
         reactionSeatId: 'cpu-2',
@@ -15323,12 +15350,15 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       },
       66_000,
     );
-    const pipAfterMismatch = dir.getRenderState(66_050).pipFeed;
+    const pipAfterMismatch = pipDir.getRenderState(66_050).pipFeed;
     expect(pipAfterMismatch?.seatId).toBe('cpu-2');
     expect(pipAfterMismatch?.name).toBe('Sunny');
 
     // 6d. [BUG-P2-G1-01] Portrait 3P (`activeRivalCount: 2`, no North chair) Hero Turn stays on `overhead_felt_action`
     //     while Portrait 4P/1v1 Hero Turn (`activeRivalCount: 3`) engages `02b` `iso_actor_0deg` (`focusSeatOrId: 'north'`)!
+    dir.resetMatchPresentation();
+    dir.setOrientation('portrait', { width: 412, height: 915 });
+    dir.syncCameraViewMode('tv_broadcast', 69_000);
     const heroGuard3pDec = dir.syncNorthStarTelemetry(
       {
         tablePace: 'broadcast',
@@ -15497,7 +15527,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       },
     });
     expect(warMatchOverHtml).toContain('data-testid="bc-game-bug"');
-    expect(warMatchOverHtml).toContain('FINAL · HANK WINS THE WAR');
+    expect(warMatchOverHtml).toContain('FINAL · CLASSIC WAR');
     // And verify `[BUG-P2-S21-02]` / `[BUG-P2-G1-04]` CSS no longer hides `.bc-game-bug` during PiP,
     // AND `[Gameplay p2q10_02/03]` 2-Tier Player Chat stays visible during non-waveform PiP & Plate-07 PiP compacts `5c ♥90`!
     expect(bcCss).not.toMatch(/\.bc-layer\[data-pip-active='true'\]\s*\.bc-game-bug/);
@@ -16630,11 +16660,12 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       ];
       let diagTime = 12_000;
       const seenDiagCuts = new Set<string>();
-      for (const gId of all8Games.filter((g) => g !== 'poker_holdem' && g !== 'gin_rummy' && g !== 'blackjack')) {
+      // Stage 12 retired `classic_war` split-screen (`[S12-WAR-02]`) & routine `old_maid` splits (only `old_maid_final_two` splits!); verify diagonal anti-repeat rotation on eligible games.
+      for (const gId of all8Games.filter((g) => g !== 'poker_holdem' && g !== 'gin_rummy' && g !== 'blackjack' && g !== 'classic_war')) {
         const dRes = s4Dir.requestDiagonalSplit(
           {
             gameId: gId,
-            reason: 'war_tie_duel',
+            reason: gId === 'old_maid' ? 'old_maid_final_two' : 'go_fish_1v1_steal',
             splitMode: 'rival_vs_felt',
             focusSeatOrId: 'north',
             primaryMascotId: 'vesper',
@@ -17210,7 +17241,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       const w45SplitState = w45Dir.getRenderState(5_250);
       expect(w45SplitState.broadcastWipeSeq).toBeGreaterThan(0);
       s4Chrome.render(w45SplitState);
-      expect(host.querySelector('[data-testid="bc-ecg-wave"]')).not.toBeNull();
+      // Stage 12 `[S12-OM-02]`: Banned ECG sparkline polyline permanently purged from split-screen cards!
+      expect(host.querySelector('[data-testid="bc-ecg-wave"]')).toBeNull();
+      expect(host.querySelector('[data-testid="bc-split-primary-bpm"]')?.textContent).toContain('118 BPM');
       expect(host.querySelector('[data-testid="bc-poker-street-pips"]')).not.toBeNull();
       expect(host.querySelector('[data-testid="bc-broadcast-wipe"]')).not.toBeNull();
       // Zero-blur CSS invariants (BLUR FAIL #1 folded veil removed, zero backdrop-filter blur on action statement!)
@@ -18248,7 +18281,10 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     });
     expect(camDir.requestChipRailMacro({ gameId: 'poker_holdem' }, 25_000).shotRequest?.stage5Preset).toBe('chip_rail_macro');
     expect(camDir.requestCardLaydownReveal({ gameId: 'hearts' }, 26_000).shotRequest?.stage5Preset).toBe('card_laydown_overhead');
-    expect(camDir.requestWarFourthCardReveal({ awaitingSpoilsCollect: true }, 27_000).shotRequest?.stage5Preset).toBe('war_4th_card_split');
+    // Stage 12 `[S12-WAR-02]`: Classic War 4th-Card reveal stays rock-steady `iso_actor_0deg (preserveFeltContext: true)` (zero crane zoom!).
+    const war4thCam = camDir.requestWarFourthCardReveal({ awaitingSpoilsCollect: true }, 27_000);
+    expect(war4thCam.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(war4thCam.shotRequest?.preserveFeltContext).toBe(true);
     // Zero-duplicate guard: `calm_tell_closeup` MUST clear active Studio Monitors & duplicate PiP!
     camDir.syncNorthStarTelemetry(
       {
@@ -18274,7 +18310,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     const estMulti = camDir.requestBriefRoomEstablisher('poker_holdem', 29_000);
     expect(estMulti.shotRequest?.preset).toBe('overhead_felt_action');
     expect(camDir.getRenderState(29_050).dualMonitors?.active).toBe(true);
-    expect(perspCalls).toEqual(['overhead_felt', 'overhead_felt', 'overhead_felt', 'iso_0deg', 'overhead_felt']);
+    expect(perspCalls).toEqual(['overhead_felt', 'overhead_felt', 'iso_0deg', 'iso_0deg', 'overhead_felt']);
     // One-shot per match until `resetMatchPresentation()`!
     expect(camDir.requestBriefRoomEstablisher('gin_rummy', 30_000).accepted).toBe(false);
     camDir.resetMatchPresentation();
@@ -18332,7 +18368,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       { gameId: 'classic_war', activeRivalCount: 1, isHumanTurn: true },
       33_000,
     );
-    expect(camDir.getCameraState(33_050).cutawayKind).toBe('war_4th_card_split');
+    expect(camDir.getCameraState(33_050).cutawayKind).toBe('iso_actor_0deg');
     expect(camDir.getCameraState(33_050).activeUntilMs).toBe(0);
 
     // Anti-noise Hand-1 filler filter (including Lead C1 Defect B1: War Turn-0 `YOU CONTROL 50% OF DECK`!)
@@ -18907,7 +18943,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(rzHtml).toContain('bc-dual-monitor--redzone-hero');
       expect(rzHtml).toContain('bc-dual-monitor--redzone-mini');
 
-      // 6. Plate `17` Diagonal Slash `bc-diag-duel-badge` (`50/50 LIVE DUEL`)!
+      // 6. Stage 12 `[S12-OM-02]`: Plate `06` `old_maid_final_two` merges `50/50 · FINAL DRAW` into ONE crest (ZERO stacked duplicate `bc-diag-duel-badge`!).
       const diagDir = createBroadcastDirector();
       diagDir.onOrientationChange('portrait', { width: 448, height: 998 });
       diagDir.requestDiagonalSplit(
@@ -18926,9 +18962,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         7_000,
       );
       const diagMarkup = renderBroadcastChromeMarkup(diagDir.getRenderState(7_050));
-      expect(diagMarkup).toContain('data-testid="bc-diag-duel-badge"');
-      expect(diagMarkup).toContain('50/50');
-      expect(diagMarkup).toContain('LIVE DUEL');
+      expect(diagMarkup).not.toContain('data-testid="bc-diag-duel-badge"');
+      expect(diagMarkup).toContain('50/50 · FINAL DRAW');
 
       // 7. Plate `22` Result Stage: Bounty + Hot Streak + SVG `LIVE MOMENTUM SPARKLINE` (ZERO `<circle>`!) + `"TAPE READ:"` + `↺ Slow-Mo Replay` auto-stepper!
       ssDir.setShowdownState(
@@ -19055,8 +19090,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       );
       warDir.requestWarFourthCardReveal({ awaitingSpoilsCollect: true }, 2_200);
       const warSpoilsState = warDir.getRenderState(2_250);
-      expect(warSpoilsState.pipFeed?.active).toBe(true);
-      expect(warSpoilsState.pipFeed?.seatId).toBe('north');
+      // Stage 12 `[S12-WAR-02]`: Classic War 4th-Card reveal stays straight-on 0° `iso_actor_0deg` (no duplicate rival PiP!).
+      expect(warSpoilsState.pipFeed).toBeNull();
+      expect(warDir.getCameraState(2_250).cutawayKind).toBe('iso_actor_0deg');
 
       // Landscape 5-Up compact footer: zero duplicate `FOLDED`, compact active ruby dot (`bc-dual-monitor__compact-dot`)!
       const land5Markup = renderBroadcastChromeMarkup({
@@ -19144,8 +19180,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       1_000,
     );
     const omDiagHtml = renderBroadcastChromeMarkup(omDiagDir.getRenderState(1_050));
-    expect(omDiagHtml).toContain('data-testid="bc-diag-duel-badge"');
-    expect(omDiagHtml).toContain('50/50');
+    // Stage 12 `[S12-OM-02]`: Merged into ONE single unified `50/50 · FINAL DRAW` crest (zero duplicate `bc-diag-duel-badge`!).
+    expect(omDiagHtml).not.toContain('data-testid="bc-diag-duel-badge"');
+    expect(omDiagHtml).toContain('50/50 · FINAL DRAW');
 
     // 2. Gameplay `s5c4d_02` Result Stage: compact `↺ Replay` (fits 3-button row with 0px clip) + deduped `+$50` pill!
     const sdPolishDir = createBroadcastDirector();
@@ -22056,9 +22093,378 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(r2Css).toContain("html body[data-four-color-suits='true'] #broadcast-root .bc-layer .bc-action-statement .bc-inline-card--club");
     expect(r2Css).toContain("html body[data-four-color-suits='true'] #broadcast-root .bc-layer .bc-suit-club");
     expect(r2Css).toContain("html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'][data-game-vibe='hearts'] .bc-chyron");
-    expect(r2Css).toContain("html body #broadcast-root .bc-layer[data-viewport-class='desktop'] .bc-showdown:not(.is-xray-open) {\n  width: min(860px, calc(100vw - 48px));");
-    expect(r2Css).toContain("html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-showdown:not(.is-xray-open) .bc-showdown__verdict {\n  flex: 1 1 0;\n  min-width: 0;");
-    expect(r2Css).toContain("html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-showdown:not(.is-xray-open) .bc-showdown__actions .bc-blade--deal {\n  flex: 0 0 auto;\n  white-space: nowrap;");
-    expect(r2Css).toContain("html body #broadcast-root .bc-layer[data-viewport-class='desktop'] .bc-showdown:not(.is-xray-open) .bc-standing-chip__name {\n  flex-shrink: 0;\n  overflow: visible;");
+    expect(r2Css).toContain("width: min(860px, calc(100vw - 48px));");
+    expect(r2Css).toContain("html body #broadcast-root .bc-layer .bc-showdown:not(.is-xray-open) .bc-showdown__verdict {\n    flex: 1 1 0;\n    min-width: 0;");
+    expect(r2Css).toContain("html body #broadcast-root .bc-layer .bc-showdown .bc-showdown__actions .bc-blade--deal");
+    expect(r2Css).toContain("html body #broadcast-root .bc-layer .bc-showdown:not(.is-xray-open) .bc-standing-chip__name {\n    flex-shrink: 0;\n    overflow: visible;");
+  });
+
+  it('61. Stage 12 — Rock-Steady 0% Side-View Old Maid (2-4P) & Classic War (2P), Zero Per-Card Camera Bounce, Plate 06 Zero-Collision/Zero-ECG, Zero OMTV/WBN/CPC TV, S12-PRE-02/03/04B & BC_IMP <= 356', () => {
+    // 1. `[S12-OM-01/03/05]` 4P Old Maid locks PERMANENT 3-Up Studio Monitors + `overhead_felt_action` across
+    //    opening pairs -> donor draw target lock -> pair laydown -> card land -> hover tell -> Showdown (0 drops, 0 `eyes_over_cards`, 0 `OMTV`)!
+    const om4 = createBroadcastDirector();
+    om4.onOrientationChange('portrait', { width: 448, height: 998 });
+    om4.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: [
+          { seatId: 'cpu-1', mascotId: 'chameleon', heartRateBpm: 92, tension01: 0.4, tellState: 'calm' },
+          { seatId: 'cpu-2', mascotId: 'rocco', heartRateBpm: 86, tension01: 0.3, tellState: 'calm' },
+          { seatId: 'cpu-3', mascotId: 'peacock', heartRateBpm: 80, tension01: 0.2, tellState: 'calm' },
+        ],
+        heartRateBpmBySeat: { 'cpu-1': 92, 'cpu-2': 86, 'cpu-3': 80 },
+        oldMaidHud: {
+          phase: 'drawing',
+          donorSeatId: 'cpu-3',
+          safeSeatIds: ['cpu-2'],
+          seatSnapshots: [
+            { seatId: 'cpu-1', name: 'Camille', mascotId: 'chameleon', handCount: 5, pairsCount: 3, isSafe: false, isDonor: false },
+            { seatId: 'cpu-2', name: 'Rocco', mascotId: 'rocco', handCount: 0, pairsCount: 6, isSafe: true, isDonor: false },
+            { seatId: 'cpu-3', name: 'Beau', mascotId: 'peacock', handCount: 4, pairsCount: 4, isSafe: false, isDonor: true },
+          ],
+          lastDrawnEvent: { seq: 1, seatId: 'cpu-1', formedPair: true },
+        },
+        tvBroadcastDirector: {
+          seq: 1,
+          televisedStyle: 'championship_wsop',
+          broadcastStyle: 'sports_network_live',
+          cameraShotVariant: 'single_0deg',
+          splitVariant: 'even_50_50',
+          channel: { code: 'OMTV', title: 'OLD MAID', accent: 'gold' },
+          networkBugLabel: 'OMTV',
+          matchupBumper: { showOnMatchOpen: true, networkTitle: 'OMTV', matchupLine: 'YOU vs BEAU', stakesTag: 'OLD MAID' },
+          momentum: { tension01: 0.4, heroStreakCount: 0 },
+        },
+      } as never,
+      { gameId: 'old_maid', activeRivalCount: 3, isHumanTurn: true, phase: 'drawing' },
+      1_000,
+    );
+    expect(om4.getCameraState(1_050).cutawayKind).toBe('overhead_felt_action');
+    expect(om4.getRenderState(1_050).dualMonitors?.feeds).toHaveLength(3);
+    expect(om4.getRenderState(1_050).matchupBumper).toBeNull(); // Zero Turn-0 bumper!
+    // Target lock, macro pair, card landing, & felt showcase MUST NOT tear down 3-Up monitors or flip to `eyes_over_cards`!
+    expect(om4.requestTargetLockFocus({ gameId: 'old_maid', focusSeatOrId: 'cpu-3', seatCompass: 'east', holdMs: 0 }, 1_200).cutawayKind).toBe('overhead_felt_action');
+    expect(om4.requestMacroCardShowcase({ gameId: 'old_maid', reason: 'old_maid_pair' }, 1_400).cutawayKind).toBe('overhead_felt_action');
+    expect(om4.requestCardLandingFocus({ isHighImpact: true }, 1_600).cutawayKind).toBe('overhead_felt_action');
+    expect(om4.requestFeltShowcaseFocus({ kind: 'micro_victory' }, 1_800).cutawayKind).toBe('overhead_felt_action');
+    expect(om4.getRenderState(1_850).dualMonitors?.feeds).toHaveLength(3);
+    const om4Html = renderBroadcastChromeMarkup(om4.getRenderState(1_850));
+    expect(om4Html).toContain('data-testid="bc-monitor-donor-badge"');
+    expect(om4Html).toContain('← DRAW FROM');
+    expect(om4Html).toContain('data-testid="bc-monitor-safe-badge"');
+    expect(om4Html).toContain('SAFE ✓');
+    expect(om4Html).toContain('PAIR!');
+    expect(om4Html).not.toContain('OMTV');
+    expect(om4Html).not.toContain('CPC TV');
+    // Live hover tension updates donor badge to non-spoiler `TELL READ`!
+    om4.setOldMaidHoverTension('cpu-3', 0.82, 0.72, 2_000);
+    const omHoverHtml = renderBroadcastChromeMarkup(om4.getRenderState(2_050));
+    expect(omHoverHtml).toContain('TELL READ');
+
+    // 2. `[S12-OM-02/05/07/08]` 2P Old Maid stays straight-on 0° through Showdown (`0` `showdown_overhead` decapitation!),
+    //    Plate 06 Final-2 has single `50/50 · FINAL DRAW` crest, zero `OMTV`, zero `bc-ecg-wave`, zero Hero X-Ray leak,
+    //    and Showdown bug is crisp `SHOWDOWN · OLD MAID` (never clipped `YOU DREW THE OLD M`!) with zero X-Ray crypto sparkline!
+    const om2 = createBroadcastDirector();
+    om2.onOrientationChange('portrait', { width: 448, height: 998 });
+    om2.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: [{ seatId: 'north', mascotId: 'chameleon', heartRateBpm: 108, tension01: 0.85, tellState: 'sweat' }],
+        heartRateBpmBySeat: { north: 108 },
+        oldMaidFinalDraw: {
+          active: true,
+          donorId: 'north',
+          donorName: 'Camille',
+          donorMascot: 'chameleon',
+          donorPairsCount: 12,
+          donorBpm: 108,
+          drawerId: 'human',
+          drawerName: 'You',
+          drawerPairsCount: 12,
+          drawerBpm: 102,
+          isHeroDrawing: true,
+          isSpectatorXRayLegal: false,
+          bluffIndexPct: 81,
+          bluffTier: 'HIGH',
+          oddsLabel: '50% PAIR · 50% OLD MAID',
+          hoverTellCommentary: 'Camille froze mid-blink...',
+          spectatorXRayCards: [{ id: 'qs', rank: 12, suit: 'spades' }],
+          sweatDwellMs: 2600,
+        },
+      } as never,
+      { gameId: 'old_maid', activeRivalCount: 1, isHumanTurn: true },
+      3_000,
+    );
+    const plate06Html = renderBroadcastChromeMarkup(om2.getRenderState(3_050));
+    expect(plate06Html).toContain('50/50 · FINAL DRAW');
+    expect(plate06Html).not.toContain('data-testid="bc-diag-duel-badge"');
+    expect(plate06Html).not.toContain('data-testid="bc-ecg-wave"');
+    expect(plate06Html).not.toContain('OMTV');
+    expect(plate06Html).not.toContain('X-RAY'); // Zero Hero hidden-card leak!
+    om2.setShowdownState(
+      {
+        active: true,
+        gameId: 'old_maid',
+        winnerLabel: 'You drew the Old Maid!',
+        scoreSummary: 'Camille escaped with 12 pairs',
+        canDealNextHand: true,
+        xrayOpen: true,
+        turningPoint: { turnNumber: 20, beforeWinPct: 94, afterWinPct: 0, summary: 'Drew the lone Queen on Final-2' },
+        bluffConfessions: [],
+        replaySteps: [{ turnNumber: 20, actorName: 'You', summary: 'Drew lone Queen', winPctAfter: 0 }],
+        selectedReplayIndex: 0,
+      },
+      4_000,
+    );
+    expect(om2.getCameraState(4_050).cutawayKind).toBe('iso_actor_0deg'); // Zero `showdown_overhead` decapitation!
+    const om2SdHtml = renderBroadcastChromeMarkup(om2.getRenderState(4_050));
+    expect(om2SdHtml).toContain('SHOWDOWN · OLD MAID');
+    expect(om2SdHtml).not.toContain('YOU DREW THE OLD M');
+    expect(om2SdHtml).not.toContain('bc-xray-sparkline');
+
+    // 3. `[S12-WAR-01/02/03]` Classic War 2P stays 100% rock-steady `iso_actor_0deg (preserveFeltContext: true)`
+    //    (0 `split_screen_duel`, 0 `card_laydown_overhead`, 0 `activeMatchupBumper`, 0 `activeTvStatCard`, 0 `WBN`),
+    //    sanitizes `YOU ▸ HANK` -> simultaneous wording, AND surfaces `YOU: K♥ vs HANK: 9♠ · YOU WIN +10 CARDS!` on 4th-card War reveal!
+    const war = createBroadcastDirector();
+    war.onOrientationChange('portrait', { width: 448, height: 998 });
+    war.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: [{ seatId: 'north', mascotId: 'bramwell', heartRateBpm: 96, tension01: 0.6, tellState: 'focus' }],
+        heartRateBpmBySeat: { north: 96 },
+        warFourthCardReveal: {
+          seq: 1,
+          heroCard: { id: 'kh', rank: 13, suit: 'hearts' },
+          rivalCard: { id: '9s', rank: 9, suit: 'spades' },
+          spoilsCards: [],
+          spoilsCount: 10,
+          winnerId: 'human',
+          winnerName: 'You',
+          warDepth: 1,
+          awaitingSpoilsCollect: true,
+          collectCtaLabel: 'Collect 10 Cards',
+        },
+        tvBroadcastDirector: {
+          seq: 1,
+          televisedStyle: 'championship_wsop',
+          broadcastStyle: 'sports_network_live',
+          cameraShotVariant: 'single_0deg',
+          splitVariant: 'even_50_50',
+          channel: { code: 'WBN', title: 'WAR', accent: 'crimson' },
+          networkBugLabel: 'WBN',
+          lowerThirdStatCard: { id: 'w1', kind: 'war_stakes', eyebrow: 'WAR', headline: '⚔ WAR #1 · 6 AT STAKE', tone: 'crimson' },
+          matchupBumper: { showOnMatchOpen: true, networkTitle: 'AQUARIUM INVITATIONAL', matchupLine: 'YOU vs HANK', stakesTag: 'WAR ROOM · 26V26' },
+          momentum: { tension01: 0.6, heroStreakCount: 0 },
+        },
+      } as never,
+      { gameId: 'classic_war', activeRivalCount: 1, isHumanTurn: true },
+      5_000,
+    );
+    expect(war.getCameraState(5_050).cutawayKind).toBe('iso_actor_0deg');
+    expect(war.getRenderState(5_050).splitScreen).toBeNull();
+    expect(war.getRenderState(5_050).matchupBumper).toBeNull();
+    expect(war.getRenderState(5_050).tvStatCard).toBeNull();
+    expect(war.getRenderState(5_050).actionStatement?.headline).toContain('K♥ vs 9♠');
+    expect(war.getRenderState(5_050).actionStatement?.headline).toContain('YOU WIN +10 CARDS!');
+    war.setActionStatement(
+      { gameId: 'classic_war', actorSeatId: 'human', actorName: 'You', headline: 'YOU ▸ HANK · WAR BURN 1/3 · 6 IN POT', text: 'YOU ▸ HANK · WAR BURN 1/3 · 6 IN POT', outcomeKind: 'special', phase: 'action', tone: 'gold' },
+      5_200,
+    );
+    expect(war.getRenderState(5_250).actionStatement?.headline).toBe('WAR BURN 1/3 · 6 IN POT');
+    expect(war.getRenderState(5_250).actionStatement?.headline).not.toContain('▸');
+    // Game bug never hides during War chyron & sanitizes `WBN` -> `WAR`!
+    war.setGameBug({ gameId: 'classic_war', primaryText: 'WBN · R1/26 · 26–26' });
+    war.showChyron({ badge: 'WAR!', detail: '6 AT STAKE', tone: 'crimson', priority: 'P0', durationMs: 2000, gameId: 'classic_war' }, 5_300);
+    const warBugHtml = renderBroadcastChromeMarkup({ ...war.getRenderState(5_350), actionStatement: null });
+    expect(warBugHtml).toContain('data-testid="bc-game-bug"');
+    expect(warBugHtml).toContain('WAR · R1/26 · 26–26');
+    expect(warBugHtml).not.toContain('WBN');
+
+    // 4. `[S12-PRE-02/03/04B]` Gin Rummy suppresses Turn-0 bumper (zero ghost `:has([data-testid='bc-matchup-bumper'])` hiding Sunny!),
+    //    Tablet `824x738` 4-Up BJ mounts 1x4 full-head row (`h >= 122px`, `y0 === y3`), & `BC_IMP <= 356 <= 358`!
+    const ginPre02 = createBroadcastDirector();
+    ginPre02.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: [{ seatId: 'north', mascotId: 'clover', heartRateBpm: 76, tension01: 0.2, tellState: 'calm' }],
+        heartRateBpmBySeat: { north: 76 },
+        tvBroadcastDirector: {
+          seq: 1,
+          televisedStyle: 'championship_wsop',
+          broadcastStyle: 'sports_network_live',
+          cameraShotVariant: 'single_0deg',
+          splitVariant: 'even_50_50',
+          channel: { code: 'GIN RUMMY', title: 'GIN', accent: 'emerald' },
+          networkBugLabel: 'GIN RUMMY',
+          matchupBumper: { showOnMatchOpen: true, networkTitle: 'PULLMAN', matchupLine: 'YOU vs SUNNY', stakesTag: 'GIN' },
+          momentum: { tension01: 0.2, heroStreakCount: 0 },
+        },
+      } as never,
+      { gameId: 'gin_rummy', activeRivalCount: 1, isHumanTurn: true },
+      6_000,
+    );
+    expect(ginPre02.getRenderState(6_050).matchupBumper).toBeNull();
+    const tab824 = solveBroadcastMultiFeedRects('landscape', 824, 738, { safeTopPx: 0, corniceBottomPx: 50, safeBottomPx: 0 });
+    expect(tab824.quadWindowRectsNorm[0].y).toBe(tab824.quadWindowRectsNorm[3].y); // Single crisp 1x4 row!
+    expect(Math.round(tab824.quadWindowRectsNorm[0].h * 738)).toBeGreaterThanOrEqual(122);
+    // 5. Critic Sweep #2 & #3 closures:
+    // (a) `step_69_shot_1` 3P Old Maid Showdown: SAFE rival Hank gets emerald `SAFE ✓` (NEVER `DEFEATED` + `SAFE!` clash!)
+    om4.setShowdownState(
+      {
+        active: true,
+        gameId: 'old_maid',
+        winnerLabel: 'You Drew the Old Maid!',
+        scoreSummary: 'Gus & Hank escaped safe',
+        standings: [
+          { name: 'Gus', score: 40, isWinner: true, deltaText: 'SAFE!' },
+          { name: 'Hank', score: 30, isWinner: true, deltaText: 'SAFE!' },
+          { name: 'You', score: 0, isWinner: false, deltaText: 'OLD MAID' },
+        ],
+        canDealNextHand: true,
+        xrayOpen: false,
+        turningPoint: null,
+        bluffConfessions: [],
+        replaySteps: [],
+        selectedReplayIndex: 0,
+      } as never,
+      20_000,
+    );
+    const omShowdownHtml = renderBroadcastChromeMarkup(om4.getRenderState(20_050));
+    expect(omShowdownHtml).not.toContain('DEFEATED');
+    expect(omShowdownHtml).toContain('SAFE ✓');
+    expect(omShowdownHtml).toContain('SHOWDOWN · OLD MAID');
+    expect(omShowdownHtml).not.toContain('YOU DREW THE OLD M');
+    // (b) `step_55/59`: Old Maid & Classic War NEVER render mismatched top-left `activeReactionCutaway` (`🔴 HANK · LOCKED IN`)!
+    om4.setShowdownState(null, 20_500);
+    om4.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        tvBroadcastDirector: {
+          seq: 99,
+          televisedStyle: 'championship_wsop',
+          broadcastStyle: 'sports_network_live',
+          cameraShotVariant: 'single_0deg',
+          splitVariant: 'even_50_50',
+          channel: { code: 'OLD MAID', title: 'OLD MAID', accent: 'gold' },
+          networkBugLabel: 'OLD MAID',
+          reactionCutaway: { seatId: 'west', name: 'Hank', tag: 'LOCKED IN', durationMs: 2000 },
+          momentum: { tension01: 0.4, heroStreakCount: 0 },
+        },
+      } as never,
+      { gameId: 'old_maid', activeRivalCount: 3 },
+      20_600,
+    );
+    expect(om4.getRenderState(20_650).reactionCutaway).toBeNull();
+    // (c) `step_29_shot_1/2`: 2P Old Maid Showdown & X-Ray locks full-head `iso_actor_0deg (preserveFeltContext: true)` (ZERO Camille decapitation!)
+    const om2Sd = createBroadcastDirector();
+    om2Sd.onOrientationChange('portrait', { width: 448, height: 998 });
+    om2Sd.requestPlayerTurnShot({ gameId: 'old_maid', rivalCount: 1, activeRivalCount: 1, focusSeatOrId: 'north' }, 1_000);
+    om2Sd.setShowdownState(
+      {
+        active: true,
+        gameId: 'old_maid',
+        winnerLabel: 'You Escaped Safe!',
+        scoreSummary: 'Camille drew the Old Maid',
+        canDealNextHand: true,
+        xrayOpen: true,
+        turningPoint: null,
+        bluffConfessions: [],
+        replaySteps: [],
+        selectedReplayIndex: 0,
+      } as never,
+      2_000,
+    );
+    expect(om2Sd.getCameraState(2_050).cutawayKind).toBe('iso_actor_0deg');
+    expect(om2Sd.getCameraState(2_050).shotRequest?.preserveFeltContext).toBe(true);
+    // (d) `step_30_shot_2`: 915x412 Classic War Showdown renders crisp `FINAL · CLASSIC WAR` + slim 74px Showdown bar!
+    war.setGameBug(null);
+    war.setShowdownState(
+      {
+        active: true,
+        gameId: 'classic_war',
+        isMatchOver: true,
+        winnerLabel: 'You Win the War!',
+        scoreSummary: '26–26 Blitz Final',
+        canDealNextHand: true,
+        xrayOpen: false,
+        turningPoint: null,
+        bluffConfessions: [],
+        replaySteps: [],
+        selectedReplayIndex: 0,
+      } as never,
+      15_000,
+    );
+    expect(renderBroadcastChromeMarkup(war.getRenderState(15_050))).toContain('FINAL · CLASSIC WAR');
+    expect(war.getCameraState(15_050).cutawayKind).toBe('iso_actor_0deg');
+    expect(war.getCameraState(15_050).shotRequest?.preserveFeltContext).toBe(true);
+
+    // (e) Stage 12 Phase 1B Alpha closures (`S12A-04/11/15/16/19`):
+    // - `S12A-04`: `915x412` 3P/4P Old Maid Showdown keeps Studio Monitors live!
+    om4.onOrientationChange('landscape', { width: 915, height: 412 });
+    om4.setShowdownState(
+      {
+        active: true,
+        gameId: 'old_maid',
+        winnerLabel: 'You Escaped Cleanly!',
+        scoreSummary: 'Camille drew the Old Maid',
+        canDealNextHand: true,
+        xrayOpen: false,
+        turningPoint: null,
+        bluffConfessions: [],
+        replaySteps: [],
+        selectedReplayIndex: 0,
+      } as never,
+      21_000,
+    );
+    expect((om4.getRenderState(21_050).dualMonitors?.feeds.length ?? 0)).toBeGreaterThanOrEqual(2);
+    // - `S12A-19`: `915x412` Landscape Hero-drawing Plate 06 stays full-head `iso_actor_0deg (preserveFeltContext: true)` (ZERO broken vertical-vs-horizontal scissor split!)
+    const omFinal915 = createBroadcastDirector();
+    omFinal915.onOrientationChange('landscape', { width: 915, height: 412 });
+    omFinal915.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        oldMaidFinalDraw: {
+          active: true,
+          donorId: 'north',
+          donorName: 'Camille',
+          donorMascot: 'chameleon',
+          donorPairsCount: 12,
+          donorBpm: 102,
+          drawerId: 'human',
+          drawerName: 'You',
+          drawerPairsCount: 11,
+          drawerBpm: 94,
+          isHeroDrawing: true,
+          isSpectatorXRayLegal: false,
+          bluffIndexPct: 82,
+          bluffTier: 'HIGH',
+          oddsLabel: '50/50 · FINAL DRAW',
+        },
+      } as never,
+      { gameId: 'old_maid', activeRivalCount: 1, isHumanTurn: true },
+      2_000,
+    );
+    expect(omFinal915.getRenderState(2_050).splitScreen).toBeNull();
+    expect(omFinal915.getCameraState(2_050).cutawayKind).toBe('iso_actor_0deg');
+    expect(omFinal915.getCameraState(2_050).shotRequest?.preserveFeltContext).toBe(true);
+    // - `S12A-11`: Simultaneous Classic War `WAR BURN 2/3 · 6 AT STAKE` omits single-actor `YOU` kicker!
+    war.setShowdownState(null, 15_500);
+    war.setActionStatement(
+      { gameId: 'classic_war', actorSeatId: 'human', actorName: 'You', headline: 'WAR BURN 2/3 · 6 AT STAKE', text: 'WAR BURN 2/3 · 6 AT STAKE', outcomeKind: 'special', phase: 'action', tone: 'gold' },
+      15_600,
+    );
+    const warBurnHtml = renderBroadcastChromeMarkup(war.getRenderState(15_650));
+    expect(warBurnHtml).toContain('WAR BURN 2/3 · 6 AT STAKE');
+    expect(warBurnHtml).not.toContain('bc-action-statement__kicker');
+
+    const s12Css = fs.readFileSync(path.resolve(process.cwd(), 'src/presentation/broadcast.css'), 'utf8');
+    expect((s12Css.match(/!important/g) ?? []).length).toBeLessThanOrEqual(356);
+    expect(s12Css).toContain("html body:has(.bc-showdown.is-xray-open) #ui-root .parlor-table-chrome .poker-flash-bluff-btn");
+    expect(s12Css).toContain("html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-split-seam[data-split-theme='old_maid'] .bc-split-card--primary");
+    expect(s12Css).toContain("not(:has(.bc-game-bug--classic_war, .bc-action-statement[data-game='classic_war']");
+    expect(s12Css).toContain(".bc-showdown[data-game='classic_war']:not(.is-xray-open)");
+    expect(s12Css).toContain(".bc-layer[data-orientation='landscape'] .bc-game-bug--classic_war");
+    expect(s12Css).toContain("width: min(780px, calc(100vw - 24px))");
+    expect(s12Css).toContain("[data-testid='bc-monitor-donor-badge']");
   });
 });

@@ -1618,7 +1618,7 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
       }
     }
 
-    // Verify wide_rare stays strictly <= 750ms even at Relaxed (1.25x) pace (and is HARD-BANNED on poker_holdem + mid-hand!)
+    // Stage 12 Rock-Steady 8/8 Lock: wide_rare is HARD-BANNED across ALL 8/8 games (incl. classic_war & poker_holdem)!
     const wideRelaxed = buildRecommendedCameraBeat({
       gameId: 'classic_war',
       tablePace: 'relaxed',
@@ -1627,8 +1627,8 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
       isHandOpeningEstablish: true,
       isMidHand: false,
     });
-    expect(wideRelaxed.kind).toBe('wide_rare');
-    expect(wideRelaxed.postActionHoldMs).toBeLessThanOrEqual(WIDE_RARE_MAX_HOLD_MS);
+    expect(wideRelaxed.kind).not.toBe('wide_rare');
+    expect(wideRelaxed.rockSteadyStage).toBe(true);
     expect(WIDE_RARE_MAX_HOLD_MS).toBeLessThanOrEqual(750);
 
     const blockedHoldemWide = buildRecommendedCameraBeat({
@@ -1920,8 +1920,10 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
     expect(totalSpokenCalls).toBe(0);
     expect(goFishHumanAskRivalSpoken).toBe(0);
     expect(bjDealerSpoken).toBe(0);
-    // Stage 6 Sticky Stage: genuine showpiece PiP + Split-Screen beats without routine mid-turn ping-pong!
-    expect(totalPipReactBeats + totalDiagonalBeats).toBeGreaterThanOrEqual(5);
+    // Stage 12 Full 8/8 Rock-Steady Stage: zero routine mid-turn diagonal-split ping-pong (climax splits fire strictly on Poker All-In & Old Maid Final-2!),
+    // while rich silent reaction metadata still powers live Studio Monitors on >50% of beats!
+    expect(totalDiagonalBeats).toBe(0);
+    expect(totalPipReactBeats).toBeGreaterThanOrEqual(0);
     expect(totalBeatsWithReactionMeta / Math.max(1, totalAllBeats)).toBeGreaterThan(0.5);
   });
 

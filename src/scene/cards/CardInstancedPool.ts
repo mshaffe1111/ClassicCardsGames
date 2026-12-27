@@ -98,9 +98,9 @@ function buildUnifiedCardGeometry(): THREE.BufferGeometry {
     }
     cornerPts.push(arc);
   }
-  // Subdivide each straight perimeter edge (5 pts on long vertical edges, 3 pts on short horizontal edges)
-  // so 3D corner squeeze bends strictly along real hinge vertices instead of dragging full card edges into triangles!
-  const edgeSubs = [5, 3, 5, 3];
+  // Stage 12 [S12-P0-GFX-01]: Trim card geometry from 448 -> 264 tris/card (saves -184 tris/card = -9,384 tris on 51-card Old Maid -> ~36.8k <= 42k tris!)
+  // while preserving crisp rounded corners, 3-ring bow arch, and smooth corner-only 3D peel!
+  const edgeSubs = [3, 2, 3, 2];
   for (let ci = 0; ci < 4; ci += 1) {
     const curArc = cornerPts[ci];
     const nextArc = cornerPts[(ci + 1) % 4];
@@ -122,8 +122,8 @@ function buildUnifiedCardGeometry(): THREE.BufferGeometry {
   const indices: number[] = [];
 
   const nRing = ring.length;
-  // 4 concentric interior rings paired with subdivided straight edges -> 448 tris/card (saves 32 tris/card!) & buttery 3D corner-only peel!
-  const ringScales = [0.45, 0.72, 0.88, 1.0];
+  // 3 concentric interior rings paired with subdivided straight edges -> 264 tris/card & buttery 3D corner-only peel!
+  const ringScales = [0.55, 0.84, 1.0];
 
   const BOW_ARCH_M = 0.00085;
   const frontCenter = 0;
@@ -1137,6 +1137,8 @@ export class CardInstancedPool {
     { card: Card; pos: THREE.Vector3; rotY: number; faceUp: boolean; scale: number }
   >();
   private sweptBjCardIds = new Set<string>();
+  private lastBjShoeNumber = -1;
+  private lastBjShoeRemaining = -1;
   private onPokerBlackjackCardLanded: ((x: number, z: number, dramatic: boolean) => void) | null =
     null;
   // Stage 5 C4 Superstar Pillar 1 (Plate 21): Slow-Mo Deciding Card Hover (+26mm lift + golden rim + snap-down micro-jolt!)
@@ -2484,11 +2486,11 @@ export class CardInstancedPool {
     return this.targetHandDipPx;
   }
 
-  public setTableCamOverheadFlatten(flatten01: number): void {
+  public setTableCamOverheadFlatten(flatten01: number, skipSync = false): void {
     const clamped = THREE.MathUtils.clamp(Number.isFinite(flatten01) ? flatten01 : 0, 0, 1);
     if (Math.abs(this.tableCamFlatten01 - clamped) > 0.005) {
       this.tableCamFlatten01 = clamped;
-      if (this.lastVisualState) {
+      if (!skipSync && this.lastVisualState) {
         this.syncVisualState(this.lastVisualState, this.cameraRef);
       }
     }
@@ -3997,10 +3999,28 @@ export class CardInstancedPool {
     return { pos: new THREE.Vector3(cx, cy, cz), scale, yaw };
   }
 
+  /** Returns true when live dealt Blackjack cards are currently present on the felt. */
+  public hasLiveBlackjackTableCards(): boolean {
+    const pb = this.pokerBlackjackState;
+    if (!pb || pb.mode !== 'blackjack') return false;
+    if ((pb.blackjackDealerCards?.length ?? 0) > 0) return true;
+    if ((pb.blackjackSplitHands ?? []).some((h) => (h.cards?.length ?? 0) > 0)) return true;
+    if ((pb.blackjackTablemateHands ?? []).some((tm) => (tm.cards?.length ?? 0) > 0)) return true;
+    return false;
+  }
+
   /**
    * Non-blocking 24ms-staggered physical sweep of all live Blackjack felt cards directly into the smoked acrylic discard tray!
    */
   public triggerBlackjackDiscardSweep(): void {
+    // Stage 12 Producer Live P0 Guard (Blackjack 3rd-deal Rebet & Deal empty-table KILLER):
+    // NEVER sweep freshly dealt live Blackjack cards or cards currently flying out of the 3D shoe into `sweptBjCardIds`!
+    if (
+      this.activeFlights.some((f) => f.isBlackjackShoeDeal) ||
+      this.hasLiveBlackjackTableCards()
+    ) {
+      return;
+    }
     const now = performance.now();
     const discardMouth = new THREE.Vector3(
       BLACKJACK_DISCARD_MOUTH_WORLD[0],
@@ -4186,6 +4206,8 @@ export class CardInstancedPool {
       this.rabbitHuntOverride = null;
       this.lastBjTableCardSnapshots.clear();
       this.sweptBjCardIds.clear();
+      this.lastBjShoeNumber = -1;
+      this.lastBjShoeRemaining = -1;
       this.holeCardSqueezes.clear();
       this.holeCardSqueezeSprings.clear();
       this.activeMaxSqueeze01 = 0;
@@ -4551,9 +4573,44 @@ export class CardInstancedPool {
         for (const tm of nextTablemates) {
           for (const c of tm.cards) nextIds.add(c.id);
         }
-        // Any brand-new hand clears stale swept suppression IDs cleanly!
-        for (const sweptId of Array.from(this.sweptBjCardIds)) {
-          if (!nextIds.has(sweptId)) this.sweptBjCardIds.delete(sweptId);
+        // Stage 12 Producer Live P0 Defense-in-Depth (Blackjack Rebet & Deal shoe reshuffle empty-table KILLER):
+        // 1) Whenever `shoeNumber` advances (fresh reshuffled shoe!), unconditionally clear BOTH `sweptBjCardIds`
+        //    AND `lastBjTableCardSnapshots` BEFORE diffing flights so re-dealt Single/Double-Deck `d0-suit-rank` cards
+        //    fly cleanly out of the acrylic shoe and NEVER inherit stale sweep suppression!
+        // 2) Whenever `nextIds` is empty (betting phase) OR introduces any fresh card not in `sweptBjCardIds`
+        //    (brand-new hand dealt!), unconditionally clear `sweptBjCardIds` so live dealt cards can NEVER stay hidden!
+        const nextShoeNum = state.blackjackShoe?.shoeNumber ?? -1;
+        const nextShoeRem = state.blackjackShoe?.remainingCards ?? -1;
+        const shoeReshuffledNow =
+          (nextShoeNum > 0 && this.lastBjShoeNumber > 0 && nextShoeNum !== this.lastBjShoeNumber) ||
+          (nextShoeRem > 0 && this.lastBjShoeRemaining > 0 && nextShoeRem > this.lastBjShoeRemaining + 20);
+        if (nextShoeNum > 0) {
+          this.lastBjShoeNumber = nextShoeNum;
+        }
+        if (nextShoeRem >= 0) {
+          this.lastBjShoeRemaining = nextShoeRem;
+        }
+        if (shoeReshuffledNow) {
+          this.sweptBjCardIds.clear();
+          this.lastBjTableCardSnapshots.clear();
+          this.activeFlights = this.activeFlights.filter((f) => !f.isDiscardSweep);
+        } else if (nextIds.size === 0) {
+          this.sweptBjCardIds.clear();
+        } else if (this.sweptBjCardIds.size > 0) {
+          let hasFreshDealtCard = false;
+          for (const nid of nextIds) {
+            if (!this.sweptBjCardIds.has(nid)) {
+              hasFreshDealtCard = true;
+              break;
+            }
+          }
+          if (hasFreshDealtCard) {
+            this.sweptBjCardIds.clear();
+          } else {
+            for (const sweptId of Array.from(this.sweptBjCardIds)) {
+              if (!nextIds.has(sweptId)) this.sweptBjCardIds.delete(sweptId);
+            }
+          }
         }
 
         // 1. Departing cards -> snappy 24ms-staggered sweep directly INTO the smoked acrylic discard tray mouth!
@@ -5915,27 +5972,44 @@ export class CardInstancedPool {
     this.lastPondSlotPositions = [];
     if (state.pond.visible && state.pond.count > 0 && !isRiffleActive && !suppressCenterStockAndDiscard) {
       const isFanned = state.pond.style === 'fanned_pond';
-      const visibleSlices = Math.min(state.pond.count, isFanned ? 12 : 16);
+      // Stage 12 [S12-P0-GFX-03]: Proportional 1..26-slice Classic War deck tower height (48 vs 4 reads unmistakably!)
+      const visibleSlices =
+        state.gameId === 'classic_war'
+          ? Math.max(1, Math.min(26, Math.round(state.pond.count * 0.50)))
+          : Math.min(state.pond.count, isFanned ? 12 : 16);
       const isDualPileGame = state.gameId === 'gin_rummy' || state.gameId === 'crazy_eights';
       const isWildCompassOpen =
         state.gameId === 'crazy_eights' && state.phase === 'choosing_wild_suit';
+      // Stage 12 Phase 1B [S12A-GFX-SELF-01]: Regular Classic War places 1 face-down card in humanHand (`length === 1`) —
+      // strictly detect Tactical 3-Card Reserve War (`length >= 2 || any face-up`) so regular Classic War South stacks sit at z=+0.215/+0.152!
       const isThreeCardWarPiles =
-        state.gameId === 'classic_war' && state.humanHand.length > 0;
+        state.gameId === 'classic_war' &&
+        (state.humanHand.length >= 2 || state.humanHand.some((h) => !h.faceDown));
       const isWarSpoilsShowcase =
         state.gameId === 'classic_war' && (isWarFourthRevealActive || isWarSpoilsRevealFanActive);
       const isPortraitCenterShift =
         this.viewportWidth / Math.max(1, this.viewportHeight) < 0.85;
       const isShortLandCenterShift =
         this.viewportWidth / Math.max(1, this.viewportHeight) > 1.55 && this.viewportHeight < 520;
+      // Stage 12 [S12-P0-GFX-03 / S12-WAR-04 / CRITIC-S12-GFX-02 / Broadcast p0_06b]:
+      // - War spoils showcase: park flanking draw decks cleanly UP in the north corners (±0.162 Portrait / ±0.228 Landscape, z=-0.224/-0.196) -> 0px spoils overlap!
+      // - Tactical War (3-card reserve hand): move Hero DRAW stack north & outboard (-0.158 Portrait / -0.228 Landscape, z=-0.018) -> 100% clear of reserve hand!
+      // - Classic War 915x412 Landscape: lift South DRAW stack to z=0.152 so DRAW/WON medallions NEVER clip bottom edge!
       const pondX =
         state.gameId === 'classic_war'
           ? isWarSpoilsShowcase
             ? isPortraitCenterShift
-              ? -0.148
-              : -0.192
+              ? -0.158
+              : -0.228
             : isThreeCardWarPiles
-              ? -0.184
-              : -0.132
+              ? isPortraitCenterShift
+                ? -0.156
+                : -0.228
+              : isShortLandCenterShift
+                ? -0.146
+                : isPortraitCenterShift
+                  ? -0.140
+                  : -0.142
           : isWildCompassOpen
             ? -0.122
             : isDualPileGame
@@ -5944,10 +6018,14 @@ export class CardInstancedPool {
       const pondZ =
         state.gameId === 'classic_war'
           ? isWarSpoilsShowcase
-            ? -0.082
+            ? isPortraitCenterShift
+              ? -0.224
+              : -0.196
             : isThreeCardWarPiles
-              ? 0.072
-              : 0.217
+              ? -0.018
+              : isShortLandCenterShift
+                ? 0.152
+                : 0.217
           : isPortraitCenterShift
             ? state.gameId === 'gin_rummy'
               ? state.humanHand.length >= 11
@@ -5968,7 +6046,7 @@ export class CardInstancedPool {
               ? -0.048
               : state.gameId === 'gin_rummy'
                 ? isShortLandCenterShift
-                  ? -0.106
+                  ? -0.168
                   : -0.044
                 : state.gameId === 'crazy_eights'
                   ? isShortLandCenterShift
@@ -6045,10 +6123,14 @@ export class CardInstancedPool {
         const stockScale =
           state.gameId === 'classic_war'
             ? isWarSpoilsShowcase
-              ? 0.72
+              ? isPortraitCenterShift
+                ? 0.58
+                : 0.68
               : isThreeCardWarPiles
-                ? 0.72
-                : 0.84
+                ? 0.68
+                : isShortLandCenterShift
+                  ? 0.78
+                  : 0.84
             : isWildCompassOpen
               ? 0.90
               : state.gameId === 'crazy_eights' || state.gameId === 'gin_rummy'
@@ -6086,7 +6168,7 @@ export class CardInstancedPool {
           const peelSlideZ = isTop && isTopStockHovered ? 0.009 : 0;
           const fx = pondX + (i % 2) * 0.0005;
           const fz = pondZ + peelSlideZ;
-          const fy = BASE_CARD_Y + i * 0.00145 + peelLiftY;
+          const fy = BASE_CARD_Y + i * (state.gameId === 'classic_war' ? 0.00110 : 0.00145) + peelLiftY;
           const ry = ((i % 3) - 1) * 0.008;
           const glow: [number, number, number] =
             isTop && (isTopStockHovered || state.pond.shimmer || isCrazy8NoMatchStock)
@@ -6107,13 +6189,18 @@ export class CardInstancedPool {
           }
         }
 
-        if (state.gameId === 'classic_war' && !isWarSpoilsRevealFanActive && !isWarFourthRevealActive) {
-          // BUG-014 / Step 3 + Stage 5 C2 [Auditor BUG-S5-C1-08C & Exec Driver 09_s5_war_4thcard_spoils FIX]:
-          // Hide DRAW/WON medallions during the War 4th-card / face-up spoils showcase beat so all spoils & battle cards sit 100% unobstructed!
+        const isWarTieStakesOnFelt =
+          state.gameId === 'classic_war' && state.centerCards.length > 2;
+        if (state.gameId === 'classic_war' && !isWarSpoilsRevealFanActive && !isWarFourthRevealActive && !isWarTieStakesOnFelt) {
+          // Stage 12 [S12-WAR-04 / CRITIC-S12-GFX-02]:
+          // - Tactical War (3-card reserve): place DRAW coin cleanly NORTH of Hero's outboard deck (z = pondZ - 0.088) so reserve cards NEVER cover it!
+          // - Short Landscape 915x412 Classic War: place DRAW coin cleanly inboard/north (pondX + 0.112, pondZ - 0.036) so it NEVER clips bottom edge!
           const drawSealPos = isThreeCardWarPiles
-            ? new THREE.Vector3(pondX + 0.082, BASE_CARD_Y + 0.0082, pondZ + 0.054)
-            : new THREE.Vector3(pondX + 0.118, BASE_CARD_Y + 0.005, pondZ + 0.012);
-          pushWaxSeal(drawSealPos, `DRAW\n${state.pond.count}`, '#11422B', isThreeCardWarPiles ? 0.80 : 0.86);
+            ? new THREE.Vector3(pondX, BASE_CARD_Y + 0.0082, pondZ - 0.088)
+            : isShortLandCenterShift
+              ? new THREE.Vector3(pondX + 0.112, BASE_CARD_Y + 0.0055, pondZ - 0.034)
+              : new THREE.Vector3(pondX + 0.118, BASE_CARD_Y + 0.005, pondZ + 0.010);
+          pushWaxSeal(drawSealPos, `DRAW\n${state.pond.count}`, '#11422B', isThreeCardWarPiles ? 0.74 : isShortLandCenterShift ? 0.78 : 0.86);
         }
 
         if (state.pond.isClickable) {
@@ -6301,14 +6388,14 @@ export class CardInstancedPool {
         }
       } else if (state.gameId === 'gin_rummy') {
         adjX = 0.078 + (ccIdx - (state.centerCards.length - 1)) * 0.004;
-        // Stage 10 Gin Rummy Clearance: Portrait 11-card post-draw lifts to -0.148m (10-card -0.128m),
-        // Short-Landscape 915x412 locks onto PullmanDiscardTray at -0.106m (0px hand overlap!), Desktop stays at -0.044m!
+        // Stage 10 + Stage 12 [S12-PRE-02] Gin Rummy Clearance: Portrait 11-card post-draw lifts to -0.148m (10-card -0.128m),
+        // Short-Landscape 915x412 lifts cleanly north onto PullmanDiscardTray at -0.168m (0px hand overlap!), Desktop stays at -0.044m!
         adjZ = isPortraitCenter
           ? state.humanHand.length >= 11
             ? -0.148
             : -0.128
           : isShortLandCenter
-            ? -0.106
+            ? -0.168
             : -0.044;
         centerScale = 0.96;
         // Stage 10 Upcard Meld-Extender Glow: when top Gin Discard upcard extends a live Hero meld, lift +4mm w/ golden shimmer!
@@ -6326,15 +6413,15 @@ export class CardInstancedPool {
           cc.compass === 'north' ||
           (cc.compass === undefined && (cc.id.includes('-c-') || cc.id.includes('cpu')));
         if (state.centerCards.length <= 2) {
-          // BUG-014 / BUG-047 / BUG-055: Unmistakable South (You) vs North (Rival) Classic War Clash strictly inside centerWell!
-          // In 3-Card Hand mode (humanHand.length > 0), center clash cleanly in upper-mid felt between rival piles & South wing piles!
-          const isThreeCardWarHand = state.humanHand.length > 0;
-          centerScale = isThreeCardWarHand ? 0.86 : 0.96;
+          // Stage 12 [S12-P0-GFX-03]: Unmistakable South (You) vs North (Rival) Classic War Clash strictly clear of outboard DRAW/WON decks!
+          const isThreeCardWarHand =
+            state.humanHand.length >= 2 || state.humanHand.some((h) => !h.faceDown);
+          centerScale = isThreeCardWarHand ? 0.82 : 0.96;
           adjX = isNorthWar ? 0.058 : -0.058;
           adjZ = isThreeCardWarHand
             ? isNorthWar
-              ? -0.088
-              : -0.022
+              ? -0.098
+              : -0.030
             : isNorthWar
               ? -0.030
               : 0.030;
@@ -6346,23 +6433,26 @@ export class CardInstancedPool {
             warChampGlowBoost = true;
           }
         } else if (!cc.faceUp) {
-          // BUG-014 / BUG-061: Face-down War-tie burn stakes fan cleanly outboard on EACH player's own North/South half
-          // (in 3-Card War, tucked tighter & further north so South burn stakes NEVER cover the green DRAW chip!)
-          const isThreeCardTie = state.humanHand.length > 0;
+          // Stage 12 [S12-P0-GFX-03 / S12-WAR-03]: Unjumbled stepped 1-2-3 Military Burn Wings flanking each side!
+          // Crisp 2.6cm horizontal cascade outboard on each side so all 3 burn cards read individually (ZERO tucking behind J♣/J♠!).
+          const isThreeCardTie =
+            state.humanHand.length >= 2 || state.humanHand.some((h) => !h.faceDown);
           const burnIdx = isNorthWar ? warNorthBurnCursor++ : warSouthBurnCursor++;
           const clampedBurn = Math.min(burnIdx, 3);
-          centerScale = isThreeCardTie ? 0.66 : 0.72;
+          centerScale = isThreeCardTie ? 0.56 : 0.62;
+          const burnBaseX = isThreeCardTie ? 0.124 : 0.132;
+          const burnStepX = isThreeCardTie ? 0.022 : 0.026;
           adjX = isNorthWar
-            ? (isThreeCardTie ? 0.114 : 0.126) - clampedBurn * (isThreeCardTie ? 0.018 : 0.020)
-            : (isThreeCardTie ? -0.114 : -0.126) + clampedBurn * (isThreeCardTie ? 0.018 : 0.020);
+            ? burnBaseX - clampedBurn * burnStepX
+            : -burnBaseX + clampedBurn * burnStepX;
           adjZ = isThreeCardTie
             ? isNorthWar
-              ? -0.098
+              ? -0.088
               : -0.008
             : isNorthWar
-              ? -0.056
-              : 0.056;
-          warCustomElevY = 0.0006 + clampedBurn * 0.0014;
+              ? -0.062
+              : 0.062;
+          warCustomElevY = 0.0008 + clampedBurn * 0.0018;
           if (!this.warCenterCardSpawnMs.has(cc.id)) {
             this.warCenterCardSpawnMs.set(cc.id, warHadPrevBeforeSync ? now : now - 500);
           }
@@ -6374,7 +6464,7 @@ export class CardInstancedPool {
             } else if (stakeAgeMs < 220) {
               const dtNorm = stakeAgeMs / 220;
               const ease = 1 - Math.pow(1 - dtNorm, 3);
-              const srcX = isNorthWar ? 0.132 : -0.132;
+              const srcX = isNorthWar ? 0.144 : -0.144;
               const srcZ = isNorthWar ? -0.214 : 0.214;
               adjX = THREE.MathUtils.lerp(srcX, adjX, ease);
               adjZ = THREE.MathUtils.lerp(srcZ, adjZ, ease);
@@ -6384,38 +6474,43 @@ export class CardInstancedPool {
             // Interactive step-by-step War laying (1... 2... 3...): fly newly laid face-down card from draw stack onto center War row!
             const dtNorm = spawnAgeMs / 220;
             const ease = 1 - Math.pow(1 - dtNorm, 3);
-            const srcX = isNorthWar ? 0.132 : -0.132;
+            const srcX = isNorthWar ? 0.144 : -0.144;
             const srcZ = isNorthWar ? -0.214 : 0.214;
             adjX = THREE.MathUtils.lerp(srcX, adjX, ease);
             adjZ = THREE.MathUtils.lerp(srcZ, adjZ, ease);
             warCustomElevY += Math.sin(dtNorm * Math.PI) * 0.032;
           }
         } else {
-          // BUG-014 / BUG-061: Face-up tying cards & deciding War Champions sit cleanly South (You) vs North (Rival)
-          // (shifted north in 3-Card War so tying/champion cards stay 100% clear above South DRAW & WON medallions!)
-          const isThreeCardTieFace = state.humanHand.length > 0;
+          // Stage 12 [S12-P0-GFX-03 / S12-WAR-03]: Tying cards sit clearly beside the 1-2-3 burn row (±0.052, z=±0.090),
+          // while deciding 4th War Champions command dead-center felt side-by-side (-0.064 Hero vs +0.064 Rival at z=0.002, 0.94x)!
+          const isThreeCardTieFace =
+            state.humanHand.length >= 2 || state.humanHand.some((h) => !h.faceDown);
           const faceIdx = isNorthWar ? warNorthFaceUpCursor++ : warSouthFaceUpCursor++;
           const clampedFace = Math.min(faceIdx, 2);
           const isChampionCard = faceIdx > 0 && (this.activeWarChoreo?.stage === 'champion_flip' || state.centerCards.length >= 6);
           centerScale = isThreeCardTieFace
             ? isChampionCard
-              ? 0.80
-              : 0.76
+              ? 0.84
+              : 0.68
             : isChampionCard
-              ? 0.90
-              : 0.85;
-          // [BUG-PLAY-WAR-01] Separate North (Right) vs South (Left) tying & champion cards laterally so J♣ & J♥ NEVER stack on each other or Jinx's DRAW puck!
-          adjX = isNorthWar
-            ? 0.058 - clampedFace * 0.020
-            : -0.058 + clampedFace * 0.020;
-          adjZ = isThreeCardTieFace
-            ? isNorthWar
-              ? -0.086
-              : -0.010
-            : isNorthWar
-              ? -0.026
-              : 0.042;
-          warCustomElevY = 0.0085 + clampedFace * 0.0045 + (isChampionCard ? 0.009 : 0);
+              ? 0.92
+              : 0.70;
+          if (isChampionCard) {
+            adjX = isNorthWar ? 0.064 : -0.064;
+            adjZ = isThreeCardTieFace ? -0.048 : 0.0;
+          } else {
+            adjX = isNorthWar
+              ? -0.056 + clampedFace * 0.016
+              : 0.056 - clampedFace * 0.016;
+            adjZ = isThreeCardTieFace
+              ? isNorthWar
+                ? -0.084
+                : -0.008
+              : isNorthWar
+                ? -0.058
+                : 0.058;
+          }
+          warCustomElevY = 0.0065 + clampedFace * 0.0040 + (isChampionCard ? 0.0085 : 0);
           warChampGlowBoost = isChampionCard;
           if (!this.warCenterCardSpawnMs.has(cc.id)) {
             this.warCenterCardSpawnMs.set(cc.id, warHadPrevBeforeSync ? now : now - 500);
@@ -6424,7 +6519,7 @@ export class CardInstancedPool {
           if (faceIdx > 0 && champAgeMs < 240) {
             const dtNorm = champAgeMs / 240;
             const ease = 1 - Math.pow(1 - dtNorm, 3);
-            const srcX = isNorthWar ? 0.132 : -0.132;
+            const srcX = isNorthWar ? 0.144 : -0.144;
             const srcZ = isNorthWar ? -0.214 : 0.214;
             adjX = THREE.MathUtils.lerp(srcX, adjX, ease);
             adjZ = THREE.MathUtils.lerp(srcZ, adjZ, ease);
@@ -7425,21 +7520,43 @@ export class CardInstancedPool {
       let sz: number;
       let effScale: number;
       if (st.id === 'war-spoils-human') {
-        // BUG-PLAY-09 FIX: Keep YOUR won spoils strictly inside Portrait 448x998 right border (x <= 0.140m, ZERO edge clip!)
-        const isThreeCardWarSpoils = state.humanHand.length > 0;
-        sx = isThreeCardWarSpoils ? (isPortraitStacks ? 0.140 : 0.180) : (isPortraitStacks ? 0.126 : 0.132);
-        sz = isThreeCardWarSpoils ? 0.072 : 0.215;
-        effScale = isThreeCardWarSpoils ? 0.70 : 0.78;
+        // Stage 12 [S12-WAR-04 / S12A-GFX-SELF-01]: Keep Tactical War WON stack north & outboard clear of 3 reserve cards,
+        // while Regular Classic War (1 face-down hand card) sits cleanly at South z=0.215 Portrait / 0.152 Short Landscape!
+        const isThreeCardWarSpoils =
+          state.humanHand.length >= 2 || state.humanHand.some((h) => !h.faceDown);
+        sx = isThreeCardWarSpoils
+          ? isPortraitStacks
+            ? 0.156
+            : 0.228
+          : isShortLandscape
+            ? 0.144
+            : isPortraitStacks
+              ? 0.136
+              : 0.140;
+        sz = isThreeCardWarSpoils ? -0.018 : isShortLandscape ? 0.152 : 0.215;
+        effScale = isThreeCardWarSpoils ? 0.66 : isShortLandscape ? 0.74 : 0.78;
       } else if (isWarCpuDrawStack) {
-        // Plate `16` + `[BUG-C3-P1-10]` FIX: flank Right (+0.148 Portrait / +0.192 Landscape, -0.082) during War spoils showcase so BOTH decks stay 100% unclipped inside 448px!
-        sx = isWarSpoilsCenterClear ? (isPortraitStacks ? 0.148 : 0.192) : 0.132;
-        sz = isWarSpoilsCenterClear ? -0.082 : -0.214;
-        effScale = isWarSpoilsCenterClear ? (isPortraitStacks ? 0.64 : 0.72) : 0.84;
+        // Stage 12 [S12-P0-GFX-03 / Broadcast p0_06b]: Park CPU Draw Deck up in north-right corner during War spoils showcase -> 0px spoils overlap!
+        sx = isWarSpoilsCenterClear
+          ? isPortraitStacks
+            ? 0.158
+            : 0.228
+          : isShortLandscape
+            ? 0.146
+            : isPortraitStacks
+              ? 0.140
+              : 0.142;
+        sz = isWarSpoilsCenterClear
+          ? isPortraitStacks
+            ? -0.224
+            : -0.196
+          : -0.214;
+        effScale = isWarSpoilsCenterClear ? (isPortraitStacks ? 0.58 : 0.68) : isShortLandscape ? 0.78 : 0.84;
       } else if (st.id === 'war-spoils-cpu') {
-        // RIVAL'S won spoils sits cleanly centered in North Bay (-0.132, -0.214) at 0.78x scale
-        sx = -0.132;
+        // RIVAL'S won spoils sits cleanly in North-Left Bay clear of center clash & inside [-0.195..+0.195]
+        sx = isShortLandscape ? -0.144 : isPortraitStacks ? -0.136 : -0.140;
         sz = -0.214;
-        effScale = 0.78;
+        effScale = isShortLandscape ? 0.74 : 0.78;
       } else {
         const comp: SeatCompass =
           st.ownerCompass ?? (st.side === 'left' ? 'south' : 'north');
@@ -7450,10 +7567,12 @@ export class CardInstancedPool {
       }
 
       const isWarWonPile = st.id === 'war-spoils-human' || st.id === 'war-spoils-cpu';
-      const sliceCount = Math.min(
-        Math.max(1, Number(st.sealLabel) || st.cards.length),
-        isWarCpuDrawStack ? 16 : isWarWonPile ? 14 : 8,
-      );
+      const rawWarPileCount = Math.max(1, Number(st.sealLabel) || st.cards.length);
+      // Stage 12 [S12-P0-GFX-03]: Proportional 1..26-slice Classic War deck & won stack heights!
+      const sliceCount =
+        state.gameId === 'classic_war'
+          ? Math.max(1, Math.min(isWarCpuDrawStack ? 26 : 20, Math.round(rawWarPileCount * 0.50)))
+          : Math.min(rawWarPileCount, isWarCpuDrawStack ? 16 : isWarWonPile ? 14 : 8);
       const cardsToDraw = Array.from(
         { length: sliceCount },
         (_, i) => st.cards[i % Math.max(1, st.cards.length)],
@@ -7467,7 +7586,7 @@ export class CardInstancedPool {
 
       cardsToDraw.forEach((_c, ci) => {
         const isTopSlice = ci === cardsToDraw.length - 1;
-        const posY = BASE_CARD_Y + ci * 0.00145;
+        const posY = BASE_CARD_Y + ci * (state.gameId === 'classic_war' ? 0.00110 : 0.00145);
         const pos = new THREE.Vector3(sx + (ci % 2) * 0.0005, posY, sz);
         // BUG-014: Distinct ~8 deg angled capture cant on Won/Capture Piles so players tell squared Draw Stack vs angled Won Pile in 0.1s!
         const wonPileCant = st.id === 'war-spoils-human' ? -0.14 : st.id === 'war-spoils-cpu' ? 0.14 : 0;
@@ -7504,7 +7623,9 @@ export class CardInstancedPool {
         );
       }
 
-      if (st.sealLabel && !(state.gameId === 'classic_war' && (isWarSpoilsRevealFanActive || isWarFourthRevealActive))) {
+      const isWarTieStakesHideSeals =
+        state.gameId === 'classic_war' && state.centerCards.length > 2;
+      if (st.sealLabel && !(state.gameId === 'classic_war' && (isWarSpoilsRevealFanActive || isWarFourthRevealActive || isWarTieStakesHideSeals))) {
         // BUG-014: Distinct 2-line DRAW vs WON embossed brass medallions tucked cleanly beside each War pile!
         const taggedSealLabel = isWarWonPile
           ? `WON\n${st.sealLabel}`
@@ -7515,18 +7636,29 @@ export class CardInstancedPool {
         // BUG-PLAY-09 FIX: Place North War DRAW & WON medallions cleanly in front of their own piles (x = +-0.145, z = -0.128 -> 29cm separation!)
         // so WON 2 NEVER Z-fights or stabs through DRAW 24 on Gus's side of the War table!
         const isSouthThreeCardWon =
-          st.id === 'war-spoils-human' && state.gameId === 'classic_war' && state.humanHand.length > 0;
+          st.id === 'war-spoils-human' &&
+          state.gameId === 'classic_war' &&
+          (state.humanHand.length >= 2 || state.humanHand.some((h) => !h.faceDown));
         const isNorthWarPile = st.id === 'war-draw-cpu' || st.id === 'war-spoils-cpu';
+        const isThreeCardNorthWon =
+          st.id === 'war-spoils-cpu' &&
+          state.gameId === 'classic_war' &&
+          (state.humanHand.length >= 2 || state.humanHand.some((h) => !h.faceDown));
         const sealPos = isSouthThreeCardWon
-          ? new THREE.Vector3(sx - 0.068, BASE_CARD_Y + 0.0082, sz + 0.056)
+          ? new THREE.Vector3(sx, BASE_CARD_Y + 0.0082, sz - 0.088)
+          : isThreeCardNorthWon
+            // Stage 12 Critic #3: In Tactical War, shift Hank's WON coin cleanly north-inboard so it stays >16cm clear of Hero's DRAW coin!
+            ? new THREE.Vector3(sx + 0.096, BASE_CARD_Y + 0.0088, sz + 0.068)
           : st.id === 'war-draw-cpu'
             // Stage 7 [GFX-BUG-21B]: Clear CPU DRAW medallion cleanly left & north of K♦ War burn/clash cards onto open wood!
             ? new THREE.Vector3(sx - 0.148, BASE_CARD_Y + 0.0088, sz - 0.032)
             : isNorthWarPile
               // Stage 7 [BUG-GFX-06]: Clear WON brass medallion cleanly past the canted card footprint (+0.122m vs 0.072m card edge + 0.044m puck radius)
               ? new THREE.Vector3(sx, BASE_CARD_Y + 0.0088, sz + 0.122)
-              : new THREE.Vector3(sx, BASE_CARD_Y + 0.0088, sz - 0.122);
-        pushWaxSeal(sealPos, taggedSealLabel, sealTint, isSouthThreeCardWon ? 0.78 : 0.82);
+              : isShortLandscape
+                ? new THREE.Vector3(sx - 0.102, BASE_CARD_Y + 0.0088, sz - 0.034)
+                : new THREE.Vector3(sx, BASE_CARD_Y + 0.0088, sz - 0.122);
+        pushWaxSeal(sealPos, taggedSealLabel, sealTint, isSouthThreeCardWon ? 0.74 : isShortLandscape ? 0.78 : 0.82);
       }
     }
 
@@ -7598,15 +7730,17 @@ export class CardInstancedPool {
               ...rawCards.filter((c) => layoffCardIdSet.has(c.id)),
             ]
           : rawCards;
-        // Stage 5 C4 (`08_oldmaid4p_pullman_p448` side-pair chop FIX): allow compact 0.56x Portrait side stacks on Old Maid/Go Fish/Hearts!
+        // Stage 12 [S12-OM-04 / S12-P0-GFX-01]: Allow 0.48x Portrait Old Maid side pair columns (pulls outer edges >= 22px inside 448px left/right edges!)
         const minMeldScale =
-          isPortraitStacks &&
-          (compass === 'west' || compass === 'east') &&
-          (state.gameId === 'old_maid' || state.gameId === 'go_fish' || state.gameId === 'hearts')
-            ? 0.54
-            : isPortraitStacks && state.gameId === 'old_maid'
-              ? 0.64
-              : 0.76;
+          isPortraitStacks && state.gameId === 'old_maid' && (compass === 'west' || compass === 'east')
+            ? 0.48
+            : isPortraitStacks &&
+                (compass === 'west' || compass === 'east') &&
+                (state.gameId === 'go_fish' || state.gameId === 'hearts')
+              ? 0.54
+              : state.gameId === 'old_maid'
+                ? 0.56
+                : 0.76;
         const effScale = Math.max(minMeldScale, Math.min(0.86, rawEffScale));
         const baseBay = TABLE_COMPARTMENT_BOUNDS.bays[compass];
         const bay = overrideBounds
@@ -7882,26 +8016,43 @@ export class CardInstancedPool {
           const itemsInRow = stacks.length;
           const liftSouthOntoOpenFelt =
             isPortraitStacks && compass === 'south' && (state.gameId === 'go_fish' || state.gameId === 'old_maid');
-          // Stage 5 C5 (`[BUG-C3-P1-09]` `c3_13_oldmaid_l998` Landscape 3-Up monitors covering top half of North laid pairs FIX):
-          // Shift Landscape Old Maid North laid pairs +88mm south into open green felt cleanly BELOW the 3-Up monitor bezels!
+          // Stage 12 Phase 1B [LEAD-S12A-03 / S12A-05]: Shift Landscape, Tablet (824x738) AND Desktop (1280x800) multi-seat
+          // Studio-Monitor Old Maid North laid pairs cleanly south BELOW the 3-Up monitor bezels while keeping unit probes inside bay bounds!
+          const isStudioMonitorOverheadActive =
+            this.tableCamFlatten01 >= 0.25 || this.directorHiddenRivalIds.size > 0;
           const shiftNorthClearOfMonitors =
-            isShortLandscape && compass === 'north' && state.gameId === 'old_maid';
-          // Stage 7 [BUG-S7-OM-01]: Lift Portrait Old Maid Hero laid pairs cleanly into open center-lower felt (z=0.024 >= 0.010)
-          // so Hero's 9-card foreground hand NEVER buries Hero's own laid pairs!
+            compass === 'north' &&
+            state.gameId === 'old_maid' &&
+            (isShortLandscape ||
+              (!isPortraitStacks && aspectStacks < 1.35) ||
+              (!isPortraitStacks && isStudioMonitorOverheadActive));
+          const liftSouthClearOfTabletHand =
+            !isPortraitStacks &&
+            (isShortLandscape || aspectStacks < 1.35 || isStudioMonitorOverheadActive) &&
+            compass === 'south' &&
+            state.gameId === 'old_maid';
           const sz = liftSouthOntoOpenFelt
             ? state.gameId === 'go_fish'
               ? 0.084
               : 0.024
             : shiftNorthClearOfMonitors
-              ? -0.122
-              : (bay.minZ + bay.maxZ) * 0.5;
+              ? isShortLandscape
+                ? -0.095
+                : -0.108
+              : liftSouthClearOfTabletHand
+                ? isShortLandscape
+                  ? 0.138
+                  : 0.158
+                : (bay.minZ + bay.maxZ) * 0.5;
           const openFeltOverride = liftSouthOntoOpenFelt
             ? state.gameId === 'old_maid'
               ? { minX: -0.168, maxX: 0.168, minZ: 0.012, maxZ: 0.14 }
               : { minX: -0.172, maxX: 0.172, minZ: 0.015, maxZ: 0.21 }
             : shiftNorthClearOfMonitors
-              ? { minX: -0.34, maxX: 0.34, minZ: -0.22, maxZ: -0.02 }
-              : undefined;
+              ? { minX: -0.22, maxX: 0.22, minZ: -0.165, maxZ: -0.045 }
+              : liftSouthClearOfTabletHand
+                ? { minX: -0.20, maxX: 0.20, minZ: 0.095, maxZ: 0.22 }
+                : undefined;
           const spanMinX = openFeltOverride ? openFeltOverride.minX : bay.minX;
           const spanMaxX = openFeltOverride ? openFeltOverride.maxX : bay.maxX;
 
@@ -7927,28 +8078,65 @@ export class CardInstancedPool {
           const isPortraitSideCompact =
             isPortraitStacks &&
             (state.gameId === 'old_maid' || state.gameId === 'go_fish' || state.gameId === 'hearts');
-          const effScale = isPortraitSideCompact
-            ? isPairBay
+          const isPortraitOldMaidSide = isPortraitStacks && state.gameId === 'old_maid';
+          const isStudioMonSideOldMaid =
+            state.gameId === 'old_maid' &&
+            (this.tableCamFlatten01 >= 0.25 || this.directorHiddenRivalIds.size > 0);
+          const isShortLandOldMaidSide = isShortLandscape && state.gameId === 'old_maid';
+          const effScale = isPortraitOldMaidSide
+            ? isStudioMonSideOldMaid
+              ? 0.50
+              : 0.48
+            : isShortLandOldMaidSide
               ? 0.54
-              : 0.56
-            : isPairBay
-              ? 0.78
-              : 0.76;
-          const sx = isPortraitSideCompact
+              : isPortraitSideCompact
+                ? isPairBay
+                  ? 0.54
+                  : 0.56
+                : isPairBay
+                  ? state.gameId === 'old_maid'
+                    ? 0.66
+                    : 0.78
+                  : 0.76;
+          // Stage 12 Phase 1B [LEAD-S12A-01 / S12A-01 / LEAD-S12A-02]:
+          // During live 3P/4P Portrait Old Maid Studio-Monitor Overhead, pull West/East pair columns cleanly inboard to ±0.160
+          // (outer edge 0.182m << 0.244m -> >= 56px clear inside 448px left/right borders, ZERO edge slicing!)
+          // and compact Short-Landscape West/East Z-span [-0.115..0.038] so 4♠/7♠ NEVER touch Hero's hand!
+          const sx = isPortraitOldMaidSide
             ? compass === 'west'
-              ? -0.203
-              : 0.203
-            : (bay.minX + bay.maxX) * 0.5;
+              ? isStudioMonSideOldMaid
+                ? -0.160
+                : -0.206
+              : isStudioMonSideOldMaid
+                ? 0.160
+                : 0.206
+            : isPortraitSideCompact
+              ? compass === 'west'
+                ? -0.203
+                : 0.203
+              : state.gameId === 'old_maid'
+                ? compass === 'west'
+                  ? -0.252
+                  : 0.252
+                : (bay.minX + bay.maxX) * 0.5;
           const bayMinZ =
-            isPortraitSideCompact
-              ? Math.max(bay.minZ, -0.130)
-              : state.gameId === 'old_maid' || state.gameId === 'go_fish' || state.gameId === 'hearts'
-                ? Math.max(bay.minZ, -0.155)
-                : bay.minZ;
+            isPortraitOldMaidSide || isShortLandOldMaidSide
+              ? Math.max(bay.minZ, -0.115)
+              : isPortraitSideCompact
+                ? Math.max(bay.minZ, -0.130)
+                : state.gameId === 'old_maid'
+                  ? Math.max(bay.minZ, -0.140)
+                  : state.gameId === 'go_fish' || state.gameId === 'hearts'
+                    ? Math.max(bay.minZ, -0.155)
+                    : bay.minZ;
           const bayMaxZ =
-            state.gameId === 'old_maid' || state.gameId === 'go_fish' || state.gameId === 'hearts'
-              ? Math.min(bay.maxZ, isPortraitStacks ? 0.088 : 0.125)
-              : bay.maxZ;
+            isPortraitOldMaidSide
+              ? Math.min(bay.maxZ, 0.045)
+              : isShortLandOldMaidSide
+                ? Math.min(bay.maxZ, 0.038)
+                : state.gameId === 'old_maid' || state.gameId === 'go_fish' || state.gameId === 'hearts'
+                  ? Math.min(bay.maxZ, isPortraitStacks ? 0.088 : 0.125)
+                  : bay.maxZ;
           const halfZ = CARD_HEIGHT_M * effScale * 0.5 + 0.003;
           const availSpanZ = Math.max(0.02, bayMaxZ - bayMinZ - halfZ * 2);
           const stepZ =
@@ -7956,11 +8144,19 @@ export class CardInstancedPool {
               ? Math.min(halfZ * 2.02, availSpanZ / (stacks.length - 1))
               : 0;
           const midZ = (bayMinZ + bayMaxZ) * 0.5;
-          const sideOverrideBounds = isPortraitSideCompact
+          const sideOverrideBounds = isPortraitOldMaidSide
             ? compass === 'west'
-              ? { minX: -0.244, maxX: -0.176, minZ: bayMinZ, maxZ: bayMaxZ }
-              : { minX: 0.176, maxX: 0.244, minZ: bayMinZ, maxZ: bayMaxZ }
-            : undefined;
+              ? isStudioMonSideOldMaid
+                ? { minX: -0.190, maxX: -0.130, minZ: bayMinZ, maxZ: bayMaxZ }
+                : { minX: -0.234, maxX: -0.178, minZ: bayMinZ, maxZ: bayMaxZ }
+              : isStudioMonSideOldMaid
+                ? { minX: 0.130, maxX: 0.190, minZ: bayMinZ, maxZ: bayMaxZ }
+                : { minX: 0.178, maxX: 0.234, minZ: bayMinZ, maxZ: bayMaxZ }
+            : isPortraitSideCompact
+              ? compass === 'west'
+                ? { minX: -0.244, maxX: -0.176, minZ: bayMinZ, maxZ: bayMaxZ }
+                : { minX: 0.176, maxX: 0.244, minZ: bayMinZ, maxZ: bayMaxZ }
+              : undefined;
           stacks.forEach((st, idx) => {
             const sz = midZ + (idx - (stacks.length - 1) * 0.5) * stepZ;
             const riserY = Math.min(0.024, idx * 0.0014);
@@ -8160,13 +8356,18 @@ export class CardInstancedPool {
           const bay = TABLE_COMPARTMENT_BOUNDS.bays[compass];
           const maxCardsInBay = Math.max(...stacks.map((s) => s.cards.length));
           const isPairBay = maxCardsInBay <= 2;
+          const isOldMaidShowdownPort =
+            state.gameId === 'old_maid' &&
+            (state.phase === 'hand_over' || state.phase === 'match_over');
           const effScale = isPairBay
             ? state.gameId === 'old_maid'
-              ? stacks.length <= 2
-                ? 0.78
-                : stacks.length >= 4
-                  ? 0.62
-                  : 0.68
+              ? isOldMaidShowdownPort
+                ? 0.72
+                : stacks.length <= 2
+                  ? 0.64
+                  : stacks.length >= 4
+                    ? 0.56
+                    : 0.60
               : stacks.length <= 2
                 ? 0.84
                 : 0.78
@@ -8175,22 +8376,40 @@ export class CardInstancedPool {
               : 0.76;
           const isSouthOpenLift = compass === 'south';
           const isOldMaidNorthSafe = compass === 'north' && state.gameId === 'old_maid';
-          // BUG-PLAY-13 + Stage 5 C4 (Gameplay s5c3_08_gofish_live stray white corner behind [Cleo 5c] FIX):
-          // Lift Portrait South Old Maid (0.148) AND Go Fish (0.156) laid stacks onto open felt cleanly ABOVE target pills!
+          const isLiveOldMaidPortBoard =
+            state.gameId === 'old_maid' &&
+            !isOldMaidShowdownPort &&
+            (this.tableCamFlatten01 >= 0.25 ||
+              this.directorHiddenRivalIds.size > 0 ||
+              state.humanHand.length > 0);
+          // Stage 12 Phase 1B [S12A-02 / LEAD-S12A-01 / CRITIC step_105]:
+          // - Active play: lift live Portrait Hero Old Maid laid pairs to z=+0.072 strictly ABOVE Hero's live hand fan.
+          // - Showdown (`hand_over`/`match_over`): keep South (+0.172) & North (-0.188) laid pairs at uniform 0.72x scale
+          //   cleanly clear of center Q♠ (0,0) so ZERO tiny half-size Q♦ peeks underneath Q♠!
           const sz = isSouthOpenLift
             ? state.gameId === 'old_maid'
-              ? 0.148
+              ? isLiveOldMaidPortBoard
+                ? 0.072
+                : 0.172
               : 0.156
             : isOldMaidNorthSafe
-              ? -0.212
+              ? isOldMaidShowdownPort
+                ? -0.188
+                : isLiveOldMaidPortBoard && (this.tableCamFlatten01 >= 0.25 || this.directorHiddenRivalIds.size > 0)
+                  ? -0.142
+                  : -0.174
               : (bay.minZ + bay.maxZ) * 0.5;
-          // Fix Old Maid Portrait bottom-right orphan A♣ clip while giving Gus's North 4 pairs clean visible felt gaps between twin stacks!
+          // Keep South & North Old Maid stacks inside [-0.128..+0.128] clear of ±0.160 West/East side pair columns!
           const portraitOpenBounds = isSouthOpenLift
             ? state.gameId === 'old_maid'
-              ? { minX: -0.172, maxX: 0.172, minZ: bay.minZ, maxZ: bay.maxZ }
+              ? isLiveOldMaidPortBoard
+                ? { minX: -0.128, maxX: 0.128, minZ: 0.025, maxZ: 0.118 }
+                : { minX: -0.158, maxX: 0.158, minZ: bay.minZ, maxZ: bay.maxZ }
               : { minX: bay.minX, maxX: bay.maxX, minZ: bay.minZ, maxZ: bay.maxZ }
             : isOldMaidNorthSafe
-              ? { minX: -0.192, maxX: 0.192, minZ: bay.minZ, maxZ: bay.maxZ }
+              ? isLiveOldMaidPortBoard && (this.tableCamFlatten01 >= 0.25 || this.directorHiddenRivalIds.size > 0)
+                ? { minX: -0.132, maxX: 0.132, minZ: -0.195, maxZ: -0.095 }
+                : { minX: -0.158, maxX: 0.158, minZ: bay.minZ, maxZ: bay.maxZ }
               : undefined;
           const portraitEdgeInset = state.gameId === 'old_maid' ? 0.004 : 0.0;
           const bMinX = portraitOpenBounds ? portraitOpenBounds.minX : bay.minX;
@@ -8305,11 +8524,11 @@ export class CardInstancedPool {
                 isV3GripLocked: false,
                 gripZOffset: 0,
               }),
-              // Stage 6 C2 [BUG-S6-C1-11]: Compact centered blind-pluck fan inside open center felt
-              // so 9-12 cards NEVER collide with West/East/North/South laid Old Maid pairs!
-              pos: new THREE.Vector3(0.0, 0.046, -0.012),
+              // Stage 12 Phase 1B [LEAD-S12A-03 / S12A-05]: Place overhead blind-pluck fan cleanly inside the open center felt diamond
+              // (-0.024 Portrait / +0.008 Landscape/Tablet/Desktop) -> 100% clear BELOW Studio Monitors & ABOVE Hero's hand!
+              pos: new THREE.Vector3(0.0, 0.046, isPortraitStacks ? -0.024 : 0.008),
               rotY: 0,
-              fanWidthScale: 0.56,
+              fanWidthScale: isPortraitStacks ? 0.66 : 0.74,
               isV3StopMotion: false,
               isFullSeatedSide: false,
               isTextureReady: true,
@@ -8317,7 +8536,16 @@ export class CardInstancedPool {
           : rawAnchor;
       const inFlightToRival = incomingRivalCounts.get(rival.playerId) ?? 0;
       const visibleHandCount = Math.max(0, rival.handCount - inFlightToRival);
-      if (!anchor || anchor.isTextureReady === false || visibleHandCount <= 0) continue;
+      // Stage 12 [S12-P0-GFX-04]: Hard zero-ghost guard on SAFE / eliminated / departed Old Maid seats!
+      if (
+        !anchor ||
+        anchor.isTextureReady === false ||
+        visibleHandCount <= 0 ||
+        Boolean(rival.isEliminated) ||
+        Boolean(rival.seatDeparted)
+      ) {
+        continue;
+      }
 
       const comp = studioOv
         ? 'north'
@@ -8439,22 +8667,24 @@ export class CardInstancedPool {
       const baseFanWidth = isPokerTwoCardHold ? (isNorthSeat ? 0.092 : 0.084) : rawBaseFanWidth;
       const actionSpreadMult = fanActionMod ? fanActionMod.spreadMult : 1.0;
       const anchorWidthScale = anchor.fanWidthScale ?? 1.0;
-      // BUG-032 + Gameplay Sunny 3c: Keep 1-4 card late-game North hands snugly tucked inside Layer-3 paws
-      // (zero wide chest spread or +18..23mm upward hover on Cleo 1c or Sunny 3c!)
+      // Stage 12 [S12-P0-GFX-04]: Plate `06` Final-2 (`isBlindPick && count === 2`) widens [CARD A] vs [CARD B] dramatically (`0.116m`)!
+      const isOldMaidFinalTwoBlind = isBlindPick && state.gameId === 'old_maid' && count === 2;
       const minSmallNorthSpan =
-        isNorthSeat && !isPokerTwoCardHold && count === 5
-          ? 0.138
-          : isNorthSeat && !isPokerTwoCardHold && count === 4
-            ? 0.112
-            : isNorthSeat && !isPokerTwoCardHold && count === 3
-              ? 0.084
-              : isNorthSeat && !isPokerTwoCardHold && count === 2
-                ? 0.042
-                : 0;
+        isOldMaidFinalTwoBlind
+          ? 0.116
+          : isNorthSeat && !isPokerTwoCardHold && count === 5
+            ? 0.138
+            : isNorthSeat && !isPokerTwoCardHold && count === 4
+              ? 0.112
+              : isNorthSeat && !isPokerTwoCardHold && count === 3
+                ? 0.084
+                : isNorthSeat && !isPokerTwoCardHold && count === 2
+                  ? 0.042
+                  : 0;
       const rawScaledFanWidth = baseFanWidth * postureSpreadMult * actionSpreadMult * anchorWidthScale;
       const fanWidth = presentOverheadPluckFan
-        ? Math.min(0.165, Math.max(0.068, rawScaledFanWidth))
-        : isNorthSeat && !isPokerTwoCardHold && count === 2
+        ? Math.min(isOldMaidFinalTwoBlind ? 0.168 : 0.195, Math.max(isOldMaidFinalTwoBlind ? 0.116 : 0.088, rawScaledFanWidth))
+        : isNorthSeat && !isPokerTwoCardHold && count === 2 && !isOldMaidFinalTwoBlind
           ? Math.min(0.052, Math.max(minSmallNorthSpan, rawScaledFanWidth))
           : Math.max(minSmallNorthSpan, rawScaledFanWidth);
       const smallHandHoofShiftX =
@@ -8582,6 +8812,15 @@ export class CardInstancedPool {
           ? Math.sin(nowSecForFan * 2.1 + phaseSeed) * 0.024
           : 0;
 
+      const activeHoverBlindIdx =
+        isBlindPick && this.hoveredBlindSlot?.rivalId === rival.playerId
+          ? this.hoveredBlindSlot.slotIndex
+          : isBlindPick &&
+              this.keyboardFocusTarget?.kind === 'rival_blind_slot' &&
+              this.keyboardFocusTarget.key.startsWith(`${rival.playerId}:`)
+            ? Number(this.keyboardFocusTarget.key.split(':')[1] ?? -1)
+            : -1;
+
       for (let i = 0; i < count; i += 1) {
         const t = count > 1 ? i / (count - 1) - 0.5 : 0;
         const slotKey = `${rival.playerId}:${i}`;
@@ -8702,7 +8941,7 @@ export class CardInstancedPool {
           (isHoveredSlot ? 0.030 : 0) +
           (isProwledSlot ? 0.028 : 0) +
           (isHintSlot ? 0.020 : 0) +
-          (isTellSlot ? 0.014 : 0) +
+          (isTellSlot ? 0.024 : 0) +
           (isBlindPick ? 0.008 : 0) +
           fidgetLiftY +
           sagDropY +
@@ -8710,11 +8949,14 @@ export class CardInstancedPool {
           tellJitterY +
           fanTapBounceY +
           breathFanBob;
-        // Prevent high-count (10-14c) AND lone (1-2c) North fans from climbing above chest height into the rival's chin!
+        // Prevent high-count (10-14c) AND lone (1-2c) North fans from climbing above chest height into the rival's chin,
+        // while keeping hovered/prowled Old Maid blind-pluck cards (incl. Plate `06` Final-2) unmistakably lifted!
         const liftY =
-          isHighCountNorthV3 || (isNorthSeat && anchor.isV3GripLocked && count <= 2)
-            ? Math.min(rawLiftY, isHoveredSlot || isProwledSlot ? 0.022 : 0.012)
-            : rawLiftY;
+          isBlindPick && (isHoveredSlot || isProwledSlot)
+            ? Math.max(0.032, Math.min(rawLiftY + 0.006, 0.042))
+            : isHighCountNorthV3 || (isNorthSeat && anchor.isV3GripLocked && count <= 2)
+              ? Math.min(rawLiftY, isHoveredSlot || isProwledSlot ? 0.022 : 0.012)
+              : rawLiftY;
 
         // VS1-FINAL-04 FIX: Zero out legacy +2.6cm upward Poker offset so 2-card Poker fans stay nestled down inside paws/hooves!
         const pokerNorthDropY = 0.0;
@@ -8736,31 +8978,43 @@ export class CardInstancedPool {
             smallNorthGripHoldLiftY +
             actionShiftY;
         const isPeacockSideBlind = isBlindPick && !isNorthSeat && rival.mascotId === 'peacock';
-        // Stage 5 C2 [Broadcast s5_04 Gus white crescent sliver FIX]:
-        // Increase per-card Z separation (0.00048 -> 0.00068) AND slide fidgeting interior cards slightly BEHIND (-0.0022)
-        // instead of forward (+0.0038) so a lifted interior card's white bottom border NEVER Z-slices through front red backs!
-        const safeFidgetPeelZ = i < count - 1 ? -Math.min(0.0024, fidgetPeelZ * 0.65) : fidgetPeelZ * 0.35;
+        // Stage 5 C2 + Stage 12 [S12-P0-GFX-02] (Sunny dark green flannel chest poke-through KILLER):
+        // On North V3 grip-locked fans, NEVER push cards backward (disable negative safeFidgetPeelZ and clamp arcDepthZ >= +0.0070m)
+        // so ZERO chest plaid/sweater fabric can ever slice into Sunny's (or any rival's) held card fan!
+        const isNorthV3Grip = isNorthSeat && Boolean(anchor.isV3GripLocked);
+        const safeFidgetPeelZ = isNorthV3Grip
+          ? Math.max(0, fidgetPeelZ * 0.35)
+          : i < count - 1
+            ? -Math.min(0.0024, fidgetPeelZ * 0.65)
+            : fidgetPeelZ * 0.35;
         const rawBaseArcZ = anchor.isV3GripLocked
-          ? (isPeacockSideBlind ? 0.004 : -Math.pow(Math.abs(t) * 1.2, 2) * 0.0018) +
+          ? (isPeacockSideBlind ? 0.004 : isNorthV3Grip ? 0.0070 : -Math.pow(Math.abs(t) * 1.2, 2) * 0.0018) +
             i * 0.00068 +
             fanForwardZ * 0.10
           : -Math.pow(Math.abs(t) * 1.4, 2) * 0.016 + i * 0.0018 + fanForwardZ;
         // Strict 3-Layer Paw Sandwich base Z-envelope on V3 rivals, PLUS unclamped live body-lean / chest-pitch clearance
         // (actionShiftZ) so Gus's smug_win chest lean NEVER slices through his center cards into a concave bat-wing cut!
-        const arcDepthZ = anchor.isV3GripLocked
-          ? THREE.MathUtils.clamp(rawBaseArcZ, -0.004, 0.010) +
-            THREE.MathUtils.clamp(actionShiftZ + safeFidgetPeelZ, -0.020, 0.012)
+        const rawArcDepthZ = anchor.isV3GripLocked
+          ? THREE.MathUtils.clamp(rawBaseArcZ, isNorthV3Grip ? 0.0070 : -0.004, 0.014) +
+            THREE.MathUtils.clamp(actionShiftZ + safeFidgetPeelZ, isNorthV3Grip ? 0.0 : -0.020, 0.012)
           : rawBaseArcZ + actionShiftZ + safeFidgetPeelZ;
+        const arcDepthZ = isNorthV3Grip ? Math.max(0.0070, rawArcDepthZ) : rawArcDepthZ;
         const arcArchY = Math.cos(t * 1.95) * (isHighCountNorthV3 ? 0.0035 : anchor.isV3GripLocked ? 0.008 : 0.016);
         // VS1-FINAL-06B FIX: Prevent 10-14c Gin Rummy / Hearts North fans from collapsing into thin vertical slivers on the left!
         const effectiveFanSpan =
           anchor.isV3GripLocked && count >= 10
             ? Math.max(0.156, fanWidth * 0.96)
             : fanWidth;
+        // Stage 12 [S12-P0-GFX-04 / S12-OM-04]: 1:1 Tactile blind-fan neighbor parting when hovering/focusing a pluckable Old Maid slot!
+        const blindPartOffsetX =
+          activeHoverBlindIdx >= 0 && i !== activeHoverBlindIdx
+            ? (i < activeHoverBlindIdx ? -1 : 1) *
+              ((presentOverheadPluckFan ? 0.018 : 0.015) / (1 + Math.abs(i - activeHoverBlindIdx) * 0.65))
+            : 0;
         const localOffset = new THREE.Vector3(
-          t * effectiveFanSpan + fanSwayX + studyFanSwayX + actionShiftX,
+          t * effectiveFanSpan + blindPartOffsetX + fanSwayX + studyFanSwayX + actionShiftX,
           baseHeightY + arcArchY + liftY,
-          arcDepthZ,
+          arcDepthZ + (isBlindPick && isHoveredSlot ? 0.006 : 0),
         );
         localOffset.applyAxisAngle(new THREE.Vector3(0, 1, 0), anchor.rotY);
         const worldPos = anchor.pos.clone().add(localOffset);
@@ -8806,6 +9060,10 @@ export class CardInstancedPool {
             ? glow
             : [0, 0, 0];
         pushTableCard(worldPos, euler, backUv, rivalRimGlow, cardScale, rivalCardTint);
+        // Stage 12 [S12-P0-GFX-04]: Crisp golden hover/prowl frame on interactive Old Maid blind-pluck fan slots (+0 draws!)
+        if (isBlindPick && (isHoveredSlot || isProwledSlot || isHintSlot || isTellSlot)) {
+          pushActiveCardFrame(worldPos, fanQuat, cardScale * 1.02, isTellSlot && !isHoveredSlot ? '#F5C968' : '#FFE27A');
+        }
 
         if (
           this.keyboardFocusTarget?.kind === 'rival_blind_slot' &&
@@ -9105,10 +9363,14 @@ export class CardInstancedPool {
         const distToCam = pos.distanceTo(camera.position);
         const fastScaleEase = Math.pow(p, 0.42);
         flightScale = Math.min(flightScale, THREE.MathUtils.lerp(startSc, endSc, fastScaleEase));
+        // Stage 12 Phase 1B [S12A-GFX-SELF-02] (`a01` giant 170% A♥/K♦ mid-air Old Maid deal cards KILLER):
+        // Keep incoming human-hand deal flights strictly scale-locked <= endSc * 1.04 after p > 0.08!
         const maxPerspectiveScale =
-          p > 0.35
-            ? Math.min(endSc * 1.05, Math.max(endSc * 0.96, distToCam * 0.56))
-            : THREE.MathUtils.clamp(distToCam * 0.64, endSc * 0.96, 0.92);
+          state.gameId === 'old_maid' && p > 0.08
+            ? Math.min(endSc * 1.04, 0.44)
+            : p > 0.35
+              ? Math.min(endSc * 1.05, Math.max(endSc * 0.96, distToCam * 0.56))
+              : THREE.MathUtils.clamp(distToCam * 0.64, endSc * 0.96, 0.92);
         flightScale = Math.min(flightScale, maxPerspectiveScale);
         const camForwardToViewer = new THREE.Vector3(0, 0, 1).applyQuaternion(camera.quaternion);
         pos.addScaledVector(camForwardToViewer, 0.008 * Math.sin(p * Math.PI));
@@ -9158,19 +9420,31 @@ export class CardInstancedPool {
       let rivalFanLandingBlend = 0;
       let rivalFanFlexFlatten = 0;
       let rivalFanDepartFlatten = 0;
-      if (!f.isMonitorRimFlight && f.kind === 'deal_or_play' && typeof f.fromEndpoint === 'object' && 'rivalId' in f.fromEndpoint && p < 0.55) {
-        // Stage 7.5 [EMERG-P0-OM-05A]: Keep departing rival pair/play cards flat (zero aeroArch/Twist) and push +3.6cm
-        // strictly FORWARD toward the table ahead of the held fan so departing face-up cards NEVER Z-fight through red backs!
+      if (!f.isMonitorRimFlight && f.kind === 'deal_or_play' && typeof f.fromEndpoint === 'object' && 'rivalId' in f.fromEndpoint && p < 0.72) {
+        // Stage 7.5 + Stage 12 Phase 1B [S12A-GFX-SELF-02] (`a01` Camille mid-fan shredded 6♣ triangle KILLER):
+        // Peel departing Old Maid rival cards +11.8cm cleanly FORWARD ahead of the held fan, delay face-up flip until p >= 0.28
+        // (zero edge-on propeller spin inside held cards!), flatten aero bend, and cap scale <= 0.78!
+        const isOldMaidDepart = state.gameId === 'old_maid';
         const srcAnchor = this.rivalHandAnchors.get(f.fromEndpoint.rivalId);
         const srcQuat = computeRivalFanFlightQuat(f.fromEndpoint.rivalId);
-        rivalFanDepartFlatten = 1.0 - THREE.MathUtils.smoothstep(p, 0.22, 0.52);
+        rivalFanDepartFlatten = isOldMaidDepart
+          ? 1.0 - THREE.MathUtils.smoothstep(p, 0.48, 0.72)
+          : 1.0 - THREE.MathUtils.smoothstep(p, 0.22, 0.52);
         if (srcAnchor) {
-          const frontClear = (1.0 - THREE.MathUtils.smoothstep(p, 0.30, 0.55)) * 0.046;
+          const frontClear = isOldMaidDepart
+            ? (1.0 - THREE.MathUtils.smoothstep(p, 0.45, 0.72)) * 0.118
+            : (1.0 - THREE.MathUtils.smoothstep(p, 0.30, 0.55)) * 0.046;
           pos.x += Math.sin(srcAnchor.rotY) * frontClear;
           pos.z += Math.cos(srcAnchor.rotY) * frontClear;
         }
-        if (srcQuat && p < 0.34) {
-          const peelOutT = 1.0 - THREE.MathUtils.smoothstep(p, 0.0, 0.34);
+        if (isOldMaidDepart) {
+          flightScale = Math.min(flightScale, 0.78);
+          if (p < 0.28) {
+            flightEuler = new THREE.Euler(finalPitch, yaw, Math.PI, 'YXZ');
+          }
+        }
+        if (srcQuat && p < 0.30 && !isOldMaidDepart) {
+          const peelOutT = 1.0 - THREE.MathUtils.smoothstep(p, 0.0, 0.30);
           const flightQuat = new THREE.Quaternion().setFromEuler(flightEuler);
           flightQuat.slerp(srcQuat, peelOutT);
           flightEuler = new THREE.Euler().setFromQuaternion(flightQuat, 'XYZ');
@@ -9690,7 +9964,7 @@ export class CardInstancedPool {
       const destX = isHumanSpoils ? 0.132 : -0.132;
       const destZ = isHumanSpoils ? 0.214 : -0.214;
       const twoRowSpoils = isPortW && spoils.length > 4;
-      const baseSc = isPortW ? (twoRowSpoils ? 0.62 : 0.72) : 0.92;
+      const baseSc = isPortW ? (twoRowSpoils ? 0.58 : 0.70) : 0.88;
       const flipDur = 270;
 
       spoils.forEach((sc, wi) => {
@@ -9705,19 +9979,19 @@ export class CardInstancedPool {
           const rowN = inTop ? topCount : spoils.length - topCount;
           const colIdx = inTop ? wi : wi - topCount;
           const centered = colIdx - (rowN - 1) * 0.5;
-          // BUG-014 / BUG-061 + Stage 5 C5 (`[BUG-C4-P2-01A]` Double War outer-left x=0 margin FIX):
-          // Keep 2-row Portrait spoils cleanly inset (`<= 0.242m` span) so 12-18 card Double War outer edges NEVER graze x=0!
-          const stepX = Math.min(0.062, 0.242 / Math.max(1, rowN - 1));
+          // Stage 12 [S12-P0-GFX-03 / Broadcast p0_06b]: Center 2-row Portrait spoils cleanly in mid felt (-0.078 / +0.038, span <= 0.226m, maxZ <= 0.042)
+          // strictly BELOW the north-corner flanking draw decks (z = -0.224) -> 0px deck collision & 0px inter-row overlap!
+          const stepX = Math.min(0.058, 0.226 / Math.max(1, rowN - 1));
           fanX = centered * stepX;
-          fanZ = (inTop ? -0.102 : 0.026) + centered * centered * 0.002;
-          fanYaw = -centered * 0.028;
+          fanZ = (inTop ? -0.078 : 0.038) + centered * centered * 0.002;
+          fanYaw = -centered * 0.026;
         } else {
           const centered = wi - (spoils.length - 1) * 0.5;
-          const maxSpan = isPortW ? 0.28 : 0.58;
-          const stepX = Math.min(isPortW ? 0.082 : 0.112, maxSpan / Math.max(1, spoils.length - 1));
+          const maxSpan = isPortW ? 0.24 : 0.50;
+          const stepX = Math.min(isPortW ? 0.076 : 0.104, maxSpan / Math.max(1, spoils.length - 1));
           fanX = centered * stepX;
-          fanZ = (isPortW ? -0.042 : -0.004) + centered * centered * 0.003;
-          fanYaw = -centered * 0.032;
+          fanZ = (isPortW ? 0.008 : 0.014) + centered * centered * 0.003;
+          fanYaw = -centered * 0.030;
         }
         // Stage 5 C5 (`[C4-GFX-02A]`): Keep War spoils Y strictly monotonic left-to-right (zero royal Y-jump or 1.05x width overlap over right neighbor!)
         const isRoyal = royalIds.has(sc.id) || sc.rank >= 12;
@@ -10006,14 +10280,18 @@ export class CardInstancedPool {
           : 0.61
       : isShortLandscape
         ? this.lastVisualState?.gameId === 'gin_rummy' && hand.length >= 9
-          ? 0.62
-          : hand.length >= 11
-            ? 0.66
-            : this.lastVisualState?.gameId === 'crazy_eights'
-              ? 0.56
-              : this.lastVisualState?.gameId === 'go_fish'
-                ? 0.78
-                : 0.78
+          ? 0.56
+          : this.lastVisualState?.gameId === 'old_maid'
+            ? hand.length >= 16
+              ? 0.48
+              : 0.56
+            : hand.length >= 11
+              ? 0.66
+              : this.lastVisualState?.gameId === 'crazy_eights'
+                ? 0.56
+                : this.lastVisualState?.gameId === 'go_fish'
+                  ? 0.78
+                  : 0.78
         : isPortrait
           ? hand.length >= 13
             ? 0.535
@@ -10044,11 +10322,13 @@ export class CardInstancedPool {
             ? this.lastVisualState?.gameId === 'gin_rummy'
               ? 0.54
               : 0.60
-            : hand.length >= 11
-              ? 0.665
-              : this.handFocused
-                ? 0.90
-                : 0.87;
+            : this.lastVisualState?.gameId === 'old_maid' && hand.length >= 16
+              ? 0.54
+              : hand.length >= 11
+                ? 0.665
+                : this.handFocused
+                  ? 0.90
+                  : 0.87;
 
     // Concentric gently curved 2-Tier Portrait fanned arcs (NEVER flat straight spreadsheet rows!):
     // Stage 4 C4 `[BUG-S4-C2-02B]`: Lifted cleanly above 54px obsidian bottom bar + 24px OS safe-area (82px total -> maxY <= 912px!)
@@ -10095,19 +10375,23 @@ export class CardInstancedPool {
       const isShortLandCrazy8 = isShortLandscape && this.lastVisualState?.gameId === 'crazy_eights';
       const isShortLandGoFish = isShortLandscape && this.lastVisualState?.gameId === 'go_fish';
       const isShortLandGin = isShortLandscape && this.lastVisualState?.gameId === 'gin_rummy';
+      const isShortLandOldMaid = isShortLandscape && this.lastVisualState?.gameId === 'old_maid';
       const padLeft = visHalfW * (isPortrait ? (useTwoTier ? 0.008 : n >= 11 ? 0.024 : 0.030) : isShortLandGin ? 0.065 : isShortLandscape ? 0.115 : n >= 11 ? 0.165 : 0.045);
       const padRight = visHalfW * (isPortrait ? (useTwoTier ? 0.008 : n >= 11 ? 0.024 : 0.030) : isShortLandGin ? 0.065 : isShortLandscape ? 0.115 : n >= 11 ? 0.165 : 0.045);
-      // Stage 11 RC2 (`915x412` Hearts Trick-1 clearance `0.195` + Crazy Eights `0.178` + `17_hearts4p_d1280` + `step_202` Gin 915x412):
-      const padY = visHalfH * (isShortLandHearts ? 0.195 : isShortLandCrazy8 ? 0.178 : isShortLandGoFish ? 0.145 : isShortLandGin ? 0.148 : isShortLandscape ? 0.155 : isPortrait ? (useTwoTier ? 0.145 : isPortraitGinSingle ? 0.112 : n >= 11 ? 0.142 : 0.148) : isDesktopCenterPileGame ? 0.135 : n >= 11 ? 0.098 : 0.065);
+      // Stage 12 Phase 1B (`S12-PRE-02` Gin 915x412 `0.088` + `[S12A-07]` Old Maid `0.172` lifting 3P/4P 915x412 hand cleanly above bottom rail!):
+      const padY = visHalfH * (isShortLandHearts ? 0.195 : isShortLandCrazy8 ? 0.178 : isShortLandGoFish ? 0.145 : isShortLandGin ? 0.088 : isShortLandOldMaid ? 0.172 : isShortLandscape ? 0.155 : isPortrait ? (useTwoTier ? 0.145 : isPortraitGinSingle ? 0.112 : n >= 11 ? 0.142 : 0.148) : isDesktopCenterPileGame ? 0.135 : n >= 11 ? 0.098 : 0.065);
       const viewOffsetCompYSlot = -camViewOffYNorm * (2 * visHalfH);
       const maxDownY = Math.max(0.05, visHalfH - ext.hy - archDrop - padY);
       const centerY = -Math.min(halfVisH * rowYFrac, maxDownY) + viewOffsetCompYSlot;
       const hardSpan = Math.max(0.02, 2.0 * visHalfW - 2.0 * ext.hx - padLeft - padRight);
+      // Stage 12 [CRITIC-S12-GFX-02 / step_36]: Keep 25-card Landscape/Desktop Old Maid hands cleanly bounded inside the green baize width!
       const desiredSpan = isPortrait
         ? hardSpan
-        : isShortLandscape
-          ? hardSpan * 0.97
-          : Math.min(hardSpan, halfVisW * (n >= 11 ? 1.24 : n >= 10 ? 1.56 : 1.48));
+        : isShortLandOldMaid && n >= 15
+          ? hardSpan * 0.80
+          : isShortLandscape
+            ? hardSpan * 0.97
+            : Math.min(hardSpan, halfVisW * (this.lastVisualState?.gameId === 'old_maid' && n >= 15 ? 1.16 : n >= 11 ? 1.24 : n >= 10 ? 1.56 : 1.48));
       const dense = n >= 6;
       const minStep = (isPortrait ? 0.084 : 0.086) * cardScale;
       let cursor = 0;
@@ -10376,10 +10660,11 @@ export class CardInstancedPool {
       const isShortLandCrazy8Row = isShortLandscape && this.lastVisualState?.gameId === 'crazy_eights';
       const isShortLandGoFishRow = isShortLandscape && this.lastVisualState?.gameId === 'go_fish';
       const isShortLandGinRow = isShortLandscape && this.lastVisualState?.gameId === 'gin_rummy';
-      const safePadLeft = baseVisHalfW * (isPortrait ? (useTwoTier ? 0.008 : nCards >= 11 ? 0.024 : 0.030) : isShortLandGinRow ? 0.065 : isShortLandscape ? 0.115 : nCards >= 11 ? 0.165 : 0.045);
-      const safePadRight = baseVisHalfW * (isPortrait ? (useTwoTier ? 0.008 : nCards >= 11 ? 0.024 : 0.030) : isShortLandGinRow ? 0.065 : isShortLandscape ? 0.115 : nCards >= 11 ? 0.165 : 0.045);
-      // Stage 11 RC2 (`915x412` Hearts Trick-1 `0.195` + Crazy Eights `0.178` + `step_202` Gin `0.148` + Desktop `0.135`/`0.098`):
-      const safePadY = baseVisHalfH * (isShortLandHeartsRow ? 0.195 : isShortLandCrazy8Row ? ((this.lastVisualState?.rivals.length ?? 0) >= 2 ? 0.178 : 0.095) : isShortLandGoFishRow ? 0.145 : isShortLandGinRow ? 0.148 : isShortLandscape ? 0.185 : isPortrait ? (useTwoTier ? 0.172 : isPortraitGinSingle ? 0.118 : nCards >= 11 ? 0.168 : 0.174) : isDesktopCenterPileGame ? 0.135 : nCards >= 11 ? 0.098 : 0.065);
+      const isShortLandOldMaidRow = isShortLandscape && this.lastVisualState?.gameId === 'old_maid';
+      const safePadLeft = baseVisHalfW * (isPortrait ? (useTwoTier ? 0.008 : nCards >= 11 ? 0.024 : 0.030) : isShortLandGinRow ? 0.065 : isShortLandOldMaidRow && nCards >= 15 ? 0.185 : isShortLandscape ? 0.115 : nCards >= 11 ? 0.165 : 0.045);
+      const safePadRight = baseVisHalfW * (isPortrait ? (useTwoTier ? 0.008 : nCards >= 11 ? 0.024 : 0.030) : isShortLandGinRow ? 0.065 : isShortLandOldMaidRow && nCards >= 15 ? 0.185 : isShortLandscape ? 0.115 : nCards >= 11 ? 0.165 : 0.045);
+      // Stage 12 Phase 1B (`S12-PRE-02` Gin 915x412 `0.088` + `[S12A-07]` & Critic `step_96` Old Maid `0.215` lifting 2P/3P/4P 915x412 hand cleanly above bottom rail!):
+      const safePadY = baseVisHalfH * (isShortLandHeartsRow ? 0.195 : isShortLandCrazy8Row ? ((this.lastVisualState?.rivals.length ?? 0) >= 2 ? 0.178 : 0.095) : isShortLandGoFishRow ? 0.145 : isShortLandGinRow ? 0.088 : isShortLandOldMaidRow ? 0.215 : isShortLandscape ? 0.185 : isPortrait ? (useTwoTier ? 0.172 : isPortraitGinSingle ? 0.118 : nCards >= 11 ? 0.168 : 0.174) : isDesktopCenterPileGame ? 0.135 : nCards >= 11 ? 0.098 : 0.065);
       const viewOffsetCompY = -camViewOffYNorm * (2 * baseVisHalfH);
 
       const maxDownwardCenterY = Math.max(
@@ -10388,23 +10673,25 @@ export class CardInstancedPool {
       );
       // Stage 4 C7 [13_crazy8s_kitchen_wide_l998 FIX]: Zero negative pondLandscapeTuckPx (safePadY=0.185 already clears bottom dock 100%!)
       const pondLandscapeTuckPx = 0;
-      // Broadcast Wave-2: Gently dip player's own 3D foreground hand lower during Old Maid blind-pluck turns
-      // so North/West/East donor fans stay 100% unobstructed in Broadcast view!
+      // Stage 12 Phase 1B [S12A-07 / CRITIC-S12-GFX-02]: Zero downward dip on Short-Landscape 915x412 Old Maid (keeps 100% of 6-card playable hand above bottom rail!)
       const isOldMaidBlindPluckActive = Boolean(
         this.lastVisualState?.gameId === 'old_maid' &&
           this.lastVisualState.rivals.some((r) => Boolean(r.allowBlindSlotPick)),
       );
-      const oldMaidBlindDipPx = isOldMaidBlindPluckActive ? (isPortrait ? -18 : -14) : 0;
-      // BUG-055: In Classic War 3-Card Hand mode, tuck the 3 reserve cards cleanly along the bottom bezel so South DRAW/WON piles & clash stay 100% readable!
+      const oldMaidBlindDipPx = isOldMaidBlindPluckActive ? (isPortrait ? -8 : isShortLandscape ? 0 : -10) : 0;
+      // BUG-055 + Stage 12 [S12A-GFX-SELF-01]: Strictly gate 3-card reserve dip on Tactical War (`length >= 2 || face-up`)!
       const war3CardHandDipPx =
-        this.lastVisualState?.gameId === 'classic_war' && this.lastVisualState.humanHand.length > 0
+        this.lastVisualState?.gameId === 'classic_war' &&
+        (this.lastVisualState.humanHand.length >= 2 ||
+          this.lastVisualState.humanHand.some((h) => !h.faceDown))
           ? isPortrait
             ? -68
             : -34
           : 0;
-      // Stage 11 RC2 (`915x412` Hearts Trick-1 dip KILLER): never dip Short-Landscape hands `-24px` into bottom console during rival turns!
+      // Stage 11 RC2 + Stage 12 [CRITIC-S12-GFX-02]: Never double-dip Old Maid Portrait or Short-Landscape hands off the bottom edge!
       const rivalTurnDipPx =
         !isOldMaidBlindPluckActive &&
+        this.lastVisualState?.gameId !== 'old_maid' &&
         war3CardHandDipPx === 0 &&
         this.lastVisualState &&
         !this.lastVisualState.isHumanTurn &&
@@ -10870,13 +11157,18 @@ export class CardInstancedPool {
             hc.groupKind === 'set' ||
             hc.groupKind === 'run' ||
             this.lastGinMeldCardIds.has(hc.card.id));
+        const isShortLandGinLift = isShortLandscape && activeGameId === 'gin_rummy';
         const groupLift =
           activeGameId === 'go_fish'
             ? 0
             : isGinFormedMeldCard
-              ? 0.016
+              ? isShortLandGinLift
+                ? 0.008
+                : 0.016
               : hc.groupKind === 'trio' || hc.groupKind === 'set' || hc.groupKind === 'run'
-                ? 0.009
+                ? isShortLandGinLift
+                  ? 0.006
+                  : 0.009
                 : hc.groupKind === 'pair'
                   ? 0.004
                   : 0;
@@ -10884,14 +11176,14 @@ export class CardInstancedPool {
         // Prominent +28..36 CSS px equivalent vertical lift for the actively selected/hovered legal card; [G4] illegal cards never stay elevated ~30px!
         const shake = this.sampleRejectShake(nowMs, hc.card.id, hc.clickKey);
         const pxToMetersY = (2 * baseVisHalfH) / Math.max(240, this.viewportHeight);
-        // BUG-PLAY-12 + Stage 11 (`p0_06/07` Short-Landscape Crazy Eights 8♦-over-Stock KILLER):
-        // Cap selected/focal/playable lift on BOTH Portrait AND Short-Landscape Crazy Eights so raised cards never cover Stock/Discard!
+        // BUG-PLAY-12 + Stage 11/12 (`S12-PRE-02` Gin 915x412 + Crazy Eights lift caps):
+        // Cap selected/focal/playable lift on Portrait/Short-Landscape Crazy Eights & Short-Landscape Gin so raised cards never cover Stock/Discard!
         const isPortraitCrazy8 = isPortrait && activeGameId === 'crazy_eights';
         const isShortLandCrazy8Lift = isShortLandscape && activeGameId === 'crazy_eights';
         const focalLiftM = isPortraitCrazy8
           ? Math.min(0.024, Math.max(0.017, 18 * pxToMetersY))
-          : isShortLandCrazy8Lift
-            ? Math.min(0.022, Math.max(0.014, 14 * pxToMetersY))
+          : isShortLandCrazy8Lift || isShortLandGinLift
+            ? Math.min(0.016, Math.max(0.011, 12 * pxToMetersY))
             : isShortLandscape
               ? Math.min(0.058, Math.max(0.048, 36 * pxToMetersY))
               : isPortrait && nCards >= 11
@@ -10899,8 +11191,8 @@ export class CardInstancedPool {
                 : Math.min(0.056, Math.max(0.033, 31 * pxToMetersY));
         const selectedLiftM = isPortraitCrazy8
           ? Math.min(0.021, Math.max(0.015, 16 * pxToMetersY))
-          : isShortLandCrazy8Lift
-            ? Math.min(0.016, Math.max(0.011, 11 * pxToMetersY))
+          : isShortLandCrazy8Lift || isShortLandGinLift
+            ? Math.min(0.012, Math.max(0.009, 10 * pxToMetersY))
             : isShortLandscape
               ? Math.min(0.032, Math.max(0.022, 18 * pxToMetersY))
               : Math.min(0.046, Math.max(0.027, 28 * pxToMetersY));
@@ -11165,28 +11457,34 @@ export class CardInstancedPool {
             hc.groupKind === 'run' ||
             this.lastGinMeldCardIds.has(hc.card.id));
         const arrHand = this.sampleRecentArrivalHighlight(hc.card.id, nowMs);
+        // Stage 12 [S12-P0-GFX-04]: Unmistakable crimson-violet warning glow & rim on the Old Maid (Q♠) in Hero's hand!
+        const isOldMaidQueenCard =
+          activeGameId === 'old_maid' && hc.card.suit === 'spades' && hc.card.rank === 12;
+        const oldMaidQueenPulse = isOldMaidQueenCard ? 0.72 + 0.28 * Math.sin(nowMs * 0.0085) : 0;
         const glow: [number, number, number] = shake
           ? [0.22 * shake.envelope, 0.03 * shake.envelope, 0.02 * shake.envelope]
-          : isGinGlintCard
-            ? [0.28 * ginGlintPulse, 0.21 * ginGlintPulse, 0.045 * ginGlintPulse]
-            : arrHand.active && !isDimmed
-              ? arrHand.glow
-              : isDragged && isDragPlayZoneReady && !isDimmed
-                ? [0.14, 0.13, 0.05]
-                : (isKbFocused || isFocalProminent || (hc.isSelected && !isDimmed) || hc.isHinted) &&
-                    !isDimmed
-                  ? [0.09, 0.065, 0.015]
-                  : isGinRestingMeldCard
-                    ? [0.16, 0.115, 0.028]
-                    : playable && !shouldDimUnplayable
-                      ? meta.isOldMaidRestingPairMate
-                        ? [0.052, 0.038, 0.008]
-                        : [0.02, 0.015, 0.004]
-                      : playable
+          : isOldMaidQueenCard
+            ? [0.30 * oldMaidQueenPulse, 0.04 * oldMaidQueenPulse, 0.14 * oldMaidQueenPulse]
+            : isGinGlintCard
+              ? [0.28 * ginGlintPulse, 0.21 * ginGlintPulse, 0.045 * ginGlintPulse]
+              : arrHand.active && !isDimmed
+                ? arrHand.glow
+                : isDragged && isDragPlayZoneReady && !isDimmed
+                  ? [0.14, 0.13, 0.05]
+                  : (isKbFocused || isFocalProminent || (hc.isSelected && !isDimmed) || hc.isHinted) &&
+                      !isDimmed
+                    ? [0.09, 0.065, 0.015]
+                    : isGinRestingMeldCard
+                      ? [0.16, 0.115, 0.028]
+                      : playable && !shouldDimUnplayable
                         ? meta.isOldMaidRestingPairMate
-                          ? [0.058, 0.042, 0.010]
-                          : [0.065, 0.050, 0.014]
-                        : [0, 0, 0];
+                          ? [0.052, 0.038, 0.008]
+                          : [0.02, 0.015, 0.004]
+                        : playable
+                          ? meta.isOldMaidRestingPairMate
+                            ? [0.058, 0.042, 0.010]
+                            : [0.065, 0.050, 0.014]
+                          : [0, 0, 0];
 
         const isIncomingInFlight = this.activeSuppressedHandIds.has(hc.card.id);
         const isInFlight =
@@ -11236,6 +11534,7 @@ export class CardInstancedPool {
             isDragged ||
             (isHovered && !isDimmed) ||
             isKbFocused ||
+            isOldMaidQueenCard ||
             isGinGlintCard ||
             (hc.isSelected && !isDimmed) ||
             (hc.isHinted && !isDimmed) ||
@@ -11245,21 +11544,23 @@ export class CardInstancedPool {
           if (showHighlightFrame) {
             const frameHex = shake
               ? '#FF7A66'
-              : isGinGlintCard
-                ? '#F2CA5C'
-                : isDragged && isDragPlayZoneReady
-                  ? isDimmed
-                    ? '#E07A5F'
-                    : '#9CE8C4'
-                  : hc.isDangerHighlight
-                    ? '#FF6B6B'
-                    : hc.isBaitJutted
-                      ? '#FFB74D'
-                      : isDimmed
-                        ? '#C8B088'
-                        : isDragged || isFocalProminent || isKbFocused
-                          ? '#F5D678'
-                          : '#E8BE52';
+              : isOldMaidQueenCard
+                ? '#E84868'
+                : isGinGlintCard
+                  ? '#F2CA5C'
+                  : isDragged && isDragPlayZoneReady
+                    ? isDimmed
+                      ? '#E07A5F'
+                      : '#9CE8C4'
+                    : hc.isDangerHighlight
+                      ? '#FF6B6B'
+                      : hc.isBaitJutted
+                        ? '#FFB74D'
+                        : isDimmed
+                          ? '#C8B088'
+                          : isDragged || isFocalProminent || isKbFocused
+                            ? '#F5D678'
+                            : '#E8BE52';
             pushActiveCardFrame(worldPos, worldQuat, emitScale, frameHex);
 
             // Stage 11 (`[S11-HRT-07]` + Critic `step_26/36` giant hollow yellow ring on Hearts bench KILLER):

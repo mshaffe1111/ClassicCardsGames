@@ -977,17 +977,21 @@ export class IndoorLivingWorld {
           `#include <color_fragment>
            // Monotonic soft-knee horizontal mapping: 1:1 undistorted across center span, smooth edge compression on +-0.52 rad orbits!
            float isAqMode = step(abs(uIndoorMode - 2.0), 0.4);
+           float isKitchenMode = step(abs(uIndoorMode - 1.0), 0.4);
            float isPortVista = step(0.5, uPortraitVista);
            float isPullmanPort = step(abs(uIndoorMode - 4.0), 0.4) * isPortVista;
            // Stage 9 CRITIC-GFX-03 + Stage 11 (step_90 / step_218 915x412 3-Up/2-Up monitor horizontal smear KILLER):
            // Damp horizontal shift on Portrait Pullman (0.42x) AND Wide Landscape Studio Monitors (0.34x), widen isotropic uSpanX,
            // and use seamless mirrored-repeat wrap inside wide monitors so outer 15% edges NEVER clamp-smear horizontally!
            float isWideMon = step(0.5, uStudioMonitorBackdrop) * (1.0 - isPortVista);
+           // Stage 12 [CRITIC-S12-GFX-01]: On Wide Landscape Morning Kitchen (915x412 / 1280x800 main room pass),
+           // extend soft-knee & uSpanX so seamless vista_full.webp spans edge-to-edge with ZERO vertical white seam bands at ~31%/69% X!
+           float isWideKitchenMain = isKitchenMode * (1.0 - isPortVista) * (1.0 - step(0.5, uStudioMonitorBackdrop));
            float effMonitorShift = uMonitorBackdropShift * mix(mix(1.0, 0.34, isWideMon), 0.42, isPullmanPort);
            float shiftedWx = vIndoorWorld.x + effMonitorShift;
            float absWx = abs(shiftedWx);
            float signWx = shiftedWx >= 0.0 ? 1.0 : -1.0;
-           float kneeStartX = mix(mix(2.32, 1.44, isAqMode) + isWideMon * 1.40, mix(1.18, 1.32, isPullmanPort), isPortVista);
+           float kneeStartX = mix(mix(2.32 + isWideKitchenMain * 0.96, 1.44, isAqMode) + isWideMon * 1.40, mix(1.18, 1.32, isPullmanPort), isPortVista);
            float excessX = max(0.0, absWx - kneeStartX);
            float exK = exp(-2.0 * excessX / mix(1.45, 0.88, max(isAqMode, isPortVista)));
            float softKnee = (1.0 - exK) / (1.0 + exK);
@@ -1003,7 +1007,7 @@ export class IndoorLivingWorld {
                          : mix(0.5, 0.538, isAqMode);
            float uSpanX = isPortVista > 0.5
                         ? (isAqMode > 0.5 ? 1.62 : 2.26)
-                        : mix(mix(4.84, 5.85, isWideMon), mix(2.76, 3.65, isWideMon), isAqMode);
+                        : mix(mix(4.84 + isWideKitchenMain * 1.56, 5.85, isWideMon), mix(2.76, 3.65, isWideMon), isAqMode);
            float rawUnclampedU = uCenter + compressedX / uSpanX;
            float wrappedWideU = clamp(1.0 - abs(mod(rawUnclampedU, 2.0) - 1.0), 0.006, 0.994);
            float uVista = mix(clamp(rawUnclampedU, 0.005, maxU), wrappedWideU, isWideMon);
@@ -1013,7 +1017,7 @@ export class IndoorLivingWorld {
            float uEdgeClampBlend = max(
              1.0 - smoothstep(0.015, edgeSoftW, rawUnclampedU),
              smoothstep(maxU - edgeSoftW, maxU - 0.015, rawUnclampedU)
-           ) * (1.0 - isWideMon);
+           ) * (1.0 - isWideMon) * (1.0 - isWideKitchenMain);
            float flankBlend = clamp(max(
              mix(
                mix(smoothstep(2.04 + isWideMon * 1.35, 2.36 + isWideMon * 1.55, absWx), smoothstep(1.30 + isWideMon * 0.95, 1.44 + isWideMon * 1.15, absWx), isAqMode),
@@ -1021,7 +1025,7 @@ export class IndoorLivingWorld {
                isPortVista
              ),
              uEdgeClampBlend
-           ), 0.0, 1.0);
+           ), 0.0, 1.0) * (1.0 - isWideKitchenMain);
 
            float isVelvetPort = step(abs(uIndoorMode - 5.0), 0.4);
            float vBaseY = isPortVista > 0.5
@@ -1128,7 +1132,9 @@ export class IndoorLivingWorld {
              col += vec3(0.16, 0.098, 0.030) * mix(max(max(kitScL, kitScM), kitScR), max(kitPortScL, kitPortScR), isPortVista) * kitScPulse;
 
              // 2. Clean architectural orbital flank continuation (warm ochre plaster + sage-olive beadboard aligned at v=0.35 Wide / 0.31 Portrait)
-             if (flankBlend > 0.001) {
+             // Stage 12 [CRITIC-S12-GFX-01]: Suppress flat procedural cream-plaster wall band whenever painted Kitchen flanks are ready (matches Aquarium L1228!).
+             float kitPaintedFlankReady = vIndoorWorld.x < 0.0 ? uFlankLeftReady : uFlankRightReady;
+             if (flankBlend > 0.001 && kitPaintedFlankReady < 0.5) {
                float railV = mix(0.350, 0.310, isPortVista);
                float beadGroove = 0.5 + 0.5 * sin(vIndoorWorld.x * 46.0);
                float isBead = 1.0 - smoothstep(railV - 0.015, railV + 0.015, imgV);
@@ -1208,7 +1214,8 @@ export class IndoorLivingWorld {
              float inLanternBulb = clamp((1.0 - smoothstep(0.010, 0.058, dShipMain)) + (1.0 - smoothstep(0.008, 0.048, dShipTop)), 0.0, 1.0);
              col *= mix(vec3(1.0), vec3(0.92, 0.74, 0.42), inLanternBulb * 0.65);
              col += vec3(0.72, 0.38, 0.075) * (shipMainCore + shipTopCore * 0.92) * (0.55 + 0.45 * darkIronBoost) * sconceBreath;
-             col += vec3(0.34, 0.19, 0.045) * outerSconce * sconceBreath;
+             // Stage 12 Phase 1B [CRITIC-SWEEP4-03]: Damp outer Aquarium sconce on wide Landscape (kills blurry orange light smudge on right steel seam!)
+             col += vec3(0.34, 0.19, 0.045) * outerSconce * sconceBreath * mix(0.18, 1.0, isPortVista);
 
              // 2b. Luminance-preserving Ansel-Adams highlight shoulder across Aquarium backdrop:
              //     Eliminates >225 blown white pixels on upper water & lantern cores while preserving lush 2700K amber chroma & deep ironwork!
@@ -1290,12 +1297,8 @@ export class IndoorLivingWorld {
              float rainStream = sin((imgV + uIndoorTime * (0.28 + 0.14 * fract(sin(floor(uVista * 64.0) * 19.7) * 437.2))) * 42.0);
              float rainGlint = smoothstep(0.84, 0.99, rainStream) * (1.0 - smoothstep(0.08, 0.26, abs(rainCol - 0.5))) * consWinMask * smoothstep(0.10, 0.40, col.b);
              col += vec3(0.14, 0.22, 0.34) * rainGlint * 0.45;
-             vec2 gLanA = mix(vec2(0.738, 0.502), vec2(0.752, 0.488), isPortVista);
-             vec2 gLanB = mix(vec2(0.888, 0.512), vec2(0.862, 0.500), isPortVista);
-             float gLanGlow = max(
-               1.0 - smoothstep(0.012, 0.075, length((vec2(uVista, imgV) - gLanA) * vec2(1.4, 1.0))),
-               1.0 - smoothstep(0.012, 0.075, length((vec2(uVista, imgV) - gLanB) * vec2(1.4, 1.0)))
-             );
+             // Stage 12 Phase 1B [CRITIC-SWEEP4-03]: Kill floating procedural orange blobs on Conservatory glass window (step_25_shot_1)!
+             float gLanGlow = 0.0;
              float gLanBreath = 0.85 + 0.15 * sin(uIndoorTime * 2.2 + 0.7);
              col += vec3(0.22, 0.135, 0.038) * gLanGlow * gLanBreath;
              // 2b. Grounded architectural floor-junction ambient occlusion dissolving the wall-floor join seamlessly!
@@ -1304,8 +1307,9 @@ export class IndoorLivingWorld {
 
              // 3. Clean Architectural Side-Wall Paneling & Conservatory Iron-Mullion Continuation on 844x390 & Orbits
              //    (KILLED ping-pong mirror wallpaper fold that mirrored potted ferns & warped the right floor-to-glass seam!)
+             float consPaintedFlankReady = vIndoorWorld.x < 0.0 ? uFlankLeftReady : uFlankRightReady;
              float consFlank = clamp(max(smoothstep(2.32, 3.05, absWx), uEdgeClampBlend), 0.0, 1.0);
-             if (consFlank > 0.001) {
+             if (consFlank > 0.001 && consPaintedFlankReady < 0.5) {
                float depthFade = mix(0.90, 0.46, smoothstep(2.32, 4.60, absWx));
                if (vIndoorWorld.x < 0.0) {
                  // Recessed carved French limestone ashlar pilasters & warm hearth shadow falloff (zero mirrored ferns/ledges!)
@@ -1574,21 +1578,29 @@ export class IndoorLivingWorld {
              // so Center stays 100% vista, Left stays 100% crisp stove alcove & Right stays 100% crisp china hutch (0% corner crossfade smudge!)
              // Stage 9 Conservatory Wide Flank Fireplace Dedup: delay left flank blend to az=0.64..0.76 AND clamp uL <= 0.66
              // so Conservatory Landscape 915x412 NEVER shows flank_left.webp's right-edge second fireplace beside vista_full's hearth!
+             float isWideVelvetFlank = step(abs(uIndoorMode - 5.0), 0.4) * (1.0 - isPortVista);
+             float isWideMainPass = (1.0 - isPortVista) * (1.0 - step(0.5, uStudioMonitorBackdrop));
              float isKitchenMonFlank = isKitchenFlank * step(0.5, uStudioMonitorBackdrop);
-             float fStartL = isKitchenMonFlank > 0.5 ? 0.14 : (isWideAqFlank > 0.5 ? 0.65 : (isWidePullmanFlank > 0.5 ? 0.68 : (isWideConsFlank > 0.5 ? 0.64 : (isWideKitchenFlank > 0.5 ? 0.60 : (isKitchenFlank > 0.5 ? 0.31 : mix(0.45, 0.32, isPortVista))))));
-             float fEndL = isKitchenMonFlank > 0.5 ? 0.18 : (isWideAqFlank > 0.5 ? 0.76 : (isWidePullmanFlank > 0.5 ? 0.78 : (isWideConsFlank > 0.5 ? 0.76 : (isWideKitchenFlank > 0.5 ? 0.72 : (isKitchenFlank > 0.5 ? 0.45 : mix(0.53, 0.44, isPortVista))))));
-             float fStartR = isKitchenMonFlank > 0.5 ? 0.14 : (isWideAqFlank > 0.5 ? 0.56 : (isWidePullmanFlank > 0.5 ? 0.74 : (isWideConsFlank > 0.5 ? 0.66 : (isWideKitchenFlank > 0.5 ? 0.70 : fStartL))));
-             float fEndR = isKitchenMonFlank > 0.5 ? 0.18 : (isWideAqFlank > 0.5 ? 0.67 : (isWidePullmanFlank > 0.5 ? 0.84 : (isWideConsFlank > 0.5 ? 0.78 : (isWideKitchenFlank > 0.5 ? 0.82 : fEndL))));
+             // Stage 12 [CRITIC-S12-GFX-01 + CRITIC-SWEEP4-03] (Seamless 915x412 backdrops across ALL 6 venues!):
+             // Push wide main-room flank seams cleanly outside the 915x412 frustum across Kitchen, Aquarium, Conservatory, Pullman & Velvet!
+             float kitLockLeft = isKitchenFlank * step(0.35, -uMonitorBackdropShift) * uFlankLeftReady;
+             float kitLockRight = isKitchenFlank * step(0.35, uMonitorBackdropShift) * uFlankRightReady;
+             float fStartL = isKitchenMonFlank > 0.5 ? 0.14 : (isWideMainPass > 0.5 && isWideAqFlank > 0.5 ? 0.84 : (isWideAqFlank > 0.5 ? 0.65 : (isWidePullmanFlank > 0.5 ? 0.78 : (isWideMainPass > 0.5 && isWideConsFlank > 0.5 ? 0.78 : (isWideConsFlank > 0.5 ? 0.64 : (isWideMainPass > 0.5 && isWideVelvetFlank > 0.5 ? 0.84 : (isKitchenFlank > 0.5 ? 0.96 : mix(0.45, 0.32, isPortVista))))))));
+             float fEndL = isKitchenMonFlank > 0.5 ? 0.18 : (isWideMainPass > 0.5 && isWideAqFlank > 0.5 ? 0.98 : (isWideAqFlank > 0.5 ? 0.76 : (isWidePullmanFlank > 0.5 ? 0.92 : (isWideMainPass > 0.5 && isWideConsFlank > 0.5 ? 0.90 : (isWideConsFlank > 0.5 ? 0.76 : (isWideMainPass > 0.5 && isWideVelvetFlank > 0.5 ? 0.98 : (isKitchenFlank > 0.5 ? 1.08 : mix(0.53, 0.44, isPortVista))))))));
+             float fStartR = isKitchenMonFlank > 0.5 ? 0.14 : (isWideMainPass > 0.5 && isWideAqFlank > 0.5 ? 0.84 : (isWideAqFlank > 0.5 ? 0.56 : (isWidePullmanFlank > 0.5 ? 0.80 : (isWideMainPass > 0.5 && isWideConsFlank > 0.5 ? 0.86 : (isWideConsFlank > 0.5 ? 0.66 : (isWideMainPass > 0.5 && isWideVelvetFlank > 0.5 ? 0.84 : (isKitchenFlank > 0.5 ? 0.96 : fStartL)))))));
+             float fEndR = isKitchenMonFlank > 0.5 ? 0.18 : (isWideMainPass > 0.5 && isWideAqFlank > 0.5 ? 0.98 : (isWideAqFlank > 0.5 ? 0.67 : (isWidePullmanFlank > 0.5 ? 0.94 : (isWideMainPass > 0.5 && isWideConsFlank > 0.5 ? 1.00 : (isWideConsFlank > 0.5 ? 0.78 : (isWideMainPass > 0.5 && isWideVelvetFlank > 0.5 ? 0.98 : (isKitchenFlank > 0.5 ? 1.08 : fEndL)))))));
              vec2 fDuv = vec2(1.0 / 1280.0, 1.0 / 1024.0);
-             if (uFlankLeftReady > 0.5 && (az < -fStartL || (shiftedWx < 0.0 && uEdgeClampBlend > 0.01))) {
-               float wL = clamp(max(1.0 - smoothstep(-fEndL, -fStartL, az), uEdgeClampBlend), 0.0, 1.0);
+             if (kitLockLeft > 0.5 || (uFlankLeftReady > 0.5 && kitLockRight < 0.5 && (az < -fStartL || (shiftedWx < 0.0 && uEdgeClampBlend > 0.01)))) {
+               float wL = kitLockLeft > 0.5 ? 1.0 : clamp(max(1.0 - smoothstep(-fEndL, -fStartL, az), uEdgeClampBlend), 0.0, 1.0);
                // On Wide Pullman left flank, start cleanly at the dark emerald drape border (u=0.76) -> avoids double sconce on Desktop Start!
                // On Wide Conservatory left flank, start cleanly at the stone pilaster/sconce (u=0.66) -> avoids duplicate hearth fireplace!
-               float uL = isWidePullmanFlank > 0.5
-                 ? clamp(0.76 - max(0.0, -az - fStartL) * 0.52, 0.006, 0.76)
-                 : (isWideConsFlank > 0.5
-                   ? clamp(0.66 - max(0.0, -az - fStartL) * 0.52, 0.006, 0.66)
-                   : clamp((az + 1.96) / 1.64, 0.006, 0.994));
+               float uL = kitLockLeft > 0.5
+                 ? clamp(0.48 + vIndoorWorld.x / (isPortVista > 0.5 ? 2.40 : 4.20), 0.02, 0.98)
+                 : isWidePullmanFlank > 0.5
+                   ? clamp(0.76 - max(0.0, -az - fStartL) * 0.52, 0.006, 0.76)
+                   : (isWideConsFlank > 0.5
+                     ? clamp(0.66 - max(0.0, -az - fStartL) * 0.52, 0.006, 0.66)
+                     : clamp((az + 1.96) / 1.64, 0.006, 0.994));
                vec2 flUv = vec2(uL, vFlank);
                vec3 fL = texture2D(uFlankLeftMap, flUv, 0.0).rgb;
                vec3 fLAvg = 0.25 * (
@@ -1605,13 +1617,15 @@ export class IndoorLivingWorld {
                  fL *= vec3(1.03, 1.01, 0.96);
                }
                col = mix(col, fL, wL);
-             } else if (uFlankRightReady > 0.5 && (az > fStartR || (shiftedWx > 0.0 && uEdgeClampBlend > 0.01))) {
-               float wR = clamp(max(smoothstep(fStartR, fEndR, az), uEdgeClampBlend), 0.0, 1.0);
+             } else if (kitLockRight > 0.5 || (uFlankRightReady > 0.5 && (az > fStartR || (shiftedWx > 0.0 && uEdgeClampBlend > 0.01)))) {
+               float wR = kitLockRight > 0.5 ? 1.0 : clamp(max(smoothstep(fStartR, fEndR, az), uEdgeClampBlend), 0.0, 1.0);
                // [BUG-S4-C4-09 FIX]: On Wide Pullman right flank, skip duplicate window (u=0.08..0.42) so twin alpine windows
                // transition cleanly onto the burl-wood sconces & PARIS-VENISE-ISTANBUL brass mirror (u=0.45..0.994)!
-               float uR = isWidePullmanFlank > 0.5
-                 ? clamp(0.45 + max(0.0, az - fStartR) * 0.60, 0.45, 0.994)
-                 : clamp((az - 0.32) / 1.64, 0.006, 0.994);
+               float uR = kitLockRight > 0.5
+                 ? clamp(0.46 + vIndoorWorld.x / (isPortVista > 0.5 ? 2.40 : 4.20), 0.02, 0.98)
+                 : isWidePullmanFlank > 0.5
+                   ? clamp(0.45 + max(0.0, az - fStartR) * 0.60, 0.45, 0.994)
+                   : clamp((az - 0.32) / 1.64, 0.006, 0.994);
                vec2 frUv = vec2(uR, vFlank);
                vec3 fR = texture2D(uFlankRightMap, frUv, 0.0).rgb;
                vec3 fRAvg = 0.25 * (

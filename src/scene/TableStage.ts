@@ -2258,15 +2258,21 @@ export function solveDirectorPresetOptics(params: {
       };
     }
     if (viewportClass === 'mobile_landscape') {
-      const position = new THREE.Vector3(0.0, 0.80, 1.38);
-      const target = new THREE.Vector3(0.0, 0.175, -0.14);
+      // Stage 12 Critic Sweep #3 (`step_51_shot_1` Classic War [Table] 915x412 microscopic cards KILLER):
+      const isWarMobSeated = params.gameId === 'classic_war';
+      const position = isWarMobSeated
+        ? new THREE.Vector3(0.0, 0.68, 0.94)
+        : new THREE.Vector3(0.0, 0.80, 1.38);
+      const target = isWarMobSeated
+        ? new THREE.Vector3(0.0, 0.11, -0.13)
+        : new THREE.Vector3(0.0, 0.175, -0.14);
       return {
         preset: 'classic_seated',
         viewportClass,
-        fov: 46,
+        fov: isWarMobSeated ? 38 : 46,
         position,
         target,
-        viewOffsetPx: 4,
+        viewOffsetPx: isWarMobSeated ? 0 : 4,
         zoomFactor: 1.0,
         clampedYawRad: 0,
         lateralTruckX: 0,
@@ -2985,6 +2991,8 @@ export class ParlorTableStage implements TableStage {
   private lastHeartsPassDirection: 'left' | 'right' | 'across' | 'hold' = 'left';
   private lastHeartsQSpadeTableActive = false;
   private lastPhaseOutcomeExprSig = '';
+  private lastWarReactionSig = '';
+  private lastOldMaidReactionSig = '';
   private lastSyncedBjSideBet21Plus3 = -1;
   // Stage 8 #1 Priority: Live Poker & Go Fish gaze/reaction transition trackers
   private lastPokerCommunityCount = 0;
@@ -3902,6 +3910,7 @@ export class ParlorTableStage implements TableStage {
     if (this.disposed) return;
     const state = this.reconcileStagedCardAndCustomOrder(rawState);
     this.lastVisualState = state;
+    this.syncTabledShowdownSeatsFromVisualState();
     const activeRivalId = state.rivals.find((r) => r.isActiveTurn)?.playerId ?? '';
     const blindDonorId = state.rivals.find((r) => r.allowBlindSlotPick)?.playerId ?? '';
     const turnKey = `${state.gameId}|${state.phase}|${state.isHumanTurn ? 'H' : 'C'}|${activeRivalId}|${blindDonorId}`;
@@ -4413,6 +4422,98 @@ export class ParlorTableStage implements TableStage {
       } else {
         this.lastSyncedBjSideBet21Plus3 = -1;
       }
+      // Stage 12 [S12-P0-GFX-03 / S12-WAR-03 / S12-P0-GFX-04]: Live Classic War & Old Maid Rival Facial Expressions & Gaze Shifts!
+      const s12State = state as TableSceneVisualState & {
+        classicWarHud?: {
+          warState?: 'idle' | 'duel' | 'war_burn' | 'war_flip' | 'spoils_collect' | 'game_over';
+          warDepth?: number;
+          warBurnsLaid?: number;
+          duelWinner?: string | null;
+          humanFlipCard?: Card | null;
+          rivalFlipCard?: Card | null;
+          awaitingSpoilsCollect?: boolean;
+        } | null;
+        oldMaidHud?: {
+          phase?: 'opening_pairs' | 'drawing' | 'final_two' | 'game_over';
+          donorSeatId?: string | null;
+          drawerSeatId?: string | null;
+          isFinalTwo?: boolean;
+          hoverTellState?: { seatId?: string | null; intensity?: number } | null;
+        } | null;
+      };
+      if (state.gameId === 'classic_war' && state.rivals.length > 0) {
+        const warRivalId = state.rivals[0].playerId;
+        const warHud = s12State.classicWarHud;
+        const warStateKey = warHud?.warState ?? '';
+        const isWarTieNow =
+          warStateKey === 'war_burn' ||
+          warStateKey === 'war_flip' ||
+          Boolean(state.warChoreography && (state.warChoreography.stage === 'laying_stakes' || state.warChoreography.stage === 'champion_flip')) ||
+          (state.centerCards.length === 2 &&
+            state.centerCards[0].faceUp &&
+            state.centerCards[1].faceUp &&
+            state.centerCards[0].card.rank === state.centerCards[1].card.rank);
+        const faceUpCenter = state.centerCards.filter((c) => c.faceUp);
+        const warHumanCard =
+          warHud?.humanFlipCard ??
+          faceUpCenter.find((c) => c.compass === 'south' || c.id.includes('-h-') || c.id.includes('human'))?.card ??
+          null;
+        const warRivalCard =
+          warHud?.rivalFlipCard ??
+          faceUpCenter.find((c) => c.compass === 'north' || c.id.includes('-c-') || c.id.includes('cpu'))?.card ??
+          null;
+        let warWinnerKey: string | null = warHud?.duelWinner ?? null;
+        if (!warWinnerKey && state.warChoreography?.winnerId) {
+          warWinnerKey = state.warChoreography.winnerId;
+        }
+        if (!warWinnerKey && warHumanCard && warRivalCard && warHumanCard.rank !== warRivalCard.rank) {
+          warWinnerKey = warHumanCard.rank > warRivalCard.rank ? 'human' : warRivalId;
+        }
+        const warSig = `${warStateKey}|${state.warChoreography?.stage ?? ''}|${isWarTieNow ? 'TIE' : 'CLASH'}|${warWinnerKey ?? ''}|${warHumanCard?.id ?? ''}|${warRivalCard?.id ?? ''}|${warHud?.warBurnsLaid ?? 0}`;
+        if (warSig !== this.lastWarReactionSig && (isWarTieNow || (warWinnerKey !== null && warWinnerKey !== 'tie'))) {
+          this.lastWarReactionSig = warSig;
+          if (isWarTieNow) {
+            this.partnerManager?.triggerDirectorExpression(warRivalId, 'shock_jolt', 2200);
+            this.partnerManager?.trackTableFocalPoint(0, 0, 1.85, { kind: 'board_reveal' });
+          } else if (warWinnerKey === 'human') {
+            this.partnerManager?.triggerDirectorExpression(warRivalId, 'busted_groan', 1750);
+            this.partnerManager?.trackTableFocalPoint(0, 0.04, 1.45, { kind: 'board_reveal' });
+          } else if (warWinnerKey) {
+            this.partnerManager?.triggerDirectorExpression(warRivalId, 'smug_win', 1750);
+            this.partnerManager?.trackTableFocalPoint(0, -0.04, 1.45, { kind: 'board_reveal' });
+          }
+        }
+      } else {
+        this.lastWarReactionSig = '';
+      }
+      if (state.gameId === 'old_maid' && state.rivals.length > 0) {
+        const omHud = s12State.oldMaidHud;
+        const mvKind = state.microVictoryBeat?.kind ?? '';
+        const mvWinner =
+          state.microVictoryBeat && 'winnerId' in state.microVictoryBeat
+            ? String((state.microVictoryBeat as { winnerId?: string }).winnerId ?? '')
+            : '';
+        const donorId =
+          omHud?.donorSeatId ??
+          state.rivals.find((r) => Boolean(r.allowBlindSlotPick))?.playerId ??
+          '';
+        const isFinal2 = Boolean(
+          omHud?.isFinalTwo ||
+            (state.rivals.filter((r) => !r.isEliminated && !r.seatDeparted && r.handCount > 0).length === 1 &&
+              state.humanHand.length + (state.rivals.find((r) => r.handCount > 0)?.handCount ?? 0) <= 3),
+        );
+        const omSig = `${omHud?.phase ?? ''}|${donorId}|${isFinal2 ? 1 : 0}|${mvKind}|${mvWinner}`;
+        if (omSig !== this.lastOldMaidReactionSig) {
+          this.lastOldMaidReactionSig = omSig;
+          if (mvKind === 'old_maid_pair' && mvWinner && mvWinner !== 'human') {
+            this.partnerManager?.triggerDirectorExpression(mvWinner, 'smug_win', 1650);
+          } else if (isFinal2 && donorId && donorId !== 'human') {
+            this.partnerManager?.triggerDirectorExpression(donorId, 'tell_signature', 2400);
+          }
+        }
+      } else {
+        this.lastOldMaidReactionSig = '';
+      }
       // Stage 11 Round 2 Critic #8: Sustained Showdown / Hand-Over / Match-Over Studio-Monitor expressions (`DEFEATED` droop vs `WINNER` smirk)!
       if (state.phase === 'hand_over' || state.phase === 'match_over') {
         const outcomeWinnerId = state.handOutcome?.winnerId ?? state.handOutcome?.winnerSeatId ?? null;
@@ -4691,8 +4792,12 @@ export class ParlorTableStage implements TableStage {
 
   public triggerBlackjackReshuffleCeremony(): void {
     if (this.disposed) return;
-    this.cardPool?.triggerBlackjackDiscardSweep();
-    this.cardPool?.triggerRiffleShuffleCut(560);
+    // Stage 12 Producer Live P0 Guard (Blackjack 3rd-deal Rebet & Deal empty-table KILLER):
+    // When a brand-new hand is already dealt on the felt, fire ONLY the subtle felt ripple — NEVER sweep live dealt cards!
+    if (!this.cardPool?.hasLiveBlackjackTableCards()) {
+      this.cardPool?.triggerBlackjackDiscardSweep();
+      this.cardPool?.triggerRiffleShuffleCut(560);
+    }
     this.worldController?.triggerFeltImpactRipple(0.10, -0.10, 1.05, 1.0, 0.82, 0.44);
   }
 
@@ -4841,15 +4946,24 @@ export class ParlorTableStage implements TableStage {
         if (matched?.playerId) tabledShowdownIds.add(matched.playerId.toLowerCase());
       }
     }
-    // Stage 10 Extension: Also mark Gin Showdown North rival as tabled whenever `showdownCards` or `ginShowdownSequence`
-    // is active so Cleo transitions cleanly to `north_table_rest` with ZERO Layer-3 gripping paws ("4-armed spider-Cleo")!
+    // Stage 10 Extension + Stage 12 Critic `step_105/109` (Instant-Reject #7 Hank 4-hooves at Old Maid Showdown & X-RAY KILLER!):
+    // Mark rivals as tabled (`north_table_rest` + Layer-3 gripping paws hidden) during Gin Showdown, Old Maid Showdown,
+    // AND whenever X-RAY reveals hands flat on the felt so ZERO double-hoof / 4-paw ghosts ever render!
+    const isOldMaidShowdownNow = Boolean(
+      this.lastVisualState?.gameId === 'old_maid' &&
+        (this.lastVisualState.phase === 'hand_over' || this.lastVisualState.phase === 'match_over'),
+    );
     if (
-      this.lastVisualState?.gameId === 'gin_rummy' &&
-      (Boolean(this.lastVisualState.showdownCards) || Boolean(this.lastVisualState.ginShowdownSequence))
+      this.isXRaySnapshotActive ||
+      isOldMaidShowdownNow ||
+      (this.lastVisualState?.gameId === 'gin_rummy' &&
+        (Boolean(this.lastVisualState.showdownCards) || Boolean(this.lastVisualState.ginShowdownSequence)))
     ) {
       tabledShowdownIds.add('north');
-      for (const r of this.lastVisualState.rivals ?? []) {
+      for (const r of this.lastVisualState?.rivals ?? []) {
         if (r.playerId) tabledShowdownIds.add(r.playerId.toLowerCase());
+        if (r.compass) tabledShowdownIds.add(String(r.compass).toLowerCase());
+        if (r.seatCompass) tabledShowdownIds.add(String(r.seatCompass).toLowerCase());
       }
     }
     this.partnerManager?.setTabledShowdownSeatIds(tabledShowdownIds);
@@ -5059,6 +5173,7 @@ export class ParlorTableStage implements TableStage {
         this.lastVisualState.isHumanTurn &&
         this.lastVisualState.rivals.some((r) => Boolean(r.allowBlindSlotPick)),
     );
+    const isOldMaidGame = this.lastVisualState?.gameId === 'old_maid';
     const dipPx = this.tableCamActive
       ? isPortrait
         ? -42
@@ -5066,24 +5181,31 @@ export class ParlorTableStage implements TableStage {
       : isOldMaidBlindPluck
         ? isPortrait
           ? this.activeDualMonitorFeeds.length > 0
-            ? -18
-            : -42
+            ? -6
+            : -14
           : h <= 500
-            ? -34
-            : -24
-        : isMobileLandRivalIso
-          ? -48
-          : isRivalPanIsoPortrait
-            ? -40
-            : isEyesOverCardsPortrait
-              ? -16
-              : isDesktopDollyWithCenter
-                ? -54
-                : this.rivalTurnHandDipActive
-                  ? isPortrait
-                    ? -28
-                    : -22
-                  : 0;
+            ? 0
+            : -10
+        : isOldMaidGame
+          // Stage 12 Phase 1B [S12A-07 / CRITIC-S12-GFX-02]: Zero downward chop on 915x412 3P/4P Old Maid & gentle Portrait guard!
+          ? isPortrait
+            ? -4
+            : h <= 500
+              ? 0
+              : -8
+          : isMobileLandRivalIso
+            ? -48
+            : isRivalPanIsoPortrait
+              ? -40
+              : isEyesOverCardsPortrait
+                ? -16
+                : isDesktopDollyWithCenter
+                  ? -54
+                  : this.rivalTurnHandDipActive
+                    ? isPortrait
+                      ? -28
+                      : -22
+                    : 0;
     this.cardPool?.setForegroundHandDipPx(dipPx);
   }
 
@@ -6258,8 +6380,50 @@ export class ParlorTableStage implements TableStage {
     this.syncDirectorHumanHandVisibility();
   }
 
+  private isXRaySnapshotActive = false;
+
   public setXRayTableSnapshot(snapshot: XRayTableSnapshot | null): void {
+    const nextActive = snapshot !== null;
+    const changed = nextActive !== this.isXRaySnapshotActive;
+    this.isXRaySnapshotActive = nextActive;
     this.cardPool?.setXRayTableSnapshot(snapshot);
+    // Stage 12 Critic `step_105/109` (4-hooves & Hank X-RAY decapitation KILLER):
+    // Immediately switch rivals cleanly to `table_rest` (hiding Layer-3 gripping hooves) and refresh camera pose!
+    if (nextActive) {
+      const tabled = new Set<string>(['north']);
+      for (const r of this.lastVisualState?.rivals ?? []) {
+        if (r.playerId) tabled.add(r.playerId.toLowerCase());
+        if (r.compass) tabled.add(String(r.compass).toLowerCase());
+        if (r.seatCompass) tabled.add(String(r.seatCompass).toLowerCase());
+      }
+      this.partnerManager?.setTabledShowdownSeatIds(tabled);
+    } else if (changed) {
+      this.syncTabledShowdownSeatsFromVisualState();
+    }
+    if (changed) {
+      this.updateDesiredCameraPose();
+    }
+  }
+
+  private syncTabledShowdownSeatsFromVisualState(): void {
+    const st = this.lastVisualState;
+    const isOldMaidShowdownNow = Boolean(
+      st?.gameId === 'old_maid' && (st.phase === 'hand_over' || st.phase === 'match_over'),
+    );
+    const isGinShowdownNow = Boolean(
+      st?.gameId === 'gin_rummy' && (Boolean(st.showdownCards) || Boolean(st.ginShowdownSequence)),
+    );
+    if (this.isXRaySnapshotActive || isOldMaidShowdownNow || isGinShowdownNow) {
+      const tabled = new Set<string>(['north']);
+      for (const r of st?.rivals ?? []) {
+        if (r.playerId) tabled.add(r.playerId.toLowerCase());
+        if (r.compass) tabled.add(String(r.compass).toLowerCase());
+        if (r.seatCompass) tabled.add(String(r.seatCompass).toLowerCase());
+      }
+      this.partnerManager?.setTabledShowdownSeatIds(tabled);
+    } else if (this.activePokerBlackjackMode !== 'poker') {
+      this.partnerManager?.setTabledShowdownSeatIds(null);
+    }
   }
 
   private resolveAnchorForSeatKey(
@@ -6714,6 +6878,15 @@ export class ParlorTableStage implements TableStage {
       Boolean(this.directorShot.preserveFeltContext) ||
       activeGameId === 'gin_rummy' ||
       activeGameId === 'blackjack';
+    // Stage 12 Auditor `[S12A-18]` (Plate `06` Portrait Final-2 `rival_vs_felt` split-screen):
+    // Keep Hero's 1 remaining card visible in the lower felt pane while Hero chooses [CARD A] vs [CARD B]!
+    const isOldMaidFinalTwoHeroSplit = Boolean(
+      activeGameId === 'old_maid' &&
+        this.directorShot.isDirectorOwned &&
+        this.directorShot.activePreset === 'split_screen_duel' &&
+        this.directorShot.splitMode === 'rival_vs_felt' &&
+        this.lastVisualState?.isHumanTurn,
+    );
     const directorCloseUpHide =
       this.directorShot.isDirectorOwned &&
       (this.directorShot.activePreset === 'close_up_rival' ||
@@ -6721,7 +6894,7 @@ export class ParlorTableStage implements TableStage {
         this.directorShot.activePreset === 'macro_felt' ||
         this.directorShot.activePreset === 'card_laydown_overhead' ||
         this.directorShot.activePreset === 'war_4th_card_split' ||
-        this.directorShot.activePreset === 'split_screen_duel' ||
+        (this.directorShot.activePreset === 'split_screen_duel' && !isOldMaidFinalTwoHeroSplit) ||
         ((this.directorShot.activePreset === 'rival_pan_iso' ||
           this.directorShot.activePreset === 'iso_actor_0deg') &&
           !this.lastVisualState?.isHumanTurn &&
@@ -6856,18 +7029,26 @@ export class ParlorTableStage implements TableStage {
         const isPortraitFull = fullAsp < 1.0;
         const bustSpanY = Math.max(0.42, (studioAnchor.headTopY - (studioAnchor.gripWorldPos[1] - 0.06)));
         if (isPortraitFull) {
-          // Stage 5 C2 [Auditor BUG-S5-C1-01A FIX]: Tighten Diagonal Split top pane cleanly waist-up
-          // (visHFull = bustSpanY/0.515, diagFov 34-41, targetY >= 0.242) so empty wooden chair armrests & dark void below elbows NEVER show!
-          const visHFull = bustSpanY / 0.515;
-          const dist = 0.96;
+          // Stage 12 [S12-WAR-02] (Hank 2.5x forehead/eye zoom KILLER on Portrait Diagonal Split-Screen!):
+          // Account for BOTH horizontal bust width (wide ears/shoulders: 0.56..0.62m / fullAsp) AND tall ear headroom
+          // (`studioAnchor.headTopY + 0.042` clearing top safe-area & broadcast banner) so Hank's full head, tall ears & shoulders frame cleanly!
+          const isWideOrTallHead =
+            studioAnchor.mascotId === 'mochi' ||
+            studioAnchor.mascotId === 'bramwell' ||
+            studioAnchor.mascotId === 'aldous' ||
+            studioAnchor.mascotId === 'peacock';
+          const minVisHForWidth = (isWideOrTallHead ? 0.62 : 0.56) / Math.max(0.36, fullAsp);
+          const visHFull = Math.max(bustSpanY / 0.44, minVisHForWidth);
+          const dist = 1.16;
           const diagFov = THREE.MathUtils.clamp(
             THREE.MathUtils.radToDeg(2 * Math.atan((visHFull * 0.5) / dist)),
-            34,
-            41,
+            44,
+            62,
           );
-          const halfPaneVisH = visHFull * 0.44;
-          const targetY = Math.max(0.242, sy - 0.048 * halfPaneVisH);
-          cam.position.set(sx, targetY + 0.016, sz + dist);
+          const actualVisH = 2 * dist * Math.tan(THREE.MathUtils.degToRad(diagFov * 0.5));
+          const earHeadroomTargetY = studioAnchor.headTopY + 0.042 - 0.145 * actualVisH;
+          const targetY = THREE.MathUtils.clamp(earHeadroomTargetY, 0.20, sy - 0.015);
+          cam.position.set(sx, targetY + 0.018, sz + dist);
           cam.fov = diagFov;
           cam.lookAt(sx, targetY, sz);
           cam.updateMatrixWorld();
@@ -6897,6 +7078,10 @@ export class ParlorTableStage implements TableStage {
         // so anchor an upper-bust headshot cleanly in the visible top 65% (0% chin/nose/snout clipping into the bottom bar!).
         const dist = 1.06;
         const isWideShortMonitor = paneAspect >= 1.55;
+        // Stage 12 [S12-PRE-04B] (`de19_pre04_bj_824.png` shallow 2x2 monitor chin/mouth chop KILLER):
+        // Ultra-shallow panes (`paneAspect >= 1.95`, e.g., 824x738 2x2 BJ monitors) need slightly wider vertical span
+        // and lower aim target so BOTH ear tips AND full mouths/chins sit cleanly above the bottom nameplate!
+        const isUltraShallowMonitor = paneAspect >= 1.95;
         const isWideSilhouette =
           studioAnchor.mascotId === 'bramwell' ||
           studioAnchor.mascotId === 'aldous' ||
@@ -6910,20 +7095,24 @@ export class ParlorTableStage implements TableStage {
         const isHectorWideShort = isWideShortMonitor && studioAnchor.mascotId === 'bramwell';
         const subjectTopY = studioAnchor.headTopY + (isHectorWideShort ? 0.018 : isWideShortMonitor ? 0.032 : 0.028);
         const subjectBotY = isWideShortMonitor
-          ? Math.max(studioAnchor.gripWorldPos[1] - (isHectorWideShort ? 0.042 : 0.025), sy - (isHectorWideShort ? 0.215 : 0.195))
+          ? Math.max(studioAnchor.gripWorldPos[1] - (isHectorWideShort ? 0.042 : isUltraShallowMonitor ? 0.045 : 0.025), sy - (isHectorWideShort ? 0.215 : isUltraShallowMonitor ? 0.230 : 0.195))
           : Math.min(studioAnchor.gripWorldPos[1] - 0.102, sy - 0.27);
-        const neededSpanY = isWideShortMonitor
-          ? Math.max(0.50, (subjectTopY - subjectBotY) / 0.56)
-          : Math.max(0.49, (subjectTopY - subjectBotY) / 0.74);
+        const neededSpanY = isUltraShallowMonitor
+          ? Math.max(0.56, (subjectTopY - subjectBotY) / 0.48)
+          : isWideShortMonitor
+            ? Math.max(0.50, (subjectTopY - subjectBotY) / 0.56)
+            : Math.max(0.49, (subjectTopY - subjectBotY) / 0.74);
         const minFovForSpan = THREE.MathUtils.radToDeg(2 * Math.atan((neededSpanY * 0.5) / dist));
-        const baseFov = isWideShortMonitor ? 29.5 : isTallPane ? 28.2 : 26.2;
-        const monFov = THREE.MathUtils.clamp(Math.max(baseFov, minFovForWidth, minFovForSpan), 22.0, 39.5);
+        const baseFov = isUltraShallowMonitor ? 33.5 : isWideShortMonitor ? 29.5 : isTallPane ? 28.2 : 26.2;
+        const monFov = THREE.MathUtils.clamp(Math.max(baseFov, minFovForWidth, minFovForSpan), 22.0, isUltraShallowMonitor ? 44.5 : 39.5);
         const visH = 2 * dist * Math.tan(THREE.MathUtils.degToRad(monFov * 0.5));
-        // Shift target downward (-0.132*visH wide-short / -0.168*visH Hector trunk lift / -0.058*visH portrait) so chin/snout/trunk/paws sit cleanly ABOVE the lower nameplate!
-        const midY = 0.5 * (subjectTopY + subjectBotY) - (isHectorWideShort ? 0.168 : isWideShortMonitor ? 0.132 : 0.058) * visH;
+        // Shift target downward (-0.165*visH ultra-shallow / -0.132*visH wide-short / -0.168*visH Hector trunk lift / -0.058*visH portrait) so chin/snout/trunk/paws sit cleanly ABOVE the lower nameplate!
+        const midY =
+          0.5 * (subjectTopY + subjectBotY) -
+          (isHectorWideShort ? 0.168 : isUltraShallowMonitor ? 0.165 : isWideShortMonitor ? 0.132 : 0.058) * visH;
         const targetY = THREE.MathUtils.clamp(
           midY,
-          isHectorWideShort ? 0.068 : isWideShortMonitor ? 0.095 : 0.112,
+          isUltraShallowMonitor ? 0.045 : isHectorWideShort ? 0.068 : isWideShortMonitor ? 0.095 : 0.112,
           isWideShortMonitor ? sy - 0.025 * visH : sy - 0.072 * visH,
         );
         // Gentle downward sightline (+0.022m) eliminates top Aquarium cyan ceiling band!
@@ -6939,13 +7128,14 @@ export class ParlorTableStage implements TableStage {
         2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(desiredHalfHorizDeg)) / Math.max(0.46, paneAspect)),
       );
       const dist = 1.20;
-      const baseFov = isTallPane ? 29.0 : 25.8;
-      const splitFov = THREE.MathUtils.clamp(Math.max(baseFov, minFovForWidth), 23, 40);
+      const baseFov = isTallPane ? 31.0 : 27.5;
+      const splitFov = THREE.MathUtils.clamp(Math.max(baseFov, minFovForWidth), 24, 44);
       const visH = 2 * dist * Math.tan(THREE.MathUtils.degToRad(splitFov * 0.5));
-      // Stage 7 [BUG-S7-HOLDEM-05-VIS]: Give Portrait stacked Split-Screen top pane +4% headroom (0.062 vs 0.105) so Cleo's ears never clip the top bar!
-      const eyeFracFromCenter = isTallPane ? 0.062 : isSecondaryRivalPane ? 0.105 : 0.105;
-      const targetY = Math.max(0.14, sy - eyeFracFromCenter * visH);
-      cam.position.set(sx, targetY + 0.048, sz + dist);
+      // Stage 12 [S12-WAR-02]: Enforce explicit ear headroom (`headTopY + 0.036`) so Hank's tall mule ears & full head NEVER clip top split bar!
+      const eyeFracFromCenter = isTallPane ? 0.062 : isSecondaryRivalPane ? 0.088 : 0.088;
+      const earClearTargetY = studioAnchor.headTopY + 0.036 - 0.44 * visH;
+      const targetY = Math.max(0.14, Math.min(sy - eyeFracFromCenter * visH, earClearTargetY));
+      cam.position.set(sx, targetY + 0.042, sz + dist);
       cam.fov = splitFov;
       cam.lookAt(sx, targetY, sz);
       cam.updateMatrixWorld();
@@ -7026,6 +7216,15 @@ export class ParlorTableStage implements TableStage {
         cam.updateMatrixWorld();
         return;
       }
+      if (this.lastVisualState?.gameId === 'old_maid') {
+        // Stage 12 Auditor `[S12A-18]` (Plate `06` Final-2 Portrait/Landscape): frame BOTH clickable Final-2 blind cards
+        // AND Hero's 1 held card 100% inside the lower/right felt pane with ZERO top-seam slicing!
+        cam.position.set(0.0, isPortraitFull ? 1.14 : 1.08, isPortraitFull ? 0.46 : 0.44);
+        cam.fov = isPortraitFull ? 48.0 : 41.0;
+        cam.lookAt(0.0, 0.0, 0.015);
+        cam.updateMatrixWorld();
+        return;
+      }
       cam.position.set(0.0, isPortraitFull ? 0.86 : 0.84, isPortraitFull ? 0.27 : 0.30);
       cam.fov = isPortraitFull ? 39.5 : 30.5;
       cam.lookAt(0.0, 0.0, 0.055);
@@ -7033,6 +7232,15 @@ export class ParlorTableStage implements TableStage {
       return;
     }
     const isTallPane = paneAspect < 0.95;
+    if (this.lastVisualState?.gameId === 'old_maid') {
+      // Stage 12 Auditor `[S12A-18]` (Plate `06` Final-2 Stacked Split): pull back & center cleanly on z=-0.024 blind fan
+      // so BOTH [CARD A] & [CARD B] AND Hero's 1 held card sit 100% clear inside the bottom half-pane!
+      cam.position.set(0.0, isTallPane ? 1.14 : 1.08, isTallPane ? 0.46 : 0.44);
+      cam.fov = isTallPane ? 48.0 : 41.0;
+      cam.lookAt(0.0, 0.0, 0.015);
+      cam.updateMatrixWorld();
+      return;
+    }
     if (this.activePokerBlackjackMode === 'poker' || this.activePokerBlackjackMode === 'blackjack') {
       // Stage 7 [BUG-S7-HOLDEM-05-VIS]: Tighten Portrait stacked split-screen felt lens (`y=0.96, z=0.16, fov=38.5`)
       // so the front Pullman/Velvet table rail anchors flush at the bottom with 0px bare carpet strip below!
@@ -7595,20 +7803,19 @@ export class ParlorTableStage implements TableStage {
     const nowMs = performance.now();
     switch (kind) {
       case 'hearts_queen':
-        // Stage 6 C2: Deep ruby-crimson-violet ratio (low G=0.04) so ACES tonemapping stays unmistakably ominous crimson-violet over green baize (never pale peach!)
+        // Stage 6 C2 + Stage 12 Producer Live P0 ("camera moves too much when cards are played"):
+        // Keep rich ruby-crimson felt ripple & overhead spotlight swell with ZERO camera screen-shake jolt!
         this.worldController?.triggerFeltImpactRipple(x, z, 1.65, 0.04, 0.38, 1.05 * mult);
         this.crimsonSpotlightStingUntilMs = Math.max(this.crimsonSpotlightStingUntilMs, nowMs + 780);
         this.impactLightPulseDurMs = 660;
         this.impactLightPulseUntilMs = nowMs + 660;
         this.impactLightPulseStrength = 0.26 * mult;
-        this.triggerCameraMicroJolt(3.0 * mult, 130);
         break;
       case 'wild_eight':
         this.worldController?.triggerFeltImpactRipple(x, z, 0.62, 1.55, 1.72, 0.84 * mult);
         this.impactLightPulseDurMs = 580;
         this.impactLightPulseUntilMs = nowMs + 580;
         this.impactLightPulseStrength = 0.22 * mult;
-        this.triggerCameraMicroJolt(2.4 * mult, 110);
         break;
       case 'book':
       case 'pair':
@@ -7618,14 +7825,12 @@ export class ParlorTableStage implements TableStage {
         this.impactLightPulseDurMs = 560;
         this.impactLightPulseUntilMs = nowMs + 560;
         this.impactLightPulseStrength = 0.18 * mult;
-        this.triggerCameraMicroJolt(kind === 'pot_sweep' || kind === 'book' ? 2.4 * mult : 1.8 * mult, 115);
         break;
       case 'war_clash':
         this.worldController?.triggerFeltImpactRipple(x, z, 1.92, 1.24, 0.42, 0.88 * mult);
         this.impactLightPulseDurMs = 560;
         this.impactLightPulseUntilMs = nowMs + 560;
         this.impactLightPulseStrength = 0.22 * mult;
-        this.triggerCameraMicroJolt(2.8 * mult, 125);
         break;
       case 'go_fish_hit':
         this.worldController?.triggerFeltImpactRipple(x, z, 1.65, 1.35, 0.56, 0.64 * mult);
@@ -8176,7 +8381,11 @@ export class ParlorTableStage implements TableStage {
       out.push({ kind, id, x: Math.round(x), y: Math.round(y) });
     };
 
-    for (const target of this.cardPool.getProjectedRivalBlindSlotTargets(this.camera, rect)) {
+    const blindPickView = this.resolveBlindSlotPickCameraAndRect(rect);
+    for (const target of this.cardPool.getProjectedRivalBlindSlotTargets(
+      blindPickView.cam,
+      blindPickView.rect,
+    )) {
       out.push(target);
     }
     for (const obj of this.cardPool.getRaycastProxies()) {
@@ -8699,6 +8908,20 @@ export class ParlorTableStage implements TableStage {
       basePose.target.set(0.0, 0.015, 0.015);
       basePose.fov = 41.5;
     }
+    // Stage 12 Critic `step_109.png` (`[Table]` classic_seated 2P Old Maid X-RAY Hank decapitation KILLER):
+    // Pull back & raise look target on Portrait 2P Old Maid X-RAY so Hank's full head, eyes & tall mule ears stay 100% uncropped!
+    if (
+      !this.isLobbyView &&
+      isPortrait &&
+      this.isXRaySnapshotActive &&
+      this.lastVisualState?.gameId === 'old_maid' &&
+      !this.directorShot.isDirectorOwned
+    ) {
+      basePose.position.set(0.0, 0.96, 1.38);
+      basePose.target.set(0.0, 0.165, -0.14);
+      basePose.fov = 50;
+      basePose.viewOffsetPx = 0;
+    }
 
     // BUG-015 & PM #2: Classic War is a 1v1 tabletop battle with ZERO 13-card player hand fan & ZERO West/East rivals!
     // Tighten BOTH Portrait (390x844) & Mobile Landscape (844x390) Classic War framing ~28-32% closer so the table,
@@ -8879,13 +9102,15 @@ export class ParlorTableStage implements TableStage {
         matched = anchors.find((a) => a.compass === 'north') ?? anchors[0];
       }
 
-      // Stage 4 C7 + Stage 10 Rock-Steady Framing: Preserve full table felt view across Hero, rival & dealer turns
-      // whenever Broadcast explicitly requests `preserveFeltContext`, OR on Gin Rummy 2P & Blackjack `iso_actor_0deg`!
+      // Stage 4 C7 + Stage 10 + Stage 12 Producer Rock-Steady Lock: Preserve full table felt view across Hero & rival turns
+      // on Gin Rummy, Old Maid, Classic War, & Blackjack `iso_actor_0deg` so the camera NEVER zooms in/out on every turn!
       const preserveFeltNow =
         Boolean(this.directorShot.preserveFeltContext) ||
         ((activePreset === 'eyes_over_cards' || activePreset === 'iso_actor_0deg') &&
           (Boolean(this.lastVisualState?.isHumanTurn) ||
-            this.lastVisualState?.gameId === 'gin_rummy')) ||
+            this.lastVisualState?.gameId === 'gin_rummy' ||
+            this.lastVisualState?.gameId === 'old_maid' ||
+            this.lastVisualState?.gameId === 'classic_war')) ||
         (this.activePokerBlackjackMode === 'blackjack' && activePreset === 'iso_actor_0deg');
       // Producer Stage 5 Live Order: promote ALL single-rival TV Broadcast shots (`iso_actor_0deg`, `calm_tell_closeup`,
       // `close_up_rival`, `rival_pan_iso`, `eyes_over_cards`) to dead-on 0° Studio Front whenever NOT in manual POV (`gazePivotOnly`)!
@@ -8967,6 +9192,13 @@ export class ParlorTableStage implements TableStage {
             targetOffsetVec.set(0, 0, 0);
             effectiveViewOffsetPx = Math.round(h * 0.085);
             effFov = this.directorFovOverride ?? 51;
+          } else if (this.lastVisualState?.gameId === 'old_maid') {
+            // Stage 12 Critic `step_105/109`: Keep Hank's full head & tall mule ears 100% uncropped during Portrait Old Maid Showdown & X-RAY!
+            basePose.position.set(0, 1.06, 1.30);
+            basePose.target.set(0, 0.135, -0.14);
+            targetOffsetVec.set(0, 0, 0);
+            effectiveViewOffsetPx = Math.round(h * 0.020);
+            effFov = this.directorFovOverride ?? 51;
           } else {
             // BUG-040 / BUG-041: High-3/4 Completed-Hand Showdown Broadcast angle (~46 deg pitch < 58 deg!):
             // Frames 100% of Hearts penalty cards, Old Maid pairs & Go Fish Books cleanly in y=14%..66% above .bc-showdown!
@@ -9004,10 +9236,18 @@ export class ParlorTableStage implements TableStage {
           activePreset === 'rival_pan_iso' ||
           (activePreset === 'iso_actor_0deg' && preserveFeltNow) ||
           (activePreset === 'iso_actor_0deg' &&
-            (this.activePokerBlackjackMode === 'blackjack' || this.lastVisualState?.gameId === 'gin_rummy')) ||
+            (this.activePokerBlackjackMode === 'blackjack' ||
+              this.lastVisualState?.gameId === 'gin_rummy' ||
+              this.lastVisualState?.gameId === 'old_maid' ||
+              this.lastVisualState?.gameId === 'classic_war')) ||
           (isPortrait && activePreset === 'iso_actor_0deg' && this.activePokerBlackjackMode === 'poker') ||
           (isPortrait && activePreset === 'head_turn_pov' && this.activePokerBlackjackMode === 'poker');
         effFov = keepCalibratedOpticsFov ? optics.fov : (this.directorFovOverride ?? optics.fov);
+        // Stage 12 [S12-OM-04 / S12-P0-GFX-01]: Slightly widen Portrait Old Maid overhead (46.0 deg) so 3P/4P West/East pair columns
+        // & Hero's South laid pairs sit with generous breathing room inside 448x998 (0px edge chop & 0px hand burial!).
+        if (isPortrait && activePreset === 'overhead_felt_action' && this.lastVisualState?.gameId === 'old_maid') {
+          effFov = Math.max(effFov, 46.0);
+        }
       }
 
       if (
@@ -9072,6 +9312,15 @@ export class ParlorTableStage implements TableStage {
             totalZoom = 1.0;
             effFov = this.directorFovOverride ?? 51;
             effectiveViewOffsetPx = Math.round(h * 0.085);
+          } else if (this.lastVisualState?.gameId === 'old_maid') {
+            // Stage 12 Critic `step_105/109`: Keep Hank's full head & tall mule ears 100% uncropped during Portrait Old Maid Showdown & X-RAY!
+            basePose.position.set(0, 1.06, 1.30);
+            basePose.target.set(0, 0.135, -0.14);
+            targetOffsetVec.set(0, 0, 0);
+            totalPitchRad = 0;
+            totalZoom = 1.0;
+            effFov = this.directorFovOverride ?? 51;
+            effectiveViewOffsetPx = Math.round(h * 0.020);
           } else {
             // BUG-040 / BUG-041: High-3/4 Completed-Hand Showdown Broadcast angle (~46 deg pitch < 58 deg!):
             // Keeps seated rival reaction visible at upper rim while Hearts penalties / Books sit cleanly in y=14%..66% above .bc-showdown!
@@ -9120,7 +9369,9 @@ export class ParlorTableStage implements TableStage {
               a.seat6Max === normalizePokerSeatKey(key as PokerSeatKey),
           ) ?? null;
       }
-      if (matched) {
+      // Stage 12 RC2 (`step_66` 3P Old Maid Pullman Showdown off-right carpet yaw KILLER):
+      // NEVER swing a centered `showdown_overhead` camera sideways toward a West/East rival!
+      if (matched && !isShowdownOverhead) {
         targetOffsetVec.set(
           matched.eyeWorldPos[0] * 0.72 - basePose.target.x,
           (matched.eyeWorldPos[1] - 0.10) * 0.65 - basePose.target.y,
@@ -10468,6 +10719,48 @@ export class ParlorTableStage implements TableStage {
     }
   };
 
+  private resolveBlindSlotPickCameraAndRect(fullRect: DOMRect): {
+    cam: THREE.PerspectiveCamera;
+    rect: DOMRect;
+  } {
+    const isOldMaidFeltSplit = Boolean(
+      !this.isLobbyView &&
+        this.lastVisualState?.gameId === 'old_maid' &&
+        this.directorShot.isDirectorOwned &&
+        this.directorShot.activePreset === 'split_screen_duel' &&
+        this.directorShot.splitMode === 'rival_vs_felt' &&
+        !this.tableCamActive &&
+        !this.thumbDragActive,
+    );
+    if (!isOldMaidFeltSplit) {
+      return { cam: this.camera, rect: fullRect };
+    }
+    const vw = Math.max(320, fullRect.width);
+    const vh = Math.max(240, fullRect.height);
+    const isDiagonal = this.directorShot.splitLayout === 'diagonal';
+    const splitVertical = isDiagonal ? vw < vh : this.resolveLiveSplitVertical(vw, vh);
+    const primaryFrac = isDiagonal ? (splitVertical ? 0.45 : 0.5) : splitVertical ? 0.46 : 0.5;
+    const subLeft = splitVertical ? fullRect.left : fullRect.left + fullRect.width * primaryFrac;
+    const subTop = splitVertical ? fullRect.top + fullRect.height * primaryFrac : fullRect.top;
+    const subW = splitVertical ? fullRect.width : fullRect.width * (1 - primaryFrac);
+    const subH = splitVertical ? fullRect.height * (1 - primaryFrac) : fullRect.height;
+    const paneRect = {
+      left: subLeft,
+      top: subTop,
+      right: subLeft + subW,
+      bottom: subTop + subH,
+      width: subW,
+      height: subH,
+      x: subLeft,
+      y: subTop,
+      toJSON: () => ({}),
+    } as DOMRect;
+    this.splitCamSecondary.aspect = subW / Math.max(1, subH);
+    this.splitCamSecondary.updateProjectionMatrix();
+    this.splitCamSecondary.updateMatrixWorld(true);
+    return { cam: this.splitCamSecondary, rect: paneRect };
+  }
+
   private pickSceneHit(
     clientX: number,
     clientY: number,
@@ -10492,10 +10785,11 @@ export class ParlorTableStage implements TableStage {
     }
 
     // 2. Exact WYSIWYG 2D projected-quad + 3D ray-plane depth picking for rival Old Maid / Go Fish card fans:
-    //    Ensures every card 0..N-1 in angled 3/4 West & East fans picks reliably without bloated box occlusion!
+    //    Ensures every card 0..N-1 in angled 3/4 West & East fans AND Plate `06` Final-2 split-screen lower felt pane picks reliably!
+    const blindPickView = this.resolveBlindSlotPickCameraAndRect(rect);
     const blindSlotPick = this.cardPool.pickRivalBlindSlotAtScreenPoint(
-      this.camera,
-      rect,
+      blindPickView.cam,
+      blindPickView.rect,
       clientX,
       clientY,
     );
@@ -11162,76 +11456,20 @@ export class ParlorTableStage implements TableStage {
           this.currentCamPos.y + swayY,
           this.currentCamPos.z,
         );
-      } else if (
-        this.steadicamEnabled &&
-        this.cameraMode !== 'seated' &&
-        this.directorShot.activePreset !== 'classic_seated' &&
-        this.directorShot.activePreset !== 'player_ots' &&
-        this.directorShot.activePreset !== 'split_screen_duel' &&
-        !(
-          !this.directorShot.isDirectorOwned &&
-          Boolean(this.lastVisualState?.isHumanTurn) &&
-          this.curDecisionHeat01 < 0.25
-        ) &&
-        !this.isLobbyView &&
-        !this.tableCamActive &&
-        !this.thumbDragActive &&
-        !this.activeGesture &&
-        !this.coldOpenState
-      ) {
-        // BUG-065 Zero-Parallax Steadicam Micro-Breathing: 88% damped horizontal X-sway (prevents lateral sliding
-        // between 2.5D characters and 3D chair backrests!) while keeping subtle vertical/depth broadcast breathing!
-        const breathScale = this.curDecisionBreathingScale;
-        const steadyX = (Math.sin(elapsedSec * 0.44) * 0.0012 + Math.sin(elapsedSec * 0.21) * 0.0005) * breathScale;
-        const steadyY = Math.sin(elapsedSec * 0.88) * 0.0038 * breathScale;
-        const steadyZ = Math.cos(elapsedSec * 0.31) * 0.0032 * breathScale;
-        this.camera.position.set(
-          this.currentCamPos.x + steadyX,
-          this.currentCamPos.y + steadyY,
-          this.currentCamPos.z + steadyZ,
-        );
       } else {
+        // Stage 12 Producer Live P0 ("why is the camera moves too much when the cards are being played?"):
+        // Lock ALL active-table cameras rock-steady on a studio tripod during gameplay — ZERO Steadicam idle bob,
+        // ZERO micro-jolt shake, ZERO card-play Z-lunge/pitch-dip/FOV-zoom (`playerLaydownFollow`), and ZERO hover yaw/FOV drift!
         this.camera.position.copy(this.currentCamPos);
-      }
-
-      // Transient crisp broadcast camera micro-jolt on big slams (Q♠, War slam, Gin Knock)
-      if (this.cameraMicroJolt) {
-        const uJolt = (nowMs - this.cameraMicroJolt.startedAtMs) / this.cameraMicroJolt.durationMs;
-        if (uJolt >= 1) {
-          this.cameraMicroJolt = null;
-        } else {
-          const dist = Math.max(0.4, this.currentCamPos.distanceTo(this.currentCamTarget));
-          const vh = Math.max(240, this.container.clientHeight || window.innerHeight);
-          const worldPerPx =
-            (2 * dist * Math.tan(THREE.MathUtils.degToRad(this.currentCamFov * 0.5))) / vh;
-          const env = Math.pow(1 - uJolt, 1.8) * Math.sin(uJolt * Math.PI * 2.5);
-          const joltM = this.cameraMicroJolt.amplitudePx * worldPerPx * env;
-          this.camera.position.y -= joltM;
-          this.camera.position.x += joltM * 0.25 * this.cameraMicroJolt.sign;
-        }
-      }
-      // Subtle seated glance-down breath (~3.6 deg pitch / -1.8 deg focus tighten / 5cm lean) following YOUR played card onto the felt
-      // while keeping bottom corners cleanly above under-table side-seat shoes!
-      let laydownTargetYOffset = 0;
-      let laydownPosZOffset = 0;
-      let laydownFovOffset = 0;
-      if (this.playerLaydownFollow) {
-        const uLay = (nowMs - this.playerLaydownFollow.startedAtMs) / Math.max(1, this.playerLaydownFollow.durationMs);
-        if (uLay >= 1) {
+        this.cameraMicroJolt = null;
+        if (this.playerLaydownFollow) {
           this.playerLaydownFollow = null;
-        } else {
-          const layEnv =
-            uLay < 0.34
-              ? 1 - Math.pow(1 - uLay / 0.34, 3)
-              : uLay < 0.58
-                ? 1.0
-                : Math.pow(1 - (uLay - 0.58) / 0.42, 2.2);
-          laydownTargetYOffset = -0.042 * layEnv; // ~+2.4 deg restrained glance down onto landing zone (zero top-bezel ear crop OR under-table shoe peek!)
-          laydownPosZOffset = -0.045 * layEnv;    // ~4.5cm subtle seated lean forward with the toss
-          laydownFovOffset = -1.8 * layEnv;       // ~-1.8 deg subtle optical focus tighten keeping bottom-corner shoes cropped cleanly
-          this.camera.position.z += laydownPosZOffset;
         }
       }
+      const isRockSteadyActiveTable = !this.isLobbyView;
+
+      const laydownTargetYOffset = 0;
+      const laydownFovOffset = 0;
       // Subtle biological head-bank roll (strictly <= +-1.2 deg = +-0.0209 rad) during seated Head-Turn POV!
       const isHeadTurnBankActive =
         !this.isLobbyView &&
@@ -11248,15 +11486,16 @@ export class ParlorTableStage implements TableStage {
       } else {
         this.camera.up.set(0, 1, 0);
       }
-      if (Math.abs(laydownTargetYOffset) > 1e-4 || Math.abs(this.curDecisionHoverYawRad) > 1e-5) {
+      const effDecisionHoverYaw = isRockSteadyActiveTable ? 0 : this.curDecisionHoverYawRad;
+      const effDecisionFovDelta = isRockSteadyActiveTable ? 0 : this.curDecisionFovDeltaDeg;
+      if (Math.abs(laydownTargetYOffset) > 1e-4 || Math.abs(effDecisionHoverYaw) > 1e-5) {
         let lookX = this.currentCamTarget.x;
         let lookZ = this.currentCamTarget.z;
-        if (Math.abs(this.curDecisionHoverYawRad) > 1e-5) {
-          // Rotate horizontal look vector gently around camera pivot (silky Tell-Hunter yaw pan with zero horizon roll!)
+        if (Math.abs(effDecisionHoverYaw) > 1e-5) {
           const dx = lookX - this.camera.position.x;
           const dz = lookZ - this.camera.position.z;
-          const cosY = Math.cos(this.curDecisionHoverYawRad);
-          const sinY = Math.sin(this.curDecisionHoverYawRad);
+          const cosY = Math.cos(effDecisionHoverYaw);
+          const sinY = Math.sin(effDecisionHoverYaw);
           lookX = this.camera.position.x + (dx * cosY - dz * sinY);
           lookZ = this.camera.position.z + (dx * sinY + dz * cosY);
         }
@@ -11266,7 +11505,7 @@ export class ParlorTableStage implements TableStage {
       }
       let needsProjUpdate = false;
       const effectiveCamFov = THREE.MathUtils.clamp(
-        this.currentCamFov + laydownFovOffset + this.curDecisionFovDeltaDeg,
+        this.currentCamFov + laydownFovOffset + effDecisionFovDelta,
         24,
         68,
       );
@@ -11885,6 +12124,12 @@ export class ParlorTableStage implements TableStage {
               this.cardPool?.setTableCamOverheadFlatten(1.0);
               this.worldController?.setOverheadChairHide(true);
               this.worldController?.setOverheadDualMainTrim(true);
+              if (this.lastVisualState?.gameId === 'old_maid' && this.cardPool) {
+                this.splitCamSecondary.aspect = paneBAspect;
+                this.splitCamSecondary.updateProjectionMatrix();
+                this.splitCamSecondary.updateMatrixWorld(true);
+                this.cardPool.syncVisualState(this.lastVisualState, this.splitCamSecondary);
+              }
             }
           : () => {
               this.partnerManager?.setOverheadPitchFeather(0);
@@ -11910,7 +12155,11 @@ export class ParlorTableStage implements TableStage {
           if (isFeltSecondaryPane) {
             this.worldController?.setOverheadDualMainTrim(false);
             this.worldController?.setOverheadChairHide(false);
-            this.cardPool?.setTableCamOverheadFlatten(this.lastOverheadPitchFeather);
+            const keepOldMaidSplitBlindPlacements = this.lastVisualState?.gameId === 'old_maid';
+            this.cardPool?.setTableCamOverheadFlatten(
+              this.lastOverheadPitchFeather,
+              keepOldMaidSplitBlindPlacements,
+            );
           } else {
             if (this.pokerBlackjackRig) this.pokerBlackjackRig.root.visible = prevSplitPbVis;
             this.worldController?.setMonitorBackdropShift(0);

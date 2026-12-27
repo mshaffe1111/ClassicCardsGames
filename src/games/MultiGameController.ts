@@ -72,6 +72,8 @@ import {
   type CardFlightSpec,
   type ChipTransferEvent,
   type ChipTransferKind,
+  type ClassicWarHudPhase,
+  type ClassicWarHudTelemetry,
   type ClubTableConfig,
   type ClutchDramaSpec,
   type CompletedTrickHold,
@@ -107,7 +109,12 @@ import {
   type MicroVictoryBeat,
   type MobileBroadcastChyron,
   type NorthStarBroadcastTelemetry,
+  type OldMaidHoverTellState,
   type OldMaidHoverTensionSpec,
+  type OldMaidHudPhase,
+  type OldMaidHudTelemetry,
+  type OldMaidLastDrawnEvent,
+  type OldMaidSeatSnapshot,
   type PartnerDecisionPosture,
   type PokerAllInEquityHud,
   type PokerAllInEquityRow,
@@ -904,6 +911,17 @@ function calibrateBroadcastHistoryCurve(
     let pct: number;
     if (i === n - 1) {
       pct = finalTargetPct;
+    } else if (
+      gameId === 'old_maid' &&
+      i === n - 2 &&
+      beats[n - 1]?.kind === 'old_maid_caught' &&
+      Math.abs(startPct - 50) <= 1
+    ) {
+      // Stage 12 [CRITIC-S12-SWEEP3-P0]: In 2P Old Maid, the beat right before the final blind pull is strictly 50/50!
+      pct = 50;
+    } else if (gameId === 'old_maid') {
+      // Blind-draw Old Maid turns NEVER produce bogus 98% pre-final certainty — stay honestly inside [30, 70]!
+      pct = Math.max(30, Math.min(70, cur + effDeltas[i] + perRoutineDrift));
     } else if (isClimax[i]) {
       // Preserve climax direction strictly (never let opposite-sign residual drift invert a Q♠ dump!)
       pct = Math.max(2, Math.min(98, cur + effDeltas[i]));
@@ -1282,6 +1300,8 @@ export class MultiGameController {
   // Hand sorting, persistent manual arrangement, explicit card selection & multi-beat dwell pacing
   private handSortMode: HandSortMode;
   private hasExplicitHandSortOverride = false;
+  private oldMaidManuallyShuffled = false;
+  private oldMaidShuffledHandNumber = 0;
   private customHandOrder: string[] | null = null;
   private customHandOrderHandNumber = 1;
   private explicitSelectedCardId?: string;
@@ -1428,6 +1448,9 @@ export class MultiGameController {
   private activeOldMaidHoverTension: OldMaidHoverTensionSpec | null = null;
   private lastOldMaidHoverBeatAtMs = 0;
   private lastOldMaidHoverKey = '';
+  private oldMaidLastDrawnEventSeq = 0;
+  private oldMaidLastDrawnEvent: OldMaidLastDrawnEvent | null = null;
+  private oldMaidLastActionTagBySeat: Record<string, string> = {};
   private activeCrazyEightsRecycleBeat: CrazyEightsStockRecycleBeat | null = null;
   private crazyEightsRecycleSeq = 0;
   private crazyEightsLastRecycledCount = 0;
@@ -1654,6 +1677,8 @@ export class MultiGameController {
     this.activeOldMaidHoverTension = null;
     this.lastOldMaidHoverBeatAtMs = 0;
     this.lastOldMaidHoverKey = '';
+    this.oldMaidLastDrawnEvent = null;
+    this.oldMaidLastActionTagBySeat = {};
     this.activeCrazyEightsRecycleBeat = null;
     this.crazyEightsLastRecycledCount = 0;
     this.crazyEightsLastMoveSeatId = null;
@@ -3103,15 +3128,17 @@ export class MultiGameController {
     // Goldilocks Human-Tempo Calibration (Clubhouse Games / Hoyle / PokerStars UX benchmark):
     // Keeps default Broadcast turns right in the ~1.7–2.2s readable sweet spot (vs sluggish 3.8–5.3s)
     // while keeping Relaxed cozy (~2.5–3.0s) and Fast brisk (~0.6–0.8s).
-    // Stage 9, 10 & 11 Asymmetric Human Tempo: Remove silent 0.72 Broadcast slash for Hold'em, Go Fish,
-    // Gin Rummy, Blackjack, Hearts & Crazy Eights so explicit per-verb floors are 100% honest!
+    // Stage 9, 10, 11 & 12 Asymmetric Human Tempo: Remove silent 0.72 Broadcast slash across ALL 8 games
+    // (Hold'em, Go Fish, Gin Rummy, Blackjack, Hearts, Crazy Eights, Old Maid & Classic War)!
     const goldilocksScale =
       this.pokerState ||
       this.goFishSession ||
       this.ginState ||
       this.blackjackState ||
       this.heartsState ||
-      this.crazyState
+      this.crazyState ||
+      this.oldMaidState ||
+      this.warState
         ? 1.0
         : this.broadcastPacePreset === 'snappy'
           ? 0.72
@@ -6914,6 +6941,7 @@ export class MultiGameController {
       : defaultHandSortModeForGame(this.config.gameId);
     this.handSortMode = resolvedMode;
     this.hasExplicitHandSortOverride = true;
+    this.oldMaidManuallyShuffled = false;
     this.customHandOrder = null;
     this.clearRejection();
     return this.handSortMode;
@@ -7784,8 +7812,12 @@ export class MultiGameController {
     if (this.warState) {
       const st = this.warState;
       const p = st.players[0];
+      const cpu = st.players[1];
+      const totalWarsWon = p.warsWon + (cpu?.warsWon ?? 0);
+      const warsLabel =
+        totalWarsWon > 0 ? `Wars ${p.warsWon}–${cpu?.warsWon ?? 0}` : '0 Wars';
       return {
-        summaryLabel: `${p.name} • ${pluralUnit(getTotalWarCards(p), 'card')} • ${pluralUnit(p.warsWon, 'War')}`,
+        summaryLabel: `${p.name} • ${pluralUnit(getTotalWarCards(p), 'card')} • ${warsLabel}`,
         ...humanChips,
       };
     }
@@ -8492,6 +8524,29 @@ export class MultiGameController {
       durationMs: 1100,
     });
     this.emitCamaraderieBeat('old_maid_pair', { winnerId: 'human', durationMs: 1250 });
+    this.oldMaidLastDrawnEventSeq += 1;
+    this.oldMaidLastDrawnEvent = {
+      seq: this.oldMaidLastDrawnEventSeq,
+      kind:
+        this.oldMaidState.players[0]?.isSafe
+          ? 'safe_out'
+          : newPairs.length > 1
+            ? 'opening_pairs'
+            : 'pair_matched',
+      actorSeatId: 'human',
+      actorName: 'You',
+      donorSeatId: null,
+      donorName: null,
+      rank: newPairs[0]?.rank ?? null,
+      pairsLaidCount: newPairs.length,
+    };
+    this.setOldMaidTurnTags({
+      human: this.oldMaidState.players[0]?.isSafe
+        ? 'SAFE!'
+        : newPairs.length > 1
+          ? `LAID ${newPairs.length} PAIRS`
+          : `PAIR OF ${getRankPluralUpperLabel(newPairs[0].rank)}`,
+    });
     for (const pair of newPairs) {
       this.recordHandBroadcastBeat({
         turn: this.oldMaidState.turnNumber,
@@ -9284,12 +9339,36 @@ export class MultiGameController {
     return this.activeWarTieStage;
   }
 
+  /**
+   * Stage 12: Keep Old Maid per-seat action tags fresh across turns (wiping stale draw/pair tags
+   * from earlier turns while preserving `'SAFE!'` on safe departed seats).
+   */
+  private setOldMaidTurnTags(freshTags: Record<string, string>): void {
+    const next: Record<string, string> = {};
+    if (this.oldMaidState) {
+      for (const p of this.oldMaidState.players) {
+        if (p.isSafe) {
+          next[p.id] = 'SAFE!';
+        }
+      }
+    }
+    for (const [seatId, tag] of Object.entries(freshTags)) {
+      next[seatId] = tag;
+    }
+    this.oldMaidLastActionTagBySeat = next;
+  }
+
   public collectWarPotToWonPile(): boolean {
     if (!this.warState) return false;
     if (this.warState.phase === 'in_war_tie') return false;
     this.warPotCollectPending = false;
     this.warPotCleared = true;
     this.activeWarFourthCardReveal = null;
+    // Stage 12 [Broadcast p0_06b_war_mid_p448]: Wipe completed skirmish/War action statement when pot sweeps
+    // so previous round's "HANK WINS! [6♦] > [2♥]" NEVER lingers stale over the next War pile!
+    if (this.activeActionStatement?.gameId === 'classic_war') {
+      this.activeActionStatement = null;
+    }
     if (this.activeWarTieStage?.stage === 'war_resolved') {
       this.activeWarTieStage = undefined;
       this.activeWarSpoilsReveal = null;
@@ -9484,7 +9563,8 @@ export class MultiGameController {
       totalBurnPairs: required,
       visibleBurnPairs: laid,
       chantLabel,
-      potSizeAtStake: st.pot.length + 2,
+      // Stage 12 [CRITIC-S12-WAR-P0-01]: Report exact cards currently staked on the felt (human + rival + pot === 52!).
+      potSizeAtStake: st.pot.length,
       tiedRankLabel: getRankPluralLabel(tiedRank),
       beats,
       cardIds: beats.map((b) => b.card.id),
@@ -9617,7 +9697,7 @@ export class MultiGameController {
       totalBurnPairs,
       visibleBurnPairs: 0,
       chantLabel: 'WAR! 1 — 2 — 3 — FLIP!',
-      potSizeAtStake: st.pot.length + 2,
+      potSizeAtStake: st.pot.length,
       tiedRankLabel: getRankPluralLabel(tiedRank),
       beats,
       cardIds: beats.map((b) => b.card.id),
@@ -10402,10 +10482,10 @@ export class MultiGameController {
         recommendedLabel: isLayingWarBurns
           ? `Lay Burn ${st.warStakesLaidCount + 1}/${st.warRequiredBurnCount}`
           : st.config.mode === 'tactical' && h.card
-            ? `Deploy ${formatCardBadge(h.card)}`
+            ? `Play ${formatCardBadge(h.card)}`
             : st.phase === 'in_war_tie'
               ? 'Flip War!'
-              : 'Flip Duel',
+              : 'Flip Card',
         reason:
           st.players[0].drawDeck.length + st.players[0].reserve.length + st.players[0].spoils.length ===
           st.players[1].drawDeck.length + st.players[1].reserve.length + st.players[1].spoils.length
@@ -10503,7 +10583,7 @@ export class MultiGameController {
       this.hintedBlindSlot = h.slotIndex;
       const structured: StructuredCoachHint = {
         title:
-          st.donorTell && donor && st.donorTell.donorId === donor.id
+          st.config.mode === 'tell_hunter' && st.donorTell && donor && st.donorTell.donorId === donor.id
             ? 'Old Maid Coach • Tell-Hunter Read'
             : 'Old Maid Coach • Blind Neighbor Pick',
         recommendedLabel: donor
@@ -11308,6 +11388,8 @@ export class MultiGameController {
     }
     this.clearRejection();
     this.hasExplicitHandSortOverride = false;
+    this.oldMaidManuallyShuffled = true;
+    this.oldMaidShuffledHandNumber = this.oldMaidState.handNumber;
     this.customHandOrder = null;
     this.explicitSelectedCardId = undefined;
     this.oldMaidState = applyOldMaidAction(this.oldMaidState, {
@@ -11634,7 +11716,11 @@ export class MultiGameController {
         const warBurnStmt = this.setActionStatement(
           buildWarActionStatement({
             seq: this.nextActionStatementSeq(),
-            warBurnStep: { laid: stepIndex, total: this.warState.warRequiredBurnCount },
+            warBurnStep: {
+              laid: stepIndex,
+              total: this.warState.warRequiredBurnCount,
+              potAtStake: this.warState.pot.length,
+            },
             rivalSeatId: warCpu.id,
             rivalName: warCpu.name,
             rivalMascotId: warCpu.mascotId,
@@ -11759,9 +11845,12 @@ export class MultiGameController {
           this.warFourthCardRevealSeq += 1;
           const warWinnerName =
             last.winnerId === 'human' ? this.playerName : shortPartnerName(warCpu.name);
+          // Stage 12 [CRITIC-S12-WAR-P0-02]: Include ALL pot cards (initial tie cards + all burned cards)
+          // so initial tie cards (e.g. 2♦/2♠) NEVER vanish leaving 8 cards on a 10-card War sweep!
           const spoilsCards: Card[] =
-            this.activeWarTieStage?.spoilsReveal?.burnedCardsRevealed?.map((c) => ({ ...c })) ??
-            effectivePrevPot.map((e) => ({ ...e.card }));
+            effectivePrevPot.length > 0
+              ? effectivePrevPot.map((e) => ({ ...e.card }))
+              : (this.activeWarTieStage?.spoilsReveal?.burnedCardsRevealed?.map((c) => ({ ...c })) ?? []);
           const totalSpoilsCount = Math.max(
             spoilsCards.length + 2,
             latestWarEv?.potSize ?? spoilsCards.length + 2,
@@ -11922,7 +12011,8 @@ export class MultiGameController {
 
       if (last && warCpu.mascotId) {
         if (this.warState.phase === 'in_war_tie') {
-          this.triggerPartnerReaction(warCpu.id, 'surprised_jolt', 2100);
+          this.triggerPartnerReaction(warCpu.id, 'surprised_jolt', 2400);
+          this.setSeatTemperament(warCpu.id, 'tilted', 2, 'war_tie_clash');
           this.emitTableBanter({ trigger: 'war_tie_clash', speakerId: warCpu.id, speakerMascot: warCpu.mascotId, priorityOverride: this.warState.warDepth >= 2 ? 'P0' : 'P1' }, true, 'surprised_jolt');
           this.pushDirectorBeat({
             kind: 'war_tie_buildup',
@@ -12012,7 +12102,10 @@ export class MultiGameController {
             this.sessionWarStreak.count >= 3 ||
             this.activeRivalryArc?.arc.kind === 'war_lead_flip' ||
             (this.warState.recycledWonPilePlayerIds?.length ?? 0) > 0;
-          this.triggerPartnerReaction(warCpu.id, 'celebrate_nod', 1550);
+          this.triggerPartnerReaction(warCpu.id, 'celebrate_nod', 1850);
+          if (this.sessionWarStreak.winnerId === warCpu.id && this.sessionWarStreak.count >= 2) {
+            this.setSeatTemperament(warCpu.id, 'ice_cold', 2, 'war_duel_streak');
+          }
           if (!this.isRoundOrMatchOver()) {
             this.emitTableBanter({ trigger: 'war_clash', speakerId: warCpu.id, speakerMascot: warCpu.mascotId }, isDramaticNonWarFlip, 'celebrate_nod');
           }
@@ -12033,7 +12126,10 @@ export class MultiGameController {
             this.sessionWarStreak.count >= 3 ||
             this.activeRivalryArc?.arc.kind === 'war_lead_flip' ||
             (this.warState.recycledWonPilePlayerIds?.length ?? 0) > 0;
-          this.triggerPartnerReaction(warCpu.id, 'caught_groan', 1550);
+          this.triggerPartnerReaction(warCpu.id, 'caught_groan', 1850);
+          if (last.cpuCard.rank >= 11 || (this.sessionWarStreak.winnerId === 'human' && this.sessionWarStreak.count >= 2)) {
+            this.setSeatTemperament(warCpu.id, 'tilted', 2, 'war_duel_loss');
+          }
           if (!this.isRoundOrMatchOver()) {
             this.emitTableBanter({ trigger: last.cpuCard.rank >= 11 || isDramaticNonWarFlip ? 'war_upset' : 'losing_grumble', speakerId: warCpu.id, speakerMascot: warCpu.mascotId }, isDramaticNonWarFlip, 'caught_groan');
           }
@@ -12131,11 +12227,11 @@ export class MultiGameController {
         warTieStage: this.activeWarTieStage,
         actionStatement: warStmt,
         recommendedDwellMs: this.computeHumanizedStepDwellMs(
-          this.activeWarTieStage?.recommendedStepMs ?? 1750,
+          this.activeWarTieStage?.recommendedStepMs ?? (last?.wasWar || this.warState.warDepth >= 1 ? 1850 : 1450),
           warCpu.mascotId,
-          this.warState.warDepth >= 1 ? 0.85 : 0.35,
-          BROADCAST_TURN_COMPREHENSION_MIN_MS,
-          2400,
+          this.warState.warDepth >= 1 || last?.wasWar ? 0.85 : 0.35,
+          last?.wasWar || this.warState.warDepth >= 1 ? 1450 : BROADCAST_TURN_COMPREHENSION_MIN_MS,
+          2450,
         ),
       };
     }
@@ -13447,27 +13543,60 @@ export class MultiGameController {
         : madePair
           ? ['book_thump', 'trio_chime']
           : [];
-    const hasPublicOmHeroEvent = Boolean(
-      madePair ||
-        isTerminalOldMaidLoss ||
-        humanCaughtOldMaid ||
-        this.oldMaidState.players[0].hand.length === 0,
+    const omHumanSafeNow = this.oldMaidState.players[0].hand.length === 0;
+    const omHeroEventKind: OldMaidLastDrawnEvent['kind'] =
+      isTerminalOldMaidLoss || humanCaughtOldMaid
+        ? 'old_maid_drawn'
+        : omHumanSafeNow
+          ? 'safe_out'
+          : madePair
+            ? 'pair_matched'
+            : 'no_match';
+    this.oldMaidLastDrawnEventSeq += 1;
+    this.oldMaidLastDrawnEvent = {
+      seq: this.oldMaidLastDrawnEventSeq,
+      kind: omHeroEventKind,
+      actorSeatId: 'human',
+      actorName: 'You',
+      donorSeatId: donor.id,
+      donorName: shortPartnerName(donor.name),
+      rank: madePair && newPairs[0] ? newPairs[0].rank : null,
+      pairsLaidCount: newPairs.length,
+    };
+    const actualHumanMaidCard =
+      terminalHumanMaidCard ??
+      (donorCard && donorCard.rank === 12 ? donorCard : undefined);
+    const actualHumanOmBadge = actualHumanMaidCard
+      ? formatCardBadge(actualHumanMaidCard)
+      : this.oldMaidState.config.mode === 'classic'
+        ? 'OLD MAID'
+        : 'Q♠';
+    this.setOldMaidTurnTags({
+      human:
+        isTerminalOldMaidLoss || humanCaughtOldMaid
+          ? `DREW ${actualHumanOmBadge}!`
+          : omHumanSafeNow
+            ? 'SAFE!'
+            : madePair && newPairs[0]
+              ? `PAIR OF ${getRankPluralUpperLabel(newPairs[0].rank)}`
+              : 'NO PAIR',
+      ...(donorEscapedSafe ? { [donor.id]: 'SAFE!' } : {}),
+    });
+    // Stage 12: ALWAYS emit crisp zero-spoiler Old Maid action statements on Hero draws (even non-pair draws!).
+    const omHeroStmt = this.setActionStatement(
+      buildOldMaidActionStatement({
+        seq: this.nextActionStatementSeq(),
+        drawerSeatId: 'human',
+        drawerName: 'You',
+        donorSeatId: donor.id,
+        donorName: donor.name,
+        donorMascotId: donor.mascotId,
+        pairedRank: newPairs[0]?.rank ?? null,
+        drewOldMaid: isTerminalOldMaidLoss || humanCaughtOldMaid,
+        oldMaidCardLabel: actualHumanOmBadge,
+        drawerSafeOut: omHumanSafeNow,
+      }),
     );
-    const omHeroStmt = hasPublicOmHeroEvent
-      ? this.setActionStatement(
-          buildOldMaidActionStatement({
-            seq: this.nextActionStatementSeq(),
-            drawerSeatId: 'human',
-            drawerName: 'You',
-            donorSeatId: donor.id,
-            donorName: donor.name,
-            donorMascotId: donor.mascotId,
-            pairedRank: newPairs[0]?.rank ?? null,
-            drewOldMaid: isTerminalOldMaidLoss || humanCaughtOldMaid,
-            drawerSafeOut: this.oldMaidState.players[0].hand.length === 0,
-          }),
-        )
-      : (this.activeActionStatement = null);
     return {
       audioEvents: omAudio,
       useSurfaceCardSlide: true,
@@ -17699,6 +17828,14 @@ export class MultiGameController {
       this.blackjackDealerRevealStageCount = null;
       this.pendingBlackjackDealerSettlementPrevState = null;
     }
+    if (this.blackjackState.phase !== 'hand_over' && this.blackjackState.phase !== 'betting') {
+      return this.rejectTap('Rebet is available between Blackjack hands!', { target: 'blackjack' });
+    }
+    if (Math.floor(this.blackjackState.humanBankrollChips) < this.blackjackState.config.minBet) {
+      return this.rejectTap('Bankroll below table minimum — rebuy chips first!', {
+        target: 'blackjack',
+      });
+    }
     if (this.blackjackState.phase === 'hand_over') {
       this.startNextHand();
     }
@@ -17707,11 +17844,6 @@ export class MultiGameController {
     }
     const st = this.blackjackState;
     const bankroll = Math.floor(st.humanBankrollChips);
-    if (bankroll < st.config.minBet) {
-      return this.rejectTap('Bankroll below table minimum — rebuy chips first!', {
-        target: 'blackjack',
-      });
-    }
     const desiredMain = Math.max(
       st.config.minBet,
       Math.min(st.config.maxBet, bankroll, Math.floor(this.sessionBlackjackLastBetChips * multiplier)),
@@ -20234,7 +20366,9 @@ export class MultiGameController {
         omCpuFlights.push({
           card: sampleCard,
           faceUp: false,
-          startFaceUp: donor.isHuman,
+          // Stage 12 [CRITIC-SWEEP4-P0]: Flip plucked card face-down immediately on takeoff so a rival
+          // NEVER flashes a face-up card inside their hand fan or Studio Monitor mid-flight!
+          startFaceUp: false,
           from: donor.isHuman ? 'human' : { rivalId: donor.id, slotIndex: clampedSlot },
           to: { rivalId: actor.id },
           delayMs: 0,
@@ -20279,30 +20413,63 @@ export class MultiGameController {
           : madePair
             ? ['book_thump', 'trio_chime']
             : [];
-      const hasPublicOmCpuEvent = Boolean(
-        madePair ||
-          isTerminalOldMaidLoss ||
-          visibleCaughtOldMaid ||
-          actorEscapedSafe ||
+      // Stage 12: ALWAYS emit crisp, ZERO-SPOILER Old Maid CPU draw statements (`ROCCO DRAWS FROM SUNNY · NO PAIR`)
+      // and update `oldMaidLastDrawnEvent` (NEVER leaking hidden Q♠ on CPU-to-CPU mid-hand draws!).
+      const omCpuEventKind: OldMaidLastDrawnEvent['kind'] =
+        isTerminalOldMaidLoss || visibleCaughtOldMaid
+          ? 'old_maid_drawn'
+          : actorEscapedSafe
+            ? 'safe_out'
+            : madePair
+              ? 'pair_matched'
+              : 'no_match';
+      this.oldMaidLastDrawnEventSeq += 1;
+      this.oldMaidLastDrawnEvent = {
+        seq: this.oldMaidLastDrawnEventSeq,
+        kind: omCpuEventKind,
+        actorSeatId: actor.id,
+        actorName: shortPartnerName(actor.name),
+        donorSeatId: donor?.id ?? 'human',
+        donorName: donor?.isHuman ? 'You' : shortPartnerName(donor?.name ?? 'Rival'),
+        rank: madePair && newPairs[0] ? newPairs[0].rank : null,
+        pairsLaidCount: newPairs.length,
+      };
+      const actualCpuMaidCard =
+        terminalHandLoser?.hand.find((c) => c.rank === 12) ??
+        terminalHandLoser?.hand[0] ??
+        (sampleCard && sampleCard.rank === 12 ? sampleCard : undefined);
+      const actualCpuOmBadge = actualCpuMaidCard
+        ? formatCardBadge(actualCpuMaidCard)
+        : this.oldMaidState.config.mode === 'classic'
+          ? 'OLD MAID'
+          : 'Q♠';
+      this.setOldMaidTurnTags({
+        [actor.id]:
+          isTerminalOldMaidLoss || visibleCaughtOldMaid
+            ? `DREW ${actualCpuOmBadge}!`
+            : actorEscapedSafe
+              ? 'SAFE!'
+              : madePair && newPairs[0]
+                ? `PAIR OF ${getRankPluralUpperLabel(newPairs[0].rank)}`
+                : 'NO PAIR',
+        ...(donorEscapedSafe && donor ? { [donor.id]: 'SAFE!' } : {}),
+      });
+      const omCpuStmt = this.setActionStatement(
+        buildOldMaidActionStatement({
+          seq: this.nextActionStatementSeq(),
+          drawerSeatId: actor.id,
+          drawerName: actor.name,
+          drawerMascotId: actor.mascotId,
+          donorSeatId: donor?.id ?? 'human',
+          donorName: donor?.isHuman ? 'You' : (donor?.name ?? 'Rival'),
+          donorMascotId: donor?.mascotId,
+          pairedRank: newPairs[0]?.rank ?? null,
+          drewOldMaid: isTerminalOldMaidLoss || visibleCaughtOldMaid,
+          oldMaidCardLabel: actualCpuOmBadge,
+          drawerSafeOut: actorEscapedSafe,
           humanBaitOutcome,
+        }),
       );
-      const omCpuStmt = hasPublicOmCpuEvent
-        ? this.setActionStatement(
-            buildOldMaidActionStatement({
-              seq: this.nextActionStatementSeq(),
-              drawerSeatId: actor.id,
-              drawerName: actor.name,
-              drawerMascotId: actor.mascotId,
-              donorSeatId: donor?.id ?? 'human',
-              donorName: donor?.isHuman ? 'You' : (donor?.name ?? 'Rival'),
-              donorMascotId: donor?.mascotId,
-              pairedRank: newPairs[0]?.rank ?? null,
-              drewOldMaid: isTerminalOldMaidLoss || visibleCaughtOldMaid,
-              drawerSafeOut: actorEscapedSafe,
-              humanBaitOutcome,
-            }),
-          )
-        : (this.activeActionStatement = null);
       return {
         audioEvents: omCpuAudio,
         useSurfaceCardSlide: true,
@@ -22621,8 +22788,12 @@ export class MultiGameController {
           } else if (lastEv.kind === 'player_safe') {
             lastActionShort = 'Paired out SAFE!';
           } else if (lastEv.kind === 'old_maid_caught') {
-            lastActionShort =
-              st.config.mode === 'classic' ? 'Caught as Old Maid' : 'Caught with Q♠';
+            const caughtCard = lastEv.card ?? p.hand.find((c) => c.rank === 12) ?? p.hand[0];
+            lastActionShort = caughtCard
+              ? `Caught with ${formatCardBadge(caughtCard)}`
+              : st.config.mode === 'classic'
+                ? 'Caught as Old Maid'
+                : 'Caught with Q♠';
           } else if (lastEv.kind === 'shuffle_fan') {
             lastActionShort = 'Shuffled fan';
           } else {
@@ -22673,11 +22844,19 @@ export class MultiGameController {
             lastActionShort = 'Wall draw';
           }
         }
-        const limitTag = st.knockLimit === 0 ? 'GIN' : `≤${st.knockLimit}`;
+        // Stage 12 [S12-PRE-05]: In Straight Gin (knockLimit === 0), NEVER print "DW 21 (GIN)" or "DW GIN • 0 Gins"
+        // when Deadwood > 0! Print "DW 0 (GIN!)" ONLY when displayHumanDw === 0, otherwise "DW 21 (0 req)" / "0 DW req".
         const displayHumanDw = p.isHuman ? this.getHumanGinDisplayDeadwoodPts(st) : 0;
-        const secondaryStatLabel = p.isHuman
-          ? `DW ${displayHumanDw} (${limitTag})`
-          : `DW ${limitTag} • ${pluralUnit(p.ginsCount, 'Gin')}`;
+        const secondaryStatLabel =
+          st.knockLimit === 0 || Boolean(st.config.straightGinOnly)
+            ? p.isHuman
+              ? displayHumanDw === 0
+                ? 'DW 0 (GIN!)'
+                : `DW ${displayHumanDw} (0 req)`
+              : `0 DW req • ${pluralUnit(p.ginsCount, 'Gin')}`
+            : p.isHuman
+              ? `DW ${displayHumanDw} (≤${st.knockLimit})`
+              : `DW ≤${st.knockLimit} • ${pluralUnit(p.ginsCount, 'Gin')}`;
         return {
           seatIndex: ix,
           playerId: p.id,
@@ -25135,12 +25314,16 @@ export class MultiGameController {
             : st.config.mode === 'tactical'
               ? 'War · 3-Card Hand'
               : 'Classic War',
-        subtitle:
-          st.config.mode === 'blitz'
-            ? st.roundNumber > st.maxRounds
+        subtitle: (() => {
+          const dispRnd = this.activeWarFourthCardReveal?.awaitingSpoilsCollect
+            ? Math.max(1, st.roundNumber - 1)
+            : st.roundNumber;
+          return st.config.mode === 'blitz'
+            ? dispRnd > st.maxRounds
               ? 'Sudden-Death Tiebreak'
-              : `Blitz Round ${st.roundNumber} / ${st.maxRounds}`
-            : `Round ${st.roundNumber} / ${st.maxRounds}`,
+              : `Blitz Round ${dispRnd} / ${st.maxRounds}`
+            : `Round ${dispRnd}`;
+        })(),
         rows: [
           {
             name: human.name,
@@ -25187,7 +25370,7 @@ export class MultiGameController {
           : isAwaitingBurnLay
             ? `${st.pot.length} STAKED`
             : st.pot.length > 0
-              ? `${st.pot.length + 2} POT`
+              ? `${st.pot.length} POT`
               : st.config.mode === 'blitz'
                 ? st.roundNumber > st.maxRounds
                   ? 'TIEBREAK'
@@ -25199,6 +25382,107 @@ export class MultiGameController {
       canUndo: this.canUndo(),
       canHint: st.phase !== 'match_over',
       hintCaption: this.activeHintCaption,
+      classicWarHud: ((): ClassicWarHudTelemetry => {
+        const warModeNorm: ClassicWarHudTelemetry['mode'] =
+          st.config.mode === 'blitz'
+            ? 'blitz26'
+            : st.config.mode === 'tactical'
+              ? 'tactical'
+              : 'classic';
+        const warStateNorm: ClassicWarHudPhase =
+          st.phase === 'match_over'
+            ? 'game_over'
+            : this.activeWarFourthCardReveal?.awaitingSpoilsCollect
+              ? 'spoils_collect'
+              : isAwaitingBurnLay
+                ? 'war_burn'
+                : isAwaitingChampionFlip
+                  ? 'war_flip'
+                  : st.lastDuel && !this.warPotCleared
+                    ? 'duel'
+                    : 'idle';
+        const duelWinnerNorm: ClassicWarHudTelemetry['duelWinner'] =
+          st.phase === 'in_war_tie'
+            ? 'tie'
+            : st.lastDuel?.winnerId === 'human'
+              ? 'human'
+              : st.lastDuel?.winnerId
+                ? 'rival'
+                : null;
+        const potAtStake =
+          this.activeWarFourthCardReveal?.awaitingSpoilsCollect
+            ? this.activeWarFourthCardReveal.spoilsCount
+            : st.pot.length > 0
+              ? st.pot.length
+              : st.lastDuel && !this.warPotCleared
+                ? 2
+                : 0;
+        // Strictly public unseen Royals remaining in the current 52-card cycle (zero hidden-card peeking!)
+        const cycleLen = st.seenPublicRanks.length % 52;
+        const cycleSeen = cycleLen === 0 ? [] : st.seenPublicRanks.slice(-cycleLen);
+        const royalsRemaining = {
+          aces: Math.max(0, 4 - cycleSeen.filter((r) => r === 14).length),
+          kings: Math.max(0, 4 - cycleSeen.filter((r) => r === 13).length),
+          queens: Math.max(0, 4 - cycleSeen.filter((r) => r === 12).length),
+        };
+        const displayRoundNumber = this.activeWarFourthCardReveal?.awaitingSpoilsCollect
+          ? Math.max(1, st.roundNumber - 1)
+          : st.roundNumber;
+        const warStakes =
+          warModeNorm === 'blitz26'
+            ? displayRoundNumber > st.maxRounds
+              ? 'BLITZ 26 · SUDDEN DEATH'
+              : `BLITZ 26 · R${displayRoundNumber}/${st.maxRounds}`
+            : warModeNorm === 'tactical'
+              ? 'TACTICAL WAR · 3-CARD'
+              : 'CLASSIC WAR · 26v26';
+        const warTopStatus =
+          warStateNorm === 'spoils_collect' && this.activeWarFourthCardReveal
+            ? `WAR SPOILS · +${this.activeWarFourthCardReveal.spoilsCount} CARDS`
+            : warStateNorm === 'war_burn'
+              ? `WAR! BURN ${st.warStakesLaidCount}/${st.warRequiredBurnCount} · ${potAtStake} POT`
+              : warStateNorm === 'war_flip'
+                ? `WAR FLIP! · ${potAtStake} POT`
+                : warModeNorm === 'blitz26'
+                  ? displayRoundNumber > st.maxRounds
+                    ? `TIEBREAK · ${hTotal}–${cTotal}`
+                    : `R${displayRoundNumber}/${st.maxRounds} · ${hTotal}–${cTotal}`
+                  : `${hTotal}–${cTotal} CARDS`;
+        return {
+          rockSteadyStage: st.phase !== 'match_over',
+          mode: warModeNorm,
+          roundNumber: displayRoundNumber,
+          maxRounds: st.maxRounds,
+          humanCards: hTotal,
+          rivalCards: cTotal,
+          rivalName: shortPartnerName(cpu.name),
+          rivalMascotId: cpu.mascotId ?? 'barnaby',
+          warState: warStateNorm,
+          warDepth: this.activeWarFourthCardReveal?.warDepth ?? st.warDepth,
+          warBurnsLaid: st.warStakesLaidCount,
+          warBurnsRequired: st.warRequiredBurnCount,
+          potAtStake,
+          humanFlipCard:
+            this.activeWarFourthCardReveal?.heroCard
+              ? { ...this.activeWarFourthCardReveal.heroCard }
+              : st.lastDuel && !this.warPotCleared
+                ? { ...st.lastDuel.humanCard }
+                : null,
+          rivalFlipCard:
+            this.activeWarFourthCardReveal?.rivalCard
+              ? { ...this.activeWarFourthCardReveal.rivalCard }
+              : st.lastDuel && !this.warPotCleared
+                ? { ...st.lastDuel.cpuCard }
+                : null,
+          duelWinner: duelWinnerNorm,
+          awaitingSpoilsCollect: Boolean(this.activeWarFourthCardReveal?.awaitingSpoilsCollect),
+          spoilsCollectLabel: this.activeWarFourthCardReveal?.collectCtaLabel ?? null,
+          tacticalChoicesRemaining: warModeNorm === 'tactical' ? human.reserve.length : 0,
+          royalsRemaining,
+          stakesLabel: warStakes,
+          topStatusLabel: warTopStatus,
+        };
+      })(),
       diegeticPrompt: this.activeWarFourthCardReveal?.awaitingSpoilsCollect
         ? this.activeWarFourthCardReveal.winnerId === 'human'
           ? `WAR WON! Collect ${this.activeWarFourthCardReveal.spoilsCount} spoils`
@@ -25637,10 +25921,15 @@ export class MultiGameController {
       omRankFreq.set(c.rank, (omRankFreq.get(c.rank) ?? 0) + 1);
     }
 
+    const keepOldMaidShuffled =
+      this.oldMaidManuallyShuffled &&
+      this.oldMaidShuffledHandNumber === st.handNumber &&
+      !this.hasExplicitHandSortOverride;
     const orderedCards =
       customOrdered ??
-      (!this.hasExplicitHandSortOverride
-        ? holdableOmPairs > 0
+      (keepOldMaidShuffled
+        ? [...human.hand]
+        : !this.hasExplicitHandSortOverride && holdableOmPairs > 0
           ? [...human.hand].sort((a, b) => {
               const aPair =
                 !isCardUnpairableOldMaid(a, st.config.mode) && (omRankFreq.get(a.rank) ?? 0) >= 2
@@ -25656,27 +25945,28 @@ export class MultiGameController {
                   ? b.rank - a.rank
                   : ALTERNATING_SUIT_ORDER[a.suit] - ALTERNATING_SUIT_ORDER[b.suit];
               }
-              return 0;
-            })
-          : [...human.hand]
-        : [...human.hand].sort((a, b) => {
-            if (this.handSortMode === 'suit') {
-              return ALTERNATING_SUIT_ORDER[a.suit] !== ALTERNATING_SUIT_ORDER[b.suit]
-                ? ALTERNATING_SUIT_ORDER[a.suit] - ALTERNATING_SUIT_ORDER[b.suit]
-                : a.rank - b.rank;
-            }
-            if (this.handSortMode === 'melds') {
-              const aMaid = isCardUnpairableOldMaid(a, st.config.mode) ? 0 : 1;
-              const bMaid = isCardUnpairableOldMaid(b, st.config.mode) ? 0 : 1;
-              if (aMaid !== bMaid) return aMaid - bMaid;
-              return b.rank !== a.rank
-                ? b.rank - a.rank
+              return a.rank !== b.rank
+                ? a.rank - b.rank
                 : ALTERNATING_SUIT_ORDER[a.suit] - ALTERNATING_SUIT_ORDER[b.suit];
-            }
-            return a.rank !== b.rank
-              ? a.rank - b.rank
-              : ALTERNATING_SUIT_ORDER[a.suit] - ALTERNATING_SUIT_ORDER[b.suit];
-          }));
+            })
+          : [...human.hand].sort((a, b) => {
+              if (this.handSortMode === 'suit') {
+                return ALTERNATING_SUIT_ORDER[a.suit] !== ALTERNATING_SUIT_ORDER[b.suit]
+                  ? ALTERNATING_SUIT_ORDER[a.suit] - ALTERNATING_SUIT_ORDER[b.suit]
+                  : a.rank - b.rank;
+              }
+              if (this.handSortMode === 'melds') {
+                const aMaid = isCardUnpairableOldMaid(a, st.config.mode) ? 0 : 1;
+                const bMaid = isCardUnpairableOldMaid(b, st.config.mode) ? 0 : 1;
+                if (aMaid !== bMaid) return aMaid - bMaid;
+                return b.rank !== a.rank
+                  ? b.rank - a.rank
+                  : ALTERNATING_SUIT_ORDER[a.suit] - ALTERNATING_SUIT_ORDER[b.suit];
+              }
+              return a.rank !== b.rank
+                ? a.rank - b.rank
+                : ALTERNATING_SUIT_ORDER[a.suit] - ALTERNATING_SUIT_ORDER[b.suit];
+            }));
 
     const omSeenByRank = new Map<Rank, number>();
     const humanHand: VisualHandCard[] = finalizeContiguousHandGroups(
@@ -25815,7 +26105,8 @@ export class MultiGameController {
           secondaryLabel: p.isSafe
             ? 'SAFE!'
             : `${p.hand.length} card${p.hand.length === 1 ? '' : 's'} • ${p.pairsCount} pair${p.pairsCount === 1 ? '' : 's'}`,
-          handCount: p.hand.length,
+          // Stage 12: Guarantee strictly 0 cards on SAFE departed seats (zero ghost cards on monitors/table!).
+          handCount: p.isSafe ? 0 : p.hand.length,
           isActiveTurn:
             st.phase === 'playing' && holdableOmPairs === 0 && st.activePlayerIndex === seatIndex,
           isTargetable: isDonorForHuman,
@@ -25873,6 +26164,114 @@ export class MultiGameController {
       canUndo: this.canUndo(),
       canHint: canHumanDrawNow || holdableOmPairs > 0,
       hintCaption: this.activeHintCaption,
+      oldMaidHud: ((): OldMaidHudTelemetry => {
+        const activePlayers = st.players.filter((p) => !p.isSafe);
+        const totalLiveCards = activePlayers.reduce((sum, p) => sum + p.hand.length, 0);
+        const isFinalTwo =
+          st.phase === 'playing' && activePlayers.length === 2 && totalLiveCards <= 3;
+        const omPhase: OldMaidHudPhase =
+          st.phase === 'hand_over' || st.phase === 'match_over'
+            ? 'game_over'
+            : holdableOmPairs > 0 || Boolean(st.initialDealtPairsPending)
+              ? 'opening_pairs'
+              : isFinalTwo
+                ? 'final_two'
+                : 'drawing';
+        const drawerSeat = st.phase === 'playing' ? st.players[st.activePlayerIndex] : undefined;
+        const donorSeat = donorIdx >= 0 ? st.players[donorIdx] : undefined;
+        const donorProfile = donorSeat?.mascotId ? getPersonalityProfile(donorSeat.mascotId) : undefined;
+        // Public non-spoiler Bluff Index (matches Plate 06, purely from species savvy & card count — NEVER reads Q♠!)
+        const donorBluffPct = donorSeat
+          ? Math.max(
+              18,
+              Math.min(
+                96,
+                Math.round(
+                  35 +
+                    (donorProfile?.bluffSavvy ?? 0.45) * 42 +
+                    (donorSeat.hand.length <= 2 ? 14 : donorSeat.hand.length <= 4 ? 7 : 0),
+                ),
+              ),
+            )
+          : 50;
+        const activeHover = this.activeOldMaidHoverTension;
+        const hoverTellState: OldMaidHoverTellState | null =
+          activeHover && st.phase === 'playing'
+            ? {
+                active: true,
+                donorSeatId: activeHover.donorId,
+                slotIndex: activeHover.slotIndex,
+                tellKind: activeHover.tellKind ?? null,
+                intensity01: activeHover.intensity,
+                caption:
+                  st.config.mode === 'tell_hunter' &&
+                  st.donorTell &&
+                  st.donorTell.donorId === activeHover.donorId &&
+                  st.donorTell.slotIndex === activeHover.slotIndex
+                    ? st.donorTell.caption
+                    : null,
+              }
+            : null;
+        const omStakesLabel =
+          st.config.mode === 'classic' ? 'OLD MAID · CLASSIC' : 'OLD MAID · TELL HUNTER';
+        const donorShort = donorSeat
+          ? donorSeat.isHuman
+            ? 'YOU'
+            : shortPartnerName(donorSeat.name).toUpperCase()
+          : '';
+        const omTopStatusLabel =
+          omPhase === 'game_over'
+            ? `${st.pairStacks.length} PAIRS · FINAL`
+            : omPhase === 'opening_pairs'
+              ? `LAY ${holdableOmPairs} OPENING ${holdableOmPairs === 1 ? 'PAIR' : 'PAIRS'}`
+              : omPhase === 'final_two'
+                ? 'FINAL TWO · 50/50'
+                : donorSeat
+                  ? `DRAW FROM ${donorShort} (${donorSeat.hand.length})`
+                  : `${st.pairStacks.length} PAIRS LAID`;
+        const omSeatSnapshots: OldMaidSeatSnapshot[] = st.players.map((p, ix) => ({
+          seatId: p.id,
+          name: p.isHuman ? 'You' : p.name,
+          mascotId: p.mascotId,
+          compass: resolveSeatCompass(ix, pc),
+          isHuman: p.isHuman,
+          handCount: p.isSafe ? 0 : p.hand.length,
+          pairsCount: p.pairsCount,
+          isSafe: Boolean(p.isSafe),
+          isDonor: st.phase === 'playing' && !p.isSafe && donorIdx === ix,
+          isDrawer: st.phase === 'playing' && !p.isSafe && st.activePlayerIndex === ix,
+          isOldMaidLoser:
+            (st.phase === 'hand_over' || st.phase === 'match_over') && st.oldMaidLoserId === p.id,
+          lastActionTag: p.isSafe
+            ? 'SAFE!'
+            : (this.oldMaidLastActionTagBySeat[p.id] ?? null),
+        }));
+        return {
+          rockSteadyStage: st.phase === 'playing' && !isFinalTwo,
+          mode: st.config.mode,
+          phase: omPhase,
+          donorSeatId: donorSeat && !donorSeat.isSafe ? donorSeat.id : null,
+          donorName: donorSeat && !donorSeat.isSafe ? (donorSeat.isHuman ? 'You' : shortPartnerName(donorSeat.name)) : null,
+          drawerSeatId: drawerSeat && !drawerSeat.isSafe ? drawerSeat.id : null,
+          drawerName: drawerSeat && !drawerSeat.isSafe ? (drawerSeat.isHuman ? 'You' : shortPartnerName(drawerSeat.name)) : null,
+          donorCardCount: donorSeat && !donorSeat.isSafe ? donorSeat.hand.length : 0,
+          pairsLaidTotal: st.pairStacks.length,
+          safeSeatIds: st.players.filter((p) => p.isSafe).map((p) => p.id),
+          isFinalTwo,
+          bluffIndexPct: donorBluffPct,
+          oldMaidCardBadge:
+            st.config.mode === 'tell_hunter'
+              ? 'Q♠'
+              : (st.phase === 'hand_over' || st.phase === 'match_over') && loserRevealedQueenCard
+                ? formatCardBadge(loserRevealedQueenCard)
+                : null,
+          lastDrawnEvent: this.oldMaidLastDrawnEvent ? { ...this.oldMaidLastDrawnEvent } : null,
+          hoverTellState,
+          stakesLabel: omStakesLabel,
+          topStatusLabel: omTopStatusLabel,
+          seatSnapshots: omSeatSnapshots,
+        };
+      })(),
       diegeticPrompt: (() => {
         const omDonor = st.players[donorIdx];
         const omDonorName = omDonor?.name ?? 'Rival';
@@ -27381,29 +27780,37 @@ export class MultiGameController {
         subheadline: st.detail,
         undosUsed: st.undosUsed,
         recentPlays,
-        standings: sorted.map((p, ix) => ({
-          playerId: p.id,
-          name: p.name,
-          score: isClassic ? (p.safeWins ?? (p.isSafe ? 1 : 0)) : p.score,
-          deltaText: isClassic
-            ? p.id === st.oldMaidLoserId
+        standings: sorted.map((p, ix) => {
+          const loserCard =
+            isHandComplete && p.id === st.oldMaidLoserId
+              ? p.hand.find((c) => c.rank === 12) ?? p.hand[0]
+              : undefined;
+          const loserDelta = loserCard
+            ? `Caught ${formatCardBadge(loserCard)}`
+            : isClassic
               ? 'Old Maid'
-              : p.isSafe || isHandComplete
-                ? 'Safe'
-                : `${p.hand.length}c`
-            : p.id === st.oldMaidLoserId
-              ? 'Caught Q♠'
-              : p.isSafe
-                ? 'Safe!'
-                : `${p.hand.length}c`,
-          detail: `${pluralUnit(p.pairsCount, 'pair')} discarded`,
-          isWinner: isMatchOverWithWinner
-            ? p.id === winnerPlayer.id
-            : p.id !== st.oldMaidLoserId &&
-              (isHandComplete
-                ? p.id === winnerPlayer.id
-                : ix === 0 && !isClassic && p.score > sorted[sorted.length - 1].score),
-        })),
+              : 'Caught Q♠';
+          return {
+            playerId: p.id,
+            name: p.name,
+            score: isClassic ? (p.safeWins ?? (p.isSafe ? 1 : 0)) : p.score,
+            deltaText:
+              p.id === st.oldMaidLoserId
+                ? loserDelta
+                : p.isSafe || (isClassic && isHandComplete)
+                  ? isClassic
+                    ? 'Safe'
+                    : 'Safe!'
+                  : `${p.hand.length}c`,
+            detail: `${pluralUnit(p.pairsCount, 'pair')} discarded`,
+            isWinner: isMatchOverWithWinner
+              ? p.id === winnerPlayer.id
+              : p.id !== st.oldMaidLoserId &&
+                (isHandComplete
+                  ? Boolean(p.isSafe) || p.id === winnerPlayer.id
+                  : ix === 0 && !isClassic && p.score > sorted[sorted.length - 1].score),
+          };
+        }),
         highlights: [
           { label: 'Pairs Cleared', value: `${st.pairStacks.length}` },
           {
@@ -28504,12 +28911,23 @@ export class MultiGameController {
         matchHighlight = '21 Winner!';
       }
     } else if (this.oldMaidState) {
+      const loserPl =
+        (this.oldMaidState.oldMaidLoserId
+          ? this.oldMaidState.players.find((pl) => pl.id === this.oldMaidState!.oldMaidLoserId)
+          : undefined) ??
+        this.oldMaidState.players.find((pl) => !pl.isSafe && pl.hand.length === 1);
+      const loserCard = loserPl?.hand.find((c) => c.rank === 12) ?? loserPl?.hand[0];
+      const caughtBadge = loserCard
+        ? formatCardBadge(loserCard)
+        : this.oldMaidState.config.mode === 'classic'
+          ? 'the Old Maid'
+          : 'Q♠';
       matchHighlight =
         heroOutcome === 'win'
           ? this.handOldMaidFinalStandOffWon
             ? 'Final-2 Escape!'
             : 'Dodged the Old Maid!'
-          : 'Caught with Q♠';
+          : `Caught with ${caughtBadge}`;
     } else if (this.goFishSession) {
       const gf = this.goFishSession.getState();
       const myBooks = gf.melds.filter((m) => m.ownerId === 'human').length;
@@ -28997,9 +29415,9 @@ export class MultiGameController {
       const badge = maid ? formatCardBadge(maid) : 'Q♠';
       if (this.oldMaidTurnProbedTell?.isBluff) {
         const bluffer = st.players.find((p) => p.id === this.oldMaidTurnProbedTell?.donorId);
-        raw = `TAPE READ: ${bluffer?.name ?? 'Rival'} bluffed slot #${this.oldMaidTurnProbedTell.tellSlotIndex + 1} (${badge})!`;
+        raw = `TAPE READ: ${bluffer?.name ?? 'Rival'} bluffed slot #${this.oldMaidTurnProbedTell.tellSlotIndex + 1} hiding ${badge}.`;
       } else {
-        raw = `TAPE READ: ${loser?.isHuman ? 'You got' : `${loser?.name ?? 'Rival'} got`} pinned with ${badge}!`;
+        raw = `TAPE READ: ${st.pairStacks.length} pairs cleared; ${loser?.isHuman ? 'you' : (loser?.name ?? 'Rival')} held ${badge} last.`;
       }
     } else if (this.heartsState) {
       const st = this.heartsState;
@@ -31208,7 +31626,19 @@ export class MultiGameController {
                   ? this.crazyState.config.mode === 'countdown_club'
                     ? 'ACTION CLUB · +2 / SKIP / REV'
                     : `CLASSIC · WILD 8s · TO ${getCrazyEightsTargetScore(this.crazyState.config.targetMode)}`
-                  : undefined;
+                  : this.oldMaidState
+                    ? this.oldMaidState.config.mode === 'classic'
+                      ? 'OLD MAID · CLASSIC'
+                      : 'OLD MAID · TELL HUNTER'
+                    : this.warState
+                      ? this.warState.config.mode === 'blitz'
+                        ? this.warState.roundNumber > this.warState.maxRounds
+                          ? 'BLITZ 26 · SUDDEN DEATH'
+                          : `BLITZ 26 · R${this.warState.roundNumber}/${this.warState.maxRounds}`
+                        : this.warState.config.mode === 'tactical'
+                          ? 'TACTICAL WAR · 3-CARD'
+                          : 'CLASSIC WAR · 26v26'
+                      : undefined;
       const gfRecentBooks = gfState
         ? gfState.history
             .slice(-8)

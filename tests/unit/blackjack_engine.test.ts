@@ -1052,6 +1052,7 @@ describe('Casino Blackjack Pure Engine, Fair Tablemate AI & Broadcast Adapter', 
         remainingCards: dealt.shoe.length,
         cutCardDepthCards: dealt.cutCardDepthCards,
         dealerPeekingHoleCard: false,
+        shoeNumber: 1,
       });
       expect(snap.sceneVisual.blackjackSplitHands).toHaveLength(1);
       expect(snap.sceneVisual.blackjackSplitHands?.[0]).toMatchObject({

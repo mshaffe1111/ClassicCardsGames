@@ -5290,46 +5290,48 @@ const OLD_MAID_ARCHETYPE_BLUFF_INDEX: Readonly<Record<MascotId, number>> = {
   clover: 16,
 };
 
+// Stage 12 [S12-OM-02]: Keep all Plate 06 Final-2 tell reads <= 30 chars so they NEVER collide with
+// `YOU / 12 PAIRS / BPM` or Hero's held card on Portrait 448x998!
 const OLD_MAID_FINAL_HOVER_TELLS: Readonly<Record<MascotId, readonly [string, string]>> = {
   vesper: [
-    'CLEO’S LEFT EAR JUST FLICKED — TRAP OR TELL?',
-    'CLEO’S TAIL TIP FROZE MID-SWAY — READ THE BLUFF',
+    'CLEO’S EAR FLICKED · BLUFF?',
+    'CLEO FROZE MID-SWAY · READ HER',
   ],
   barnaby: [
-    'GUS HELD HIS BREATH ON THAT CARD — READ HIM',
-    'GUS IS SWEATING THROUGH HIS DENIM — 50/50 CALL',
+    'GUS HELD HIS BREATH · READ HIM',
+    'GUS IS SWEATING · 50/50 CALL',
   ],
   bramwell: [
-    'HECTOR’S TRUNK BARELY MOVED — STONE-COLD POISE',
-    'ZERO FLINCH FROM HECTOR — PURE COIN-FLIP PRESSURE',
+    'HECTOR BARELY MOVED · STEADY',
+    'ZERO FLINCH · PURE COIN FLIP',
   ],
   clover: [
-    'SUNNY’S TAIL THUMPED ONCE — CAN HE KEEP A SECRET?',
-    'SUNNY’S EARS PERKED RIGHT UP — HONEST OR LUCKY?',
+    'SUNNY’S TAIL THUMPED · TELL?',
+    'SUNNY’S EARS PERKED · HONEST?',
   ],
   mochi: [
-    'HANK’S LONG EAR DROOPED AN INCH — STUBBORN FACE',
-    'HANK WON’T BLINK FIRST — PICK YOUR CARD',
+    'HANK’S EAR DROOPED · STUBBORN',
+    'HANK WON’T BLINK · PICK ONE',
   ],
   pip: [
-    'GLIMMER TILTED HER HEAD TWICE — WATCH THE BEAK',
-    'GLIMMER’S FEATHERS JUST PUFFED — HIGH-WIRE DRAW',
+    'GLIMMER TILTED HEAD · WATCH!',
+    'FEATHERS PUFFED · HIGH WIRE',
   ],
   aldous: [
-    'SHELLDON PULLED HIS CHIN IN AN INCH — GRANITE NERVES',
-    'SHELLDON’S SHELL DIDN’T BUDGE — ZERO FREE READS',
+    'SHELLDON DUCKED IN · GRANITE',
+    'SHELL DIDN’T BUDGE · NO GIVE',
   ],
   rocco: [
-    'ROCCO IS GRINNING AT BOTH CARDS — PURE CHAOS BAIT',
-    'ROCCO JUST WIGGLED THE FAN — DON’T TAKE THE BAIT',
+    'ROCCO GRINNING · CHAOS BAIT',
+    'ROCCO WIGGLED FAN · TRAP?',
   ],
   peacock: [
-    'BEAU FLARED HIS CREST ON CUE — PURE THEATER',
-    'BEAU’S DRAMATIC PAUSE SCREAMS BLUFF — OR DOES IT?',
+    'BEAU FLARED CREST · THEATER',
+    'BEAU PAUSED · BLUFF OR REAL?',
   ],
   chameleon: [
-    'CAMILLE’S EYES TRACKED YOUR FINGER — ZERO GIVE',
-    'CAMILLE BARELY SHIFTED HUE — COLDEST READ HERE',
+    'CAMILLE LOCKED IN · NO GIVE',
+    'SUBTLE HUE SHIFT · COLD READ',
   ],
 };
 
@@ -5818,8 +5820,8 @@ export function buildOldMaidFinalDrawTelemetry(
     bluffIndexPct = Math.max(25, Math.min(85, 58 + publicShift));
     const drawerUpper = stripEllipsis(input.drawerName || 'RIVAL').toUpperCase();
     const humanDonorLines: readonly [string, string] = [
-      `${drawerUpper} EYING YOUR FINAL TWO — HOLD YOUR POKER FACE`,
-      `FINAL 50/50 DRAW — ${drawerUpper} REACHING FOR YOUR FAN`,
+      `${drawerUpper} EYING YOUR FAN · STAY COOL`,
+      `50/50 DRAW · ${drawerUpper} REACHING IN`,
     ];
     hoverTellCommentary = humanDonorLines[Math.abs(input.turnSeq ?? 0) % humanDonorLines.length];
   } else {
@@ -6546,10 +6548,10 @@ export function buildRecommendedCameraBeat(
   // 1. Cam C: Symmetrical 0° Split-Screen / Dynamic Diagonal Split-Screen (Stage 5 #7: Calm clockwise active-play vs full drama on Spectate/Showdown!)
   const isHeroActiveMidHand = input.heroParticipationState === 'active' && !input.isHandOver;
 
-  // Stage 5 #13: Classic War 4th-Card Split Reveal + Face-Up Spoils Hold (holds cleanly until player taps Collect!)
+  // Stage 12 Rock-Steady War 4th-Card Reveal + Face-Up Spoils Hold (stays steady on 0° duel stage until Collect!)
   if (input.warFourthCardReveal?.awaitingSpoilsCollect) {
     return {
-      kind: 'split_duel',
+      kind: 'iso_actor_0deg',
       actorSeatId: input.activeActorSeatId ?? null,
       ...reactionMeta,
       preActionThinkMs: 0,
@@ -6557,7 +6559,10 @@ export function buildRecommendedCameraBeat(
       isTankDecision: false,
       beatSeq: input.beatSeq,
       thinkingTier: 'medium',
-      triggerDiagonalSplit: true,
+      stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
+      allowCameraCut: false,
+      rockSteadyStage: true,
+      triggerDiagonalSplit: false,
       reason: input.reason ?? 'war_fourth_card_reveal_hold',
       ...(input.splitDuelContext ? { splitDuelContext: input.splitDuelContext } : {}),
     };
@@ -6721,24 +6726,35 @@ export function buildRecommendedCameraBeat(
     input.reason !== 'hearts_shoot_the_moon_climax';
   const isCrazyEightsRoutineRockSteady =
     input.gameId === 'crazy_eights' && !input.isHandOver;
+  // Stage 12 Rock-Steady Camera Law: Old Maid routine 2P/3P/4P draws stay 100% rock-steady
+  // (preserving Plate 06 Final-2 50/50 split_duel showpiece!), and Classic War stays rock-steady on 0° duel!
+  const isOldMaidRoutineRockSteady =
+    input.gameId === 'old_maid' &&
+    !input.isHandOver &&
+    !input.oldMaidFinalDraw?.active &&
+    input.splitDuelContext?.triggerKind !== 'old_maid_final_two';
+  const isClassicWarRoutineRockSteady =
+    input.gameId === 'classic_war' && !input.isHandOver;
   const isStage10RockSteadyRoutine =
     isHoldemRoutineRockSteady ||
     isGinRoutineRockSteady ||
     isBlackjackRoutineRockSteady ||
     isHeartsRoutineRockSteady ||
-    isCrazyEightsRoutineRockSteady;
+    isCrazyEightsRoutineRockSteady ||
+    isOldMaidRoutineRockSteady ||
+    isClassicWarRoutineRockSteady;
   const isRockSteadyStageGame =
     input.gameId === 'poker_holdem' ||
     input.gameId === 'go_fish' ||
     input.gameId === 'gin_rummy' ||
     input.gameId === 'blackjack' ||
     input.gameId === 'hearts' ||
-    input.gameId === 'crazy_eights';
+    input.gameId === 'crazy_eights' ||
+    input.gameId === 'old_maid' ||
+    input.gameId === 'classic_war';
   const allowDiagonalSplitNow =
     !isStage10RockSteadyRoutine &&
-    (!isHeroActiveMidHand ||
-      input.gameId === 'classic_war' ||
-      input.actionStatement?.phase === 'result');
+    (!isHeroActiveMidHand || input.actionStatement?.phase === 'result');
   if (
     allowDiagonalSplitNow &&
     input.actionStatement?.triggerDiagonalSplit &&
@@ -6853,16 +6869,21 @@ export function buildRecommendedCameraBeat(
     };
   }
   if (input.gameId === 'classic_war' && (input.warDepth ?? 0) >= 1 && !input.isHandOver) {
+    // Stage 12 Rock-Steady War Law: Keep 0° single rival + crisp I-DECLARE-WAR 1-2-3 burn & 4th-card flip
+    // rock-steady on the felt (zero diagonal-split strobe over the War cards!).
     return {
-      kind: 'split_duel',
+      kind: 'iso_actor_0deg',
       actorSeatId: input.activeActorSeatId ?? null,
       ...reactionMeta,
       preActionThinkMs: input.isHumanTurn ? 0 : timing.preActionThinkMs,
-      postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(2150 * paceMult)),
+      postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(1850 * paceMult)),
       isTankDecision: (input.warDepth ?? 0) >= 2,
       beatSeq: input.beatSeq,
       thinkingTier: (input.warDepth ?? 0) >= 2 ? 'tank' : 'medium',
-      triggerDiagonalSplit: true,
+      stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
+      allowCameraCut: false,
+      rockSteadyStage: true,
+      triggerDiagonalSplit: false,
       reason: input.reason ?? ((input.warDepth ?? 0) >= 2 ? 'classic_war_double_war' : 'classic_war_tie_clash'),
     };
   }

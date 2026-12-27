@@ -541,7 +541,7 @@ export function getDefaultTvChannelForGame(gameId: GameId | undefined): TvChanne
     case 'crazy_eights':
       return { code: 'CRAZY EIGHTS', title: 'SHOWTIME', accent: 'gold' };
     default:
-      return { code: 'CPC TV', title: 'LIVE TABLE', accent: 'gold' };
+      return { code: 'THE CLASSICS', title: 'LIVE TABLE', accent: 'gold' };
   }
 }
 
@@ -852,58 +852,71 @@ export function solveBroadcastMultiFeedRects(
       h: round4(cardH / vh),
     }));
   };
-  const quadGap = isDesktop ? 16 : isCompactLandscape ? 6 : 8;
-  // Stage 10E [S10E-BC-P0-02 + Auditor S10E-A-05]: Keep Desktop 4-Up bay <= 22% (`1280x800`) AND balance
-  // `915x412` 4-Up at `84px` (`top=31 -> bot=115px`, `64px` full-head portrait — zero 25px slit AND zero chop on Dealer `K♣`!)
+  const quadGap = isDesktop ? 16 : isTabletWebview ? 10 : isCompactLandscape ? 6 : 8;
+  // Stage 10E/12 [S10E-BC-P0-02 + S12-PRE-04B]: Desktop & Tablet (`824x738`) BOTH get a crisp 1x4 top row
+  // (`124-128px` tall, full heads & shoulders — kills the crushed `2x2` `824x738` eye-chop slits!);
+  // `915x412` stays balanced at `84px` (`top=31 -> bot=115px`, zero chop on Dealer card!).
   const quadH = isDesktop
     ? Math.max(112, Math.min(116, Math.round(vh * 0.144)))
-    : isCompactLandscape
-      ? vh <= 420
-        ? 84
-        : 94
-      : Math.max(96, Math.min(116, Math.round(vh * 0.114)));
+    : isTabletWebview
+      ? Math.max(122, Math.min(134, Math.round(vh * 0.174)))
+      : isCompactLandscape
+        ? vh <= 420
+          ? 84
+          : 94
+        : Math.max(96, Math.min(116, Math.round(vh * 0.114)));
   const quadW = isDesktop
     ? Math.min(232, Math.floor((vw - 120 - quadGap * 3) / 4))
-    : isCompactLandscape
-      ? Math.min(162, Math.floor((vw - 178 - safeLeftPx - safeRightPx - quadGap * 3) / 4))
-      : Math.floor((Math.max(288, vw - 22 - safeLeftPx - safeRightPx) - quadGap) / 2);
+    : isTabletWebview
+      ? Math.min(192, Math.floor((vw - 32 - safeLeftPx - safeRightPx - quadGap * 3) / 4))
+      : isCompactLandscape
+        ? Math.min(162, Math.floor((vw - 178 - safeLeftPx - safeRightPx - quadGap * 3) / 4))
+        : Math.floor((Math.max(288, vw - 22 - safeLeftPx - safeRightPx) - quadGap) / 2);
   const quadTop = isDesktop
     ? Math.max(50, desktopCorniceBottom)
-    : isCompactLandscape
-      ? safeTopPx > 0
-        ? Math.max(34 + safeTopPx, Math.min(landscapeCorniceBottom + 2, 42 + safeTopPx))
-        : 31
-      : triTop;
+    : isTabletWebview
+      ? Math.max(52, portraitCorniceBottom)
+      : isCompactLandscape
+        ? safeTopPx > 0
+          ? Math.max(34 + safeTopPx, Math.min(landscapeCorniceBottom + 2, 42 + safeTopPx))
+          : 31
+        : triTop;
   const quadRects =
-    !isDesktop && !isCompactLandscape
+    !isDesktop && !isTabletWebview && !isCompactLandscape
       ? [
           ...buildRowRects(2, quadW, quadH, quadGap, quadTop),
           ...buildRowRects(2, quadW, quadH, quadGap, quadTop + quadH + 6),
         ]
       : buildRowRects(4, quadW, quadH, quadGap, quadTop);
 
-  const quintGap = isDesktop ? 12 : isCompactLandscape ? 6 : 7;
+  const quintGap = isDesktop ? 12 : isTabletWebview ? 8 : isCompactLandscape ? 6 : 7;
   const quintH = isDesktop
     ? Math.max(152, Math.min(168, Math.round(vh * 0.205)))
-    : isCompactLandscape
-      ? vh <= 420
-        ? 100
-        : 106
-      : Math.max(88, Math.min(100, Math.round(vh * 0.1)));
+    : isTabletWebview
+      ? Math.max(120, Math.min(136, Math.round(vh * 0.176)))
+      : isCompactLandscape
+        ? vh <= 420
+          ? 100
+          : 106
+        : Math.max(88, Math.min(100, Math.round(vh * 0.1)));
   const quintW = isDesktop
     ? Math.min(216, Math.floor((vw - 108 - quintGap * 4) / 5))
-    : isCompactLandscape
-      ? Math.min(170, Math.floor((vw - 24 - safeLeftPx - safeRightPx - quintGap * 4) / 5))
-      : triW;
+    : isTabletWebview
+      ? Math.min(156, Math.floor((vw - 24 - safeLeftPx - safeRightPx - quintGap * 4) / 5))
+      : isCompactLandscape
+        ? Math.min(170, Math.floor((vw - 24 - safeLeftPx - safeRightPx - quintGap * 4) / 5))
+        : triW;
   const quintTop = isDesktop
     ? Math.max(62, desktopCorniceBottom + 6)
-    : isCompactLandscape
-      ? safeTopPx > 0
-        ? Math.max(42 + safeTopPx, Math.min(landscapeCorniceBottom + 4, 48 + safeTopPx))
-        : 42
-      : triTop;
+    : isTabletWebview
+      ? Math.max(52, portraitCorniceBottom)
+      : isCompactLandscape
+        ? safeTopPx > 0
+          ? Math.max(42 + safeTopPx, Math.min(landscapeCorniceBottom + 4, 48 + safeTopPx))
+          : 42
+        : triTop;
   const quintRects =
-    !isDesktop && !isCompactLandscape
+    !isDesktop && !isTabletWebview && !isCompactLandscape
       ? [
           ...buildRowRects(3, quintW, quintH, quintGap, quintTop),
           ...buildRowRects(2, quintW, quintH, quintGap, quintTop + quintH + 4),
@@ -1069,7 +1082,12 @@ export type BroadcastMonitorStreetActionKind =
   | 'c8_wild'
   | 'c8_draw'
   | 'c8_skip'
-  | 'c8_reverse';
+  | 'c8_reverse'
+  | 'om_donor'
+  | 'om_tell_read'
+  | 'om_pair'
+  | 'om_old_maid'
+  | 'om_safe';
 
 export interface BroadcastGoFishAskArrowState {
   fromSeatId: string;
@@ -1560,7 +1578,7 @@ export const GAME_BROADCAST_PROFILES: Readonly<Record<string, GameBroadcastShowP
   old_maid: {
     gameId: 'old_maid',
     showVibe: 'Intimate Psychological Face-Off',
-    showCode: 'OLDMAID_NOIR',
+    showCode: 'OLD_MAID_LIVE',
     motionSignature: 'noir_tension',
     preferredRoutineShot: 'eyes_over_cards',
     microWinPreset: 'table_showcase_overhead',
@@ -3574,6 +3592,11 @@ export class BroadcastDirector {
   private lastHeartsHudSeen = false;
   private lastHeartsMoonWatchSeatId: string | null = null;
   private lastHeartsMoonWatchPts = 0;
+  private lastOldMaidDonorSeatId: string | null = null;
+  private lastOldMaidPhase = '';
+  private lastOldMaidEventSeq = -1;
+  private lastOldMaidSafeSeatIds = new Set<string>();
+  private lastOldMaidLoserSeatId: string | null = null;
   private lastGinRivalMoveSeq = -1;
   private activeMonitorSpeech: {
     seatId: string;
@@ -3903,13 +3926,41 @@ export class BroadcastDirector {
     return !this.isRockSteadyMultiCrazyEights(g, explicitRivalCount);
   }
 
+  private isRockSteadyMultiOldMaid(gameId?: GameId | null, explicitRivalCount?: number): boolean {
+    const g = gameId ?? this.lastKnownGameId;
+    if (g !== 'old_maid' || this.activeViewMode !== 'tv_broadcast' || this.prefs.cameraIntensity === 'steady') {
+      return false;
+    }
+    if (typeof explicitRivalCount === 'number' && Number.isFinite(explicitRivalCount)) {
+      return explicitRivalCount >= 2;
+    }
+    if (this.dualMonitors?.active && this.dualMonitors.gameId === 'old_maid') {
+      return true;
+    }
+    return this.countAvailableStudioMonitorRivals('old_maid') >= 2;
+  }
+
+  private isRockSteadySoloOldMaid(gameId?: GameId | null, explicitRivalCount?: number): boolean {
+    const g = gameId ?? this.lastKnownGameId;
+    if (g !== 'old_maid' || this.activeViewMode !== 'tv_broadcast' || this.prefs.cameraIntensity === 'steady') {
+      return false;
+    }
+    return !this.isRockSteadyMultiOldMaid(g, explicitRivalCount);
+  }
+
+  private isRockSteadyClassicWar(gameId?: GameId | null): boolean {
+    const g = gameId ?? this.lastKnownGameId;
+    return g === 'classic_war' && this.activeViewMode === 'tv_broadcast' && this.prefs.cameraIntensity !== 'steady';
+  }
+
   private isRockSteadyAnyMulti(gameId?: GameId | null, explicitRivalCount?: number): boolean {
     return (
       this.isRockSteadyMultiHoldem(gameId, explicitRivalCount) ||
       this.isRockSteadyMultiGoFish(gameId, explicitRivalCount) ||
       this.isRockSteadyMultiBlackjack(gameId, explicitRivalCount) ||
       this.isRockSteadyHearts(gameId, explicitRivalCount) ||
-      this.isRockSteadyMultiCrazyEights(gameId, explicitRivalCount)
+      this.isRockSteadyMultiCrazyEights(gameId, explicitRivalCount) ||
+      this.isRockSteadyMultiOldMaid(gameId, explicitRivalCount)
     );
   }
 
@@ -3917,7 +3968,9 @@ export class BroadcastDirector {
     return (
       this.isRockSteadyGinRummy(gameId) ||
       this.isRockSteadySoloBlackjack(gameId, explicitRivalCount) ||
-      this.isRockSteadySoloCrazyEights(gameId, explicitRivalCount)
+      this.isRockSteadySoloCrazyEights(gameId, explicitRivalCount) ||
+      this.isRockSteadySoloOldMaid(gameId, explicitRivalCount) ||
+      this.isRockSteadyClassicWar(gameId)
     );
   }
 
@@ -3933,6 +3986,12 @@ export class BroadcastDirector {
     this.lastMoonWatchKey = '';
     this.lastHeartsHudSeen = false;
     this.lastHeartsMoonWatchSeatId = null;
+    this.lastHeartsMoonWatchPts = 0;
+    this.lastOldMaidDonorSeatId = null;
+    this.lastOldMaidPhase = '';
+    this.lastOldMaidEventSeq = -1;
+    this.lastOldMaidSafeSeatIds.clear();
+    this.lastOldMaidLoserSeatId = null;
     this.lastHeartsMoonWatchPts = 0;
     this.lastGinRivalMoveSeq = -1;
     this.activeMonitorSpeech = null;
@@ -4156,8 +4215,19 @@ export class BroadcastDirector {
     ) {
       return this.activeActionStatement ? { ...this.activeActionStatement } : null;
     }
-    const headline = fitBroadcastText(rawHeadline, ACTION_STATEMENT_MAX_CHARS);
-    const rawText = String(spec.text || spec.headline || '').replace(/\s+/g, ' ').trim();
+    // Stage 12 `[S12-WAR-03]`: Replace misleading directional `YOU ▸ HANK` arrows in Classic War
+    // with simultaneous language (`WAR BURN X/3` / `YOU vs HANK`)!
+    const sanitizeWarDirectional = (s: string): string =>
+      stmtGame === 'classic_war'
+        ? s
+            .replace(/\bYOU\s*(?:▸|->|→)\s*([A-Z][A-Z0-9 .'-]{1,16})\s*(?:[·•/|:-]\s*)?/gi, (_m, rName: string) =>
+              /\b(?:BURN|WAR|STAKE|POT)\b/i.test(s) ? '' : `YOU vs ${rName.trim()} · `,
+            )
+            .replace(/^\s*[·•/|-]\s*/, '')
+            .trim() || s
+        : s;
+    const headline = fitBroadcastText(sanitizeWarDirectional(rawHeadline), ACTION_STATEMENT_MAX_CHARS);
+    const rawText = sanitizeWarDirectional(String(spec.text || spec.headline || '').replace(/\s+/g, ' ').trim());
     const text = fitBroadcastText(rawText || headline, ACTION_STATEMENT_MAX_CHARS);
     const rawRespHead = spec.responseHeadline ? String(spec.responseHeadline).replace(/\s+/g, ' ').trim() : '';
     const rawRespText = spec.responseText ? String(spec.responseText).replace(/\s+/g, ' ').trim() : '';
@@ -4849,7 +4919,10 @@ export class BroadcastDirector {
         (req.reason === 'blackjack_dealer_reveal' ||
           req.gameId === 'blackjack' ||
           req.reason === 'gin_knock_duel' ||
-          req.gameId === 'gin_rummy'),
+          req.gameId === 'gin_rummy' ||
+          req.reason === 'war_tie_duel' ||
+          req.gameId === 'classic_war' ||
+          (req.gameId === 'old_maid' && req.reason !== 'old_maid_final_two')),
     );
     if (isPokerRoutineNonAllInSplit || isPokerFoldedContender || isStage10RockSteadyBlockedSplit) {
       return this.makeRejectedCameraDecision('split_screen_ineligible', 0, null);
@@ -5083,7 +5156,7 @@ export class BroadcastDirector {
       potLabel: req.potLabel ?? null,
       networkLabel:
         req.networkLabel ??
-        (req.gameId === 'old_maid' ? 'OMTV' : req.gameId === 'go_fish' ? 'GO FISH' : 'CPC TV'),
+        (req.gameId === 'old_maid' ? 'OLD MAID' : req.gameId === 'go_fish' ? 'GO FISH' : req.gameId === 'classic_war' ? 'CLASSIC WAR' : 'THE CLASSICS'),
       ...(safeSpectatorXRay ? { spectatorXRayCards: safeSpectatorXRay } : {}),
       splitLayout: resolvedSplitLayout,
       ...(diagonalCutLineNorm ? { diagonalCutLineNorm, diagonalStyle: resolvedDiagonalStyle } : {}),
@@ -5245,7 +5318,11 @@ export class BroadcastDirector {
         );
       }
       const preserveCtx =
-        targetGame === 'gin_rummy' || targetGame === 'blackjack' || targetGame === 'crazy_eights';
+        targetGame === 'gin_rummy' ||
+        targetGame === 'blackjack' ||
+        targetGame === 'crazy_eights' ||
+        targetGame === 'old_maid' ||
+        targetGame === 'classic_war';
       const focus = preserveCtx
         ? 'north'
         : isDistinctNonHumanRivalId(req.focusSeatOrId)
@@ -5327,6 +5404,7 @@ export class BroadcastDirector {
           this.lastKnownGameId === 'hearts' ||
           this.lastKnownGameId === 'crazy_eights' ||
           this.lastKnownGameId === 'go_fish' ||
+          this.lastKnownGameId === 'old_maid' ||
           this.lastKnownGameId === 'blackjack') &&
         seatedMonitorCountTier0 >= 2;
       const shotRequest: DirectorShotRequest = isClassicSteady
@@ -5520,6 +5598,33 @@ export class BroadcastDirector {
       return { accepted: false, reason: 'steady_mode_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs) };
     }
 
+    // Stage 12 Producer P0: ZERO per-card camera zoom/pan bounce in Rock-Steady Multi (`3P/4P` Old Maid/Hearts/C8/Hold'em/BJ/GoFish)
+    // or Rock-Steady Solo (`2P` Old Maid/Classic War/Gin/BJ/C8)!
+    if (this.activeViewMode === 'tv_broadcast' && !this.showdown?.active) {
+      if (this.isRockSteadyAnyMulti(this.lastKnownGameId)) {
+        const steadyMulti =
+          this.camera.cutawayKind === 'overhead_felt_action' && this.camera.shotRequest
+            ? { ...this.camera.shotRequest }
+            : this.makeTvShot('overhead_felt_action', { steepTableOnlyOverhead: true });
+        return this.makeAcceptedCameraDecision(1, 'overhead_felt_action', steadyMulti, true, 'calm_hold_preserved', 0);
+      }
+      if (this.isRockSteadySoloZeroDeg(this.lastKnownGameId)) {
+        const steadySolo: BroadcastDirectorShotRequest = {
+          preset: 'iso_actor_0deg',
+          focusSeatOrId: 'north',
+          preserveFeltContext: true,
+          yawOffsetRad: 0,
+          cameraLanguage: 'tv_control_room_cut',
+          shallowDofBokeh: false,
+          bokehStrength01: 0,
+          blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
+          holdMs: 0,
+        };
+        this.camera = { ...this.camera, tier: 1, cutawayKind: 'iso_actor_0deg', directorOwned: true, focusSeatOrId: 'north', leanDeg: 0, activeUntilMs: 0, shotRequest: steadySolo };
+        return this.makeAcceptedCameraDecision(1, 'iso_actor_0deg', steadySolo, true, 'calm_hold_preserved', 0);
+      }
+    }
+
     const microRemMs = this.getRemainingMicroWinLockMs(nowMs);
     if (!req.forcePreemptProtected && microRemMs > 0) {
       this.continuityBlockedAborts += 1;
@@ -5646,7 +5751,8 @@ export class BroadcastDirector {
         (targetMultiGame === 'poker_holdem' ||
           targetMultiGame === 'blackjack' ||
           targetMultiGame === 'hearts' ||
-          targetMultiGame === 'crazy_eights') &&
+          targetMultiGame === 'crazy_eights' ||
+          targetMultiGame === 'old_maid') &&
         isDistinctNonHumanRivalId(req.focusSeatOrId)
       ) {
         this.activateStudioMonitorsForMatch(
@@ -5881,13 +5987,15 @@ export class BroadcastDirector {
       return { accepted: false, reason: 'routine_war_flip_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs) };
     }
 
-    // Stage 11 Rock-Steady Hearts (4P) & Crazy Eights (2P/3P/4P): NEVER cut away into `macro_felt`,
-    // `card_laydown_overhead`, or `table_showcase_overhead` on routine tricks, Hearts Broken, Q♠, or Wild-8!
+    // Stage 11/12 Producer P0 Rock-Steady Lock: NEVER cut away into `macro_felt`, `split_screen_duel`,
+    // `card_laydown_overhead`, or `table_showcase_overhead` on routine tricks, flips, plucks, or pairs!
     const macroTargetGame = req.gameId ?? this.lastKnownGameId;
     if (
       this.activeViewMode === 'tv_broadcast' &&
       !this.showdown?.active &&
-      (this.isRockSteadyHearts(macroTargetGame) || this.isRockSteadyMultiCrazyEights(macroTargetGame))
+      (this.isRockSteadyHearts(macroTargetGame) ||
+        this.isRockSteadyMultiCrazyEights(macroTargetGame) ||
+        this.isRockSteadyMultiOldMaid(macroTargetGame))
     ) {
       if (!this.dualMonitors?.active && macroTargetGame) {
         this.activateStudioMonitorsForMatch(
@@ -5922,12 +6030,14 @@ export class BroadcastDirector {
     if (
       this.activeViewMode === 'tv_broadcast' &&
       !this.showdown?.active &&
-      this.isRockSteadySoloCrazyEights(macroTargetGame)
+      (this.isRockSteadySoloCrazyEights(macroTargetGame) ||
+        this.isRockSteadySoloOldMaid(macroTargetGame) ||
+        this.isRockSteadyClassicWar(macroTargetGame))
     ) {
       this.dualMonitors = null;
       this.pipFeed = null;
       this.activeSplitScreen = null;
-      const steadyC8Solo: BroadcastDirectorShotRequest = {
+      const steadySoloIso: BroadcastDirectorShotRequest = {
         preset: 'iso_actor_0deg',
         focusSeatOrId: 'north',
         preserveFeltContext: true,
@@ -5938,8 +6048,8 @@ export class BroadcastDirector {
         blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
         holdMs: 0,
       };
-      this.camera = { ...this.camera, tier: 1, cutawayKind: 'iso_actor_0deg', directorOwned: true, focusSeatOrId: 'north', leanDeg: 0, activeUntilMs: 0, shotRequest: steadyC8Solo };
-      return this.makeAcceptedCameraDecision(1, 'iso_actor_0deg', steadyC8Solo, true, 'calm_hold_preserved', 0);
+      this.camera = { ...this.camera, tier: 1, cutawayKind: 'iso_actor_0deg', directorOwned: true, focusSeatOrId: 'north', leanDeg: 0, activeUntilMs: 0, shotRequest: steadySoloIso };
+      return this.makeAcceptedCameraDecision(1, 'iso_actor_0deg', steadySoloIso, true, 'calm_hold_preserved', 0);
     }
 
     if (
@@ -6176,7 +6286,9 @@ export class BroadcastDirector {
     if (
       this.activeViewMode === 'tv_broadcast' &&
       !this.showdown?.active &&
-      (this.isRockSteadyHearts(showcaseTargetGame) || this.isRockSteadyMultiCrazyEights(showcaseTargetGame))
+      (this.isRockSteadyHearts(showcaseTargetGame) ||
+        this.isRockSteadyMultiCrazyEights(showcaseTargetGame) ||
+        this.isRockSteadyMultiOldMaid(showcaseTargetGame))
     ) {
       if (!this.dualMonitors?.active && showcaseTargetGame) {
         this.activateStudioMonitorsForMatch(
@@ -6196,7 +6308,9 @@ export class BroadcastDirector {
     if (
       this.activeViewMode === 'tv_broadcast' &&
       !this.showdown?.active &&
-      this.isRockSteadySoloCrazyEights(showcaseTargetGame)
+      (this.isRockSteadySoloCrazyEights(showcaseTargetGame) ||
+        this.isRockSteadySoloOldMaid(showcaseTargetGame) ||
+        this.isRockSteadyClassicWar(showcaseTargetGame))
     ) {
       this.dualMonitors = null;
       this.pipFeed = null;
@@ -6730,12 +6844,17 @@ export class BroadcastDirector {
           req.gameId === 'blackjack' ||
           req.gameId === 'hearts' ||
           req.gameId === 'crazy_eights' ||
+          req.gameId === 'old_maid' ||
+          req.gameId === 'classic_war' ||
           isSideSeat),
     );
     if (isTvZeroSideViewLock) {
       if (this.isRockSteadyAnyMulti(req.gameId)) {
         const targetMultiId = req.gameId ?? this.lastKnownGameId ?? 'poker_holdem';
-        if (!this.dualMonitors?.active) {
+        if (targetMultiId === 'old_maid' && isDistinctNonHumanRivalId(req.focusSeatOrId)) {
+          this.lastOldMaidDonorSeatId = req.focusSeatOrId.trim().toLowerCase();
+        }
+        if (!this.dualMonitors?.active || targetMultiId === 'old_maid') {
           this.activateStudioMonitorsForMatch(
             { gameId: targetMultiId, activeSeatId: req.focusSeatOrId, emitLowerThird: false },
             nowMs,
@@ -6755,6 +6874,24 @@ export class BroadcastDirector {
         );
       }
       if (this.isRockSteadySoloZeroDeg(req.gameId)) {
+        if (
+          !req.forcePreemptProtected &&
+          this.camera.cutawayKind === 'iso_actor_0deg' &&
+          this.camera.directorOwned &&
+          this.camera.focusSeatOrId === 'north' &&
+          this.camera.shotRequest?.preserveFeltContext === true
+        ) {
+          return {
+            accepted: false,
+            reason: 'calm_hold_preserved',
+            tier: this.camera.tier,
+            cutawayKind: 'iso_actor_0deg',
+            directorOwned: true,
+            shotRequest: null,
+            leanDeg: 0,
+            cooldownRemainingMs: 0,
+          };
+        }
         this.dualMonitors = null;
         this.pipFeed = null;
         const soloIsoShot: BroadcastDirectorShotRequest = {
@@ -6798,10 +6935,6 @@ export class BroadcastDirector {
         holdMs: 0,
       };
       this.activeSplitScreen = null;
-      if (req.gameId === 'old_maid') {
-        this.dualMonitors = null;
-        this.pipFeed = null;
-      }
       this.lastPortraitCutAtMs = nowMs;
       this.lastPortraitFocusSeatId = req.focusSeatOrId;
       this.camera = { ...this.camera, tier: 1, cutawayKind: 'iso_actor_0deg', directorOwned: true, focusSeatOrId: req.focusSeatOrId, leanDeg: 0, activeUntilMs: 0, shotRequest: isoZeroShot };
@@ -8848,7 +8981,7 @@ export class BroadcastDirector {
         if (hasCards) {
           const cnt = Math.max(0, Math.round(entry.handCount!));
           if (cnt === 0 && req.gameId === 'old_maid') {
-            gameStatLine = 'SAFE OUT';
+            gameStatLine = 'SAFE ✓';
           } else if (cnt === 0 && req.gameId === 'crazy_eights') {
             gameStatLine = isC8SettledPhase
               ? c8Score > 0
@@ -8861,6 +8994,8 @@ export class BroadcastDirector {
             // Stage 11 R2 `[S11R2-C8-07]` & Critic C8 #3: Show cumulative match score (`1c · 88 pts`) when > 0,
             // or calm `'1 card'` beside `[1 CARD!]` badge — NEVER duplicate `HANK 1 CARD! [1 CARD!]`!
             gameStatLine = c8Score > 0 ? `1c · ${c8Score} pts` : '1 card';
+          } else if (cnt === 1 && req.gameId === 'old_maid') {
+            gameStatLine = '1 card';
           } else if (cnt === 1) {
             gameStatLine = '1 CARD!';
           } else {
@@ -9090,6 +9225,50 @@ export class BroadcastDirector {
             delete this.streetActionBySeat[k];
           }
         }
+      } else if (req.gameId === 'old_maid') {
+        const isOmSettled =
+          this.lastOldMaidPhase === 'hand_over' ||
+          this.lastOldMaidPhase === 'match_over' ||
+          isRoundSettledPhase;
+        const omRaw = `${entry.lastActionShort ?? ''} ${entry.lastActionTag ?? ''}`.trim();
+        const isSafeOutSeat = typeof entry.handCount === 'number' && entry.handCount === 0;
+        const isHoverSeatNow = Boolean(
+          !isOmSettled &&
+            this.oldMaidHoverSeatId &&
+            this.oldMaidHoverSeatId.trim().toLowerCase() === k &&
+            this.oldMaidHoverTension01 >= 0.25,
+        );
+        const isDonorSeatNow = Boolean(
+          !isOmSettled &&
+            !isSafeOutSeat &&
+            ((this.lastOldMaidDonorSeatId && this.lastOldMaidDonorSeatId === k) ||
+              /\b(?:donor|draw\s+from|pick\s+from)\b/i.test(omRaw)),
+        );
+        let omPill: { kind: BroadcastMonitorStreetActionKind; label: string } | null = null;
+        if (isSafeOutSeat) {
+          omPill = { kind: 'om_safe', label: 'SAFE ✓' };
+        } else if (isOmSettled && /\bold\s*maid\b/i.test(omRaw)) {
+          omPill = { kind: 'om_old_maid', label: 'OLD MAID!' };
+        } else if (isHoverSeatNow) {
+          omPill = { kind: 'om_tell_read', label: 'TELL READ' };
+        } else if (isDonorSeatNow) {
+          omPill = { kind: 'om_donor', label: '← DRAW FROM' };
+        } else if (!isOmSettled && /\bpair\b|\blaid\b|\bmatched\b/i.test(omRaw)) {
+          omPill = { kind: 'om_pair', label: 'PAIR!' };
+        }
+        if (omPill) {
+          this.streetActionBySeat[k] = omPill;
+        } else {
+          const prevOm = this.streetActionBySeat[k]?.kind;
+          if (
+            prevOm === 'om_donor' ||
+            prevOm === 'om_tell_read' ||
+            (prevOm === 'om_pair' && k !== activeKey) ||
+            (isOmSettled && prevOm !== 'om_safe' && prevOm !== 'om_old_maid')
+          ) {
+            delete this.streetActionBySeat[k];
+          }
+        }
       }
       const persistedStreetAction =
         (isRoundSettledPhase && (req.gameId === 'hearts' || req.gameId === 'crazy_eights'))
@@ -9097,7 +9276,8 @@ export class BroadcastDirector {
           : req.gameId === 'poker_holdem' ||
               req.gameId === 'blackjack' ||
               req.gameId === 'hearts' ||
-              req.gameId === 'crazy_eights'
+              req.gameId === 'crazy_eights' ||
+              req.gameId === 'old_maid'
             ? (this.streetActionBySeat[k] ?? (isBjDealerSeatNow ? (this.streetActionBySeat['dealer'] ?? this.streetActionBySeat['north'] ?? null) : null))
             : null;
       const rawSecRole = String(entry.secondaryStatLabel ?? '').trim();
@@ -9273,7 +9453,7 @@ export class BroadcastDirector {
       gameId: req.gameId,
       mode: 'studio_strip',
       promptTitle: '',
-      networkLabel: req.gameId === 'old_maid' ? 'OMTV' : req.gameId === 'poker_holdem' ? "HOLD'EM LIVE" : 'CPC TV',
+      networkLabel: req.gameId === 'old_maid' ? 'OLD MAID' : req.gameId === 'poker_holdem' ? "HOLD'EM LIVE" : req.gameId === 'classic_war' ? 'CLASSIC WAR' : 'THE CLASSICS',
       activeThinkingSeatId: activeKey || null,
       ...(liveGoldFlashBanner ? { fishedWishBanner: liveGoldFlashBanner } : {}),
       feeds: candidates,
@@ -9392,7 +9572,7 @@ export class BroadcastDirector {
       gameId: req.gameId,
       mode: 'reaction_strip',
       promptTitle: 'TABLE WATCH',
-      networkLabel: 'CPC TV',
+      networkLabel: req.gameId === 'old_maid' ? 'OLD MAID' : req.gameId === 'classic_war' ? 'CLASSIC WAR' : 'THE CLASSICS',
       feeds: candidates,
     });
     if (mounted) {
@@ -9767,10 +9947,15 @@ export class BroadcastDirector {
       this.isRockSteadyHearts(req.gameId, ctrlRivalCountEarly);
     const isRockSteadyMultiC8Ctrl =
       this.isRockSteadyMultiCrazyEights(req.gameId, ctrlRivalCountEarly);
+    const isRockSteadyMultiOmCtrl =
+      this.isRockSteadyMultiOldMaid(req.gameId, ctrlRivalCountEarly);
     const isRockSteadySoloC8Ctrl =
       this.isRockSteadySoloCrazyEights(req.gameId, ctrlRivalCountEarly);
+    const isRockSteadySoloOmOrWarCtrl =
+      this.isRockSteadySoloOldMaid(req.gameId, ctrlRivalCountEarly) ||
+      this.isRockSteadyClassicWar(req.gameId);
     if (
-      isRockSteadySoloC8Ctrl &&
+      (isRockSteadySoloC8Ctrl || isRockSteadySoloOmOrWarCtrl) &&
       !req.forcePreemptProtected &&
       this.camera.cutawayKind === 'iso_actor_0deg' &&
       this.camera.directorOwned &&
@@ -9789,6 +9974,7 @@ export class BroadcastDirector {
         isRockSteadyMultiBjCtrl ||
         isRockSteadyHeartsCtrl ||
         isRockSteadyMultiC8Ctrl ||
+        isRockSteadyMultiOmCtrl ||
         (!isHeroSpectatingInCtrl &&
           this.activeViewMode === 'tv_broadcast' &&
           ctrlRivalCountEarly >= 2 &&
@@ -9803,6 +9989,7 @@ export class BroadcastDirector {
         !isRockSteadyMultiBjCtrl &&
         !isRockSteadyHeartsCtrl &&
         !isRockSteadyMultiC8Ctrl &&
+        !isRockSteadyMultiOmCtrl &&
         !req.isHeroDecision &&
         canPromoteActorMainCam &&
         (isAggressiveCommit || req.thinkingTier === 'tank') &&
@@ -11249,10 +11436,23 @@ export class BroadcastDirector {
       this.oldMaidHoverSeatId = donorId;
       this.oldMaidHoverNormX = clamp(slotNormX ?? 0.5, 0, 1);
       this.oldMaidHoverTension01 = clamp(tension01, 0, 1);
+      if (isDistinctNonHumanRivalId(donorId)) {
+        this.lastOldMaidDonorSeatId = donorId.trim().toLowerCase();
+      }
       this.lastMomentumGameId = 'old_maid';
       if (this.oldMaidHoverTension01 >= 0.55) {
         this.setTension(Math.max(this.lastTension01, clamp(0.45 + this.oldMaidHoverTension01 * 0.35, 0.45, 0.85)), 240);
       }
+    }
+    if (this.dualMonitors?.active && this.dualMonitors.gameId === 'old_maid') {
+      this.activateStudioMonitorsForMatch(
+        {
+          gameId: 'old_maid',
+          activeSeatId: this.lastOldMaidDonorSeatId ?? donorId ?? null,
+          emitLowerThird: false,
+        },
+        _nowMs ?? performance.now(),
+      );
     }
     return this.getDecisionBeatCameraSpec('old_maid');
   }
@@ -11435,6 +11635,25 @@ export class BroadcastDirector {
       return { accepted: false, reason: 'steady_mode_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs) };
     }
 
+    // Stage 12 Producer P0: NEVER zoom/bounce camera when routine cards land on the felt in Old Maid / Classic War / Rock-Steady games!
+    if (
+      this.activeViewMode === 'tv_broadcast' &&
+      (this.lastKnownGameId === 'old_maid' ||
+        this.lastKnownGameId === 'classic_war' ||
+        this.isRockSteadyAnyMulti(this.lastKnownGameId) ||
+        this.isRockSteadySoloZeroDeg(this.lastKnownGameId))
+    ) {
+      const heldShot = this.camera.shotRequest ? { ...this.camera.shotRequest } : null;
+      return this.makeAcceptedCameraDecision(
+        this.camera.tier,
+        this.camera.cutawayKind,
+        heldShot,
+        this.camera.directorOwned,
+        'calm_hold_preserved',
+        0,
+      );
+    }
+
     if (req.isHighImpact) {
       const cooldownLeft = this.getTier2CooldownRemainingMs(nowMs);
       if (cooldownLeft > 0) {
@@ -11507,6 +11726,25 @@ export class BroadcastDirector {
 
     if (this.prefs.cameraIntensity === 'steady') {
       return { accepted: false, reason: 'steady_mode_suppressed', tier: 0, cutawayKind: null, directorOwned: false, shotRequest: null, leanDeg: 0, cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs) };
+    }
+
+    // Stage 12 Producer P0: NEVER launch `macro_felt`/`dramatic_low`/`table_focus` crane zooms on Old Maid or Classic War!
+    if (
+      this.activeViewMode === 'tv_broadcast' &&
+      (this.lastKnownGameId === 'old_maid' ||
+        this.lastKnownGameId === 'classic_war' ||
+        this.isRockSteadyAnyMulti(this.lastKnownGameId) ||
+        this.isRockSteadySoloZeroDeg(this.lastKnownGameId))
+    ) {
+      const heldShot = this.camera.shotRequest ? { ...this.camera.shotRequest } : null;
+      return this.makeAcceptedCameraDecision(
+        this.camera.tier,
+        this.camera.cutawayKind,
+        heldShot,
+        this.camera.directorOwned,
+        'calm_hold_preserved',
+        0,
+      );
     }
 
     const isWarChoreo = req.kind === 'war_choreography';
@@ -11949,6 +12187,41 @@ export class BroadcastDirector {
         }
       }
     }
+    // Stage 12 `[S12A-19]`: Rotating into short Landscape (`915x412`, `vh <= 540`) during Hero-drawing
+    // Old Maid Final-2 retires the 206px-crushed `rival_vs_felt` split cleanly into full-head `iso_actor_0deg`
+    // (`preserveFeltContext: true`) so Camille's head AND both clickable blind cards stay 100% intact!
+    if (
+      snap.orientation === 'landscape' &&
+      snap.viewportHeight > 0 &&
+      snap.viewportHeight <= 540 &&
+      this.activeSplitScreen?.active &&
+      this.activeSplitScreen.reason === 'old_maid_final_two' &&
+      this.activeSplitScreen.mode === 'rival_vs_felt'
+    ) {
+      this.activeSplitScreen = null;
+      this.splitScreenProtectedHoldUntilMs = 0;
+      const steadyFinalIso: BroadcastDirectorShotRequest = {
+        preset: 'iso_actor_0deg',
+        focusSeatOrId: 'north',
+        preserveFeltContext: true,
+        yawOffsetRad: 0,
+        cameraLanguage: 'tv_control_room_cut',
+        shallowDofBokeh: false,
+        bokehStrength01: 0,
+        blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
+        holdMs: 0,
+      };
+      this.camera = {
+        ...this.camera,
+        tier: 1,
+        cutawayKind: 'iso_actor_0deg',
+        directorOwned: true,
+        focusSeatOrId: 'north',
+        leanDeg: 0,
+        activeUntilMs: 0,
+        shotRequest: steadyFinalIso,
+      };
+    }
     if (
       this.dualMonitors?.active &&
       this.dualMonitors.mode !== 'interactive_target' &&
@@ -12354,14 +12627,14 @@ export class BroadcastDirector {
     }
     if (
       this.activeViewMode === 'tv_broadcast' &&
-      (req.gameId === 'blackjack' || req.gameId === 'gin_rummy')
+      (req.gameId === 'blackjack' || req.gameId === 'gin_rummy' || req.gameId === 'old_maid' || req.gameId === 'classic_war')
     ) {
-      if (this.isRockSteadyMultiBlackjack(req.gameId)) {
-        const steadyBj =
+      if (this.isRockSteadyMultiBlackjack(req.gameId) || this.isRockSteadyMultiOldMaid(req.gameId)) {
+        const steadyMulti =
           this.camera.cutawayKind === 'overhead_felt_action' && this.camera.shotRequest
             ? { ...this.camera.shotRequest }
             : this.makeTvShot('overhead_felt_action', { steepTableOnlyOverhead: true });
-        return this.makeAcceptedCameraDecision(1, 'overhead_felt_action', steadyBj, true, 'calm_hold_preserved', 0);
+        return this.makeAcceptedCameraDecision(1, 'overhead_felt_action', steadyMulti, true, 'calm_hold_preserved', 0);
       }
       const steadySolo: BroadcastDirectorShotRequest = {
         preset: 'iso_actor_0deg',
@@ -12721,14 +12994,16 @@ export class BroadcastDirector {
     if (this.activeViewMode !== 'tv_broadcast' || this.prefs.cameraIntensity === 'steady') {
       return this.makeRejectedCameraDecision('steady_mode_suppressed');
     }
+    // Stage 12 `[S12-WAR-02]`: Keep Classic War 100% rock-steady on straight-on 0° `iso_actor_0deg (preserveFeltContext: true)`
+    // even during `I-DECLARE-WAR!` 4th-card reveals (zero 2.5× zoom/crane flip, zero duplicate rival PiP!).
     const holdIndef = Boolean(req.awaitingSpoilsCollect);
-    const holdMs = holdIndef ? 0 : Math.round(clamp(req.holdMs ?? 2400, 1400, 3800));
+    const holdMs = holdIndef ? 0 : Math.round(clamp(req.holdMs ?? 2600, 1600, 4200));
     const shotRequest: BroadcastDirectorShotRequest = {
-      preset: 'war_4th_card_split' as DirectorShotPreset,
-      stage5Preset: 'war_4th_card_split',
+      preset: 'iso_actor_0deg',
+      focusSeatOrId: 'north',
+      preserveFeltContext: true,
       yawOffsetRad: 0,
       cameraLanguage: 'tv_control_room_cut',
-      steepTableOnlyOverhead: true,
       shallowDofBokeh: false,
       bokehStrength01: 0,
       broadcastStyle: this.activeTvStyle,
@@ -12737,29 +13012,12 @@ export class BroadcastDirector {
     };
     this.activeSplitScreen = null;
     this.dualMonitors = null;
-    const warRivalEntry = Object.entries(this.lastSeatTelemetryById).find(
-      ([k]) => isDistinctNonHumanRivalId(k) && k !== 'dealer',
-    );
-    if (warRivalEntry && warRivalEntry[1]?.mascotId) {
-      const [warSeatId, warMeta] = warRivalEntry;
-      this.pipFeed = {
-        active: true,
-        seatId: warSeatId,
-        mascotId: warMeta.mascotId,
-        name: warMeta.name || resolveMascotDisplayName(warMeta.mascotId) || 'Rival',
-        statusLabel: holdIndef ? 'SPOILS LIVE' : '4TH-CARD WAR',
-        mainSeatId: 'felt_overhead',
-        mainMascotId: null,
-        heartRateBpm: warMeta.heartRateBpm ?? null,
-        framingMode: 'front_0deg_headshot',
-      };
-    }
-    this.triggerSilentTransition(req.transition ?? 'split_slide_in', 'crimson', nowMs);
-    this.camera = { ...this.camera, tier: 2, cutawayKind: 'war_4th_card_split', directorOwned: true, focusSeatOrId: null, leanDeg: 0, activeUntilMs: holdIndef || nowMs <= 0 ? 0 : nowMs + holdMs, shotRequest: shotRequest };
-    this.budgetDistinctEightCams.add('cam_6_macro_card_reveal');
+    this.pipFeed = null;
+    this.camera = { ...this.camera, tier: 1, cutawayKind: 'iso_actor_0deg', directorOwned: true, focusSeatOrId: 'north', leanDeg: 0, activeUntilMs: 0, shotRequest: shotRequest };
+    this.budgetDistinctEightCams.add('cam_1_iso_0deg');
     this.accumulateCameraBudget(nowMs);
-    this.audioBridge?.setCameraPerspectiveMix?.('overhead_felt', { transitionMs: 60 });
-    return this.makeAcceptedCameraDecision(2, 'war_4th_card_split', shotRequest);
+    this.audioBridge?.setCameraPerspectiveMix?.('iso_0deg', { seatOrId: 'north', transitionMs: 60 });
+    return this.makeAcceptedCameraDecision(1, 'iso_actor_0deg', shotRequest);
   }
 
   public requestBriefRoomEstablisher(gameId?: GameId, nowMs = 0): BroadcastCameraDecision {
@@ -12936,6 +13194,16 @@ export class BroadcastDirector {
       this.audioBridge?.setTensionHeartbeatBpm?.(null);
       this.activeSplitScreen = null;
       this.splitScreenProtectedHoldUntilMs = 0;
+      const prevOldMaidStreetActionBySeat: Record<string, BroadcastMonitorStreetActionKind> = {};
+      if (state.gameId === 'old_maid') {
+        for (const sk of Object.keys(this.streetActionBySeat)) {
+          const skKind = this.streetActionBySeat[sk]?.kind;
+          if (skKind && skKind.startsWith('om_')) {
+            prevOldMaidStreetActionBySeat[sk] = skKind;
+            delete this.streetActionBySeat[sk];
+          }
+        }
+      }
       if (state.gameId === 'hearts' || state.gameId === 'crazy_eights') {
         for (const sk of Object.keys(this.streetActionBySeat)) {
           const skKind = this.streetActionBySeat[sk]?.kind;
@@ -12980,6 +13248,7 @@ export class BroadcastDirector {
         state.gameId === 'blackjack' ||
         state.gameId === 'hearts' ||
         state.gameId === 'crazy_eights' ||
+        state.gameId === 'old_maid' ||
         state.gameId === 'go_fish';
       // Stage 11 R2 `[S11R2-H-07]`: Keep multi-rival Studio Monitors LIVE even when `[⚡ X-RAY]` opens
       // so Hearts / Crazy Eights / Hold'em / Blackjack never drop into 40% bare carpet!
@@ -12990,6 +13259,8 @@ export class BroadcastDirector {
         const showdownGameId = state.gameId ?? this.lastKnownGameId;
         const isStage10SoloZeroDegShowdown =
           showdownGameId === 'gin_rummy' ||
+          showdownGameId === 'classic_war' ||
+          this.isRockSteadySoloOldMaid(showdownGameId) ||
           (showdownGameId === 'blackjack' && !this.isRockSteadyMultiBlackjack('blackjack'));
         if (isStage10SoloZeroDegShowdown) {
           this.pipFeed = null;
@@ -13015,7 +13286,7 @@ export class BroadcastDirector {
             activeUntilMs: 0,
             shotRequest: soloZeroSdShot,
           };
-        } else if (showdownGameId && showdownGameId !== 'classic_war') {
+        } else if (showdownGameId) {
           const revealedBySeat = new Map<string, { seatId?: string; seatName?: string; isWinner?: boolean; mucked?: boolean; cards?: readonly string[]; handRankLabel?: string }>();
           for (const rh of state.revealedHands ?? []) {
             const k = String(rh.seatId ?? '').trim().toLowerCase();
@@ -13054,6 +13325,7 @@ export class BroadcastDirector {
             showdownGameId === 'blackjack' ||
             showdownGameId === 'hearts' ||
             showdownGameId === 'crazy_eights' ||
+            showdownGameId === 'old_maid' ||
             showdownGameId === 'go_fish'
               ? seatPool.size >= 5
                 ? 5
@@ -13191,22 +13463,70 @@ export class BroadcastDirector {
                       ? `${holdingCards} · ${cleanRankLabel}`
                       : `HOLDING ${holdingCards}`
                     : extraSub);
-            reactionFeeds.push({
-              seatId: entry.seatId,
-              mascotId: entry.mascotId,
-              name: entry.name,
-              subtitle: isSeatWinner
+            // Stage 12 `[CRITIC-S12-P0-04 / step_69_shot_1]`: In 3P/4P Old Maid Showdown, EVERY safe rival
+            // escaped (`SAFE ✓` emerald, `isSelected: true`) and ONLY the seat stuck with the Old Maid is stamped
+            // `'OLD MAID!'` — NEVER stamp a `SAFE!` rival `'DEFEATED'` or show both badges simultaneously!
+            const isOldMaidShowdown = showdownGameId === 'old_maid';
+            const seatTelemetryForOm = this.lastSeatTelemetryById[entry.seatId];
+            const prevOmKind = prevOldMaidStreetActionBySeat[entry.seatId];
+            const isOldMaidLoserSeat = Boolean(
+              isOldMaidShowdown &&
+                (this.lastOldMaidLoserSeatId === entry.seatId ||
+                  prevOmKind === 'om_old_maid' ||
+                  Boolean(
+                    standingForSeat &&
+                      standingForSeat.isWinner === false &&
+                      /old\s*maid|caught|stuck|q♠/i.test(
+                        `${standingForSeat.deltaText ?? ''} ${state.winnerLabel ?? ''}`,
+                      ) &&
+                      !this.lastOldMaidSafeSeatIds.has(entry.seatId) &&
+                      prevOmKind !== 'om_safe' &&
+                      seatTelemetryForOm?.handCount !== 0,
+                  )),
+            );
+            const isOldMaidSafeSeat = Boolean(
+              isOldMaidShowdown &&
+                !isOldMaidLoserSeat &&
+                (this.lastOldMaidSafeSeatIds.has(entry.seatId) ||
+                  prevOmKind === 'om_safe' ||
+                  Boolean(standingForSeat?.isWinner) ||
+                  seatTelemetryForOm?.handCount === 0 ||
+                  /\bsafe\b/i.test(`${extraSub} ${standingForSeat?.deltaText ?? ''}`) ||
+                  (state.winnerLabel &&
+                    /\byou\b.*(?:old\s*maid|stuck|caught)/i.test(state.winnerLabel))),
+            );
+            const cleanOldMaidStat = isOldMaidShowdown
+              ? statusStat
+                  .replace(/\bsafe\s*[✓!]*\s*·?\s*/gi, '')
+                  .replace(/\bold\s*maid!?\s*·?\s*/gi, '')
+                  .trim()
+              : statusStat;
+            const resolvedSubtitle = isOldMaidShowdown
+              ? isOldMaidLoserSeat
+                ? 'OLD MAID!'
+                : isOldMaidSafeSeat
+                  ? 'SAFE ✓'
+                  : isSeatWinner
+                    ? 'SAFE ✓'
+                    : 'OLD MAID!'
+              : isSeatWinner
                 ? standingWinnersCount > 1
                   ? 'TIED'
                   : 'WINNER'
                 : isSeatFolded
                   ? 'FOLDED'
-                  : 'DEFEATED',
-              statLine: fitBroadcastText(statusStat, 22),
+                  : 'DEFEATED';
+            const resolvedSelected = isOldMaidShowdown ? isOldMaidSafeSeat || (!isOldMaidLoserSeat && isSeatWinner) : isSeatWinner;
+            reactionFeeds.push({
+              seatId: entry.seatId,
+              mascotId: entry.mascotId,
+              name: entry.name,
+              subtitle: resolvedSubtitle,
+              statLine: fitBroadcastText(cleanOldMaidStat, 22),
               askButtonLabel: entry.name,
               isTargetable: false,
-              isSelected: isSeatWinner,
-              isFolded: isSeatFolded && !isSeatWinner,
+              isSelected: resolvedSelected,
+              isFolded: !isOldMaidShowdown && isSeatFolded && !isSeatWinner,
             });
           }
           if (reactionFeeds.length >= 2) {
@@ -13357,12 +13677,34 @@ export class BroadcastDirector {
         this.activeViewMode === 'tv_broadcast' &&
         this.prefs.cameraIntensity !== 'steady' &&
         state.gameId !== 'classic_war' &&
+        state.gameId !== 'old_maid' &&
         !isTwoPlayerHoldemShowdown
       ) {
         this.requestCardLaydownReveal(
           { gameId: state.gameId, holdIndefinitely: true, transition: 'straight_cut' },
           this.showdownBeatStartedAtMs,
         );
+      } else if (
+        (state.gameId === 'old_maid' || state.gameId === 'classic_war') &&
+        this.isRockSteadySoloZeroDeg(state.gameId) &&
+        this.activeViewMode === 'tv_broadcast' &&
+        this.prefs.cameraIntensity !== 'steady'
+      ) {
+        // Stage 12 `[S12-OM-05/07]` & `[S12-WAR-02]`: Keep 2P Old Maid & Classic War Showdown straight-on 0° (never decapitate rival in `showdown_overhead`!)
+        const soloSdShot: BroadcastDirectorShotRequest = {
+          preset: 'iso_actor_0deg',
+          focusSeatOrId: 'north',
+          preserveFeltContext: true,
+          yawOffsetRad: 0,
+          cameraLanguage: 'tv_control_room_cut',
+          shallowDofBokeh: false,
+          bokehStrength01: 0,
+          blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
+          holdMs: 0,
+        };
+        this.dualMonitors = null;
+        this.pipFeed = null;
+        this.camera = { ...this.camera, tier: 1, cutawayKind: 'iso_actor_0deg', directorOwned: true, focusSeatOrId: 'north', leanDeg: 0, activeUntilMs: 0, shotRequest: soloSdShot };
       }
     }
     const safeReplaySteps = Array.isArray(state.replaySteps) ? state.replaySteps : [];
@@ -13681,6 +14023,7 @@ export class BroadcastDirector {
             this.dualMonitors.gameId === 'blackjack' ||
             this.dualMonitors.gameId === 'hearts' ||
             this.dualMonitors.gameId === 'crazy_eights' ||
+            this.dualMonitors.gameId === 'old_maid' ||
             this.dualMonitors.gameId === 'go_fish') &&
           (this.dualMonitors.mode === 'showdown_reaction' || this.dualMonitors.mode === 'studio_strip'),
       );
@@ -13978,14 +14321,16 @@ export class BroadcastDirector {
         (spec.gameId === 'go_fish'
           ? 'GO FISH'
           : spec.gameId === 'old_maid'
-            ? 'OMTV'
+            ? 'OLD MAID'
             : spec.gameId === 'poker_holdem'
               ? "HOLD'EM LIVE"
               : spec.gameId === 'blackjack'
                 ? 'BLACKJACK'
                 : spec.gameId === 'gin_rummy'
                   ? 'GIN RUMMY'
-                  : 'CPC TV'),
+                  : spec.gameId === 'classic_war'
+                    ? 'CLASSIC WAR'
+                    : 'THE CLASSICS'),
       tickerText: spec.tickerText ?? null,
       ...(spec.awaitingPondTap ? { awaitingPondTap: true } : {}),
       ...(spec.awaitingHumanReply ? { awaitingHumanReply: true } : {}),
@@ -14526,6 +14871,173 @@ export class BroadcastDirector {
       this.audioBridge?.setTensionHeartbeatBpm?.(null);
     }
 
+    // Stage 12 `[S12-OM-01/03]`: Ingest Gameplay's locked `oldMaidHud` contract (`seatSnapshots`, `safeSeatIds`, `donorSeatId`, `hoverTellState`, `lastDrawnEvent`, `oldMaidCardBadge`).
+    const omHudRaw = (telExt as unknown as {
+      oldMaidHud?: {
+        phase?: string;
+        donorSeatId?: string | null;
+        activeDonorSeatId?: string | null;
+        oldMaidLoserId?: string | null;
+        safeSeatIds?: readonly string[];
+        oldMaidCardBadge?: string | null;
+        hoverTellState?: { tellKind?: string | null; seatId?: string | null; donorSeatId?: string | null; label?: string | null } | null;
+        lastDrawnEvent?: { seq?: number; kind?: string; seatId?: string | null; drawerSeatId?: string | null; formedPair?: boolean; safeOutSeatId?: string | null } | null;
+        eventSeq?: number;
+        lastEvent?: { seq?: number; kind?: string; seatId?: string | null; label?: string | null } | null;
+        seatSnapshots?: ReadonlyArray<{
+          seatId: string;
+          name?: string;
+          mascotId?: MascotId;
+          handCount?: number;
+          pairsCount?: number;
+          isSafe?: boolean;
+          isSafeOut?: boolean;
+          isDonor?: boolean;
+          isActiveDonor?: boolean;
+          isOldMaidLoser?: boolean;
+          hasOldMaidRevealed?: boolean;
+          lastActionTag?: string | null;
+        }>;
+        seats?: ReadonlyArray<{
+          seatId: string;
+          name?: string;
+          mascotId?: MascotId;
+          handCount?: number;
+          pairsCount?: number;
+          isSafe?: boolean;
+          isSafeOut?: boolean;
+          isDonor?: boolean;
+          isActiveDonor?: boolean;
+          isOldMaidLoser?: boolean;
+          hasOldMaidRevealed?: boolean;
+          lastActionTag?: string | null;
+        }>;
+      } | null;
+    }).oldMaidHud;
+    if (opts?.gameId === 'old_maid') {
+      const omPhaseNow = String(omHudRaw?.phase ?? opts?.phase ?? '').trim().toLowerCase();
+      if (omPhaseNow) {
+        if (
+          (omPhaseNow === 'initial_pairs' || omPhaseNow === 'opening_pairs') &&
+          (this.lastOldMaidPhase === 'hand_over' || this.lastOldMaidPhase === 'match_over' || this.lastOldMaidPhase === 'game_over')
+        ) {
+          this.clearPreviousHandOutcomeState();
+        }
+        this.lastOldMaidPhase = omPhaseNow;
+      }
+      const explicitDonor = omHudRaw?.donorSeatId ?? omHudRaw?.activeDonorSeatId ?? null;
+      if (explicitDonor && isDistinctNonHumanRivalId(explicitDonor)) {
+        this.lastOldMaidDonorSeatId = explicitDonor.trim().toLowerCase();
+      } else if (omHudRaw && explicitDonor === null) {
+        this.lastOldMaidDonorSeatId = null;
+      }
+      if (omHudRaw?.oldMaidLoserId && isDistinctNonHumanRivalId(omHudRaw.oldMaidLoserId)) {
+        this.lastOldMaidLoserSeatId = omHudRaw.oldMaidLoserId.trim().toLowerCase();
+      } else if (omHudRaw && omHudRaw.oldMaidLoserId === null) {
+        this.lastOldMaidLoserSeatId = null;
+      }
+      const safeSet = new Set(
+        Array.isArray(omHudRaw?.safeSeatIds) ? omHudRaw!.safeSeatIds!.map((id) => String(id).trim().toLowerCase()) : [],
+      );
+      for (const sid of safeSet) {
+        if (isDistinctNonHumanRivalId(sid)) this.lastOldMaidSafeSeatIds.add(sid);
+      }
+      const omSeatList = Array.isArray(omHudRaw?.seatSnapshots)
+        ? omHudRaw!.seatSnapshots!
+        : Array.isArray(omHudRaw?.seats)
+          ? omHudRaw!.seats!
+          : [];
+      for (const os of omSeatList) {
+        if (!os || !isDistinctNonHumanRivalId(os.seatId)) continue;
+        const ok = os.seatId.trim().toLowerCase();
+        if (os.isDonor || os.isActiveDonor) this.lastOldMaidDonorSeatId = ok;
+        const prevOm = this.lastSeatTelemetryById[ok];
+        const omMascot = os.mascotId ?? prevOm?.mascotId;
+        const seatSafeNow = Boolean(os.isSafe || os.isSafeOut || os.handCount === 0 || safeSet.has(ok));
+        const seatLoserNow = Boolean(
+          os.isOldMaidLoser ||
+            (os.hasOldMaidRevealed &&
+              (omPhaseNow === 'hand_over' || omPhaseNow === 'match_over' || omPhaseNow === 'game_over')),
+        );
+        if (seatSafeNow) {
+          this.lastOldMaidSafeSeatIds.add(ok);
+          if (this.lastOldMaidLoserSeatId === ok) this.lastOldMaidLoserSeatId = null;
+        } else {
+          this.lastOldMaidSafeSeatIds.delete(ok);
+        }
+        if (seatLoserNow) {
+          this.lastOldMaidLoserSeatId = ok;
+          this.lastOldMaidSafeSeatIds.delete(ok);
+        }
+        if (omMascot) {
+          this.lastSeatTelemetryById[ok] = {
+            ...(prevOm ?? { heartRateBpm: null, bluffIndexPct: null }),
+            mascotId: omMascot,
+            name: os.name || prevOm?.name || resolveMascotDisplayName(omMascot) || ok.toUpperCase(),
+            ...(typeof os.handCount === 'number' ? { handCount: seatSafeNow ? 0 : os.handCount } : seatSafeNow ? { handCount: 0 } : {}),
+            ...(typeof os.pairsCount === 'number' ? { score: os.pairsCount } : {}),
+            ...(os.lastActionTag !== undefined ? { lastActionTag: os.lastActionTag } : {}),
+          };
+        }
+        if (!this.showdown?.active) {
+          if (seatSafeNow) {
+            this.streetActionBySeat[ok] = { kind: 'om_safe', label: 'SAFE ✓' };
+          } else if (seatLoserNow) {
+            this.streetActionBySeat[ok] = { kind: 'om_old_maid', label: 'OLD MAID!' };
+          }
+        }
+      }
+      if (omHudRaw?.hoverTellState?.tellKind) {
+        const hoverTarget = omHudRaw.hoverTellState.donorSeatId ?? omHudRaw.hoverTellState.seatId ?? this.lastOldMaidDonorSeatId;
+        if (hoverTarget && isDistinctNonHumanRivalId(hoverTarget)) {
+          this.oldMaidHoverSeatId = hoverTarget.trim().toLowerCase();
+          this.oldMaidHoverTension01 = Math.max(this.oldMaidHoverTension01, 0.5);
+        }
+      }
+      const ev = omHudRaw?.lastEvent;
+      const drawnEv = omHudRaw?.lastDrawnEvent;
+      const evSeq =
+        typeof ev?.seq === 'number'
+          ? ev.seq
+          : typeof drawnEv?.seq === 'number'
+            ? drawnEv.seq
+            : typeof omHudRaw?.eventSeq === 'number'
+              ? omHudRaw.eventSeq
+              : -1;
+      if ((ev || drawnEv) && evSeq > this.lastOldMaidEventSeq) {
+        this.lastOldMaidEventSeq = evSeq;
+        const evSeatRaw = ev?.seatId ?? drawnEv?.safeOutSeatId ?? drawnEv?.drawerSeatId ?? drawnEv?.seatId ?? null;
+        const evSeat = evSeatRaw && isDistinctNonHumanRivalId(evSeatRaw) ? evSeatRaw.trim().toLowerCase() : null;
+        if (evSeat && (ev?.kind === 'pair' || drawnEv?.formedPair)) {
+          this.streetActionBySeat[evSeat] = { kind: 'om_pair', label: 'PAIR!' };
+          this.activeMonitorGoldFlash = { seatId: evSeat, banner: 'PAIR!', expiresAtMs: nowMs + 1450 };
+        } else if (evSeat && (ev?.kind === 'safe_out' || Boolean(drawnEv?.safeOutSeatId))) {
+          this.streetActionBySeat[evSeat] = { kind: 'om_safe', label: 'SAFE ✓' };
+          this.activeMonitorGoldFlash = { seatId: evSeat, banner: 'SAFE ✓', expiresAtMs: nowMs + 1650 };
+        } else if (evSeat && ev?.kind === 'old_maid_drawn' && (omPhaseNow === 'hand_over' || omPhaseNow === 'match_over' || omPhaseNow === 'game_over')) {
+          this.streetActionBySeat[evSeat] = { kind: 'om_old_maid', label: 'OLD MAID!' };
+          this.activeMonitorShake = { seatId: evSeat, expiresAtMs: nowMs + 1250 };
+        }
+      }
+      // Stage 12 `[S12A-06]`: Immediately refresh live 3P/4P Old Maid Studio Monitors whenever `oldMaidHud`
+      // updates donor/safe/tell badges so Rocco's gold `← DRAW FROM` spotlight mounts on Frame 0!
+      if (
+        this.dualMonitors?.active &&
+        this.dualMonitors.gameId === 'old_maid' &&
+        !this.showdown?.active &&
+        !this.activeSplitScreen?.active
+      ) {
+        this.activateStudioMonitorsForMatch(
+          {
+            gameId: 'old_maid',
+            activeSeatId: this.lastOldMaidDonorSeatId ?? null,
+            emitLowerThird: false,
+          },
+          nowMs,
+        );
+      }
+    }
+
     if (
       opts?.gameId === 'classic_war' &&
       telExt.warFourthCardReveal &&
@@ -14533,28 +15045,55 @@ export class BroadcastDirector {
       !this.showdown?.active
     ) {
       const wf = telExt.warFourthCardReveal;
-      if (wf.awaitingSpoilsCollect) {
+      const heroChip = wf.heroCard ? formatCardChipCompact(wf.heroCard) : '';
+      const rivalChip = wf.rivalCard ? formatCardChipCompact(wf.rivalCard) : '';
+      const rivalLabel = (
+        wf.winnerId && wf.winnerId !== 'human' && wf.winnerName
+          ? wf.winnerName
+          : this.lastSeatTelemetryById['north']?.name || 'RIVAL'
+      )
+        .trim()
+        .toUpperCase();
+      const warOutcomeLine =
+        wf.winnerId === 'human'
+          ? `YOU WIN +${Math.max(2, Math.round(wf.spoilsCount || 10))} CARDS!`
+          : `${(wf.winnerName || rivalLabel).toUpperCase()} WINS +${Math.max(2, Math.round(wf.spoilsCount || 10))}!`;
+      const warHeadline =
+        heroChip && rivalChip
+          ? `${heroChip} vs ${rivalChip} · ${warOutcomeLine}`
+          : warOutcomeLine;
+      const wfKey = `${wf.seq ?? 0}|${wf.warDepth ?? 1}|${wf.spoilsCount ?? 0}|${wf.awaitingSpoilsCollect ? 1 : 0}|${heroChip}|${rivalChip}|${wf.winnerName ?? ''}`;
+      if (wfKey !== this.lastWarFourthCardKey) {
+        this.lastWarFourthCardKey = wfKey;
         this.chyron = null;
         this.tvLowerThird = null;
-        this.activeActionStatement = null;
-      }
-      const wfKey = `${wf.warDepth ?? 1}|${wf.spoilsCount ?? 0}|${wf.awaitingSpoilsCollect ? 1 : 0}|${wf.winnerName ?? ''}`;
-      if (wfKey !== this.lastWarFourthCardKey || (wf.awaitingSpoilsCollect && this.camera.cutawayKind !== 'war_4th_card_split')) {
-        this.lastWarFourthCardKey = wfKey;
+        this.setActionStatement(
+          {
+            gameId: 'classic_war',
+            actorSeatId: wf.winnerId === 'human' ? 'human' : 'north',
+            actorName: wf.winnerId === 'human' ? 'YOU' : rivalLabel,
+            headline: warHeadline,
+            text: warHeadline,
+            inlineCardLabels: [heroChip, rivalChip].filter(Boolean),
+            outcomeKind: 'special',
+            phase: 'action',
+            tone: wf.winnerId === 'human' ? 'emerald' : 'crimson',
+            durationMs: wf.awaitingSpoilsCollect ? 5200 : 2800,
+          },
+          nowMs,
+        );
         return this.requestWarFourthCardReveal(
           {
             awaitingSpoilsCollect: Boolean(wf.awaitingSpoilsCollect),
-            holdMs: 2400,
-            transition: 'split_slide_in',
+            holdMs: 2800,
+            transition: 'straight_cut',
           },
           nowMs,
         );
       }
     } else if (!telExt.warFourthCardReveal && this.lastWarFourthCardKey) {
       this.lastWarFourthCardKey = '';
-      if (this.camera.cutawayKind === 'war_4th_card_split') {
-        this.triggerSilentTransition('tag_slide_out', 'gold', nowMs);
-      }
+      this.pipFeed = null;
     }
 
     if (opts?.gameId === 'poker_holdem' && Array.isArray(opts.boardCards)) {
@@ -14586,13 +15125,20 @@ export class BroadcastDirector {
         const isClimaxBookSlam = lr.kind === 'go_fish_book';
         const isStickyPreservedLaydown =
           !isClimaxBookSlam &&
-          (!isHeroSpectatingNow || opts?.gameId === 'blackjack' || opts?.gameId === 'gin_rummy') &&
+          (!isHeroSpectatingNow ||
+            opts?.gameId === 'blackjack' ||
+            opts?.gameId === 'gin_rummy' ||
+            opts?.gameId === 'classic_war' ||
+            opts?.gameId === 'old_maid') &&
           (lr.kind === 'old_maid_pair' ||
+            lr.kind === 'war_fourth_card' ||
             lr.kind === 'hearts_penalties' ||
             lr.kind === 'crazy8_leftovers' ||
             lr.kind === 'poker_winning_5' ||
             lr.kind === 'blackjack_21' ||
             lr.kind === 'gin_melds' ||
+            opts?.gameId === 'classic_war' ||
+            opts?.gameId === 'old_maid' ||
             (this.dualMonitors?.active && this.camera.cutawayKind === 'overhead_felt_action'));
         if (isStickyPreservedLaydown) {
           if (lr.headline && !telemetry.actionStatement) {
@@ -14988,6 +15534,7 @@ export class BroadcastDirector {
       );
       if (
         (opts?.gameId === 'old_maid' && opts?.isHumanTurn) ||
+        opts?.gameId === 'classic_war' ||
         (opts?.gameId === 'go_fish' && !isHeroSpectatingNow) ||
         isGoFishOceanFillerStat ||
         this.activeActionStatement?.active ||
@@ -14996,6 +15543,7 @@ export class BroadcastDirector {
       ) {
         if (
           (opts?.gameId === 'old_maid' && opts?.isHumanTurn) ||
+          opts?.gameId === 'classic_war' ||
           (opts?.gameId === 'go_fish' && !isHeroSpectatingNow) ||
           isGoFishOceanFillerStat ||
           this.activeActionStatement?.active
@@ -15011,7 +15559,13 @@ export class BroadcastDirector {
         };
         void this.audioBridge?.playBroadcastLowerThirdTick?.();
       }
-      if (tvDir.matchupBumper?.showOnMatchOpen) {
+      // Stage 12 `[S12-PRE-02]` & `[S12-BC-WAR-02]`: NEVER emit Turn-0 `.bc-matchup-bumper` on
+      // Gin Rummy, Classic War, or Old Maid (eliminates Hank forehead/ear overlap & ghost `:has([data-testid='bc-matchup-bumper'])` hiding Sunny's badge!).
+      const suppressMatchupBumperForGame =
+        opts?.gameId === 'gin_rummy' || opts?.gameId === 'classic_war' || opts?.gameId === 'old_maid';
+      if (suppressMatchupBumperForGame) {
+        this.activeMatchupBumper = null;
+      } else if (tvDir.matchupBumper?.showOnMatchOpen) {
         const bKey = `${opts?.gameId ?? ''}|${tvDir.matchupBumper.networkTitle}|${tvDir.matchupBumper.matchupLine}`;
         if (bKey !== this.lastMatchupBumperKey) {
           this.lastMatchupBumperKey = bKey;
@@ -15053,7 +15607,11 @@ export class BroadcastDirector {
         }
         void this.audioBridge?.playBroadcastDramaMoment?.(kind);
       }
-      if (tvDir.reactionCutaway && tvDir.seq !== this.lastTvDirectorSeq) {
+      // Stage 12 `[CRITIC-S12 step_55/59]`: Suppress top-left reaction cutaway badges (`🔴 HANK · LOCKED IN`)
+      // on rock-steady Old Maid & Classic War so mismatched rival pills NEVER float over the active donor/duel!
+      if (opts?.gameId === 'old_maid' || opts?.gameId === 'classic_war') {
+        this.activeReactionCutaway = null;
+      } else if (tvDir.reactionCutaway && tvDir.seq !== this.lastTvDirectorSeq) {
         this.activeReactionCutaway = {
           ...tvDir.reactionCutaway,
           active: true,
@@ -15199,6 +15757,7 @@ export class BroadcastDirector {
       (opts.gameId === 'blackjack' ||
         opts.gameId === 'hearts' ||
         opts.gameId === 'crazy_eights' ||
+        opts.gameId === 'old_maid' ||
         opts.gameId === 'poker_holdem') &&
       this.activeViewMode === 'tv_broadcast' &&
       this.prefs.cameraIntensity !== 'steady' &&
@@ -15337,7 +15896,7 @@ export class BroadcastDirector {
               pokerSplit.headlineCallout || paneASeat.neededOutsSummary || paneBSeat.neededOutsSummary,
             chipLeaderLabel: pokerSplit.chipLeader?.label,
             potLabel: potText,
-            networkLabel: 'CPC TV',
+            networkLabel: "HOLD'EM LIVE",
             forcePreemptProtected: true,
           },
           nowMs,
@@ -15373,7 +15932,7 @@ export class BroadcastDirector {
             pokerSplit.headlineCallout || paneASeat.neededOutsSummary || paneBSeat.neededOutsSummary,
           chipLeaderLabel: pokerSplit.chipLeader?.label,
           potLabel: potText,
-          networkLabel: 'CPC TV',
+          networkLabel: "HOLD'EM LIVE",
         };
         if (needsSeatRetarget && this.camera.cutawayKind === 'split_screen_duel' && this.camera.shotRequest) {
           const updatedShot: BroadcastDirectorShotRequest = {
@@ -15394,14 +15953,50 @@ export class BroadcastDirector {
 
     const omFinal = telemetry.oldMaidFinalDraw;
     if (omFinal && omFinal.active) {
-      this.pipFeed = null;
-      this.dualMonitors = null;
       const heroIsDonor = !isDistinctNonHumanRivalId(omFinal.donorId);
       const isCpuVsCpu =
         !omFinal.isHeroDrawing &&
         !heroIsDonor &&
         isDistinctNonHumanRivalId(omFinal.drawerId) &&
         omFinal.isSpectatorXRayLegal;
+      const omFinalTc = this.tableCam.getSnapshot();
+      const isShortLandscapeOmFinal =
+        omFinalTc.orientation === 'landscape' &&
+        omFinalTc.viewportHeight > 0 &&
+        omFinalTc.viewportHeight <= 540;
+      // Stage 12 `[S12A-19]`: On short `915x412` phone Landscape when Hero is drawing from the final rival,
+      // stay 100% rock-steady `iso_actor_0deg (preserveFeltContext: true)` (ZERO broken vertical-CSS-over-horizontal-WebGL2
+      // split, ZERO Camille head chop, 2/2 blind cards 100% visible & tappable!) and show a clean `50/50 · FINAL DRAW` chyron!
+      if (isShortLandscapeOmFinal && !isCpuVsCpu) {
+        this.pipFeed = null;
+        this.dualMonitors = null;
+        this.activeSplitScreen = null;
+        this.splitScreenProtectedHoldUntilMs = 0;
+        const steadyOmFinalIso: BroadcastDirectorShotRequest = {
+          preset: 'iso_actor_0deg',
+          focusSeatOrId: 'north',
+          preserveFeltContext: true,
+          yawOffsetRad: 0,
+          cameraLanguage: 'tv_control_room_cut',
+          shallowDofBokeh: false,
+          bokehStrength01: 0,
+          blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
+          holdMs: 0,
+        };
+        this.camera = {
+          ...this.camera,
+          tier: 1,
+          cutawayKind: 'iso_actor_0deg',
+          directorOwned: true,
+          focusSeatOrId: 'north',
+          leanDeg: 0,
+          activeUntilMs: 0,
+          shotRequest: steadyOmFinalIso,
+        };
+        return this.makeAcceptedCameraDecision(1, 'iso_actor_0deg', steadyOmFinalIso, true, 'calm_hold_preserved', 0);
+      }
+      this.pipFeed = null;
+      this.dualMonitors = null;
       const paneASeatId = heroIsDonor ? omFinal.drawerId : omFinal.donorId;
       const paneAMascot = heroIsDonor ? (omFinal.drawerMascot ?? null) : (omFinal.donorMascot ?? null);
       const paneAName = heroIsDonor ? omFinal.drawerName : omFinal.donorName;
@@ -15446,7 +16041,7 @@ export class BroadcastDirector {
             primaryBluffIndexLabel: primaryBluffLabel,
             secondaryBluffIndexLabel: secondaryBluffLabel,
             neededOutsSummary: omFinal.hoverTellCommentary || omFinal.oddsLabel || undefined,
-            networkLabel: 'OMTV',
+            networkLabel: 'OLD MAID',
             spectatorXRayCards: safeXRay,
             forcePreemptProtected: true,
           },
@@ -15471,7 +16066,7 @@ export class BroadcastDirector {
           primaryBluffIndexLabel: primaryBluffLabel ?? null,
           secondaryBluffIndexLabel: secondaryBluffLabel ?? null,
           neededOutsSummary: omFinal.hoverTellCommentary || omFinal.oddsLabel || null,
-          networkLabel: 'OMTV',
+          networkLabel: 'OLD MAID',
           spectatorXRayCards: safeXRay,
         };
         if (needsSeatRetarget && this.camera.cutawayKind === 'split_screen_duel' && this.camera.shotRequest) {
@@ -16553,7 +17148,9 @@ export class BroadcastDirector {
       const suppressMidHandActiveSplit = Boolean(
         ((!isHeroSpectatingNow && !isRecBeatPhysicalDuelException) ||
           opts?.gameId === 'blackjack' ||
-          opts?.gameId === 'gin_rummy') &&
+          opts?.gameId === 'gin_rummy' ||
+          opts?.gameId === 'classic_war' ||
+          (opts?.gameId === 'old_maid' && !telemetry.oldMaidFinalDraw?.active)) &&
           (recBeat.kind === 'diagonal_split' || recBeat.kind === 'split_duel' || recBeat.triggerDiagonalSplit),
       );
       const effectiveRecKind: BroadcastControlRoomBeatKind =

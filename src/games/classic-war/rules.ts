@@ -729,7 +729,12 @@ export function playWarDuelStep(
         });
         if (reachedCapAfter && hTotalAfter !== cTotalAfter) {
           const matchWinner = hTotalAfter > cTotalAfter ? human : cpu;
-          const modeLabel = next.config.mode === 'blitz' ? 'Blitz 26' : 'Classic War';
+          const modeLabel =
+        next.config.mode === 'blitz'
+          ? 'Blitz 26'
+          : next.config.mode === 'tactical'
+            ? 'Tactical War'
+            : 'Classic War';
           next.phase = 'match_over';
           next.headline = `${conjugateSubject(matchWinner.name, 'Win', 'Wins')} ${modeLabel}!`;
           next.detail = `Final Spoils: ${human.name} ${hTotalAfter} cards vs. ${cpu.name} ${cTotalAfter} cards (${next.roundNumber} rounds).`;
@@ -889,7 +894,12 @@ export function playWarDuelStep(
     const isTiedAtCap = reachedRoundCap && hTotal === cTotal && hTotal > 0 && cTotal > 0;
     if (hTotal === 0 || cTotal === 0 || (reachedRoundCap && !isTiedAtCap)) {
       next.phase = 'match_over';
-      const modeLabel = next.config.mode === 'blitz' ? 'Blitz 26' : 'Classic War';
+      const modeLabel =
+        next.config.mode === 'blitz'
+          ? 'Blitz 26'
+          : next.config.mode === 'tactical'
+            ? 'Tactical War'
+            : 'Classic War';
       if (hTotal === cTotal) {
         next.headline = `${modeLabel} — Fair Draw!`;
         next.detail = `Final Spoils: ${human.name} ${hTotal} cards vs. ${cpu.name} ${cTotal} cards (${next.roundNumber} rounds).`;

@@ -3404,8 +3404,8 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
 
     const stageSrc = fs.readFileSync(path.join(ROOT, 'src/scene/TableStage.ts'), 'utf8');
     expect(stageSrc).toContain('effFov = sideOptics.fov;');
-    expect(stageSrc).toContain('laydownTargetYOffset = -0.042 * layEnv;');
-    expect(stageSrc).toContain('laydownFovOffset = -1.8 * layEnv;');
+    expect(stageSrc).toContain('const laydownTargetYOffset = 0;');
+    expect(stageSrc).toContain('const laydownFovOffset = 0;');
     expect(stageSrc).toContain('setBackgroundLensBlur(targetLensBlur)');
     expect(stageSrc).toContain('crimsonSpotlightStingUntilMs');
 
@@ -4824,7 +4824,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(stageSrc).toContain('renderSplitScreen(');
     expect(stageSrc).toContain("splitMode === 'rival_vs_rival'");
     expect(stageSrc).toContain('BUG-063');
-    expect(stageSrc).toContain('BUG-065');
+    expect(stageSrc).toContain('isRockSteadyActiveTable = !this.isLobbyView');
     const regSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/TableRegistry.ts'), 'utf8');
     expect(regSrc).toContain("this.activeWorldId === 'park_bench'");
     expect(regSrc).toContain('-0.118');
@@ -4871,9 +4871,9 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(gm.v3GroundingBatchMesh.visible).toBe(false);
     mgr39.dispose();
 
-    // 39d. Steadicam horizontal X-sway strictly damped (<= 0.002m -> zero chair backrest parallax drift!)
+    // 39d. Producer Stage 12 rock-steady studio tripod lock (0.000m active-table sway -> zero chair backrest parallax drift!)
     const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8').replace(/\r\n/g, '\n');
-    expect(stageSrc).toContain('* 0.0012');
+    expect(stageSrc).toContain('const isRockSteadyActiveTable = !this.isLobbyView;');
     expect(stageSrc).not.toContain('* 0.0095');
   });
 
@@ -6484,7 +6484,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     // EMERG-P0-OM-05A & 05B: Departing rival pair cards stay flat + +3.6cm forward ahead of held fan (zero Z-fighting shards)
     // and human deal flights scale tightly to HAND_DEPTH_SCALE (zero giant A♥/Q♠ clipping left screen edge)
     expect(poolSrc).toContain('let rivalFanDepartFlatten = 0;');
-    expect(poolSrc).toContain('const frontClear = (1.0 - THREE.MathUtils.smoothstep(p, 0.30, 0.55)) * 0.046;');
+    expect(poolSrc).toContain('(1.0 - THREE.MathUtils.smoothstep(p, 0.30, 0.55)) * 0.046');
     expect(poolSrc).toContain('const fastScaleEase = Math.pow(p, 0.42);');
 
     // EMERG-P1-C8-04 + EMERG-P1-GF-L915-06 + GFX-P0-05: Portrait/Short-Landscape Crazy Eights & Go Fish clearance + War center tap zone
@@ -6912,8 +6912,8 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     // 54a. Razor-sharp negative LOD bias (-0.65) + ringing-free clamped 4-tap micro-sharpen + larger Landscape hand scales:
     expect(poolSrc).toContain('vec4 cCenter = texture2D(map, faceAtlasUv, -0.65);');
     expect(poolSrc).toContain('cCenter.rgb = clamp(cCenter.rgb + (cCenter.rgb - cBlur) * sharpGain, cLo * 0.90, cHi);');
-    expect(poolSrc).toContain("this.lastVisualState?.gameId === 'go_fish'\n                ? 0.78");
-    expect(poolSrc).toContain("this.lastVisualState?.gameId === 'gin_rummy' && hand.length >= 9\n          ? 0.62");
+    expect(poolSrc).toContain("this.lastVisualState?.gameId === 'go_fish'\n                  ? 0.78");
+    expect(poolSrc).toContain("this.lastVisualState?.gameId === 'gin_rummy' && hand.length >= 9\n          ? 0.56");
     expect(poolSrc).toContain('isShortLandGin ? 0.065 : isShortLandscape ? 0.115');
 
     // 54b. 4-Color clean ink (zero 10♦ halo) + Mucha 4-Color + Shibuya 2-Color toggle parity:
@@ -7154,5 +7154,101 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(cState.exprSmugTense).toBeGreaterThan(0.7);
     expect(bState.headNodPitch).toBeGreaterThan(gState.headNodPitch + 0.12);
     exprRig.dispose();
+  });
+
+  it('57. Stage 12 Old Maid (<42k Tris, Parting/Final-2/Zero-Ghost), Classic War (Unjumbled Burn/26-Slice/Split-Cam/Living Faces), Rock-Steady Tripod & Seamless Kitchen/Park/Gin', () => {
+    const poolSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardInstancedPool.ts'), 'utf8').replace(/\r\n/g, '\n');
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8').replace(/\r\n/g, '\n');
+    const indoorSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/IndoorLivingWorld.ts'), 'utf8').replace(/\r\n/g, '\n');
+    const parkSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/ParkBenchLivingWorld.ts'), 'utf8').replace(/\r\n/g, '\n');
+    const regSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/TableRegistry.ts'), 'utf8').replace(/\r\n/g, '\n');
+
+    // 57a. [S12-P0-GFX-01 / Phase 1B] Old Maid card geometry trimmed 448 -> 264 tris/card (<= 42k tris total) + zero departing Z-slice (+11.8cm & delayed flip) + open center felt pluck fan + safe-zone pairs:
+    expect(poolSrc).toContain('const edgeSubs = [3, 2, 3, 2];');
+    expect(poolSrc).toContain('const ringScales = [0.55, 0.84, 1.0];');
+    expect(poolSrc).toContain('(1.0 - THREE.MathUtils.smoothstep(p, 0.45, 0.72)) * 0.118');
+    expect(poolSrc).toContain('isPortraitStacks ? -0.024 : 0.008');
+    expect(poolSrc).toContain('const isStudioMonSideOldMaid =');
+    expect(poolSrc).toContain('(state.humanHand.length >= 2 || state.humanHand.some((h) => !h.faceDown))');
+
+    // 57b. [S12-P0-GFX-02 / S12-PRE-02] Gin 915x412 Stock/Discard/Tray -0.168 + hand 0.56/0.088 + Sunny +0.007m chest floor:
+    expect(poolSrc).toContain('? -0.168');
+    expect(regSrc).toContain('isShortLandscape ? -0.168 : -0.036');
+    expect(poolSrc).toContain('const arcDepthZ = isNorthV3Grip ? Math.max(0.0070, rawArcDepthZ) : rawArcDepthZ;');
+
+    // 57c. [S12-P0-GFX-03 / S12-WAR-02 / S12-WAR-03 / S12-WAR-04 / S12-PRE-04B] Classic War 26-slice decks, stepped 1-2-3 burns, north-corner spoils flanks, Tactical clearance, Hank split-cam headroom & shallow 2x2 monitors:
+    expect(poolSrc).toContain('Math.max(1, Math.min(26, Math.round(state.pond.count * 0.50)))');
+    expect(poolSrc).toContain('const burnStepX = isThreeCardTie ? 0.022 : 0.026;');
+    expect(poolSrc).toContain('const isWarTieStakesOnFelt =');
+    expect(stageSrc).toContain('const minVisHForWidth = (isWideOrTallHead ? 0.62 : 0.56) / Math.max(0.36, fullAsp);');
+    expect(stageSrc).toContain('const isUltraShallowMonitor = paneAspect >= 1.95;');
+    expect(stageSrc).toContain("this.partnerManager?.triggerDirectorExpression(warRivalId, 'shock_jolt', 2200);");
+    expect(stageSrc).toContain("this.partnerManager?.triggerDirectorExpression(warRivalId, 'busted_groan', 1750);");
+    expect(stageSrc).toContain("this.partnerManager?.triggerDirectorExpression(warRivalId, 'smug_win', 1750);");
+
+    // 57d. [S12-P0-GFX-04] Old Maid blind-fan parting, golden hover frame, Plate 06 Final-2 span, Q♠ rim & SAFE zero-ghost:
+    expect(poolSrc).toContain('const isOldMaidFinalTwoBlind = isBlindPick && state.gameId === \'old_maid\' && count === 2;');
+    expect(poolSrc).toContain('const blindPartOffsetX =');
+    expect(poolSrc).toContain('Boolean(rival.isEliminated) ||');
+    expect(poolSrc).toContain("const isOldMaidQueenCard =");
+
+    // 57e. Producer Live P0 Rock-Steady Studio Tripod + Seamless Morning Kitchen & Park Bench 915x412 backdrops + Phase 1B closures:
+    expect(stageSrc).toContain('const isRockSteadyActiveTable = !this.isLobbyView;');
+    expect(stageSrc).toContain("this.lastVisualState?.gameId === 'old_maid' ||");
+    expect(stageSrc).toContain("this.lastVisualState?.gameId === 'classic_war'");
+    expect(indoorSrc).toContain('float kitLockLeft = isKitchenFlank * step(0.35, -uMonitorBackdropShift) * uFlankLeftReady;');
+    expect(parkSrc).toContain('float effParkFlankStart = isParkPort > 0.5 ? pFlankStart : max(pFlankStart, 0.86);');
+
+    // 57f. Stage 12 Phase 1B Producer Live Blackjack 3rd-Deal Shoe-Reshuffle Empty-Table P0 + Critic 4-Hooves/X-Ray + Plate 06 Split-Cam:
+    expect(poolSrc).toContain('public hasLiveBlackjackTableCards(): boolean');
+    expect(stageSrc).toContain('if (!this.cardPool?.hasLiveBlackjackTableCards())');
+    expect(stageSrc).toContain('private resolveBlindSlotPickCameraAndRect(');
+    expect(stageSrc).toContain('private syncTabledShowdownSeatsFromVisualState(');
+    const bjScene = new THREE.Scene();
+    const bjPool = new CardInstancedPool(bjScene, 4);
+    const bjCam = new THREE.PerspectiveCamera(45, 448 / 998, 0.05, 40);
+    bjCam.position.set(0, 0.85, 1.2);
+    bjCam.lookAt(0, 0.05, -0.1);
+    bjCam.updateMatrixWorld(true);
+    bjPool.setViewportAndFocus(448, 998, false);
+    const bjBaseVis: TableSceneVisualState = {
+      gameId: 'blackjack',
+      worldId: 'velvet_club',
+      deckId: 'vegas_jumbo_1974',
+      phase: 'playing',
+      isHumanTurn: true,
+      isHandFocusReady: false,
+      humanHand: [],
+      rivals: [],
+      pond: { visible: false, count: 0, style: 'neat_stock', isClickable: false, shimmer: false, pebbleLabel: '' },
+      centerCards: [],
+      tableStacks: [],
+      scorepad: { gameTitle: 'Blackjack', subtitle: '', rows: [], footerPrompt: '' },
+      coin: { visible: false, topLabel: '', subLabel: '', armed: false, enabled: false },
+      canUndo: false,
+      canHint: false,
+    };
+    bjPool.syncVisualState(bjBaseVis, bjCam);
+    const d0S14: Card = { id: 'd0-spades-14', suit: 'spades', rank: 14 };
+    const d0H10: Card = { id: 'd0-hearts-10', suit: 'hearts', rank: 10 };
+    const d0C9: Card = { id: 'd0-clubs-9', suit: 'clubs', rank: 9 };
+    const d0D11: Card = { id: 'd0-diamonds-11', suit: 'diamonds', rank: 11 };
+    bjPool.syncPokerBlackjackVisuals({
+      mode: 'blackjack',
+      blackjackShoe: { totalCards: 52, remainingCards: 48, cutCardDepthCards: 12, dealerPeekingHoleCard: false, shoeNumber: 2 },
+      blackjackDealerCards: [{ card: d0S14, faceUp: true }, { card: d0C9, faceUp: false }],
+      blackjackSplitHands: [{ handIndex: 0, betChips: 25, cards: [d0H10, d0D11], isActive: true }],
+    });
+    expect(bjPool.hasLiveBlackjackTableCards()).toBe(true);
+    // Simulate Producer's exact Deal #3 reshuffle race: discard sweep called right after fresh deal -> MUST NOT wipe or hide live cards!
+    bjPool.triggerBlackjackDiscardSweep();
+    const bjPriv = bjPool as unknown as {
+      sweptBjCardIds: Set<string>;
+      cardMesh: THREE.InstancedMesh;
+      handCardMesh: THREE.InstancedMesh;
+    };
+    expect(bjPriv.sweptBjCardIds.size).toBe(0);
+    expect(bjPriv.cardMesh.count + bjPriv.handCardMesh.count).toBeGreaterThanOrEqual(4);
+    bjPool.dispose();
   });
 });

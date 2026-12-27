@@ -70,6 +70,8 @@ export interface BlackjackShoeSceneState {
   remainingCards: number;
   cutCardDepthCards: number;
   dealerPeekingHoleCard: boolean;
+  /** Monotonic shoe index (`1, 2, 3...`), incremented on every between-hand reshuffle. */
+  shoeNumber?: number;
 }
 
 export type RivalHandPose = 'classic_fan' | 'poker_cup' | 'table_rest';

@@ -307,7 +307,9 @@ describe('Stage 5 — Unified Club Career (#3), Calm Pacing/Gating (#5/#7/#15), 
       },
       rngSeed: 123,
     });
-    expect(spectatingBeat.kind).toBe('diagonal_split');
+    // Stage 12 Rock-Steady Old Maid: routine spectating draws stay rock-steady on Studio Monitors (zero mid-hand diagonal strobe!).
+    expect(spectatingBeat.kind).toBe('iso_actor_0deg');
+    expect(spectatingBeat.rockSteadyStage).toBe(true);
 
     // #7 Triptych suppressed during active play, allowed when spectating
     const activeTv = buildTvBroadcastDirectorSpec({
@@ -465,7 +467,9 @@ describe('Stage 5 — Unified Club Career (#3), Calm Pacing/Gating (#5/#7/#15), 
           expect(vs.coin.topLabel).toBe('COLLECT');
           expect(vs.laydownRevealBeat?.kind).toBe('war_fourth_card');
           expect(vs.laydownRevealBeat?.requestOverheadCam).toBe(true);
-          expect(vs.northStarTelemetry?.recommendedCameraBeat?.kind).toBe('split_duel');
+          // Stage 12 Rock-Steady War: holds 0° single rival + full face-up spoils steady until player taps Collect!
+          expect(vs.northStarTelemetry?.recommendedCameraBeat?.kind).toBe('iso_actor_0deg');
+          expect(vs.northStarTelemetry?.recommendedCameraBeat?.rockSteadyStage).toBe(true);
 
           // Tap to collect via collectWarSpoils()
           const res = ctrl.collectWarSpoils();

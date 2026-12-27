@@ -576,14 +576,18 @@ export class ParkBenchLivingWorld {
            {
              float pVFlank = clamp(0.22 + clamp(rawV, 0.0, 1.0) * 0.78, 0.222, 0.992);
              float pFlankEndSharp = mix(0.96, 0.82, isParkPort);
-             if (uFlankLeftReady > 0.5 && pAz < -pFlankStart) {
-               float wL = max(1.0 - smoothstep(-pFlankEndSharp, -pFlankStart, pAz), parkEdgeBlend);
+             // Stage 12 [S12-P0-GFX-05] (Mobile UI b07/b08 915x412 Park balustrade diagonal seam KILLER):
+             // Push wide Landscape flank start beyond the 915x412 frustum (+0.86..1.16 rad) so the stone balustrade stays 100% seamless edge-to-edge!
+             float effParkFlankStart = isParkPort > 0.5 ? pFlankStart : max(pFlankStart, 0.86);
+             float effParkFlankEnd = isParkPort > 0.5 ? pFlankEndSharp : 1.16;
+             if (uFlankLeftReady > 0.5 && pAz < -effParkFlankStart) {
+               float wL = max(1.0 - smoothstep(-effParkFlankEnd, -effParkFlankStart, pAz), parkEdgeBlend);
                float rawUL = (pAz + 1.98) / 1.62;
                float uL = clamp(1.0 - abs(mod(rawUL, 2.0) - 1.0), 0.006, 0.994);
                vec3 fL = texture2D(uFlankLeftMap, vec2(uL, pVFlank), 0.0).rgb;
                col = mix(col, fL, clamp(wL, 0.0, 1.0));
-             } else if (uFlankRightReady > 0.5 && pAz > pFlankStart) {
-               float wR = max(smoothstep(pFlankStart, pFlankEndSharp, pAz), parkEdgeBlend);
+             } else if (uFlankRightReady > 0.5 && pAz > effParkFlankStart) {
+               float wR = max(smoothstep(effParkFlankStart, effParkFlankEnd, pAz), parkEdgeBlend);
                float rawUR = (pAz - 0.36) / 1.62;
                float uR = clamp(1.0 - abs(mod(rawUR, 2.0) - 1.0), 0.006, 0.994);
                vec3 fR = texture2D(uFlankRightMap, vec2(uR, pVFlank), 0.0).rgb;

@@ -506,95 +506,6 @@ function shortDeckRailTitle(name: string): string {
 
 const COMPLETE_RULEBOOK: Readonly<Record<GameId, CompleteRulebookChapter>> = {
   ...BEGINNER_RULEBOOK_CHAPTERS,
-  classic_war: {
-    specs: '2 Players · 52 Cards · Classic, Blitz 26 & Tactical 3-Card',
-    tagline: 'Head-to-head face-down flips where matching ranks ignite a winner-take-all War.',
-    sections: [
-      {
-        num: '01',
-        heading: 'Goal',
-        body: 'Capture all 52 cards in Traditional Classic War — or finish ahead in captured cards after 26 head-to-head clashes in Blitz 26.',
-      },
-      {
-        num: '02',
-        heading: 'Setup & Deal',
-        body: 'A full 52-card deck is split evenly (26 face-down cards each). Aces are always high ([A♠] beats [K♥] down to [2♣]); suits never break ties.',
-      },
-      {
-        num: '03',
-        heading: 'On Your Turn',
-        body: 'Every clash resolves cleanly in one tap:',
-        items: [
-          'Tap your face-down stack (or the Flip button) so both players reveal their top battle card simultaneously.',
-          'The higher rank sweeps both cards neatly to the bottom of the winner’s deck (strict first-in, first-out order).',
-        ],
-      },
-      {
-        num: '04',
-        heading: 'When Ranks Tie — WAR!',
-        body: 'Matching ranks (e.g. [K♠] vs [K♥]) trigger an instant War for the entire table pot:',
-        items: [
-          'Both players place 3 face-down burn cards (or 1 card if set in House Rules) onto the felt, then flip 1 decisive War Champion face-up.',
-          'The higher Champion sweeps every single card in the pot — consecutive ties chain into Double & Triple Wars!',
-        ],
-      },
-      {
-        num: '05',
-        heading: 'Variations & Winning',
-        body: 'Traditional Classic runs until one player holds all 52 cards. Blitz 26 decides the winner after 26 brisk skirmishes. Tactical 3-Card Hand lets you hold 3 visible cards and choose which rank marches into each clash.',
-      },
-      {
-        num: '06',
-        heading: 'Touch & Table Controls',
-        body: 'Tap your deck or the Flip blade to battle; during Tactical mode, tap any of your 3 cards and flick up to send it forward. Tap the Cards button anytime to review recent War spoils.',
-      },
-    ],
-  },
-  old_maid: {
-    specs: '2–4 Players · 51 Cards · Pure Blind & Tell-Hunter',
-    tagline: 'Pair off every rank fast, read your neighbor’s poker face, and dodge the lone Queen.',
-    sections: [
-      {
-        num: '01',
-        heading: 'Goal',
-        body: 'Clear every card from your hand by forming matching rank pairs — and avoid being the last player stranded holding the lone unpaired Queen (the Old Maid).',
-      },
-      {
-        num: '02',
-        heading: 'Setup & Deal',
-        body: 'One Queen is removed from a 52-card deck leaving 51 cards, which are dealt out completely. Any pairs already in your opening hand clear onto the table before turn 1.',
-      },
-      {
-        num: '03',
-        heading: 'On Your Turn',
-        body: 'Every turn is a nerve-wracking blind draw from your neighbor:',
-        items: [
-          'Inspect your neighbor’s fanned cards and tap any face-down slot to pluck it into your hand.',
-          'If the drawn card matches a rank you already hold, the pair automatically flashes and lays down onto the table!',
-          'Watch your neighbor’s eyes and fingers — once you empty your hand, you escape safe!',
-        ],
-      },
-      {
-        num: '04',
-        heading: 'Pure Blind vs. Tell-Hunter',
-        body: 'Choose pure suspense or table mind-games:',
-        items: [
-          'Traditional Pure Blind: Any two Queens pair off normally; zero tells and zero points — sole loser is the final Old Maid.',
-          'Tell-Hunter Club: [Q♣] is removed so marked [Q♠] can NEVER pair! Hover over a rival’s fan to spot twitch tells, tap Mix Hand to scramble your own fan, and earn club stakes.',
-        ],
-      },
-      {
-        num: '05',
-        heading: 'Scoring & Winning',
-        body: 'In Classic mode, escaping without the lone Queen wins outright. In Tell-Hunter, live pairs earn +5 pts, safe finishes award +15 / +10 / +5 pts, and getting stuck with [Q♠] costs -10 pts.',
-      },
-      {
-        num: '06',
-        heading: 'Touch & Table Controls',
-        body: 'Tap directly on any face-down card in your neighbor’s fanned hand to pluck it. Tap Mix Hand anytime to shuffle your held cards and throw off rivals!',
-      },
-    ],
-  },
 };
 
 function renderSuitCrownEyebrow(label: string): string {
@@ -1763,14 +1674,7 @@ export function readUiCareerSnapshot(save: SaveState): UiCareerSnapshot {
     typeof live?.tourProgress01 === 'number'
       ? Math.max(0, Math.min(1, live.tourProgress01))
       : nextStop
-        ? Math.max(
-            0,
-            Math.min(
-              1,
-              (lifetimeEarnings - curStop.minEarnings) /
-                Math.max(1, nextStop.minEarnings - curStop.minEarnings),
-            ),
-          )
+        ? Math.max(0, Math.min(1, lifetimeEarnings / Math.max(1, nextStop.minEarnings)))
         : 1;
   const fallbackPerGame = GAMES_CATALOG.map((g) => {
     const wins = typeof wonByGame[g.id] === 'number' ? (wonByGame[g.id] ?? 0) : 0;

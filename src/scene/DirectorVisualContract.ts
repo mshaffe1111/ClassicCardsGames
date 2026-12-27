@@ -489,6 +489,8 @@ export interface BlackjackShoeVisualState {
   remainingCards: number;
   cutCardDepthCards: number;
   dealerPeekingHoleCard: boolean;
+  /** Monotonic Blackjack shoe counter incremented on reshuffle (clears stale sweep snapshots cleanly!). */
+  shoeNumber?: number;
 }
 
 export interface BlackjackSplitHandVisual {

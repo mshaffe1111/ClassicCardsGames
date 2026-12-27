@@ -1,13 +1,13 @@
 {
   "mode": "PARKED",
-  "wave": "STAGE 11 ROUND 2 — HEARTS + CRAZY EIGHTS DEEP POLISH, TACTILE SOUL & ALL CRITIC/AUDITOR P1/P2 CLOSURES (7:43 PM – 9:10 PM EST)",
-  "waveName": "STAGE 11 ROUND 2 — HEARTS + CRAZY EIGHTS DEEP POLISH",
-  "startedAtIso": "2026-12-27T00:43:00Z",
-  "deadlineIso": "2026-12-27T02:10:00Z",
-  "targetPriceTier": "$30+ AAA Flagship — Tactile Soul & Zero-P1/P2 Perfection on Hearts (4P) & Crazy Eights (2-4P) + All Residual Critic/Auditor Polish Closures",
-  "goldMasterBuildId": "20261227-015352-g4",
-  "baselineBuildId": "20261227-002656-g4",
-  "northStarPlates": "docs/north_star_benchmarks/ (01b-09 + Portrait-First 10-22, ZERO CIRCLES)",
+  "wave": "STAGE 12 — ROCK-STEADY 0% SIDE-VIEW OLD MAID (2-4P) + CLASSIC WAR (2P) + CROSS-GAME P0 CLOSURES (SHIPPED 20261227-034213-g4)",
+  "waveName": "STAGE 12 — COMPLETE 8/8 GOLD MASTER SHIPPED",
+  "startedAtIso": "2026-12-27T02:17:00Z",
+  "deadlineIso": "2026-12-27T03:47:00Z",
+  "targetPriceTier": "$30+ AAA Flagship — Complete 8/8 Game Lineup Perfection: Old Maid (2-4P) + Classic War (Classic/Blitz 26/Tactical) + Cross-Game Gin/Showdown/Career P0 Closures + Producer Blackjack Shoe-Reshuffle Fix",
+  "goldMasterBuildId": "20261227-034213-g4",
+  "baselineBuildId": "20261227-034213-g4",
+  "northStarPlates": "docs/north_star_benchmarks/ (01b-09 incl. 06_tv_idea_old_maid_final_draw.jpg + Portrait-First 10-22, ZERO CIRCLES)",
   "frozenPods": [],
-  "notes": "PRODUCER LAUNCHED STAGE 11 ROUND 2 (7:43 PM – 9:10 PM EST — Hearts + Crazy Eights Deep Polish): Elevate Hearts (4P) and Crazy Eights (2-4P) from zero-P0 solid to undeniable $30+ tactile craft AND close 100% of remaining Stage 11 Critic/Auditor P1/P2 items! Schedule: Alpha Cut 8:25 PM | Hard Freeze 8:52 PM | Gold Master Deploy 9:10 PM EST. Key Pillars: (1) Sculpted 4-Color Wild-8 Suit Picker medallions showing live held-suit counts (heldSuitCounts); (2) Physical 3-card Pass-3 fan flight & zero RECEIVED FROM trick-card overlap + 0 double card_slide audio on Pass-3 click; (3) Kill mid-deal Crazy Eights dark Stock shadow block + 3D flipping/glinting 4-Color Active Suit Medallion + Hearts Trick-Winner Sweep Arc & Q♠ +13 ruby rim glow + Cleo soft cheeks/mouth refinement; (4) Hearts Broken / Q♠ / Shoot-the-Moon Watch & Triumph + Action Club +2/+4 Stack & Skip/Reverse broadcast choreography; (5) Crazy Eights Rulebook diagram 1-for-1 suit parity (2♥ Q♠ J♦), Start Hub long Career Tier pill zero-ellipsis, 915x412 Hold'em folded Result bottom-left dock, 4-Color ink inside Broadcast statements, folded 5-Up footer scrim, BJ 4P Result stale LIVE wipe; (6) Tighter <=1.40 dB 6-venue ambience spread + quiet dry-glass reef polish + full Hearts/C8 acoustic arc audit. Hard ceilings: APP_IMP <= 2,667, BC_IMP <= 360, NON_AUDIO_MB <= 35.0, public/audio <= 15.50 MB, 0 voices, 0 action music, 0 floating dots."
+  "notes": "PRODUCER LAUNCHED STAGE 12 (9:17 PM – 10:47 PM EST — Final 2 Classics: Old Maid + Classic War + Cross-Game P0 Closures): Schedule: Phase 0 Audits & Charter 9:30 PM | Alpha Cut 9:58 PM | Hard Freeze 10:28 PM | Gold Master Deploy 10:47 PM EST. Core Pillars: (1) Old Maid (2P/3P/4P) — Rock-steady 0% side-view (0° iso for 2P, permanent 2-Up/3-Up Studio Monitors for 3P/4P), unmistakable clockwise donor spotlight + 1:1 tactile blind-fan card parting & honest non-spoiler Tell Reads inside monitors, crisp opening-pairs & drawn-pair slam choreography, zero ghost cards on SAFE departed seats, Plate 06 Final-2 50/50 high-stakes showdown feel, zero X-Ray leaks; (2) Classic War (2P — Classic / Blitz 26 / Tactical War) — Rock-steady 0° duel + crisp unjumbled I-DECLARE-WAR 1-2-3 burn stacks + readable 4th-card side-by-side flip + generous spoils dwell & 1-tap Collect +N Cards, living rival reactions (zero dead stare!), clean Tactical 3-card pick ergonomics & Blitz 26 R1/26 clarity; (3) Close ALL 6 pre-queued cross-game P0/P1 catches (S12-PRE-01 Gin 448x998 Hint Coach collision, S12-PRE-02 Gin 915x412 broken fan/Sunny patch, S12-PRE-03 broadcast.css:4650 1280x800/824x738 Showdown clip & X-Ray overlap, S12-PRE-04 C8 2P 915x412 1.5x STREAK/ACTION CLUB & BJ 824x738 graze, S12-PRE-05 Straight Gin DW 21 (GIN) & Career 41%/rounding, S12-PRE-06 Audio reef/legacy cleanup & offline PWA polish). Hard ceilings: APP_IMP <= 2,643, BC_IMP <= 358, NON_AUDIO_MB <= 35.0, public/audio <= 15.50 MB, 0 voices, 0 action music, 0 floating dots."
 }

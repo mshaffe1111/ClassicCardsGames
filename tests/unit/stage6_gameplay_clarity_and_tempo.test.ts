@@ -272,7 +272,7 @@ describe('Stage 6 — Gameplay Clarity, Sticky Cameras, Exact Go Fish Flow, Huma
     expect(samples[3].headline).toBe('CLEO LEADS 4♣');
     expect(samples[4].headline).toBe('CLEO DROPS Q♠ (+13!)');
     expect(samples[5].headline).toBe('ROCCO PLAYS 8♥ — SPADES ♠');
-    expect(samples[6].headline).toBe('MATCH! PAIR OF 9s!');
+    expect(samples[6].headline).toBe('CLEO PAIRS 9s!');
     expect(samples[7].headline).toBe('CLEO TAKES 8♦');
     expect(samples[8].headline).toBe('DEALER FLIPS 9♣ → 19');
     expect(samples[9].headline).toBe('YOU WIN! A♥ > K♠');

@@ -1422,6 +1422,8 @@ export function buildOldMaidActionStatement(params: {
   donorMascotId?: MascotId | null;
   pairedRank?: Rank | null;
   drewOldMaid?: boolean;
+  /** Exact lone Old Maid badge (`'Q♠'`, `'Q♦'`, `'Q♥'`, etc. — closes [CRITIC-S12-GP-01] Classic Q♦ vs Q♠ mismatch!). */
+  oldMaidCardLabel?: string;
   drawerSafeOut?: boolean;
   /** C3 Psychological Bait-Card payoff when a CPU draws from Hero while Hero jutted a bait card! */
   humanBaitOutcome?: 'took_maid_bait' | 'took_bait' | 'dodged_bait_drew_maid' | 'dodged_bait' | null;
@@ -1430,21 +1432,22 @@ export function buildOldMaidActionStatement(params: {
   const donorU = cleanSpeakerUpper(params.donorName, 9);
   const isYou = params.drawerSeatId === 'human';
   const verb = isYou ? 'DRAW' : 'DRAWS';
+  const maidBadge = params.oldMaidCardLabel ?? 'Q♠';
   const headline = `${drawerU} ${verb} FROM ${donorU}`;
   let responseHeadline: string | undefined;
   let tone: ActionStatementTone = 'gold';
   let outcomeKind: ActionStatementOutcomeKind = 'play';
 
   if (params.humanBaitOutcome === 'took_maid_bait') {
-    responseHeadline = `${drawerU} TOOK THE Q♠ BAIT!`;
+    responseHeadline = `${drawerU} TOOK THE ${maidBadge} BAIT!`;
     tone = 'emerald';
     outcomeKind = 'win';
   } else if (params.humanBaitOutcome === 'dodged_bait_drew_maid') {
-    responseHeadline = `${drawerU} DODGED BAIT → Q♠!`;
+    responseHeadline = `${drawerU} DODGED BAIT → ${maidBadge}!`;
     tone = 'emerald';
     outcomeKind = 'win';
   } else if (params.drewOldMaid) {
-    responseHeadline = `${drawerU} DREW Q♠!`;
+    responseHeadline = `${drawerU} DREW ${maidBadge}!`;
     tone = 'crimson';
     outcomeKind = 'special';
   } else if (params.drawerSafeOut) {
@@ -1458,7 +1461,7 @@ export function buildOldMaidActionStatement(params: {
     tone = params.pairedRank ? 'gold' : 'emerald';
     outcomeKind = 'response';
   } else if (params.pairedRank) {
-    responseHeadline = `MATCH! PAIR OF ${formatRankPluralShout(params.pairedRank)}!`;
+    responseHeadline = `${drawerU} ${isYou ? 'PAIR' : 'PAIRS'} ${formatRankPluralShout(params.pairedRank)}!`;
     tone = 'emerald';
     outcomeKind = 'response';
   } else if (params.humanBaitOutcome === 'dodged_bait') {
@@ -1466,7 +1469,7 @@ export function buildOldMaidActionStatement(params: {
     tone = 'cobalt';
     outcomeKind = 'response';
   } else {
-    responseHeadline = 'NO MATCH — SAFE';
+    responseHeadline = `${drawerU} ${verb} FROM ${donorU} · NO PAIR`;
     tone = 'cobalt';
     outcomeKind = 'response';
   }
@@ -1485,17 +1488,17 @@ export function buildOldMaidActionStatement(params: {
     targetMascotId: params.donorMascotId,
     rankLabel: params.pairedRank ? RANK_PLURAL_FULL[params.pairedRank] : undefined,
     inlineCardLabels: params.drewOldMaid
-      ? ['Q♠']
+      ? [maidBadge]
       : params.pairedRank
         ? [RANK_SHORT[params.pairedRank], RANK_SHORT[params.pairedRank]]
         : undefined,
     outcomeKind,
     phase: responseHeadline ? 'response' : 'action',
     tone,
-    // Stage 6 Sticky Stage: ONLY Q♠ catch or Safe-Out triggers dramatic split — routine draws stay rock-steady!
-    triggerDiagonalSplit: Boolean(params.drewOldMaid || params.drawerSafeOut),
+    // Stage 12 Rock-Steady Stage: Never trigger routine mid-hand diagonal splits (Plate 06 Final-2 handles showpiece!).
+    triggerDiagonalSplit: false,
     durationMs: params.drewOldMaid || params.drawerSafeOut ? 2250 : 1850,
-    postActionHoldMs: params.drewOldMaid || params.drawerSafeOut ? 1900 : 1600,
+    postActionHoldMs: params.drewOldMaid || params.drawerSafeOut ? 1900 : 1550,
   });
 }
 
@@ -1508,7 +1511,7 @@ export function buildWarActionStatement(params: {
   cpuCard?: Card;
   isWarDeclared?: boolean;
   warDepth?: number;
-  warBurnStep?: { laid: number; total: number };
+  warBurnStep?: { laid: number; total: number; potAtStake?: number };
   warBurnCount?: number;
   warSpoilsCount?: number;
   rivalSeatId?: string;
@@ -1518,17 +1521,19 @@ export function buildWarActionStatement(params: {
   isTacticalSacrifice?: boolean;
 }): ActionStatementSpec {
   if (params.warBurnStep) {
-    const { laid, total } = params.warBurnStep;
+    const { laid, total, potAtStake } = params.warBurnStep;
     const isFinalBurn = laid >= total;
+    const potSuffix = potAtStake && potAtStake > 0 ? ` · ${potAtStake} AT STAKE` : '';
     return createActionStatement({
       seq: params.seq,
       gameId: 'classic_war',
-      headline: isFinalBurn ? `WAR BURN ${laid}/${total} · FLIP NOW!` : `WAR BURN ${laid}/${total}`,
-      actorSeatId: 'human',
-      actorName: 'You',
-      targetSeatId: params.rivalSeatId ?? 'cpu-1',
-      targetName: params.rivalName ?? 'Rival',
-      targetMascotId: params.rivalMascotId,
+      // Stage 12 [S12-WAR-03 + Alpha Note #1]: Simultaneous both-sides table burn — omit targetSeatId/targetName
+      // AND use neutral table actor `'WAR'` so Broadcast never stamps single-actor `YOU` or `YOU ▸ HANK`!
+      headline: isFinalBurn
+        ? `WAR BURN ${laid}/${total} · FLIP NOW!`
+        : `WAR BURN ${laid}/${total}${potSuffix}`,
+      actorSeatId: 'table',
+      actorName: 'WAR',
       outcomeKind: 'special',
       phase: 'action',
       tone: 'gold',
@@ -1561,13 +1566,12 @@ export function buildWarActionStatement(params: {
       actorSeatId: params.rivalSeatId ?? 'cpu-1',
       actorName: params.rivalName ?? 'Rival',
       actorMascotId: params.rivalMascotId,
-      targetSeatId: 'human',
-      targetName: 'You',
       rankLabel: tiedUpper || undefined,
       outcomeKind: 'special',
       phase: 'action',
       tone: 'crimson',
-      triggerDiagonalSplit: true,
+      // Stage 12 Rock-Steady War: keep War tie clashes rock-steady on 0° duel stage (no split_screen_duel ping-pong!).
+      triggerDiagonalSplit: false,
       durationMs: 2250,
     });
   }
@@ -1615,8 +1619,8 @@ export function buildWarActionStatement(params: {
     outcomeKind: isHumanWin ? 'win' : 'loss',
     phase: 'result',
     tone: isHumanWin ? 'emerald' : 'crimson',
-    // Reserve War Diagonal Split strictly for War Tie declarations & big War Spoils victories (>= 6 cards)!
-    triggerDiagonalSplit: Boolean(params.warSpoilsCount && params.warSpoilsCount >= 6),
+    // Stage 12 Rock-Steady War: keep War 4th-card reveals rock-steady on 0° duel stage (warFourthCardReveal carries spoils!).
+    triggerDiagonalSplit: false,
     durationMs: params.warSpoilsCount && params.warSpoilsCount >= 6 ? 2450 : 1850,
     postActionHoldMs: params.warSpoilsCount && params.warSpoilsCount >= 6 ? 2050 : 1600,
   });
@@ -1870,10 +1874,26 @@ export function buildSilentReactions(input: SilentReactionBuildInput): SilentRea
     } else if (ctx?.gameId === 'blackjack' && ctx.blackjackDealerBusted) {
       expression = 'grin';
       glanceTarget = 'table_pot';
-    } else if (ctx?.gameId === 'classic_war' && (ctx.warDepth ?? 0) >= 1) {
-      expression = highPulse ? 'sweat' : 'focus';
-      glanceTarget = 'table_pot';
-      hoverMicroHesitationMs = computeSpeciesHoverMs(r.mascotId, input.rngSeed, i);
+    } else if (ctx?.gameId === 'classic_war') {
+      // Stage 12 [S12-WAR-03]: Living rival War reactions across tie clashes, wins, losses & big leads (zero dead stare!).
+      if ((ctx.warDepth ?? 0) >= 1) {
+        expression = highPulse ? 'sweat' : 'surprise';
+        glanceTarget = 'table_pot';
+        hoverMicroHesitationMs = computeSpeciesHoverMs(r.mascotId, input.rngSeed, i);
+      } else if (stmt?.actorSeatId === r.playerId && (stmt.outcomeKind === 'win' || stmt.outcomeKind === 'loss')) {
+        // Note: in Classic War, `buildWarActionStatement` sets `actorSeatId` to the round winner (`'human'` or rival)!
+        expression = winExpr;
+        glanceTarget = 'player';
+      } else if (stmt?.actorSeatId === 'human' && stmt.outcomeKind === 'win') {
+        expression = 'flinch';
+        glanceTarget = 'table_pot';
+      } else if (input.isHumanTurn && (ctx.warRivalLeadCards ?? 0) >= 8) {
+        expression = winExpr;
+        glanceTarget = 'player';
+      } else {
+        expression = highPulse ? 'sweat' : 'focus';
+        glanceTarget = 'table_pot';
+      }
     } else if (isActor) {
       if (stmt?.outcomeKind === 'win' || stmt?.tone === 'emerald') {
         expression = winExpr;
@@ -1932,9 +1952,6 @@ export function buildSilentReactions(input: SilentReactionBuildInput): SilentRea
       } else if (ctx?.gameId === 'blackjack' && ctx.blackjackStiffTension) {
         expression = highPulse ? 'sweat' : 'focus';
         glanceTarget = 'table_pot';
-      } else if (ctx?.gameId === 'classic_war' && (ctx.warRivalLeadCards ?? 0) >= 8) {
-        expression = winExpr;
-        glanceTarget = 'player';
       } else {
         expression = highPulse ? 'sweat' : 'neutral';
         glanceTarget = 'player';

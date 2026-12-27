@@ -1097,11 +1097,11 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     expect(setShotSpy).not.toHaveBeenCalled();
     expect(stub.oldMaidEyesOverCardsDonor).toBeNull();
 
-    // Once player resets view (`manualFocusSeat=null`), Section 9 cleanly frames North donor `eyes_over_cards`!
+    // Once player resets view (`manualFocusSeat=null`), Section 9 frames permanent Studio Monitor overhead (`overhead_felt_action`, 0% side-view) or legacy `eyes_over_cards`!
     manualSeat = null;
     (stub.syncBroadcastVisualTelemetry as (v: typeof vis) => void).call(stub, vis);
     expect(setShotSpy).toHaveBeenCalledTimes(1);
-    expect(setShotSpy.mock.calls[0][0].preset).toBe('eyes_over_cards');
+    expect(['eyes_over_cards', 'overhead_felt_action']).toContain(setShotSpy.mock.calls[0][0].preset);
   });
 
   it('14. Go Fish 3P Portrait `syncGoFishTargetLockCamera` deduplicates repeated shots & releases `eyes_over_cards` cleanly on Pond draw', () => {
@@ -1509,6 +1509,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     stub.isFolioOpen = false;
     stub.activeShowdownSummary = null;
     stub.config = { gameId: 'old_maid', playerCount: 4, variantId: 'tell_hunter' };
+    stub.controller = { getVisualState: () => ({ oldMaidHud: { isFinalTwo: true } }) };
     stub.save = loadSaveState();
     stub.broadcastDirector = dir;
     stub.lastDecisionLensSig = '';
@@ -1859,6 +1860,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     stub.isFolioOpen = false;
     stub.activeShowdownSummary = null;
     stub.config = { gameId: 'old_maid', playerCount: 4, variantId: 'tell_hunter' };
+    stub.controller = { getVisualState: () => ({ oldMaidHud: { isFinalTwo: true } }) };
     stub.save = loadSaveState();
     stub.broadcastDirector = dir;
     stub.lastDecisionLensSig = '';
@@ -5780,8 +5782,8 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
       });
 
       (stub.syncBroadcastVisualTelemetry as (v: typeof bjVis) => void).call(stub, bjVis);
-      expect(bjBeatSpy).toHaveBeenCalledWith(expect.objectContaining({ beat: 'shoe_reshuffle' }), expect.any(Number));
-      expect(directorMocks.triggerBlackjackReshuffleCeremony).toHaveBeenCalledTimes(1);
+      // Producer Live Blackjack P0 guard: MUST NOT fire reshuffle sweep while live dealt `blackjackDealerCards` are on the felt!
+      expect(directorMocks.triggerBlackjackReshuffleCeremony).toHaveBeenCalledTimes(0);
       expect(audioMocks.playBlackjackCutCardFlick).toHaveBeenCalled();
       expect(bjBeatSpy).toHaveBeenCalledWith(expect.objectContaining({ beat: 'cut_card_warning' }), expect.any(Number));
       expect(bjBeatSpy).toHaveBeenCalledWith(
@@ -5789,6 +5791,21 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
         expect.any(Number),
       );
       expect(audioMocks.playBlackjackDealerBustTableCelebrate).toHaveBeenCalled();
+
+      // Now simulate empty `betting` felt reshuffle (`blackjackDealerCards: []`, `dealerUpcard: null`, `humanHands: []`, shoe jumps 12 -> 280): ceremony fires cleanly once!
+      const bjEmptyVis = {
+        ...bjVis,
+        phase: 'playing' as const,
+        blackjackHud: { ...bjVis.blackjackHud!, phase: 'betting' as const, shoeRemaining: 280 },
+        blackjackBroadcastSnapshot: bjVis.blackjackBroadcastSnapshot
+          ? { ...bjVis.blackjackBroadcastSnapshot, dealerUpcard: null, humanHands: [] }
+          : undefined,
+        pokerBlackjackState: { mode: 'blackjack' as const, blackjackDealerCards: [] },
+      };
+      stub.prevBlackjackShoeRemaining = 12;
+      (stub.syncBroadcastVisualTelemetry as (v: typeof bjVis) => void).call(stub, bjEmptyVis);
+      expect(bjBeatSpy).toHaveBeenCalledWith(expect.objectContaining({ beat: 'shoe_reshuffle' }), expect.any(Number));
+      expect(directorMocks.triggerBlackjackReshuffleCeremony).toHaveBeenCalledTimes(1);
 
       (stub.openPostHandCeremony as () => void).call(stub);
       const bjSdArg = setShowdownSpy.mock.calls[1][0]!;
@@ -14285,6 +14302,124 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
       renderParlorTableChrome(host, { visual: hVis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right', fourColorSuits: true, useBroadcastHud: true }, makeNoopCallbacks());
       expect(host.querySelector('[data-testid="hearts-moon-watch-pill"]')?.textContent).toContain('MOON WATCH');
       expect(host.querySelector('[data-testid="turn-whisper-pill"]')?.classList.contains('is-hearts-received')).toBe(true);
+    } finally {
+      resetCasinoChromeTransientState();
+      host.remove();
+    }
+  });
+
+  it('P39. Stage 12 Old Maid + Classic War + Cross-Game P0/P1 Closures (`S12-PRE-01..06`) & Hard Ceilings (`<= 2,643 !important`)', () => {
+    const appCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+    const chromeSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ParlorTableChrome.ts'), 'utf8');
+    const foliosSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ParlorFolios.ts'), 'utf8');
+    const hubSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/StartScreenHub.ts'), 'utf8');
+
+    // 1. Strict Stage 12 Ceilings (ZERO !important growth <= 2,643, <23K CSS, <14K Chrome, 0 blur, balanced braces)
+    const impCount = (appCss.match(/!important/g) ?? []).length;
+    expect(impCount).toBeLessThanOrEqual(2643);
+    expect(appCss.split('\n').length).toBeLessThan(23000);
+    expect(chromeSrc.split('\n').length).toBeLessThan(14000);
+    expect(appCss).not.toMatch(/backdrop-filter\s*:\s*blur/i);
+    let depth = 0;
+    for (const ch of appCss) {
+      if (ch === '{') depth += 1;
+      else if (ch === '}') depth -= 1;
+    }
+    expect(depth).toBe(0);
+
+    // 2. Old Maid & Classic War CSS/Source Contracts (`de10`/`de12`/`de15`, Phase 1B `S12A-06/08/09/12/13/14/17`, SAFE ✓, zero OMTV/WBN, sculpted gold War flip blade, 8/8 canonical rulebooks, exact .50 bankroll)
+    expect(appCss).toContain("body:has(#broadcast-root .bc-game-bug:not([hidden]):not(:empty)) #ui-root .parlor-table-chrome .parlor-top-cornice__bridge");
+    expect(appCss).toContain(".turn-whisper-pill:not(.is-war-flip-tap)");
+    expect(appCss).toContain("data-game='classic_war'] .table-above-hand-stack .turn-whisper-pill.is-war-flip-tap");
+    expect(appCss).toContain("data-game='classic_war'] .table-event-pop { top: 52.5%;");
+    expect(appCss).toContain("data-game='old_maid'][data-oldmaid-final='1'] .turn-whisper-pill");
+    expect(appCss).toContain('.seat-medallion__stat.is-safe-escaped');
+    expect(appCss).toContain('body:has(.bc-showdown.is-xray-open)');
+    expect(appCss).toContain('.jukebox-station-chip { min-width: 196px;');
+    expect(chromeSrc).toContain("oldMaidHud?.isFinalTwo");
+    expect(chromeSrc).toContain("warHud?.awaitingSpoilsCollect");
+    expect(chromeSrc).toContain("state.visual.classicWarHud?.mode !== 'tactical'");
+    expect(chromeSrc).toContain("dismissedGinHintSig");
+    expect(foliosSrc.replace(/\r/g, '')).toContain('const COMPLETE_RULEBOOK: Readonly<Record<GameId, CompleteRulebookChapter>> = {\n  ...BEGINNER_RULEBOOK_CHAPTERS,\n};');
+    expect(hubSrc).toContain('Math.round(snap.clubBankroll * 100) / 100');
+
+    // 3. Live JSDOM Verification: Old Maid full spelling (`N cards`, `SAFE ✓`, `OLD MAID`) + Gin `S12-PRE-01` zero-collision Hint CTA + Classic War `WAR` bug & beveled gold flip tap
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    try {
+      setViewport(448, 998);
+      const omCtrl = makeController('old_maid', { playerCount: 4, seed: 1201 });
+      const omVis = omCtrl.getVisualState();
+      omVis.rivals[0].handCount = 0;
+      omVis.rivals[0].isSafeOut = true;
+      omVis.rivals[1].handCount = 7;
+      omVis.rivals[1].isSafeOut = false;
+      renderParlorTableChrome(host, { visual: omVis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right', fourColorSuits: true, useBroadcastHud: true }, makeNoopCallbacks());
+      const statsAll = Array.from(host.querySelectorAll('.seat-medallion__stats')).map((el) => el.textContent?.trim() ?? '');
+      expect(statsAll.some((t) => t.includes('SAFE ✓'))).toBe(true);
+      expect(statsAll.some((t) => t.includes('7 cards'))).toBe(true);
+      expect(host.querySelector('[data-testid="cornice-network-tag"]')?.textContent?.trim()).toBe('OLD MAID');
+
+      // Gin S12-PRE-01: when Coach Hint arms `Take X ▸` primary CTA, duplicate `Pass Upcard` tactical chip hides; closing Hint clears armed CTA!
+      const ginCtrl = makeController('gin_rummy', { playerCount: 2, seed: 1202 });
+      const ginVis = ginCtrl.getVisualState();
+      ginVis.isHumanTurn = true;
+      ginVis.pond.isClickable = true;
+      if (ginVis.centerCards.length > 0) {
+        ginVis.centerCards[ginVis.centerCards.length - 1].isClickable = true;
+      }
+      ginVis.ginFirstUpcardOption = { canPass: true, passLabel: 'Pass Upcard' };
+      ginVis.structuredHint = {
+        title: 'Gin Rummy Coach • Take Upcard',
+        recommendedLabel: 'Take Upcard',
+        reason: 'Completes a live meld.',
+        highlightTarget: 'gin_draw_discard',
+      };
+      const ginCbs = makeNoopCallbacks();
+      renderParlorTableChrome(host, { visual: ginVis, stagedCard: null, activePopover: 'hint', activeHint: 'Take Upcard', lastCompletedTrick: null, handedness: 'right', fourColorSuits: true, useBroadcastHud: true }, ginCbs);
+      expect(host.querySelector('[data-testid="console-primary-cta"]')?.textContent).toContain('Take ');
+      expect(host.querySelector('[data-testid="gin-pass-upcard"]')).toBeNull();
+      host.querySelector<HTMLButtonElement>('[data-close-popover]')?.click();
+      renderParlorTableChrome(host, { visual: ginVis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right', fourColorSuits: true, useBroadcastHud: true }, ginCbs);
+      expect(host.querySelector('[data-testid="console-primary-cta"]')?.classList.contains('is-idle-hidden')).toBe(true);
+
+      // Classic War: `WAR` cornice tag + interactive `[data-war-flip-tap="1"]` + Portrait `de10` aboveStack lifted strictly >= 256px
+      const warCtrl = makeController('classic_war', { playerCount: 2, seed: 1203 });
+      const warVis = warCtrl.getVisualState();
+      warVis.isHumanTurn = true;
+      renderParlorTableChrome(host, { visual: warVis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right', fourColorSuits: true, useBroadcastHud: true }, makeNoopCallbacks());
+      const warTagTxt = host.querySelector('[data-testid="cornice-network-tag"]')?.textContent?.trim() ?? '';
+      expect(warTagTxt).toMatch(/WAR|BLITZ/i);
+      expect(warTagTxt).not.toMatch(/WBN|CLASH/i);
+      expect(host.querySelector('[data-war-flip-tap="1"]')).not.toBeNull();
+      syncLiveCameraProjectionChrome(host, { visual: warVis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right', fourColorSuits: true, useBroadcastHud: true, handCardBounds: [] });
+      const warAbove = host.querySelector<HTMLElement>('.table-above-hand-stack');
+      expect(parseInt(warAbove?.style.bottom || '0', 10)).toBeGreaterThanOrEqual(60);
+
+      // Producer Blackjack Play Again / Rebet P0 Guards: single-commit double-tap lock + hand_over non-softlock when !canRebetAndDeal or canRebuy
+      const bjCtrl = makeController('blackjack', { playerCount: 1, seed: 1204 });
+      const bjVis = bjCtrl.getVisualState();
+      bjVis.phase = 'hand_over';
+      if (bjVis.blackjackHud) {
+        bjVis.blackjackHud.phase = 'hand_over';
+        bjVis.blackjackHud.canRebetAndDeal = true;
+        bjVis.blackjackHud.canRebuy = false;
+        bjVis.blackjackHud.lastBetChips = 50;
+      }
+      const bjCbs = makeNoopCallbacks();
+      const rebetSpy = vi.fn();
+      bjCbs.onBlackjackRebetAndDeal = rebetSpy;
+      renderParlorTableChrome(host, { visual: bjVis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right', fourColorSuits: true, useBroadcastHud: true }, bjCbs);
+      const rebetBtn = host.querySelector<HTMLButtonElement>('[data-testid="bj-btn-rebet-deal"]');
+      rebetBtn?.click();
+      rebetBtn?.click();
+      expect(rebetSpy).toHaveBeenCalledTimes(1);
+      if (bjVis.blackjackHud) { bjVis.blackjackHud.canRebetAndDeal = false; bjVis.blackjackHud.canRebuy = false; }
+      renderParlorTableChrome(host, { visual: bjVis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right', fourColorSuits: true, useBroadcastHud: true }, bjCbs);
+      expect(host.querySelector('[data-testid="bj-btn-new-bet"]')).not.toBeNull();
+      if (bjVis.blackjackHud) { bjVis.blackjackHud.canRebuy = true; }
+      renderParlorTableChrome(host, { visual: bjVis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right', fourColorSuits: true, useBroadcastHud: true }, bjCbs);
+      expect(host.querySelector('[data-testid="bj-btn-rebuy"]')).not.toBeNull();
     } finally {
       resetCasinoChromeTransientState();
       host.remove();

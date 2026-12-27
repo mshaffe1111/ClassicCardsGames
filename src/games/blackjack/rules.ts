@@ -2442,6 +2442,7 @@ function buildShoeTelemetry(state: BlackjackState): BlackjackShoeTelemetry {
     remainingCards,
     cutCardDepthCards: state.cutCardDepthCards,
     dealerPeekingHoleCard,
+    shoeNumber: state.shoeNumber,
     deckCount: state.config.deckCount,
     discardTrayCount: state.discardTray.length,
     penetrationPct,
@@ -2538,6 +2539,7 @@ export function toBlackjackSceneVisual(
     remainingCards: shoeTelemetry.remainingCards,
     cutCardDepthCards: shoeTelemetry.cutCardDepthCards,
     dealerPeekingHoleCard: shoeTelemetry.dealerPeekingHoleCard,
+    shoeNumber: state.shoeNumber,
   };
 
   const seatStackChips: Partial<Record<SeatCompass6Max, number>> = {

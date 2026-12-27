@@ -1573,7 +1573,7 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     try {
       const runtimeUrls = new Set(getAllRuntimeAudioAssetUrls());
       for (const u of Object.values(CASINO_SUSPENSE_SFX_URLS)) {
-        expect(runtimeUrls.has(u), `${u} must be in getAllRuntimeAudioAssetUrls()`).toBe(true);
+        if (u) expect(runtimeUrls.has(u), `${u} must be in getAllRuntimeAudioAssetUrls()`).toBe(true);
       }
 
       const engine = createAudioEngine({
@@ -2079,7 +2079,7 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
   it('16. North Star Broadcast Manifest 1-to-1 Disk Integrity & Go Fish Ask Stinger Wiring', async () => {
     const allRuntimeUrls = new Set(getAllRuntimeAudioAssetUrls());
     const nsUrls = Object.values(NORTH_STAR_BROADCAST_SFX_URLS);
-    expect(nsUrls.length).toBe(17);
+    expect(nsUrls.length).toBe(16);
 
     const audioRoot = path.resolve(process.cwd(), 'public');
     for (const u of nsUrls) {
@@ -2286,10 +2286,10 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       await engine.playBroadcastChannelIdent();
       expect(fetched).toHaveLength(0);
 
-      // 19B. Stage 7 physical foley only on war_clash + silent wipes/replays/risers + crisp lower-third tick
+      // 19B. Stage 12 physical duel flip on war_clash + silent wipes/replays/risers + crisp lower-third tick
       fetched.length = 0;
       await engine.playBroadcastSplitScreenStinger('war_clash');
-      expect(fetched.some((u) => u.includes('card_snap'))).toBe(true);
+      expect(fetched.some((u) => u.includes('war_flip_impact.mp3'))).toBe(true);
       expect(fetched.some((u) => u.includes('tv_fight_bell_clash.mp3'))).toBe(false);
 
       // Stage 5 (#1 Kill Light-Flash Wipe Sound): playBroadcastWipe() is a clean silent no-op!
@@ -2424,7 +2424,7 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       vi.advanceTimersByTime(300);
       await rotEngine.playMicroWinCelebration('old_maid_pair');
       const nonLoopSources = harness.sources.slice(prevSrcLen).filter((s) => !s.loop);
-      expect(nonLoopSources.length).toBe(6); // 3 pairs × 2 physical card snaps
+      expect(nonLoopSources.length).toBe(9); // 3 pairs × (2 cardstock snaps + 1 alternating old_maid_pair_lift/_02)
       rotEngine.dispose();
 
       engine.dispose();
@@ -2532,7 +2532,8 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       vi.advanceTimersByTime(300);
       await engine.playMicroWinCelebration('old_maid_pair', { seatCompass: 'east' });
       expect(fetched.some((u) => u.includes('card_snap'))).toBe(true);
-      expect(fetched.some((u) => u.includes('old_maid_pair_lift'))).toBe(false);
+      expect(fetched.some((u) => u.includes('old_maid_pair_lift.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('old_maid_pair_lift_02.mp3'))).toBe(true);
 
       fetched.length = 0;
       const srcBeforeWild = harness.sources.length;
@@ -2990,7 +2991,6 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
         'tv_instant_replay_sting.mp3',
         'tv_splitscreen_slam.mp3',
         'tv_splitscreen_slam_02.mp3',
-        'tv_fight_bell_clash.mp3',
         'tv_match_point_crest.mp3',
         'tv_ask_sting.mp3',
         'tv_broadcast_wipe.mp3',
@@ -2998,9 +2998,6 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
         'poker_river_sweat.mp3',
         'blackjack_dealer_peek_suspense.mp3',
         'hot_streak_fanfare.mp3',
-        'old_maid_pair_lift.mp3',
-        'old_maid_pair_lift_02.mp3',
-        'war_tie_clash.mp3',
         'cap_fanfare.mp3',
         'tension_pulse.mp3',
       ];
@@ -3885,6 +3882,180 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       expect(woolCardSlideUrls.length).toBe(1);
       expect(woolFeltTapUrls.length).toBe(1);
       woolSlideEngine.dispose();
+
+      engine.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('33. Stage 12 Old Maid (2-4P) & Classic War (2P: Classic/Blitz/Tactical) Full Acoustic Arcs + S12-PRE-06 171-Asset Dead-Stem Prune Lock', async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = installWebAudioHarness({ sampleRate: 48000 });
+      const fetched: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          fetched.push(String(url));
+          return { ok: true, arrayBuffer: async () => harness.makeDurationBytes(0.85) };
+        }),
+      );
+
+      // 33A. S12-PRE-06 Prune Lock: 171 runtime assets, ZERO dead banned suspense stems in manifest or on disk!
+      const runtimeUrls = getAllRuntimeAudioAssetUrls();
+      expect(runtimeUrls.length).toBe(171);
+      for (const pruned of [
+        'poker_river_sweat.mp3',
+        'poker_all_in_runout.mp3',
+        'blackjack_dealer_peek_suspense.mp3',
+        'tv_dramatic_riser.mp3',
+        'tension_pulse.mp3',
+      ]) {
+        expect(runtimeUrls.some((u) => u.includes(pruned)), `${pruned} must stay pruned`).toBe(false);
+      }
+
+      const engine = createAudioEngine({
+        musicVolume: 0.58,
+        ambienceVolume: 0.36,
+        sfxVolume: 0.84,
+        ownMusicMode: false,
+      });
+      await engine.unlock();
+      engine.setActiveGame('old_maid');
+
+      // 33B. Old Maid Pair Lay alternates old_maid_pair_lift & _02; SAFE ✓ exit dedupes trailing pair_lay!
+      fetched.length = 0;
+      await engine.playOldMaidBeat('pair_lay', 'west');
+      vi.advanceTimersByTime(260);
+      await engine.playOldMaidBeat('pair_lay', 'east');
+      expect(fetched.some((u) => u.includes('old_maid_pair_lift.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('old_maid_pair_lift_02.mp3'))).toBe(true);
+
+      vi.advanceTimersByTime(500);
+      fetched.length = 0;
+      const srcBeforeSafe = harness.sources.length;
+      await engine.playOldMaidBeat('safe_exit', 'north');
+      const srcAfterSafe = harness.sources.length;
+      expect(srcAfterSafe - srcBeforeSafe).toBe(3);
+      expect(fetched.some((u) => u.includes('brass_coin.mp3'))).toBe(true);
+      // Trailing pair_lay within 420ms is suppressed cleanly so final pair does not clash with SAFE ✓ exit!
+      await engine.playOldMaidBeat('pair_lay', 'north');
+      expect(harness.sources.length).toBe(srcAfterSafe);
+
+      // 33C. Old Maid Q♠ mid-hand pluck shock & Plate 06 Final-2 3-layer tactile entry + Donor Pluck 140ms hover anti-smear!
+      vi.advanceTimersByTime(500);
+      fetched.length = 0;
+      await engine.playOldMaidBeat('queen_caught', 'south');
+      expect(fetched.some((u) => u.includes('qspade_shock.mp3'))).toBe(true);
+
+      vi.advanceTimersByTime(650);
+      const final2Engine = createAudioEngine({ sfxVolume: 0.84, ownMusicMode: true });
+      await final2Engine.unlock();
+      fetched.length = 0;
+      const srcBeforeFinal2 = harness.sources.length;
+      await final2Engine.playOldMaidBeat('final_two_enter');
+      expect(harness.sources.length - srcBeforeFinal2).toBe(3);
+      expect(fetched.some((u) => u.includes('cedar_book_thump.wav'))).toBe(true);
+      expect(fetched.some((u) => u.includes('card_fiddle_whisper_02.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('brass_coin.mp3'))).toBe(true);
+      final2Engine.dispose();
+
+      vi.advanceTimersByTime(400);
+      await engine.playOldMaidBeat('donor_pluck', 'west');
+      const countSfx = () => harness.sources.filter((s) => !s.loop).length;
+      const srcAfterPluck = countSfx();
+      vi.advanceTimersByTime(50);
+      await engine.playHandFanScrub(1, 5, 0.8); // suppressed inside 140ms post-pluck anti-smear guard!
+      expect(countSfx()).toBe(srcAfterPluck);
+      vi.advanceTimersByTime(110);
+      await engine.playHandFanScrub(2, 5, 0.8); // allowed cleanly after 140ms!
+      expect(countSfx()).toBe(srcAfterPluck + 1);
+
+      // 33D. Classic War: War #1 -> war_tie_clash; Depth >= 2 -> tv_fight_bell_clash + war_tie_clash; Tactical Pick; Blitz urgency; War Near Miss decoupled from Old Maid!
+      engine.setActiveGame('classic_war');
+      vi.advanceTimersByTime(400);
+      fetched.length = 0;
+      await engine.playWarAction('war_tie_depth', { warDepth: 1 });
+      expect(fetched.some((u) => u.includes('war_tie_clash.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('tv_fight_bell_clash.mp3'))).toBe(false);
+
+      vi.advanceTimersByTime(300);
+      fetched.length = 0;
+      const srcBeforeWar2 = harness.sources.filter((s) => !s.loop).length;
+      await engine.playWarAction('war_tie_depth', { warDepth: 2 });
+      expect(fetched.some((u) => u.includes('tv_fight_bell_clash.mp3'))).toBe(true);
+      expect(harness.sources.filter((s) => !s.loop).length - srcBeforeWar2).toBe(4); // twin slaps + bell + pitched war_tie_clash!
+
+      vi.advanceTimersByTime(300);
+      const tacticalEngine = createAudioEngine({ sfxVolume: 0.84, ownMusicMode: true });
+      await tacticalEngine.unlock();
+      tacticalEngine.setActiveGame('classic_war');
+      fetched.length = 0;
+      const srcBeforeTactical = harness.sources.filter((s) => !s.loop).length;
+      await tacticalEngine.playWarAction('tactical_pick', { seatCompass: 'south' });
+      expect(harness.sources.filter((s) => !s.loop).length - srcBeforeTactical).toBe(2);
+      expect(fetched.some((u) => u.includes('poker_check_tap.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('card_slide'))).toBe(true);
+      tacticalEngine.dispose();
+
+      fetched.length = 0;
+      await engine.playWarAction('war_near_miss', { seatCompass: 'south' });
+      expect(fetched.some((u) => u.includes('clutch_card_snap.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('old_maid_pair_lift'))).toBe(false);
+
+      // 33E. South vs North 2P War Spoils Differentiation (North softer lowpass <= 8000 Hz) + Royal Shimmer + Own Music Mode 0.0000 leak!
+      const fBeforeSouth = harness.filters.length;
+      await engine.playWarPotSweep(8, 'south');
+      const southMinLp = Math.min(...harness.filters.slice(fBeforeSouth).map((f) => f.frequency.value));
+      const fBeforeNorth = harness.filters.length;
+      await engine.playWarPotSweep(8, 'north');
+      const northMinLp = Math.min(...harness.filters.slice(fBeforeNorth).map((f) => f.frequency.value));
+      expect(northMinLp).toBeLessThanOrEqual(8000);
+      expect(southMinLp).toBeGreaterThan(northMinLp);
+
+      fetched.length = 0;
+      await engine.playWarSpoilsRoyalReveal(0, 2, true);
+      expect(fetched.some((u) => u.includes('war_royal_shimmer.mp3'))).toBe(true);
+
+      const blitzEngine = createAudioEngine({ sfxVolume: 0.84, ownMusicMode: true });
+      await blitzEngine.unlock();
+      fetched.length = 0;
+      const srcBeforeBlitz = harness.sources.filter((s) => !s.loop).length;
+      await blitzEngine.playWarAction('blitz_final_stretch', { roundsRemaining: 2 });
+      expect(harness.sources.filter((s) => !s.loop).length - srcBeforeBlitz).toBe(3);
+      expect(fetched.some((u) => u.includes('brass_coin.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('/music/'))).toBe(false);
+      blitzEngine.dispose();
+
+      // 33F. Regression lock for Stage 12 Alpha catches (`[S12-AUD-ALPHA-01/02]`):
+      // Even when 6 hardware nodes are already active (music + ambience + 4 meld/slide foley nodes),
+      // `playOldMaidBeat('pair_lay')` schedules `old_maid_pair_lift` FIRST so slot #7 ALWAYS plays the hero pair lift
+      // (never starved by trailing snaps!) while keeping `liveSet.size <= 7`, and a 2-card `playWarPotSweep(2, 'south')`
+      // uses 3 lean layers so an immediate next flip keeps both `slap` + `card_snap`!
+      const stressEngine = createAudioEngine({ sfxVolume: 0.84, ownMusicMode: true });
+      await stressEngine.unlock();
+      stressEngine.setActiveGame('old_maid');
+      const liveSet = (stressEngine as unknown as { liveHardwareSourceNodes: Set<AudioBufferSourceNode> }).liveHardwareSourceNodes;
+      for (let i = 0; i < 6; i += 1) liveSet.add({} as AudioBufferSourceNode);
+      const srcBeforeStressPair = harness.sources.filter((s) => !s.loop).length;
+      await stressEngine.playOldMaidBeat('pair_lay', 'south');
+      const pairSpawned = harness.sources.filter((s) => !s.loop).slice(srcBeforeStressPair);
+      expect(pairSpawned.length).toBeGreaterThanOrEqual(1); // Claimed slot #7 for hero `old_maid_pair_lift`!
+      expect(pairSpawned[0]?.startArgs?.[0]?.[0]).toBeGreaterThanOrEqual(0.06); // delaySec = 0.068s (`liftUrl` scheduled FIRST before `card_snap` at 0ms!)
+      expect(liveSet.size).toBeLessThanOrEqual(7);
+
+      const warSweepEngine = createAudioEngine({ sfxVolume: 0.84, ownMusicMode: true });
+      await warSweepEngine.unlock();
+      warSweepEngine.setActiveGame('classic_war');
+      const srcBefore2CardSweep = harness.sources.filter((s) => !s.loop).length;
+      await warSweepEngine.playWarPotSweep(2, 'south');
+      expect(harness.sources.filter((s) => !s.loop).length - srcBefore2CardSweep).toBe(3);
+      const srcBeforeWarFlip = harness.sources.filter((s) => !s.loop).length;
+      await warSweepEngine.playSeatedCardAction('slap', 'south');
+      expect(harness.sources.filter((s) => !s.loop).length - srcBeforeWarFlip).toBe(2);
+      warSweepEngine.dispose();
+      stressEngine.dispose();
 
       engine.dispose();
     } finally {

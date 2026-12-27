@@ -73,6 +73,13 @@ export type BlackjackDealerPeekStage = 'peek_lift' | 'no_bj_settle' | 'hole_flip
 export type BlackjackActionKind = 'bet' | 'hit' | 'stand' | 'double' | 'split' | 'insurance' | 'bust';
 export type PlayerTableEmoteId = 'tap_felt' | 'tip_hat' | 'bluff_stare' | 'chip_riffle';
 export type GoFishBeatKind = 'ask' | 'hit' | 'go_fish';
+export type OldMaidBeatKind = 'pair_lay' | 'safe_exit' | 'queen_caught' | 'final_two_enter' | 'donor_pluck';
+export type WarActionKind = 'tactical_pick' | 'blitz_final_stretch' | 'war_tie_depth' | 'war_near_miss';
+export interface WarActionOptions {
+  readonly seatCompass?: AnySeatCompass;
+  readonly warDepth?: number;
+  readonly roundsRemaining?: number;
+}
 export interface RivalThinkFidgetOptions { isCasino?: boolean; intensity01?: number; }
 export type PlayerChatSendTone = 'friendly' | 'tease' | 'bold' | 'neutral';
 export type SeatCompass = 'south' | 'west' | 'north' | 'east';
@@ -471,6 +478,14 @@ export class AudioEngine {
   private lastHeartsBrokenStingAtMs = -Infinity;
   private lastWildEightSwaggerAtMs = -Infinity;
   private lastShootMoonAtMs = -Infinity;
+  private oldMaidPairLiftCursor = 0;
+  private lastOldMaidPairAtMs = -Infinity;
+  private lastOldMaidSafeExitAtMs = -Infinity;
+  private lastOldMaidQueenCaughtAtMs = -Infinity;
+  private lastOldMaidFinalTwoAtMs = -Infinity;
+  private lastOldMaidPluckAtMs = -Infinity;
+  private lastWarTieClashAtMs = -Infinity;
+  private lastWarBlitzAlertAtMs = -Infinity;
   private activeRailPassSource: AudioBufferSourceNode | null = null;
   private lastRailPassAtMs = -Infinity;
   private clutchModeLevel01 = 0;
@@ -1359,13 +1374,16 @@ export class AudioEngine {
     this.lastStingerAtMs.set(moment, nowMs);
 
     switch (moment) {
-      case 'war_tie':
+      case 'war_tie': {
+        if (nowMs - this.lastWarTieClashAtMs < 180) return;
+        this.lastWarTieClashAtMs = nowMs;
         await this.playLayers([
-          { url: SURFACE_FOLEY_URLS.wood_plank.slap[0], gain: 0.56, playbackRate: 0.97, pan: -0.28, sendToRoomTail: true },
-          { url: SURFACE_FOLEY_URLS.leather_inlay.slap[0], delaySec: 0.026, gain: 0.54, playbackRate: 1.02, pan: 0.28, sendToRoomTail: true },
-          { url: SFX_VARIANTS.brass_coin[0], delaySec: 0.058, gain: 0.36, playbackRate: 1.0, sendToRoomTail: true },
-        ]);
+          { url: SURFACE_FOLEY_URLS.wood_plank.slap[0], gain: 0.56, playbackRate: 0.96, pan: -0.26, alwaysCreatePanner: true, sendToRoomTail: true },
+          { url: SURFACE_FOLEY_URLS.leather_inlay.slap[0], delaySec: 0.022, gain: 0.54, playbackRate: 1.02, pan: 0.26, alwaysCreatePanner: true, sendToRoomTail: true },
+          { url: SHOWDOWN_SFX_URLS.war_tie, delaySec: 0.036, gain: 0.72, playbackRate: 1.0, pan: 0, sendToRoomTail: true },
+        ], { duck: [0.58, 0.78, -2.4, 1.05, 0.36] });
         return;
+      }
       case 'gin':
         await this.playLayers([
           { url: SFX_VARIANTS.book_thump[0], gain: 0.50, playbackRate: 1.03, pan: -0.10, sendToRoomTail: true },
@@ -1697,7 +1715,7 @@ export class AudioEngine {
     const pulseGen = ++this.tensionHeartbeatGeneration;
     const ctx = await this.ensureRunningSfxContext();
     if (!ctx || !this.sfxGain || this.disposed || this.silenceDropActive || this.isCasualParlorGame() || this.tensionHeartbeatBpm === null || pulseGen !== this.tensionHeartbeatGeneration) return;
-    const buf = (await this.loadBuffer(GRAND_SLAM_CASINO_SFX_URLS.staredownHeartbeat)) ?? (await this.loadBuffer(DYNAMIC_AMBIENCE_URLS.tension_pulse));
+    const buf = await this.loadBuffer(GRAND_SLAM_CASINO_SFX_URLS.staredownHeartbeat);
     if (!buf || this.disposed || !this.sfxGain || this.silenceDropActive || this.isCasualParlorGame() || this.stareDownActive || this.tensionHeartbeatBpm === null || pulseGen !== this.tensionHeartbeatGeneration) return;
 
     const postAwaitNowMs = nowPerfMs();
@@ -1750,10 +1768,21 @@ export class AudioEngine {
     if (nowMs - this.lastSplitScreenStingerAtMs < 180) return;
     this.lastSplitScreenStingerAtMs = nowMs;
 
+    if (kind === 'old_maid_final') {
+      await this.playOldMaidBeat('final_two_enter');
+      return;
+    }
+    if (kind === 'war_clash') {
+      await this.playLayers([
+        { url: WAR_ESCALATION_URLS.flip, delaySec: 0, gain: 0.68, playbackRate: 1.0, sendToRoomTail: true },
+        { url: SFX_VARIANTS.book_thump[0], delaySec: 0.028, gain: 0.44, playbackRate: 1.02, sendToRoomTail: true },
+      ]);
+      return;
+    }
     const foleyUrlByKind: Record<BroadcastSplitScreenKind, string> = {
       poker_allin: SFX_VARIANTS.chip_all_in_shove[0],
       old_maid_final: SFX_VARIANTS.felt_tap[0],
-      war_clash: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap),
+      war_clash: WAR_ESCALATION_URLS.flip,
       gofish_ask: SFX_VARIANTS.felt_tap[0],
       camera_cut: NORTH_STAR_BROADCAST_SFX_URLS.camCutClick,
       match_point: SFX_VARIANTS.felt_tap[0],
@@ -1949,19 +1978,20 @@ export class AudioEngine {
 
     const depthRate = Math.pow(2, clampRange(Math.max(0, Math.trunc(warDepth) - 1) * 1.5, 0, 4.5) / 12);
     if (step === 'flip') {
+      if (warDepth >= 2) this.triggerPreRevealSilenceDrop(180);
       await this.playLayers([
-        { url: WAR_ESCALATION_URLS.flip, gain: 0.88, playbackRate: clampRange(depthRate, 0.95, 1.25) },
+        { url: WAR_ESCALATION_URLS.flip, gain: 0.88, playbackRate: clampRange(depthRate, 0.95, 1.25), sendToRoomTail: true },
         { url: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap), delaySec: 0.004, gain: 0.44, playbackRate: 1.08, sendToRoomTail: true },
-      ], { duck: [0.44, 0.65, -4.0, 0.85, 0.34] });
+      ], { duck: [0.48, 0.68, -3.2, 0.85, 0.34] });
       return;
     }
     const burnIdx = clampRange(Math.trunc(step) - 1, 0, WAR_ESCALATION_URLS.burn.length - 1);
     const stepExtraRate = step === 4 ? Math.pow(2, 2 / 12) : 1.0;
     await this.playLayers([{
       url: WAR_ESCALATION_URLS.burn[burnIdx] ?? WAR_ESCALATION_URLS.burn[0],
-      gain: 0.76 + 0.05 * burnIdx,
+      gain: 0.76 + 0.06 * burnIdx,
       playbackRate: clampRange(depthRate * stepExtraRate, 0.9, 1.35),
-      pan: burnIdx === 0 ? -0.14 : burnIdx === 1 ? 0.0 : 0.14,
+      pan: burnIdx === 0 ? -0.16 : burnIdx === 1 ? 0.0 : 0.16,
       alwaysCreatePanner: true,
       sendToRoomTail: true,
     }]);
@@ -1971,12 +2001,27 @@ export class AudioEngine {
     const safeIdx = Math.max(0, Math.trunc(royalIndex));
     const count = Math.max(1, Math.trunc(totalRoyals));
     const pan = count > 1 ? clampRange(-0.22 + (safeIdx / Math.max(1, count - 1)) * 0.44, -0.35, 0.35) : 0;
-    await this.playLayers([{
+    const layers: QueuedLayerSpec[] = [];
+    if (safeIdx === 0) {
+      if (this.ctx && this.liveHardwareSourceNodes.size >= 6) {
+        this.trimActiveSfxVoicesTo(this.ctx, 2, true);
+      }
+      layers.push({
+        url: WAR_ESCALATION_URLS.royalShimmer,
+        delaySec: 0.022,
+        gain: isAce ? 0.50 : 0.42,
+        playbackRate: isAce ? 1.04 : 1.0,
+        pan: clampRange(pan * 0.5, -0.25, 0.25),
+        alwaysCreatePanner: true,
+      });
+    }
+    layers.push({
       url: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap),
       gain: isAce ? 0.64 : 0.52,
       playbackRate: clampRange(0.96 + safeIdx * 0.04 + (isAce ? 0.05 : 0), 0.92, 1.18),
       pan, alwaysCreatePanner: true, sendToRoomTail: true,
-    }]);
+    });
+    await this.playLayers(layers);
   }
 
   /**
@@ -2005,7 +2050,12 @@ export class AudioEngine {
       return;
     }
 
-    if (kind === 'old_maid_pair' || kind === 'gin_meld_lock') {
+    if (kind === 'old_maid_pair') {
+      await this.playOldMaidBeat('pair_lay', options?.seatCompass);
+      return;
+    }
+
+    if (kind === 'gin_meld_lock') {
       await this.playLayers([
         { url: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap), delaySec: 0, gain: 0.56, playbackRate: 0.98, pan: clampRange(pan - 0.10, -0.5, 0.5), alwaysCreatePanner: true, sendToRoomTail: true },
         { url: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap), delaySec: 0.050, gain: 0.60, playbackRate: 1.06, pan: clampRange(pan + 0.10, -0.5, 0.5), alwaysCreatePanner: true, sendToRoomTail: true },
@@ -2527,6 +2577,150 @@ export class AudioEngine {
    * (works identically in Own Music Mode; `1200ms` anti-spam cooldown + `>= 320ms` anti-collision stagger
    * whenever a hero sting like `qspade`, `hearts_broken`, `crazy_eight_wild`, or `suit_declared` just fired!).
    */
+  /**
+   * Stage 12 Old Maid (2P/3P/4P) Full Acoustic Arc:
+   * Distinct signatures for alternating acoustic pair lays (`old_maid_pair_lift/_02`), `SAFE ✓` seat-exit relief,
+   * mid-hand Old Maid `Q♠` blind-pluck shock, Plate `06` Final-2 `50/50` 3-layer tactile focus entry, and
+   * clean blind-donor card plucks with post-pluck hover-scrub anti-smear!
+   */
+  public async playOldMaidBeat(kind: OldMaidBeatKind, seatCompass?: AnySeatCompass): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const nowMs = nowPerfMs();
+    const pan = getSeatCompassPan(seatCompass);
+    const hasSeat = Boolean(seatCompass);
+
+    switch (kind) {
+      case 'pair_lay': {
+        if (nowMs - this.lastOldMaidPairAtMs < 220 || nowMs - this.lastOldMaidSafeExitAtMs < 420) return;
+        this.lastOldMaidPairAtMs = nowMs;
+        // Stage 12 Alpha Catch (`[S12-AUD-ALPHA-01]`): `playSurfaceCardFoley('meld')` + card flight can already occupy
+        // 6 hardware nodes (2 loops + 4 transient foley); reclaim stale routine foley & schedule `old_maid_pair_lift/_02`
+        // FIRST so the acoustic pair celebration NEVER starves under the 7-voice hardware budget!
+        if (this.ctx && this.liveHardwareSourceNodes.size >= 6) {
+          this.trimActiveSfxVoicesTo(this.ctx, 2, true);
+        }
+        const lifts = (MICRO_WIN_SFX_VARIANTS.old_maid_pair ?? [MICRO_WIN_SFX_URLS.old_maid_pair]).slice(0, 2);
+        const liftUrl = lifts[this.oldMaidPairLiftCursor % Math.max(1, lifts.length)] ?? MICRO_WIN_SFX_URLS.old_maid_pair;
+        this.oldMaidPairLiftCursor = (this.oldMaidPairLiftCursor + 1) % Math.max(1, lifts.length);
+        await this.playLayers([
+          { url: liftUrl, delaySec: 0.068, gain: 0.56, playbackRate: 1.0, pan: clampRange(pan * 0.45, -0.32, 0.32), alwaysCreatePanner: hasSeat },
+          { url: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap), delaySec: 0, gain: 0.54, playbackRate: 0.98, pan: clampRange(pan - 0.10, -0.5, 0.5), alwaysCreatePanner: true, sendToRoomTail: true },
+          { url: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap), delaySec: 0.048, gain: 0.58, playbackRate: 1.06, pan: clampRange(pan + 0.10, -0.5, 0.5), alwaysCreatePanner: true, sendToRoomTail: true },
+        ], { duck: [0.80, 0.90, -1.4, 0.72, 0.34] });
+        return;
+      }
+      case 'safe_exit': {
+        if (nowMs - this.lastOldMaidSafeExitAtMs < 450) return;
+        this.lastOldMaidSafeExitAtMs = nowMs;
+        this.lastOldMaidPairAtMs = nowMs;
+        if (this.ctx && this.liveHardwareSourceNodes.size >= 5) {
+          this.trimActiveSfxVoicesTo(this.ctx, 2, true);
+        }
+        await this.playLayers([
+          { url: MICRO_WIN_SFX_URLS.old_maid_pair, delaySec: 0.080, gain: 0.58, playbackRate: 1.09, pan: clampRange(pan * 0.4, -0.3, 0.3), alwaysCreatePanner: hasSeat },
+          { url: SFX_VARIANTS.brass_coin[0], delaySec: 0.044, gain: 0.38, playbackRate: 1.08, pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+          { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), delaySec: 0, gain: 0.50, playbackRate: 1.08, pan, panEnd: clampRange(pan * 0.35, -0.3, 0.3), panRampSec: 0.14, alwaysCreatePanner: true, sendToRoomTail: true },
+        ], { duck: [0.74, 0.86, -1.8, 0.92, 0.38] });
+        return;
+      }
+      case 'queen_caught': {
+        if (nowMs - this.lastOldMaidQueenCaughtAtMs < 380) return;
+        this.lastOldMaidQueenCaughtAtMs = nowMs;
+        if (this.ctx && this.liveHardwareSourceNodes.size >= 6) {
+          this.trimActiveSfxVoicesTo(this.ctx, 2, true);
+        }
+        this.triggerPreRevealSilenceDrop(160);
+        await this.playLayers([
+          { url: MICRO_WIN_SFX_URLS.qspade, delaySec: 0.024, gain: 0.70, playbackRate: 1.0, pan: clampRange(pan * 0.45, -0.35, 0.35), alwaysCreatePanner: hasSeat },
+          { url: SURFACE_FOLEY_URLS.polished_slate.slap[0], delaySec: 0, gain: 0.54, playbackRate: 0.94, pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+        ], { duck: [0.58, 0.78, -2.4, 1.15, 0.40] });
+        return;
+      }
+      case 'final_two_enter': {
+        if (nowMs - this.lastOldMaidFinalTwoAtMs < 600) return;
+        this.lastOldMaidFinalTwoAtMs = nowMs;
+        await this.playLayers([
+          { url: SFX_VARIANTS.book_thump[0], delaySec: 0, gain: 0.58, playbackRate: 0.92, pan: 0, sendToRoomTail: true },
+          { url: DECOY_FIDDLE_URLS[1] ?? DECOY_FIDDLE_URLS[0], delaySec: 0.065, gain: 0.42, playbackRate: 0.98, pan: -0.14, panEnd: 0.14, panRampSec: 0.18, alwaysCreatePanner: true, sendToRoomTail: true },
+          { url: SFX_VARIANTS.brass_coin[0], delaySec: 0.125, gain: 0.38, playbackRate: 0.96, pan: 0, sendToRoomTail: true },
+        ], { duck: [0.72, 0.86, -1.8, 0.85, 0.36] });
+        return;
+      }
+      case 'donor_pluck': {
+        this.lastOldMaidPluckAtMs = nowMs;
+        const fromPan = hasSeat ? pan : -0.18;
+        await this.playLayers([
+          { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), delaySec: 0, gain: 0.58, playbackRate: 1.04 + (Math.random() * 2 - 1) * 0.025, pan: fromPan, panEnd: 0, panRampSec: 0.15, alwaysCreatePanner: true, sendToRoomTail: true },
+          { url: this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap), delaySec: 0.078, gain: 0.42, playbackRate: 1.02, pan: 0, sendToRoomTail: true },
+        ]);
+        return;
+      }
+    }
+  }
+
+  /**
+   * Stage 12 Classic War (Classic / Blitz 26 / Tactical War) Tactile Action Storytelling:
+   * Distinct signatures for Tactical 3-card selection, Blitz 26 final-stretch urgency,
+   * depth-escalating War Ties (`war_tie_clash` on War #1 -> `tv_fight_bell_clash` + pitched clash on Depth >= 2),
+   * and dedicated `war_near_miss` decoupled cleanly from Old Maid pair lifts!
+   */
+  public async playWarAction(kind: WarActionKind, opts?: WarActionOptions): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const nowMs = nowPerfMs();
+    const pan = getSeatCompassPan(opts?.seatCompass);
+    const hasSeat = Boolean(opts?.seatCompass);
+
+    switch (kind) {
+      case 'tactical_pick':
+        await this.playLayers([
+          { url: SFX_VARIANTS.poker_check_tap[0], delaySec: 0, gain: 0.56, playbackRate: 1.08, pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+          { url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide), delaySec: 0.032, gain: 0.54, playbackRate: 1.06, pan: clampRange(pan - 0.10, -0.45, 0.45), panEnd: 0, panRampSec: 0.12, alwaysCreatePanner: true, sendToRoomTail: true },
+        ]);
+        return;
+      case 'blitz_final_stretch': {
+        if (nowMs - this.lastWarBlitzAlertAtMs < 1200) return;
+        this.lastWarBlitzAlertAtMs = nowMs;
+        const urgencyBoost = (opts?.roundsRemaining ?? 3) <= 1 ? 1.08 : 1.02;
+        await this.playLayers([
+          { url: SFX_VARIANTS.book_thump[0], delaySec: 0, gain: 0.46, playbackRate: urgencyBoost, sendToRoomTail: true },
+          { url: SFX_VARIANTS.book_thump[0], delaySec: 0.088, gain: 0.52, playbackRate: urgencyBoost * 1.06, sendToRoomTail: true },
+          { url: SFX_VARIANTS.brass_coin[0], delaySec: 0.112, gain: 0.36, playbackRate: urgencyBoost * 1.04, sendToRoomTail: true },
+        ]);
+        return;
+      }
+      case 'war_tie_depth': {
+        const depth = Math.max(1, Math.trunc(opts?.warDepth ?? 1));
+        if (nowMs - this.lastWarTieClashAtMs < 180) return;
+        this.lastWarTieClashAtMs = nowMs;
+        if (this.ctx && this.liveHardwareSourceNodes.size >= (depth >= 2 ? 4 : 5)) {
+          this.trimActiveSfxVoicesTo(this.ctx, 1, true);
+        }
+        if (depth >= 2) {
+          this.triggerPreRevealSilenceDrop(180);
+          await this.playLayers([
+            { url: NORTH_STAR_BROADCAST_SFX_URLS.fightBellClash, delaySec: 0.030, gain: 0.68, playbackRate: clampRange(1.0 + (depth - 2) * 0.03, 1.0, 1.08), pan: 0, sendToRoomTail: true },
+            { url: SHOWDOWN_SFX_URLS.war_tie, delaySec: 0.072, gain: 0.66, playbackRate: 1.04, pan: 0, sendToRoomTail: true },
+            { url: SURFACE_FOLEY_URLS.wood_plank.slap[0], delaySec: 0, gain: 0.60, playbackRate: 0.98, pan: -0.28, alwaysCreatePanner: true, sendToRoomTail: true },
+            { url: SURFACE_FOLEY_URLS.leather_inlay.slap[0], delaySec: 0.020, gain: 0.58, playbackRate: 1.04, pan: 0.28, alwaysCreatePanner: true, sendToRoomTail: true },
+          ], { duck: [0.50, 0.72, -2.8, 1.20, 0.40] });
+          return;
+        }
+        await this.playLayers([
+          { url: SHOWDOWN_SFX_URLS.war_tie, delaySec: 0.036, gain: 0.72, playbackRate: 1.0, pan: 0, sendToRoomTail: true },
+          { url: SURFACE_FOLEY_URLS.wood_plank.slap[0], delaySec: 0, gain: 0.56, playbackRate: 0.96, pan: -0.26, alwaysCreatePanner: true, sendToRoomTail: true },
+          { url: SURFACE_FOLEY_URLS.leather_inlay.slap[0], delaySec: 0.022, gain: 0.54, playbackRate: 1.02, pan: 0.26, alwaysCreatePanner: true, sendToRoomTail: true },
+        ], { duck: [0.58, 0.78, -2.4, 1.05, 0.36] });
+        return;
+      }
+      case 'war_near_miss':
+        await this.playLayers([
+          { url: SUPERSTAR_WAVE_SFX_URLS.clutchCardSnap, delaySec: 0, gain: 0.62, playbackRate: 1.02, pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+          { url: this.pickVariantUrl('felt_tap', SFX_VARIANTS.felt_tap), delaySec: 0.048, gain: 0.40, playbackRate: 0.96, pan, alwaysCreatePanner: hasSeat, sendToRoomTail: true },
+        ]);
+        return;
+    }
+  }
+
   public async playLastCardAlert(seatCompass?: AnySeatCompass): Promise<void> {
     if (this.disposed || this.settings.sfxVolume <= 0.001) return;
     const nowMs = nowPerfMs();
@@ -2707,7 +2901,10 @@ export class AudioEngine {
   public async playHandFanScrub(cardIndex: number, handCount: number, velocity01 = 0.5): Promise<void> {
     if (this.disposed || this.settings.sfxVolume <= 0.001) return;
     const nowMs = nowPerfMs();
-    if (nowMs - this.lastHandScrubAtMs < HAND_SCRUB_THROTTLE_MS) return;
+    // Stage 12 `[S12-OM-04]`: Prevent Old Maid blind-fan hover ticks from smearing into a freshly committed pluck!
+    if (this.activeGameId === 'old_maid' && nowMs - this.lastOldMaidPluckAtMs < 140) return;
+    const minThrottleMs = this.activeGameId === 'old_maid' ? 36 : HAND_SCRUB_THROTTLE_MS;
+    if (nowMs - this.lastHandScrubAtMs < minThrottleMs) return;
     this.lastHandScrubAtMs = nowMs;
 
     const count = Math.max(1, Math.trunc(handCount));
@@ -2778,27 +2975,54 @@ export class AudioEngine {
 
   public async playWarPotSweep(cardCount = 2, winnerCompass?: AnySeatCompass): Promise<void> {
     const safeCount = clampRange(Math.trunc(Number.isFinite(cardCount) ? cardCount : 2), 2, 16);
-    const sweepLayers = safeCount >= 8 ? 4 : safeCount >= 4 ? 3 : 2;
+    // Stage 12 Alpha Catch (`[S12-AUD-ALPHA-02]`): Keep 2-card normal War scoops lean (3 layers total: surface slide +
+    // 1 paper sweep + felt settle) so immediate next-flip flushes NEVER starve `card_snap` under the 7-voice hardware cap!
+    const sweepLayers = safeCount >= 8 ? 3 : safeCount >= 4 ? 2 : 1;
     const surface = this.resolveActiveSurface();
     const bank = SURFACE_FOLEY_URLS[surface] ?? SURFACE_FOLEY_URLS.wood_plank;
     const trim = SURFACE_ACOUSTIC_TRIM[surface];
     const seatPan = getSeatCompassPan(winnerCompass);
+    const isRivalNorth = winnerCompass === 'north';
+    const perspectiveGain = isRivalNorth ? 0.84 : 1.0;
+    const perspectiveLp = isRivalNorth ? 7800 : 15000;
     const strideSec = safeCount >= 8 ? 0.038 : 0.045;
 
     const layers: QueuedLayerSpec[] = [
-      { url: this.pickSurfaceVariantUrl(`${surface}:war_pot_sweep`, bank.slide), gain: 0.66, playbackRate: trim.rateBias * 0.92, pan: seatPan * 0.5, alwaysCreatePanner: true, lowpassHz: trim.lowpassHz },
+      {
+        url: this.pickSurfaceVariantUrl(`${surface}:war_pot_sweep`, bank.slide),
+        gain: 0.66 * perspectiveGain,
+        playbackRate: trim.rateBias * (isRivalNorth ? 0.90 : 0.94),
+        pan: isRivalNorth ? 0.14 : seatPan === 0 ? -0.14 : seatPan * 0.5,
+        panEnd: seatPan,
+        panRampSec: 0.18,
+        alwaysCreatePanner: true,
+        lowpassHz: Math.min(trim.lowpassHz, perspectiveLp),
+        sendToRoomTail: true,
+      },
       ...Array.from({ length: sweepLayers }, (_, i) => {
         const frac = sweepLayers > 1 ? i / (sweepLayers - 1) : 1;
         return {
           url: this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide),
-          delaySec: 0.018 + i * strideSec, gain: 0.48 + 0.06 * frac,
-          playbackRate: 0.96 + 0.12 * frac + (Math.random() * 2 - 1) * 0.02,
-          pan: seatPan * (0.4 + 0.6 * frac), alwaysCreatePanner: true, lowpassHz: 15000,
+          delaySec: 0.018 + i * strideSec,
+          gain: (0.48 + 0.06 * frac) * perspectiveGain,
+          playbackRate: (isRivalNorth ? 0.92 : 0.98) + 0.12 * frac + (Math.random() * 2 - 1) * 0.02,
+          pan: seatPan === 0 ? (isRivalNorth ? 0.12 - 0.12 * frac : -0.12 + 0.12 * frac) : seatPan * (0.4 + 0.6 * frac),
+          panEnd: seatPan,
+          panRampSec: 0.14,
+          alwaysCreatePanner: true,
+          lowpassHz: perspectiveLp,
+          sendToRoomTail: true,
         };
       }),
       {
         url: safeCount >= 6 ? this.pickVariantUrl('book_thump', SFX_VARIANTS.book_thump) : this.pickVariantUrl('felt_tap', SFX_VARIANTS.felt_tap),
-        delaySec: 0.055 + sweepLayers * strideSec, gain: safeCount >= 6 ? 0.56 : 0.46, playbackRate: safeCount >= 6 ? 0.96 : 0.92, pan: seatPan, alwaysCreatePanner: true, lowpassHz: 14000,
+        delaySec: 0.055 + sweepLayers * strideSec,
+        gain: (safeCount >= 6 ? 0.58 : 0.46) * perspectiveGain,
+        playbackRate: safeCount >= 6 ? (isRivalNorth ? 0.92 : 0.98) : 0.94,
+        pan: seatPan,
+        alwaysCreatePanner: true,
+        lowpassHz: Math.min(14000, perspectiveLp),
+        sendToRoomTail: true,
       },
     ];
     await this.playLayers(layers, safeCount >= 6 ? { duckMusicOnly: [0.84, 0.28, 0.22] } : undefined);

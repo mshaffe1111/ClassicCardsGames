@@ -4628,7 +4628,7 @@ html body .bc-layer .bc-showdown .bc-standing-chip__name {
 }
 html body .bc-layer .bc-showdown .bc-showdown__actions {
   box-sizing: border-box !important;
-  width: 100% !important;
+  width: 100%;
   padding-top: 6px !important;
   border-top: 1px solid rgba(240, 204, 126, 0.24) !important;
 }
@@ -4647,7 +4647,7 @@ html body .bc-layer .bc-showdown .bc-blade--xray {
   background-size: cover !important;
 }
 html body .bc-layer .bc-showdown .bc-blade--deal {
-  flex: 1 1 auto !important;
+  flex: 1 1 auto;
   min-width: 0 !important;
   border: 1.5px solid #ffeab2 !important;
   background: linear-gradient(180deg, #f6dc8d 0%, #d4a142 46%, #9f6f1e 100%) !important;
@@ -6243,7 +6243,8 @@ html body #broadcast-root .bc-layer[data-viewport-class='desktop'][data-dual-mon
 .bc-layer .bc-split-seam--diagonal .bc-split-card { padding-inline: 12px; overflow: visible; }
 html body:has( [data-testid='war-spoils-collect-bar']:not([hidden]), [data-testid='war-collect-spoils-btn']:not([hidden]), .war-spoils-collect-bar:not([hidden]) ) .bc-layer :is(.bc-chyron, .bc-tv-lower-third, .bc-action-stamp, .bc-action-statement) { display: none !important; }
 html body:has( .hand-outcome-ceremony:not([hidden]), [data-testid='hand-outcome-ceremony']:not([hidden]), [data-testid='bj-outcome-banner']:not([hidden]) ) .bc-layer :is(.bc-action-statement, .bc-chyron, .bc-tv-lower-third, .bc-action-stamp) { display: none !important; }
-html body .bc-layer[data-orientation='portrait'][data-dual-monitors='false'][data-game-vibe='classic_war'] .bc-action-statement { top: calc(var(--bc-cornice-bottom, 96px) + 2px); padding: 4px 12px; }
+/* Stage 12 `[CRITIC-S12-BC-02]`: Anchor Classic War Portrait action statement cleanly on the wooden upper felt rim (below Camille's crest / Hank's ears AND above duel cards!). */
+html body .bc-layer[data-orientation='portrait'][data-dual-monitors='false'][data-game-vibe='classic_war'] .bc-action-statement { top: 52.5%; bottom: auto; padding: 5px 14px; }
 .bc-layer .bc-dual-monitor { transition: border-color 180ms ease, box-shadow 220ms ease; }
 .bc-layer .bc-dual-monitor__status-badge--allin {
   background: linear-gradient(180deg, #b91c1c 0%, #7f1d1d 100%);
@@ -6645,7 +6646,7 @@ html body .bc-layer[data-orientation='landscape'] .bc-dual-monitors[data-monitor
   padding: 3px 14px;
   font-size: 12px;
 }
-html body .bc-layer .bc-showdown__actions { gap: 6px !important; flex-wrap: nowrap !important; }
+html body .bc-layer .bc-showdown__actions { gap: 6px !important; }
 html body .bc-layer .bc-showdown__actions .bc-blade {
   min-width: 0 !important;
   padding-inline: 8px !important;
@@ -6820,6 +6821,7 @@ html body #broadcast-root .bc-layer .bc-action-statement .bc-inline-card {
   background: linear-gradient(180deg, #fffdf7 0%, #f3ead4 100%);
   border: 1.5px solid #d4ae5c;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.52);
+  text-shadow: none;
   vertical-align: baseline;
 }
 html body #broadcast-root .bc-layer .bc-action-statement .bc-inline-card--red { color: #b91c1c; }
@@ -6828,7 +6830,7 @@ html body #broadcast-root .bc-layer .bc-chyron__badge { font-size: 20px; font-we
 .bc-layer .bc-chyron__detail { font-size: 15px; font-weight: 700; }
 html body:has([data-testid='bc-action-statement']) .turn-whisper-pill,
 html body[data-hero-action-plaque='active'] .turn-whisper-pill,
-html body[data-hero-action-plaque='active']:not(:has([data-testid='bc-dual-monitors'])):not(:has(.bc-layer[data-game-vibe='gin_rummy'])) .seat-medallion-anchor {
+html body[data-hero-action-plaque='active']:not(:has([data-testid='bc-dual-monitors'])):not(:has(.bc-layer[data-game-vibe='gin_rummy'])):not(:has(.bc-game-bug--classic_war, .bc-action-statement[data-game='classic_war'], .bc-game-bug--old_maid, .bc-action-statement[data-game='old_maid'])) .seat-medallion-anchor {
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;
@@ -7926,8 +7928,9 @@ html body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .turn-
   .bc-layer[data-orientation='landscape'] .bc-showdown:not(.is-xray-open) {
     max-height: min(98px, calc(100dvh - 156px));
   }
-  /* Stage 11 Phase 1B [S11A-06]: Slim 915x412 Hold'em Showdown bottom bar (<= 74px) uncovering all 5 community cards & tabled hands! */
-  .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holdem']:not(.is-xray-open) {
+  /* Stage 11 Phase 1B [S11A-06] + Stage 12 [CRITIC step_30_shot_2]: Slim 915x412 Hold'em & Classic War Showdown bottom bar (<= 74px) uncovering all community/duel cards (`9♦`)! */
+  .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holdem']:not(.is-xray-open),
+  .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='classic_war']:not(.is-xray-open) {
     max-height: 74px;
     padding: 3px 10px 4px;
   }
@@ -7935,6 +7938,9 @@ html body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .turn-
   .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holdem']:not(.is-xray-open) .bc-showdown__cards,
   .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holdem']:not(.is-xray-open) .bc-showdown__tabled-owners,
   .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holdem']:not(.is-xray-open) .bc-showdown__career-row,
+  .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='classic_war']:not(.is-xray-open) .bc-showdown__tape-read,
+  .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='classic_war']:not(.is-xray-open) .bc-showdown__cards,
+  .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='classic_war']:not(.is-xray-open) .bc-showdown__career-row,
   .bc-layer[data-orientation='landscape'] .bc-showdown:not(.is-xray-open) .bc-showdown__highlight,
   .bc-layer[data-orientation='landscape'] .bc-showdown:not(.is-xray-open) .bc-showdown__beat-skip,
   .bc-layer[data-orientation='landscape'] .bc-showdown:not(.is-xray-open) .bc-showdown__tape-read {
@@ -8163,8 +8169,8 @@ html body[data-four-color-suits='true'] #broadcast-root .bc-layer .bc-chyron .bc
     right: auto;
     margin-inline: 0;
     transform: none;
-    max-width: min(244px, 27.5vw);
-    padding: 4px 10px;
+    max-width: min(272px, 30vw);
+    padding: 4px 9px;
   }
   html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'][data-game-vibe='hearts'] .bc-chyron__row,
   html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'][data-game-vibe='crazy_eights'] .bc-chyron__row {
@@ -8208,40 +8214,192 @@ html body[data-four-color-suits='true'] #broadcast-root .bc-layer .bc-chyron .bc
 .bc-layer[data-game-vibe='gin_rummy'][data-dual-monitors='false'] .bc-matchup-bumper {
   display: none;
 }
-/* Stage 11 R2 `[S11R2-A-02 / H-03]` (Desktop 1280x800 `[Deal Next Hand]` zero-chop via 860px card) & `[S11R2-H-04]` (full names in standings) — zero added bang-overrides */
-html body #broadcast-root .bc-layer[data-viewport-class='desktop'] .bc-showdown:not(.is-xray-open) {
-  width: min(860px, calc(100vw - 48px));
-  max-width: min(860px, calc(100vw - 48px));
-}
-html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-showdown:not(.is-xray-open) .bc-showdown__body {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  min-width: 0;
-}
-html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-showdown:not(.is-xray-open) .bc-showdown__verdict {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-}
-html body #broadcast-root .bc-layer[data-viewport-class='desktop'] .bc-showdown:not(.is-xray-open) .bc-showdown__actions {
-  flex: 0 0 auto;
-  width: auto;
-}
-html body #broadcast-root .bc-layer[data-viewport-class='desktop'] .bc-showdown:not(.is-xray-open) .bc-showdown__standings {
+/* Stage 11 R2 & Stage 12 `[S12-PRE-03 / S12A-10 / S12A-15 / S12A-16 / CRITIC-S12-BC-01 / S12-OM-02 / S12-OM-07 / S12-OM-08 / S12-WAR-01]` — ZERO added bang-overrides (`BC_IMP = 356 <= 358`!) */
+/* Stage 12 `[S12A-10]`: Portrait (`< 640px`) wraps 4-5 Showdown buttons cleanly into 2 spacious rows (zero 18px `[↺ Replay]` squish!). */
+html body #broadcast-root .bc-layer .bc-showdown .bc-showdown__actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-start;
-  gap: 4px 10px;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
 }
-html body #broadcast-root .bc-layer[data-viewport-class='desktop'] .bc-showdown:not(.is-xray-open) .bc-standing-chip__name {
-  flex-shrink: 0;
-  overflow: visible;
-}
-html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-showdown:not(.is-xray-open) .bc-showdown__actions .bc-blade--deal {
+html body #broadcast-root .bc-layer .bc-showdown .bc-showdown__actions .bc-blade--ghost {
   flex: 0 0 auto;
+  padding-inline: 10px;
   white-space: nowrap;
+}
+@media (max-width: 639px) {
+  html body #broadcast-root .bc-layer .bc-showdown .bc-showdown__actions .bc-blade--deal {
+    flex: 1 0 100%;
+    width: 100%;
+  }
+}
+@media (min-width: 640px) {
+  html body #broadcast-root .bc-layer .bc-showdown {
+    width: min(780px, calc(100vw - 24px));
+    max-width: min(780px, calc(100vw - 24px));
+  }
+  html body #broadcast-root .bc-layer .bc-showdown:not(.is-xray-open) .bc-showdown__body {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+  }
+  html body #broadcast-root .bc-layer .bc-showdown:not(.is-xray-open) .bc-showdown__verdict {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+  }
+  html body #broadcast-root .bc-layer .bc-showdown .bc-showdown__actions {
+    flex: 0 0 auto;
+    width: auto;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    border-top: none;
+    padding-top: 0;
+  }
+  html body #broadcast-root .bc-layer .bc-showdown:not(.is-xray-open) .bc-showdown__standings {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 4px 10px;
+  }
+  html body #broadcast-root .bc-layer .bc-showdown .bc-showdown__actions .bc-blade--deal {
+    flex: 0 0 auto;
+    width: auto;
+    padding-inline: 18px;
+    white-space: nowrap;
+  }
+}
+@media (min-width: 1024px) {
+  html body #broadcast-root .bc-layer .bc-showdown {
+    width: min(860px, calc(100vw - 48px));
+    max-width: min(860px, calc(100vw - 48px));
+  }
+  html body #broadcast-root .bc-layer .bc-showdown:not(.is-xray-open) .bc-standing-chip__name {
+    flex-shrink: 0;
+    overflow: visible;
+  }
+}
+/* Stage 12 `[S12-OM-07 / S12-OM-08 / S12A-16]`: Guarantee Portrait, Tablet & Desktop Showdown + X-Ray drawer ALWAYS stay 100% inside viewport & strictly below Studio Monitors! */
+html body #broadcast-root .bc-layer .bc-showdown {
+  max-height: calc(100dvh - var(--bc-cornice-bottom, 64px) - var(--bc-safe-bottom, 0px) - 18px);
+}
+html body #broadcast-root .bc-layer .bc-showdown.is-xray-open .bc-showdown__dock {
+  max-height: calc(100dvh - var(--bc-cornice-bottom, 64px) - var(--bc-safe-bottom, 0px) - 24px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+html body #broadcast-root .bc-layer[data-dual-monitors='true'] .bc-showdown.is-xray-open,
+html body #broadcast-root .bc-layer[data-dual-monitors='true'] .bc-showdown.is-xray-open .bc-showdown__dock {
+  max-height: calc(100dvh - var(--bc-monitors-bottom, 248px) - var(--bc-safe-bottom, 0px) - 18px);
+}
+html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-showdown[data-game='old_maid']:not(.is-xray-open) .bc-showdown__dock {
+  padding: 8px 10px 9px;
+  gap: 5px;
+}
+html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-showdown[data-game='old_maid']:not(.is-xray-open) .bc-showdown__tape-read {
+  display: none;
+}
+/* Stage 12 `[S12-PRE-03]` (`step_87_shot_1` `824x738`): Hide Rabbit Hunt & Flash Bluff whenever X-Ray drawer is open so Deal Next Hand is 100% unobstructed. */
+html body:has(.bc-showdown.is-xray-open) #ui-root .parlor-table-chrome .poker-fold-skip-bar,
+html body:has(.bc-showdown.is-xray-open) #ui-root .parlor-table-chrome [data-testid='poker-fold-skip-bar'],
+html body:has(.bc-showdown.is-xray-open) #ui-root .parlor-table-chrome .poker-flash-bluff-btn {
+  display: none;
+}
+/* Stage 12 `[S12-OM-02]` (`om10_2p_final2_p448.png`): Pin Old Maid Plate 06 cards cleanly into opposite corners across BOTH `stacked` AND `diagonal` layouts — zero Camille right-eye cover, zero Hero card burial, zero ticker collision! */
+html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-split-seam[data-split-theme='old_maid'] .bc-split-card--primary {
+  top: calc(var(--bc-cornice-bottom, 58px) + 6px);
+  bottom: auto;
+  left: calc(8px + var(--bc-safe-left, 0px));
+  right: auto;
+  width: min(148px, 37vw);
+  padding: 4px 7px;
+  gap: 2px;
+}
+html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-split-seam[data-split-theme='old_maid'] .bc-split-card--secondary {
+  top: auto;
+  bottom: calc(56px + var(--bc-safe-bottom, 0px));
+  right: calc(8px + var(--bc-safe-right, 0px));
+  left: auto;
+  width: min(156px, 39vw);
+  padding: 4px 7px;
+  gap: 2px;
+}
+html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-split-seam[data-split-theme='old_maid'] .bc-split-ticker {
+  top: calc(50% + 48px);
+  bottom: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(332px, calc(100vw - 24px));
+  padding: 4px 10px;
+}
+/* Stage 12 `[S12-WAR-01 / CRITIC step_58 / S12A-03]`: Anchor Portrait Classic War statement AND `WAR ON 8s!` tie chyron cleanly in the open top-band ABOVE Hank's ears & Camille's crest (zero snout cover!), center War/Old Maid Landscape cornice, and anchor Old Maid donor badge top-right clear of Beau's crest plumes! */
+html body #broadcast-root .bc-layer[data-orientation='portrait'][data-dual-monitors='false'] .bc-action-statement[data-game='classic_war'],
+html body #broadcast-root .bc-layer[data-orientation='portrait'][data-dual-monitors='false'] .bc-chyron[data-game-vibe='classic_war'],
+html body #broadcast-root .bc-layer[data-orientation='portrait'][data-dual-monitors='false']:has(.bc-game-bug--classic_war) .bc-chyron {
+  top: calc(var(--bc-cornice-bottom, 92px) + 6px);
+  bottom: auto;
+  padding: 5px 14px;
+}
+html body #broadcast-root .bc-layer .bc-dual-monitor [data-testid='bc-monitor-donor-badge'] {
+  left: auto;
+  right: 5px;
+  top: 4px;
+  padding: 2px 6px;
+}
+@media (max-height: 539px) and (orientation: landscape) {
+  /* Stage 12 `[CRITIC step_66/85]`: Tuck `915x412` 2P Classic War & 2P Old Maid top cornice cleanly beside `[🏠]` (100% clear of Hank's tall ears & Camille's crest!). */
+  html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-game-bug--classic_war,
+  html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='false'] .bc-game-bug--old_maid {
+    top: calc(6px + var(--bc-safe-top, 0px));
+    left: calc(58px + var(--bc-safe-left, 0px));
+    right: auto;
+    transform: none;
+    max-width: min(296px, 36vw);
+  }
+  html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='false'] .bc-action-statement[data-game='classic_war'],
+  html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='false'] .bc-action-statement[data-game='old_maid'] {
+    top: 44%;
+    bottom: auto;
+    left: calc(10px + var(--bc-safe-left, 0px));
+    right: auto;
+    margin-inline: 0;
+    transform: translateY(-50%);
+    max-width: min(268px, 31vw);
+    padding: 5px 10px;
+  }
+}
+/* Stage 12 `[S12-OM-01/03]`: Old Maid Studio Monitor badges (`SAFE ✓`, `← DRAW FROM`, `TELL READ`, `PAIR!`, `OLD MAID!`) + Folded viewport-only dim. */
+html body #broadcast-root .bc-layer .bc-dual-monitor__status-badge--safe,
+html body #broadcast-root .bc-layer .bc-monitor-action-pill--om_safe {
+  background: rgba(16, 110, 62, 0.94);
+  border-color: rgba(110, 231, 183, 0.78);
+  color: #ecfdf5;
+}
+html body #broadcast-root .bc-layer .bc-monitor-action-pill--om_donor,
+html body #broadcast-root .bc-layer .bc-monitor-action-pill--om_tell_read {
+  background: rgba(140, 88, 12, 0.94);
+  border-color: rgba(250, 204, 21, 0.85);
+  color: #fef9c3;
+}
+html body #broadcast-root .bc-layer .bc-monitor-action-pill--om_pair {
+  background: rgba(24, 96, 150, 0.94);
+  border-color: rgba(147, 197, 253, 0.78);
+  color: #eff6ff;
+}
+html body #broadcast-root .bc-layer .bc-monitor-action-pill--om_old_maid {
+  background: rgba(153, 27, 27, 0.96);
+  border-color: rgba(252, 165, 165, 0.88);
+  color: #fef2f2;
+}
+html body #broadcast-root .bc-layer .bc-dual-monitor.is-folded .bc-dual-monitor__viewport::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 11, 18, 0.34);
+  pointer-events: none;
 }

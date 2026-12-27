@@ -1315,13 +1315,11 @@ export interface CanonicalRulebookChapter {
 }
 
 /**
- * Single-source-of-truth beginner-clear, 100%-truthful rulebook chapters for the 4 flagship
- * redone games (Go Fish, Gin Rummy, Texas Hold'em, Casino Blackjack). Zero unexplained jargon,
- * zero false "corner-peel" or hardcoded S17/H17 contradictions.
+ * Single-source-of-truth beginner-clear, 100%-truthful rulebook chapters for ALL 8 games
+ * (Go Fish, Classic War, Crazy Eights, Old Maid, Gin Rummy, Hearts, Texas Hold'em, Blackjack).
+ * Zero unexplained jargon, zero contradictions, 1-for-1 parity with Rulebook diagrams.
  */
-export const BEGINNER_RULEBOOK_CHAPTERS: Readonly<
-  Record<'go_fish' | 'gin_rummy' | 'poker_holdem' | 'blackjack' | 'hearts' | 'crazy_eights', CanonicalRulebookChapter>
-> = {
+export const BEGINNER_RULEBOOK_CHAPTERS: Readonly<Record<GameId, CanonicalRulebookChapter>> = {
   go_fish: {
     specs: '2–3 Players · 52 Cards · Classic 4-Card Books & Club Mode',
     tagline: 'Ask rivals for card ranks you hold, collect complete sets, and remember every ask.',
@@ -1603,6 +1601,99 @@ export const BEGINNER_RULEBOOK_CHAPTERS: Readonly<
         num: '06',
         heading: 'Controls & Tips',
         body: 'Bright cards are legal right now; dimmed cards cannot be played on the current suit or rank. Tap any legal card once to play it immediately, tap Draw Card (or Stock) whenever you have no match, and save an 8 to escape tough suits or clear a 50-point risk!',
+      },
+    ],
+  },
+  old_maid: {
+    specs: '2–4 Players · 51 Cards (Q♣ Removed) · Classic & Tell-Hunter',
+    tagline: 'Pluck blind from your neighbor’s fan, clear every matching pair, and dodge the lone Old Maid!',
+    sections: [
+      {
+        num: '01',
+        heading: 'Goal',
+        body: 'Empty your hand by matching every card into 2-of-a-kind pairs (such as [9♣][9♦]). Once your hand hits 0 cards you are SAFE! The final player left holding the lone unpairable Queen (any odd Queen in Classic, or [Q♠] in Tell-Hunter) is stuck as the Old Maid and loses the round.',
+      },
+      {
+        num: '02',
+        heading: 'Setup & Opening Pairs',
+        body: 'One Queen ([Q♣]) is removed before dealing, leaving 51 cards (25 pairs plus 1 lone unpairable Queen). All 51 cards are dealt clockwise — rivals clear their opening pairs, and you tap Lay Pairs (or tap a glowing matching card) to lay your own opening pairs face-up on the felt.',
+      },
+      {
+        num: '03',
+        heading: 'How to Play Your Turn',
+        body: 'Turns rotate clockwise, automatically skipping players who are already SAFE:',
+        items: [
+          'On your turn, tap any face-down card in your clockwise neighbor’s (the Donor’s) fanned hand to pluck it blind.',
+          'Lay Matching Pairs: Whenever you hold a matching pair (like [9♣][9♦]), tap Lay Pairs (or tap either highlighted card) to drop the pair face-up onto the felt!',
+          'Safe Out: As soon as your last pair drops and you hold 0 cards, you exit the round SAFE and watch the remaining rivals battle to the Final Two.',
+          'Shuffle My Fan & Bait: Before a rival draws from you, tap Shuffle to scramble your card order — or tap one of your own cards to jut it forward as psychological bait!',
+        ],
+      },
+      {
+        num: '04',
+        heading: 'Classic Mode vs. Tell-Hunter (Table Setup)',
+        body: 'Choose pure blind luck or animal body-language reads before dealing:',
+        items: [
+          'Classic Old Maid: Pure blind drawing with ZERO tells — any two remaining Queens can pair off, leaving whichever 3rd Queen cannot pair ([Q♠], [Q♥], or [Q♦]) as the Old Maid.',
+          'Tell-Hunter: [Q♠] is ALWAYS the sole unpairable Old Maid — it NEVER pairs with [Q♦] or [Q♥] (pair [Q♦]+[Q♥] together instead!). Hover across a rival’s fan to spot physical Tells (ear twitches, shell ducks, eye darts) — just remember sharp Club/Master rivals can bluff a fake tell!',
+        ],
+      },
+      {
+        num: '05',
+        heading: 'The Final Two (50/50 Showdown)',
+        body: 'When only 2 players and 3 cards remain (1 final pair + the lone Old Maid), every draw is a nerve-wracking 50/50 coin flip: pull the matching card to pair out and win immediately, or pull the Old Maid and keep the showdown alive!',
+      },
+      {
+        num: '06',
+        heading: 'Controls & Tips',
+        body: 'Tap Lay Pairs first whenever matching cards highlight in your hand, then tap any card in the spotlighted Donor’s fan to pluck it. Tap Hint anytime for coaching (and watch for tells in Tell-Hunter mode!).',
+      },
+    ],
+  },
+  classic_war: {
+    specs: '2 Players · 52 Cards · Classic Flip, Blitz 26 & Tactical 3-Card',
+    tagline: 'Flip head-to-head, clash on ties with 3-down War burns, and sweep the entire 52-card deck!',
+    sections: [
+      {
+        num: '01',
+        heading: 'Goal',
+        body: 'Win every card in the 52-card deck (or hold the most cards after 26 rounds in Blitz 26). Aces are highest ([A♠] beats [K♠] down to 2); suits never break ties.',
+      },
+      {
+        num: '02',
+        heading: 'Head-to-Head Duels',
+        body: 'Both players start with 26 cards. Tap Flip (or your face-down stack) to reveal your top card simultaneously against your rival’s top card — the higher rank sweeps both cards into their Won pile (which automatically reshuffles back into your Draw stack when empty).',
+      },
+      {
+        num: '03',
+        heading: 'I Declare War! (Tie Clashes)',
+        body: 'Whenever both players flip the exact same rank (such as [K♠] vs [K♥]), WAR is declared:',
+        items: [
+          'Burn Face-Down: Both players stake 3 face-down burn cards (or 1 card in Quick-War) onto the center duel mat.',
+          'Champion Flip: Both players flip a decisive face-up Champion card ([A♠] beats lower ranks) to sweep ALL staked cards in the pot!',
+          'Double & Triple War: If the Champion cards tie again, another War stacks straight on top for a massive spoils haul!',
+          'Short-Stack Protection: If you are down to your last few cards during a War, your final card is always preserved face-up as your all-in Champion.',
+        ],
+      },
+      {
+        num: '04',
+        heading: '3 Ways to Play (Table Setup)',
+        body: 'Pick your favorite War format before dealing:',
+        items: [
+          'Classic War: Pure 26-vs-26 battle until one player captures all 52 cards (with automatic Won-pile shuffling so hands never loop infinitely).',
+          'Blitz 26: Fast 26-round sprint — highest card count after Round 26 wins (tied 26–26 triggers a Sudden-Death Tiebreak flip!).',
+          'Tactical 3-Card War: Hold 3 visible Reserve soldiers and choose WHICH card to send into each clash — sacrifice a low 2–6 to soak a rival’s Ace, or save your heavy Royals for a massive War pot!',
+        ],
+      },
+      {
+        num: '05',
+        heading: 'Spoils Reveal & Collecting',
+        body: 'After every War clash, all buried face-down burn cards flip face-up so you can see every stolen Ace and King before tapping Collect Spoils to sweep the pot.',
+      },
+      {
+        num: '06',
+        heading: 'Controls & Tips',
+        body: 'Tap Flip Card (or tap your face-down stack) in Classic & Blitz 26, or tap any of your 3 face-up Reserve cards in Tactical War. During War ties, tap to lay each face-down burn and flip your Champion, then tap Collect Spoils to sweep the pot — tap Cards Out anytime to inspect the duel ledger!',
       },
     ],
   },

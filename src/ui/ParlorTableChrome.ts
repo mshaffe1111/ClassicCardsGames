@@ -86,6 +86,7 @@ const TABLE_EMOTE_COOLDOWN_MS = 1800;
 const latestChromeStateByRoot = new WeakMap<HTMLElement, ParlorTableChromeState>();
 const broadcastRootObserverByRoot = new WeakMap<HTMLElement, MutationObserver>();
 let broadcastObserverResyncRaf = 0;
+let dismissedGinHintSig = '';
 
 export function wasQuickReactionDismissedByEvent(_evt: Event): boolean {
   return false;
@@ -233,14 +234,15 @@ export function resolveWarStepPromptInfo(visual: TableSceneVisualState): WarStep
   }
 
   const war4 = visual.warFourthCardReveal;
-  const awaitingWarSpoils = Boolean(visual.awaitingWarCollect || war4?.awaitingSpoilsCollect);
+  const warHud = visual.classicWarHud;
+  const awaitingWarSpoils = Boolean(visual.awaitingWarCollect || war4?.awaitingSpoilsCollect || warHud?.awaitingSpoilsCollect);
   if (awaitingWarSpoils) {
     const count = Math.max(
       2,
-      war4?.spoilsCount ?? visual.pendingWarCollectCount ?? wts?.spoilsWon ?? 0,
+      war4?.spoilsCount ?? visual.pendingWarCollectCount ?? warHud?.potAtStake ?? wts?.spoilsWon ?? 0,
     );
     const callout = formatWarSpoilsCallout(visual) ?? `WAR SPOILS (+${count} CARDS)`;
-    const cta = war4?.collectCtaLabel?.trim() || `Collect +${count} Cards ▸`;
+    const cta = war4?.collectCtaLabel?.trim() || warHud?.spoilsCollectLabel?.trim() || `Collect +${count} Cards ▸`;
     return {
       mode: 'spoils_reveal',
       ctaLabel: cta,
@@ -528,10 +530,11 @@ function firstWordName(name: string): string {
 }
 
 function isOldMaidClassicMode(visual: TableSceneVisualState): boolean {
+  if (visual.gameId !== 'old_maid') return false;
+  if (visual.oldMaidHud?.mode) return visual.oldMaidHud.mode === 'classic';
   return (
-    visual.gameId === 'old_maid' &&
-    (/odd queen/i.test(visual.scorepad?.subtitle ?? '') ||
-      /odd queen/i.test(visual.tableTracker?.sheetSubtitle ?? ''))
+    /odd queen/i.test(visual.scorepad?.subtitle ?? '') ||
+    /odd queen/i.test(visual.tableTracker?.sheetSubtitle ?? '')
   );
 }
 
@@ -841,19 +844,11 @@ function formatSeatStatLine(
   }
 
   if (visual.gameId === 'old_maid') {
+    const omCardsTxt = rival.handCount === 1 ? '1 card' : `${rival.handCount} cards`;
     if (isOldMaidClassicMode(visual)) {
-      return {
-        text: rival.handCount === 0 ? 'SAFE!' : `${rival.handCount}c`,
-        isOneCardAlert: false,
-      };
+      return { text: rival.handCount === 0 ? 'SAFE ✓' : omCardsTxt, isOneCardAlert: false };
     }
-    return {
-      text:
-        rival.handCount === 0
-          ? `${rival.score} pts • SAFE!`
-          : `${rival.score} pts • ${rival.handCount}c`,
-      isOneCardAlert: false,
-    };
+    return { text: rival.handCount === 0 ? `${rival.score} pts • SAFE ✓` : `${rival.score} pts • ${omCardsTxt}`, isOneCardAlert: false };
   }
 
   if (visual.gameId === 'go_fish' && !rival.secondaryLabel.includes('pts')) {
@@ -1116,8 +1111,10 @@ function resolvePrimaryActionBlade(
   if (visual.gameId === 'gin_rummy') {
     if (visual.pond.isClickable) {
       const topDiscard = visual.centerCards[visual.centerCards.length - 1];
+      const curGinHintSig = visual.structuredHint ? `${visual.structuredHint.highlightTarget ?? ''}:${visual.structuredHint.recommendedLabel ?? ''}:${topDiscard?.card.id ?? ''}` : '';
+      const activeGinHint = curGinHintSig && curGinHintSig === dismissedGinHintSig ? null : visual.structuredHint;
       if (
-        visual.structuredHint?.highlightTarget === 'gin_draw_discard' &&
+        activeGinHint?.highlightTarget === 'gin_draw_discard' &&
         topDiscard &&
         topDiscard.isClickable
       ) {
@@ -1133,7 +1130,7 @@ function resolvePrimaryActionBlade(
       }
       if (
         visual.ginFirstUpcardOption?.canPass &&
-        visual.structuredHint?.highlightTarget === 'pass_upcard'
+        activeGinHint?.highlightTarget === 'pass_upcard'
       ) {
         return {
           label: 'Pass Upcard ▸',
@@ -1143,7 +1140,7 @@ function resolvePrimaryActionBlade(
           onTrigger: (cb) => (cb.onGinPassUpcard ?? cb.onPond)(),
         };
       }
-      if (visual.structuredHint?.highlightTarget === 'pond') {
+      if (activeGinHint?.highlightTarget === 'pond') {
         return {
           label: 'Draw Stock ▸',
           compactLabel: 'Draw Stock ▸',
@@ -2065,7 +2062,7 @@ export function renderParlorTableChrome(
             <span class="seat-medallion__meta">
               <span class="seat-medallion__name seat-name">${esc(firstWordName(rival.name))}</span>
               <span class="seat-sep" aria-hidden="true">•</span>
-              <span class="seat-medallion__stats seat-stat">
+              <span class="seat-medallion__stats seat-stat ${visual.gameId === 'old_maid' && rival.handCount === 0 ? 'is-safe-escaped' : ''}">
                 ${stat.isOneCardAlert ? `<span class="seat-medallion__one-card">1 CARD!</span> ` : ''}
                 <span>${
                   stat.penaltyTag
@@ -2133,8 +2130,12 @@ export function renderParlorTableChrome(
     let countTag =
       visual.gameId === 'poker_holdem' || visual.gameId === 'blackjack'
         ? formatCasinoChips(Math.max(0, rival.stackChips ?? rival.score ?? 0))
-        : visual.gameId === 'old_maid' && rival.handCount === 0
-          ? 'SAFE'
+        : visual.gameId === 'old_maid'
+          ? rival.handCount === 0
+            ? 'SAFE ✓'
+            : rival.handCount === 1
+              ? '1 card'
+              : `${rival.handCount} cards`
           : `${rival.handCount}c`;
     if (visual.gameId === 'go_fish') {
       const bookSrc = `${seatMeta?.secondaryStatLabel ?? ''} ${rival.secondaryLabel ?? ''}`;
@@ -2336,31 +2337,16 @@ export function renderParlorTableChrome(
       })()
     : '';
 
-  const isGinPassCoachPrimary =
-    visual.gameId === 'gin_rummy' &&
-    visual.isHumanTurn &&
-    Boolean(visual.ginFirstUpcardOption?.canPass) &&
-    visual.structuredHint?.highlightTarget === 'pass_upcard';
+  if (activePopover === 'hint') dismissedGinHintSig = '';
+  const primaryCta = resolvePrimaryActionBlade(visual, stagedEntry, hoverPreview);
   const showGinPassUpcardChip =
     visual.gameId === 'gin_rummy' &&
     visual.isHumanTurn &&
     Boolean(visual.ginFirstUpcardOption?.canPass) &&
-    !isGinPassCoachPrimary;
+    !primaryCta.enabled;
   const ginPassUpcardHtml = showGinPassUpcardChip
-    ? `
-      <button
-        type="button"
-        class="console-tactical-chip console-tactical-chip--mix console-tactical-chip--pass-upcard"
-        data-gin-pass-upcard="1"
-        data-testid="gin-pass-upcard"
-        aria-label="Pass Opening Upcard"
-      >
-        <span class="console-tactical-chip__label">Pass Upcard</span>
-      </button>
-    `
+    ? `<button type="button" class="console-tactical-chip console-tactical-chip--mix console-tactical-chip--pass-upcard" data-gin-pass-upcard="1" data-testid="gin-pass-upcard" aria-label="Pass Opening Upcard"><span class="console-tactical-chip__label">Pass Upcard</span></button>`
     : '';
-
-  const primaryCta = resolvePrimaryActionBlade(visual, stagedEntry, hoverPreview);
   const primaryIsGinKnock =
     visual.gameId === 'gin_rummy' &&
     primaryCta.enabled &&
@@ -2657,15 +2643,7 @@ export function renderParlorTableChrome(
   const showBlackjackWagerDock = Boolean(
     bjHud && !showdownActive && activePopover === null && bjHud.phase === 'betting',
   );
-  const showBlackjackHandOverRebet = Boolean(
-    bjHud &&
-      !showdownActive &&
-      activePopover === null &&
-      bjHud.phase === 'hand_over' &&
-      bjHud.canRebetAndDeal &&
-      !bjHud.canRebuy &&
-      bjHud.lastBetChips > 0,
-  );
+  const showBlackjackHandOverRebet = Boolean(bjHud && !showdownActive && activePopover === null && bjHud.phase === 'hand_over');
   const showBlackjackInsuranceBar = Boolean(
     bjHud &&
       !showdownActive &&
@@ -3010,7 +2988,10 @@ export function renderParlorTableChrome(
     const lastMain = bjHud.lastBetChips > 0 ? bjHud.lastBetChips : bjLastWagerAmount;
     const lastSide = Math.max(0, Math.floor(bjHud.lastSideBetChips ?? 0));
     const rebetTarget = Math.min(maxAllowed, Math.max(bjHud.minBet, lastMain));
-    if (showBlackjackHandOverRebet && !showBlackjackWagerDock) {
+    if (showBlackjackHandOverRebet && !showBlackjackWagerDock && !bjHud.canRebuy) {
+      if (!bjHud.canRebetAndDeal || bjHud.lastBetChips <= 0) {
+        return `<div class="bj-wager-dock bj-wager-dock--instant-rebet" data-testid="bj-wager-dock" role="region" aria-label="Blackjack Next Hand"><div class="bj-wager-controls"><button type="button" class="bj-btn bj-btn--deal" data-bj-action="new-bet" data-testid="bj-btn-new-bet" style="grid-column:1 / -1;">New Bet ▸</button></div></div>`;
+      }
       const rebetLabel = formatBjRebetLabel(lastMain, lastSide);
       const canDoubleRebet =
         lastMain * 2 <= bjHud.maxBet && bjHud.bankroll >= lastMain * 2 + lastSide;
@@ -3770,6 +3751,7 @@ export function renderParlorTableChrome(
   const suppressRedundantCasinoWhisper =
     !whisper.isRejection &&
     (hasLiveBcGoFishAskDuplicate ||
+      (visual.gameId === 'old_maid' && hasHoldableOldMaidPairs) ||
       showPokerActionDock ||
       showBlackjackWagerDock ||
       showBlackjackHandOverRebet ||
@@ -3785,7 +3767,9 @@ export function renderParlorTableChrome(
       Boolean(pokerRiverSweatHtml) ||
       Boolean(pokerFoldSkipBarHtml) ||
       Boolean(warSpoilsCollectDockHtml));
-  const isWarWhisperWrap = visual.gameId === 'classic_war' || whisper.text.length > 32;
+  const isWarWhisperWrap =
+    (visual.gameId === 'classic_war' && !(typeof window !== 'undefined' && window.innerHeight > 0 && window.innerHeight < 540)) ||
+    whisper.text.length > 36;
   const isCompactPrompt =
     !whisper.isRejection &&
     !whisper.hookBadgeText &&
@@ -3922,12 +3906,12 @@ export function renderParlorTableChrome(
       popoverHtml = `
         <aside class="parlor-popover parlor-popover--hint ${popoverSeatModifiers}" role="dialog" aria-label="Parlor Coach Reasoning" data-testid="coach-hint-popover">
           <div class="parlor-popover__head">
-            <span class="parlor-popover__kicker">${esc(cleanHintTitle)}</span>
+            <span class="parlor-popover__kicker">${esc(cleanHintTitle || 'PARLOR COACH')}</span>
             <button type="button" class="parlor-popover__close" data-close-popover="1" aria-label="Close Coach Hint">Close</button>
           </div>
           <div class="parlor-popover__scroll">
-            <div class="parlor-popover__rec">${renderInlineCardTokensHtml(esc(hint.recommendedLabel))}</div>
-            <p class="parlor-popover__body-text">${renderInlineCardTokensHtml(esc(cleanHintReason))}</p>
+            <div class="parlor-popover__rec">${renderInlineCardTokensHtml(esc(hint.recommendedLabel ?? ''))}</div>
+            <p class="parlor-popover__body-text">${renderInlineCardTokensHtml(esc(cleanHintReason ?? ''))}</p>
           </div>
         </aside>
       `;
@@ -3937,8 +3921,9 @@ export function renderParlorTableChrome(
     const recent = [...(visual.recentPlays ?? [])].reverse().slice(0, 6);
     const seats = visual.seats ?? [];
     const isFinishedHand = visual.phase === 'hand_over' || visual.phase === 'match_over';
+    const cleanScorepadSub = (visual.scorepad.subtitle ?? '').replace(/\s*\/\s*(?:2500|9999)\b/g, '');
     const ledgerTitle = isFinishedHand
-      ? `${visual.scorepad.gameTitle} • ${visual.scorepad.subtitle}`
+      ? `${visual.scorepad.gameTitle} • ${cleanScorepadSub}`
       : 'LIVE HAND LEDGER & TURN LOG';
     popoverHtml = `
       <aside class="parlor-popover parlor-popover--log ${popoverSeatModifiers}" role="dialog" aria-label="Live Hand Ledger and Turn Log" data-testid="table-log-popover">
@@ -3947,7 +3932,7 @@ export function renderParlorTableChrome(
             <span class="parlor-popover__kicker" data-testid="table-log-title">${esc(ledgerTitle)}</span>
             ${
               !isFinishedHand
-                ? `<div class="parlor-popover__subkicker">${esc(visual.scorepad.gameTitle)} • ${esc(visual.scorepad.subtitle)}</div>`
+                ? `<div class="parlor-popover__subkicker">${esc(visual.scorepad.gameTitle)} • ${esc(cleanScorepadSub)}</div>`
                 : ''
             }
           </div>
@@ -3958,7 +3943,8 @@ export function renderParlorTableChrome(
           <div class="parlor-popover__section">
             <div class="parlor-popover__section-title">Seated Standings</div>
             <div class="popover-standings-list">
-              ${seats
+              ${[...seats]
+                .sort((a, b) => visual.gameId === 'hearts' ? a.score - b.score : visual.gameId === 'old_maid' ? ((a.handCount === 0 ? 1 : 0) !== (b.handCount === 0 ? 1 : 0) ? (b.handCount === 0 ? 1 : 0) - (a.handCount === 0 ? 1 : 0) : b.score !== a.score ? b.score - a.score : a.handCount - b.handCount) : b.score - a.score)
                 .map(
                   (s, seatIdx) => {
                     const rowName =
@@ -4334,14 +4320,13 @@ export function renderParlorTableChrome(
     (visual.humanHand.length > 3 || Boolean(visual.hasCustomHandOrder));
   const showUndoBtn =
     !HIDDEN_INFO_NO_UNDO_GAMES.has(visual.gameId) && Boolean(visual.canUndo);
-  const showHintBtn = visual.gameId !== 'classic_war';
+  const showHintBtn = visual.gameId !== 'classic_war' || !isFaceDownWarHand || visual.classicWarHud?.mode === 'tactical';
   const activeWarStepInfo = resolveWarStepPromptInfo(visual);
   const isInteractiveWarStepAction = Boolean(
     activeWarStepInfo &&
       (activeWarStepInfo.mode === 'lay_burn' || activeWarStepInfo.mode === 'champion_flip'),
   );
-  const hideStandardWarFlipBar =
-    isFaceDownWarHand && visual.phase === 'playing' && !isInteractiveWarStepAction;
+  const hideStandardWarFlipBar = isFaceDownWarHand && !isInteractiveWarStepAction;
   const showPrimaryCta =
     !isCasinoGame &&
     ((!hideStandardWarFlipBar && primaryCta.enabled) ||
@@ -4444,7 +4429,9 @@ export function renderParlorTableChrome(
     if (!isUltraNarrow) {
       return rawHumanSummary
         .replace(/(\s*[•·]\s*)(\d+)\s*(?:tricks?|t)\b/gi, (_, sep: string, n: string) => `${sep}${n} ${Number(n) === 1 ? 'Trick' : 'Tricks'}`)
-        .replace(/(\s*[•·]\s*)(\d+)\s*(?:cards?|c)\b/gi, (_, sep: string, n: string) => `${sep}${n} ${Number(n) === 1 ? 'Card' : 'Cards'}`);
+        .replace(/(\s*[•·]\s*)(\d+)\s*(?:cards?|c)\b/gi, (_, sep: string, n: string) => `${sep}${n} ${Number(n) === 1 ? 'Card' : 'Cards'}`)
+        .replace(/(\s*[•·]\s*)(\d+)\s*pairs?\b/gi, (_, sep: string, n: string) => `${sep}${n} ${Number(n) === 1 ? 'Pair' : 'Pairs'}`)
+        .replace(/(\s*[•·]\s*)(\d+)\s*wars?\b(?!\s*won)/gi, (_, sep: string, n: string) => `${sep}${n} ${Number(n) === 1 ? 'War Won' : 'Wars Won'}`);
     }
     return rawHumanSummary
       .replace(/\s*[•·]\s*(\d+)\s*tricks?\b/gi, ' · $1t')
@@ -4645,7 +4632,11 @@ export function renderParlorTableChrome(
           const m = (r.secondaryLabel ?? '').match(/(\d+)\s*(?:cards?|c)\b/i);
           return acc + (m ? Number(m[1]) : Math.max(0, r.handCount));
         }, 0);
-        const rnd = warBlitzRoundBadge ? `${warBlitzRoundBadge} · ` : '';
+        const rnd = warBlitzRoundBadge
+          ? `${warBlitzRoundBadge} · `
+          : visual.classicWarHud?.roundNumber
+            ? `R${visual.classicWarHud.roundNumber} · `
+            : '';
         if (visual.phase === 'match_over') return `WAR · FINAL · ${humanCardCnt}–${oppCardCnt}`;
         return `WAR · ${rnd}${humanCardCnt}–${oppCardCnt}`;
       }
@@ -4735,13 +4726,16 @@ export function renderParlorTableChrome(
 
   const corniceLiveMeta = (() => {
     const humanWarCnt = (() => {
+      if (typeof visual.classicWarHud?.humanCards === 'number') return visual.classicWarHud.humanCards;
       const m = (visual.humanHud?.summaryLabel ?? '').match(/(\d+)\s*(?:cards?|c)\b/i);
       return m ? Number(m[1]) : visual.humanHand.length;
     })();
-    const oppWarCnt = visual.rivals.reduce((acc, r) => {
-      const m = (r.secondaryLabel ?? '').match(/(\d+)\s*(?:cards?|c)\b/i);
-      return acc + (m ? Number(m[1]) : Math.max(0, r.handCount));
-    }, 0);
+    const oppWarCnt = typeof visual.classicWarHud?.rivalCards === 'number'
+      ? visual.classicWarHud.rivalCards
+      : visual.rivals.reduce((acc, r) => {
+          const m = (r.secondaryLabel ?? '').match(/(\d+)\s*(?:cards?|c)\b/i);
+          return acc + (m ? Number(m[1]) : Math.max(0, r.handCount));
+        }, 0);
     const totalWarCards = Math.max(1, humanWarCnt + oppWarCnt);
     const warHeroSharePct = Math.max(4, Math.min(96, Math.round((humanWarCnt / totalWarCards) * 100)));
     const heartsBrokenNow =
@@ -4764,7 +4758,7 @@ export function renderParlorTableChrome(
       );
     const oldMaidFinalTwo =
       visual.gameId === 'old_maid' &&
-      visual.humanHand.length + visual.rivals.reduce((s, r) => s + r.handCount, 0) <= 3;
+      (Boolean(visual.oldMaidHud?.isFinalTwo) || visual.humanHand.length + visual.rivals.reduce((s, r) => s + r.handCount, 0) <= 3);
     const tvDir = (
       visual as unknown as {
         tvBroadcastDirector?: {
@@ -4802,15 +4796,15 @@ export function renderParlorTableChrome(
     const networkBugMap: Record<string, string> = {
       poker_holdem: "HOLD'EM",
       blackjack: 'BJ21',
-      classic_war: 'CLASH',
+      classic_war: 'WAR',
       hearts: 'HEARTS',
       go_fish: 'GO FISH',
-      old_maid: 'OMTV',
+      old_maid: 'OLD MAID',
       gin_rummy: isNarrowGinTag ? 'GIN' : 'GIN RUMMY',
       crazy_eights: 'CRAZY 8s',
     };
     const rawNetworkBug = tvDir?.channel?.code || networkBugMap[visual.gameId] || 'LIVE';
-    const networkBug = rawNetworkBug.replace(/\b(?:WSOC|WSOP)\b/gi, "HOLD'EM").replace(/\bGRN\b/gi, 'GIN RUMMY');
+    const networkBug = rawNetworkBug.replace(/\b(?:WSOC|WSOP)\b/gi, "HOLD'EM").replace(/\bGRN\b/gi, 'GIN RUMMY').replace(/\bOMTV\b/gi, 'OLD MAID').replace(/\b(?:WBN|CLASH)\b/gi, 'WAR');
     const ginProgressPct = ginDeadwood
       ? Math.max(8, Math.min(100, Math.round(((40 - Math.min(40, ginDeadwood.points)) / 40) * 100)))
       : 0;
@@ -5596,10 +5590,10 @@ export function renderParlorTableChrome(
 
   uiRoot.querySelector('[data-drop-knock]')?.addEventListener('click', callbacks.onPrimaryCoin);
   uiRoot.querySelector('[data-hook-toggle]')?.addEventListener('click', callbacks.onPrimaryCoin);
-  uiRoot.querySelector('[data-gin-pass-upcard]')?.addEventListener('click', () => (callbacks.onGinPassUpcard ?? callbacks.onPond)());
+  uiRoot.querySelector('[data-gin-pass-upcard]')?.addEventListener('click', (e) => { e.stopPropagation(); (callbacks.onGinPassUpcard ?? callbacks.onPond)(); });
   uiRoot.querySelector('[data-testid="sr-gin-pass-upcard"]')?.addEventListener('click', () => (callbacks.onGinPassUpcard ?? callbacks.onPond)());
-  uiRoot.querySelector('[data-gin-take-upcard]')?.addEventListener('click', () => callbacks.onCenterCard('gin_draw_discard'));
-  uiRoot.querySelector('[data-gin-draw-stock]')?.addEventListener('click', callbacks.onPond);
+  uiRoot.querySelector('[data-gin-take-upcard]')?.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onCenterCard('gin_draw_discard'); });
+  uiRoot.querySelector('[data-gin-draw-stock]')?.addEventListener('click', (e) => { e.stopPropagation(); callbacks.onPond(); });
 
   uiRoot.querySelector('[data-console-sort]')?.addEventListener('click', callbacks.onCycleSort);
   uiRoot
@@ -5798,7 +5792,13 @@ export function renderParlorTableChrome(
 
   uiRoot
     .querySelectorAll('[data-close-popover], [data-return-table]')
-    .forEach((b) => b.addEventListener('click', callbacks.onClosePopover));
+    .forEach((b) => b.addEventListener('click', () => {
+      if (state.activePopover === 'hint' && state.visual.gameId === 'gin_rummy' && state.visual.structuredHint) {
+        const td = state.visual.centerCards[state.visual.centerCards.length - 1];
+        dismissedGinHintSig = `${state.visual.structuredHint.highlightTarget ?? ''}:${state.visual.structuredHint.recommendedLabel ?? ''}:${td?.card.id ?? ''}`;
+      }
+      callbacks.onClosePopover();
+    }));
   uiRoot.querySelectorAll('[data-popover-rematch]').forEach((b) =>
     b.addEventListener('click', () => {
       callbacks.onClosePopover();
@@ -6171,6 +6171,10 @@ export function renderParlorTableChrome(
     bjWagerEl.querySelectorAll<HTMLButtonElement>('[data-bj-action]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const act = btn.dataset.bjAction;
+        if (act === 'rebet-deal' || act === 'rebet-deal-2x' || act === 'deal' || act === 'new-bet' || act === 'rebuy') {
+          if (bjWagerEl.dataset.bjCommitting === '1') return;
+          bjWagerEl.dataset.bjCommitting = '1';
+        }
         if (act === 'clear') {
           callbacks.onBlackjackPlaceBet?.(0);
           if ((bjHud.sideBet21Plus3Chips ?? 0) > 0) {
@@ -6604,16 +6608,17 @@ export function syncLiveCameraProjectionChrome(
         humanLedgerEl.style.maxWidth = `${Math.max(120, Math.floor(vw * 0.48))}px`;
       } else if (
         state.visual.gameId === 'classic_war' &&
-        !portraitCtaVisible
+        !portraitCtaVisible &&
+        !uiRoot.querySelector('[data-testid="war-shuffle-deck"]') &&
+        state.visual.classicWarHud?.mode !== 'tactical' &&
+        Boolean(state.visual.humanHand[0]?.faceDown)
       ) {
         const utilEl = uiRoot.querySelector<HTMLElement>('[data-testid="parlor-utility-tray"]');
         const utilR = utilEl && !utilEl.hidden ? utilEl.getBoundingClientRect() : null;
-        const maxLeftW =
-          utilR && utilR.width > 1 && utilR.left > 110
-            ? Math.max(108, Math.floor(utilR.left - Math.max(12, safeInsets.left) - 8))
-            : Math.floor(vw * 0.48);
-        humanLedgerEl.classList.add('is-rail-embedded-left');
-        humanLedgerEl.style.maxWidth = `${maxLeftW}px`;
+        const maxLeftW = utilR && utilR.width > 1 && utilR.left > 110 ? Math.max(108, Math.floor(utilR.left - Math.max(12, safeInsets.left) - 8)) : Math.floor(vw * 0.48);
+        const natWarW = Math.ceil(Math.max(humanLedgerEl.getBoundingClientRect().width || 0, humanLedgerEl.scrollWidth || 0) || 120);
+        if (natWarW <= maxLeftW) { humanLedgerEl.classList.add('is-rail-embedded-left'); humanLedgerEl.style.maxWidth = `${maxLeftW}px`; }
+        else { humanLedgerEl.style.setProperty('left', 'max(10px, var(--safe-left, 0px))', 'important'); humanLedgerEl.style.setProperty('bottom', 'calc(52px + var(--safe-bottom, 0px))', 'important'); humanLedgerEl.style.setProperty('transform', 'none', 'important'); }
       } else if (
         (isPortraitDualMonitorsActive && !portraitCtaVisible && state.visual.gameId !== 'crazy_eights' && state.visual.gameId !== 'hearts') ||
         (isPortraitDualMonitorsActive && (state.visual.gameId === 'go_fish' || state.visual.gameId === 'old_maid')) ||
@@ -6860,9 +6865,10 @@ export function syncLiveCameraProjectionChrome(
       const ctaBtnLandEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-primary-cta"]');
       const sortBtnEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-sort"]');
       const mixBtnEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-mix-hand"]');
+      const tactBtnEl = uiRoot.querySelector<HTMLElement>('.parlor-thumb-console__tactical');
       if (state.handedness === 'left') {
         let rightToolLeft = vw;
-        for (const toolEl of [sortBtnEl, mixBtnEl, utilTrayEl]) {
+        for (const toolEl of [sortBtnEl, mixBtnEl, tactBtnEl, utilTrayEl]) {
           if (!toolEl || toolEl.hidden || toolEl.classList.contains('is-idle-hidden')) continue;
           const target =
             toolEl.querySelector<HTMLElement>('.console-tool-btn__plate') ?? toolEl;
@@ -6900,18 +6906,21 @@ export function syncLiveCameraProjectionChrome(
             : `${Math.min(200, Math.round(vw * 0.25))}px`;
       } else {
         let leftToolRight = 0;
-        for (const toolEl of [ctaBtnLandEl, sortBtnEl, mixBtnEl, utilTrayEl]) {
+        for (const toolEl of [ctaBtnLandEl, sortBtnEl, mixBtnEl, tactBtnEl, utilTrayEl]) {
           if (!toolEl || toolEl.hidden || toolEl.classList.contains('is-idle-hidden')) continue;
           const target =
             toolEl.querySelector<HTMLElement>('.console-tool-btn__plate') ?? toolEl;
           const tr = target.getBoundingClientRect();
-          if (tr.width > 1 && tr.bottom > vh - 64 && tr.right < vw * 0.45) {
+          if (tr.width > 1 && tr.bottom > vh - 64 && tr.right < vw * 0.48) {
             leftToolRight = Math.max(leftToolRight, Math.ceil(tr.right));
           }
         }
-        humanLedgerEl.style.right = 'auto';
-        humanLedgerEl.style.left =
-          leftToolRight > 0 ? `${leftToolRight + 10}px` : 'max(10px, var(--safe-left, 0px))';
+        humanLedgerEl.style.setProperty('right', 'auto', 'important');
+        humanLedgerEl.style.setProperty(
+          'left',
+          leftToolRight > 0 ? `${leftToolRight + 10}px` : 'max(10px, var(--safe-left, 0px))',
+          'important',
+        );
         humanLedgerEl.style.maxWidth =
           state.visual.gameId === 'classic_war' && leftToolRight === 0
             ? `${Math.min(264, Math.round(vw * 0.32))}px`
@@ -9675,24 +9684,26 @@ export function syncLiveCameraProjectionChrome(
           : isCasinoTable && item.proj.safeNameplateAnchor
             ? clampX(item.proj.safeNameplateAnchor.x - item.w * 0.5, item.w)
             : isLockedPortraitNorthFallback
-              ? isOldMaidDiagonalNorthFallback
-                ? clampX((item.headRect.left + item.headRect.right) * 0.5 - item.w * 0.5, item.w)
-                : (vw - item.w) * 0.5
+              ? state.visual.gameId === 'classic_war'
+                ? clampX(vw - 8 - item.w, item.w)
+                : isOldMaidDiagonalNorthFallback
+                  ? clampX((item.headRect.left + item.headRect.right) * 0.5 - item.w * 0.5, item.w)
+                  : (vw - item.w) * 0.5
               : item.proj.anchorX - item.w * 0.5;
         const isCrazyEightsSkyFallback =
           isLockedPortraitNorthFallback &&
           (state.visual.gameId === 'go_fish' ||
+            state.visual.gameId === 'old_maid' ||
+            state.visual.gameId === 'classic_war' ||
             (state.visual.gameId === 'crazy_eights' &&
               item.headRect.top >= minTop + item.visualH - 6));
         const isLandscapeNorthCrownFallback =
           isShortLandscape && !isTableCam && item.compass === 'north';
         const fallbackNorthY = isCrazyEightsSkyFallback
-          ? state.visual.gameId === 'go_fish'
+          ? state.visual.gameId === 'go_fish' || state.visual.gameId === 'old_maid' || state.visual.gameId === 'classic_war'
             ? minTop + 4
             : Math.max(minTop, Math.min(115, item.headRect.top - item.visualH - 6))
-          : state.visual.gameId === 'old_maid'
-            ? Math.max(item.headRect.bottom + 8, Math.round(vh * 0.38))
-            : state.visual.gameId === 'gin_rummy' &&
+          : state.visual.gameId === 'gin_rummy' &&
                 (ginPortraitCenterPileTop === null || ginPortraitCenterPileTop >= Math.round(vh * 0.54))
               ? Math.max(item.headRect.bottom + 8, Math.round(vh * 0.456))
               : Math.max(item.headRect.bottom + 8, Math.round(vh * 0.425));
@@ -10503,7 +10514,7 @@ export function syncLiveCameraProjectionChrome(
       const popW = Math.min(vw - 16, Math.max(200, Math.ceil(pRect.width || hintPopoverEl.offsetWidth || 320)));
       const popH = Math.max(88, Math.ceil(pRect.height || hintPopoverEl.offsetHeight || 136));
       const padX = 8;
-      const topFloor = isPortraitQuickPos ? 52 : isCompactLandscapeQuickPos ? 46 : 58;
+      const topFloor = (isPortraitQuickPos ? 52 : isCompactLandscapeQuickPos ? 46 : 58) + safeInsets.top;
       const bottomCeil =
         validHandRects.length > 0 && minHandY < vh
           ? Math.max(topFloor + popH + 4, Math.floor(minHandY - 8))
@@ -10525,6 +10536,12 @@ export function syncLiveCameraProjectionChrome(
           hintTopObs.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
         }
       }
+      if (isPortraitQuickPos && state.visual.gameId === 'gin_rummy') {
+        hintTopObs.push({ left: vw * 0.16, top: Math.floor(vh * 0.578), right: vw * 0.84, bottom: Math.floor(vh * 0.72) });
+      }
+      if (isPortraitQuickPos && state.visual.gameId === 'old_maid') {
+        hintTopObs.push({ left: vw * 0.14, top: Math.floor(vh * 0.30), right: vw * 0.86, bottom: Math.floor(vh * 0.53) });
+      }
 
       const northHead = visibleHeadRects.find((h) => h.compass === 'north');
       const hintCands: Array<{ left: number; top: number; bias: number }> = [];
@@ -10534,7 +10551,13 @@ export function syncLiveCameraProjectionChrome(
 
       const centerLeft = (vw - popW) * 0.5;
       if (northHead) {
-        pushHintCand(centerLeft, northHead.bottom + 8, 0);
+        pushHintCand(centerLeft, northHead.bottom + 4, 0);
+        if (isPortraitQuickPos && state.visual.gameId === 'gin_rummy') {
+          pushHintCand(centerLeft, Math.floor(vh * 0.578) - popH - 6, 1);
+        }
+        if (isPortraitQuickPos && state.visual.gameId === 'old_maid') {
+          pushHintCand(centerLeft, Math.floor(vh * 0.54), 1);
+        }
         pushHintCand(centerLeft, northHead.bottom + 18, 4);
         pushHintCand(centerLeft, bottomCeil - popH, 2);
         if (northHead.left - popW - 8 >= padX) {
@@ -12359,6 +12382,8 @@ export function syncLiveCameraProjectionChrome(
             aboveStack.style.top = `${(monBotE || 340) + 8}px`; aboveStack.style.bottom = 'auto';
           } else if (state.visual.gameId === 'hearts' && state.visual.phase === 'passing_cards') {
             aboveStack.style.top = ''; aboveStack.style.bottom = `${Math.max(296, Math.round(vh * 0.35), warLedgerFloor)}px`;
+          } else if (state.visual.gameId === 'classic_war') {
+            if (vw >= 760) { aboveStack.style.top = 'auto'; aboveStack.style.bottom = '10px'; aboveStack.style.left = 'auto'; aboveStack.style.right = '14px'; aboveStack.style.transform = 'none'; } else if (Boolean(state.visual.humanHand[0]?.faceDown)) { aboveStack.style.top = ''; aboveStack.style.bottom = `${Math.max(60 + safeInsets.bottom, warLedgerFloor)}px`; } else { aboveStack.style.top = ''; aboveStack.style.bottom = `${Math.max(256, Math.round(vh * 0.28), warLedgerFloor)}px`; }
           } else {
             aboveStack.style.top = ''; aboveStack.style.bottom = `${Math.max(88 + safeInsets.bottom, warLedgerFloor)}px`;
           }
@@ -12476,9 +12501,9 @@ export function syncLiveCameraProjectionChrome(
         streakBadgeLiveEl.style.left = '';
         streakBadgeLiveEl.style.right = '';
       } else if (isLandscapeScreen) {
-        streakBadgeLiveEl.style.top = dualMonVisible ? '56px' : '';
-        streakBadgeLiveEl.style.left = '';
-        streakBadgeLiveEl.style.right = dualMonVisible ? 'max(12px, var(--safe-right, 0px))' : '';
+        streakBadgeLiveEl.style.top = dualMonVisible ? '56px' : '52px';
+        streakBadgeLiveEl.style.left = dualMonVisible ? '' : 'max(12px, var(--safe-left, 0px))';
+        streakBadgeLiveEl.style.right = dualMonVisible ? 'max(12px, var(--safe-right, 0px))' : 'auto';
       } else {
         const baseTop =
           state.visual.gameId === 'classic_war'
@@ -12493,7 +12518,7 @@ export function syncLiveCameraProjectionChrome(
           const mr = monEl?.getBoundingClientRect();
           const monBottom = mr && mr.height > 20 ? Math.ceil(mr.bottom) : 344;
           document.documentElement.style.setProperty('--bc-monitors-bottom', `${monBottom}px`);
-          let clearFloorY = monBottom + 6;
+          let clearFloorY = monBottom + 12;
           document
             .querySelectorAll<HTMLElement>(
               '#broadcast-root .bc-dual-monitors__prompt:not([hidden]), #broadcast-root [data-testid="bc-action-statement"]:not([hidden]), #broadcast-root .bc-gofish-exchange-strip:not([hidden]), #ui-root [data-testid="gofish-ask-ribbon"]:not([hidden])',

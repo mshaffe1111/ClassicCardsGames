@@ -839,11 +839,27 @@ function renderRevealedHandsRowsHtml(
 function resolveEffectiveGameBug(state: BroadcastChromeState): BroadcastGameBugState | null {
   if (state.gameBug) return state.gameBug;
   if (state.showdown?.active && !state.tableCam.active) {
-    const label = normalizeBroadcastWinnerLabel(state.showdown.winnerLabel);
+    const gId = state.showdown.gameId ?? 'classic_war';
     const prefix = state.showdown.isMatchOver ? 'FINAL' : 'SHOWDOWN';
+    // Stage 12 `[CRITIC-S12-BC-01 / S12-OM-07]`: Never let long verbose Showdown titles clip mid-word
+    // (`SHOWDOWN · YOU DREW THE OLD M`) — keep Old Maid & Classic War top bugs razor-crisp!
+    if (gId === 'old_maid') {
+      return {
+        gameId: 'old_maid',
+        primaryText: `${prefix} · OLD MAID`,
+      };
+    }
+    if (gId === 'classic_war') {
+      return {
+        gameId: 'classic_war',
+        primaryText: `${prefix} · CLASSIC WAR`,
+      };
+    }
+    const label = normalizeBroadcastWinnerLabel(state.showdown.winnerLabel);
+    const compactLabel = label.length > 18 ? label.slice(0, 18).replace(/\s+\S*$/, '').trim() : label;
     return {
-      gameId: state.showdown.gameId ?? 'classic_war',
-      primaryText: label ? `${prefix} · ${label.toUpperCase()}` : prefix,
+      gameId: gId,
+      primaryText: compactLabel ? `${prefix} · ${compactLabel.toUpperCase()}` : prefix,
     };
   }
   return null;
@@ -972,7 +988,10 @@ function renderGameBugMarkup(
       .replace(/\bVIP\s*21\b/gi, 'BLACKJACK')
       .replace(/\b(?:HRTS|HTV)\b/g, 'HEARTS')
       .replace(/\b(?:C8TV|C8\s+LIVE)\b/gi, 'CRAZY EIGHTS')
-      .replace(/\bGFTV\b/g, 'GO FISH');
+      .replace(/\bGFTV\b/g, 'GO FISH')
+      .replace(/\bOMTV\b/g, 'OLD MAID')
+      .replace(/\bWBN\b/g, 'WAR')
+      .replace(/\bCPC\s*TV\b/gi, 'THE CLASSICS');
   const isNonTvGameBugMode =
     state.cameraViewMode === 'classic_seated' || state.cameraViewMode === 'head_turn_pov';
   const stripNonTvNetworkPrefix = (raw: string): string =>
@@ -1467,7 +1486,16 @@ function renderShowdownMarkup(
     typeof showdown.careerBankrollAfter === 'number' && Number.isFinite(showdown.careerBankrollAfter)
       ? Math.round(showdown.careerBankrollAfter * 100) / 100
       : null;
-  const careerTierClean = String(showdown.careerTierLabel ?? '').trim();
+  const rawCareerTierClean = String(showdown.careerTierLabel ?? '').trim();
+  // Stage 12 `[CRITIC #8 step_105]`: Replace generic venue rank strings (`MORNING KITCHEN REGULAR`)
+  // on Old Maid Showdown with crisp mode badge `CLASSIC OLD MAID`!
+  const careerTierClean =
+    showdown.gameId === 'old_maid' &&
+    rawCareerTierClean &&
+    /\b(?:morning\s+kitchen|park\s+bench|pullman|aquarium|velvet|conservatory)\b/i.test(rawCareerTierClean) &&
+    !/old\s+maid|tell\s+hunter/i.test(rawCareerTierClean)
+      ? 'CLASSIC OLD MAID'
+      : rawCareerTierClean;
   const matchHighlightClean = String(showdown.matchHighlight ?? '').trim();
   const rawCareerDeltaText =
     careerDeltaNum !== null && careerDeltaNum !== 0
@@ -1741,7 +1769,9 @@ function renderXRayDrawerMarkup(
   const curStep = total > 0 ? steps[curIdx] : null;
   const pct = total > 1 ? Math.round((curIdx / (total - 1)) * 100) : 100;
 
-  const sparklineHtml = renderWinProbSparklineSvg(showdown, curIdx, delta >= 0);
+  // Stage 12 `[S12-OM-08]`: Permanently retire banned red/green crypto sparkline charts from X-Ray drawer across ALL 8 games.
+  void renderWinProbSparklineSvg;
+  const sparklineHtml = '';
 
   const swingHtml = tp
     ? `
@@ -2294,13 +2324,10 @@ function renderSplitContenderCardHtml(params: {
       ? `<div class="bc-split-card__cards">${cards.slice(0, 4).map((c) => renderMiniPlayingCardHtml(c, false)).join('')}</div>`
       : '';
   const bpmVal = typeof bpm === 'number' && Number.isFinite(bpm) ? Math.round(bpm) : null;
-  const showLiveEcg = bpmVal !== null && bpmVal >= 95;
-  const ecgSvgHtml = showLiveEcg
-    ? `<svg class="bc-ecg-wave${bpmVal >= 112 ? ' is-fast' : ''}" data-testid="bc-ecg-wave" viewBox="0 0 44 14" width="36" height="12" aria-hidden="true"><polyline fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" points="0,7 9,7 13,7 16,2 19,12 22,5 25,7 34,7 37,4 40,9 44,7" /></svg>`
-    : '';
+  // Stage 12 `[S12-OM-02]`: Permanently purge banned ECG sparkline polyline from split-screen cards!
   const bpmHtml =
     bpmVal !== null
-      ? `<span class="bc-split-card__bpm${bpmVal >= 112 ? ' is-high' : ''}" data-testid="bc-split-${side}-bpm">${ecgSvgHtml}♥ ${bpmVal} BPM</span>`
+      ? `<span class="bc-split-card__bpm${bpmVal >= 112 ? ' is-high' : ''}" data-testid="bc-split-${side}-bpm">♥ ${bpmVal} BPM</span>`
       : '';
   const bluffHtml = bluffLabel
     ? `<span class="bc-split-card__bluff" data-testid="bc-split-${side}-bluff">${esc(bluffLabel)}</span>`
@@ -2394,9 +2421,11 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
       ? 'diagonal'
       : split?.splitLayout === 'side_by_side' || split?.splitLayout === 'stacked'
         ? split.splitLayout
-        : state.orientation === 'portrait'
+        : mode === 'rival_vs_felt'
           ? 'stacked'
-          : 'side_by_side';
+          : state.orientation === 'portrait'
+            ? 'stacked'
+            : 'side_by_side';
   const diagCut =
     resolvedLayout === 'diagonal'
       ? (split?.diagonalCutLineNorm ??
@@ -2485,9 +2514,14 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
       : '';
 
   if (isRich && split) {
-    const headline = (split.headline?.trim() || 'ALL-IN').toUpperCase();
+    const headline =
+      split.reason === 'old_maid_final_two'
+        ? '50/50 · FINAL DRAW'
+        : (split.headline?.trim() || 'ALL-IN').toUpperCase();
     const subHeadline = (split.subHeadline?.trim() || 'HEAD-TO-HEAD SHOWDOWN').toUpperCase();
-    const networkLabel = split.networkLabel?.trim() || (split.gameId === 'old_maid' ? 'OMTV' : 'CPC TV');
+    const networkLabel =
+      split.networkLabel?.trim().replace(/\bOMTV\b/g, 'OLD MAID').replace(/\bCPC\s*TV\b/gi, 'THE CLASSICS') ||
+      (split.gameId === 'old_maid' ? 'OLD MAID' : split.gameId === 'classic_war' ? 'CLASSIC WAR' : 'THE CLASSICS');
     const subAlreadyHasPot = /\bPOT\s+\$[\d,]+/i.test(subHeadline);
     const livePotSegment = split.potLabel && !subAlreadyHasPot ? split.potLabel : '';
     const liveHeaderHtml =
@@ -2707,17 +2741,21 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
       /peek/i.test(String(split.reason ?? ''));
     const isWarClashSplit = split.gameId === 'classic_war' || split.reason === 'war_tie_duel';
     const isPokerHoldemSplit = split.gameId === 'poker_holdem';
+    const isOldMaidFinalSplit = split.reason === 'old_maid_final_two' || split.gameId === 'old_maid';
+    // Stage 12 `[S12-OM-02]`: Never stack duplicate `50/50 LIVE DUEL` badge directly on top of `FINAL DRAW` crest!
     const diagDuelBadgeHtml =
-      resolvedLayout === 'diagonal' && !isBlackjackDealerSplit && !isWarClashSplit && !isPokerHoldemSplit
+      resolvedLayout === 'diagonal' &&
+      !isBlackjackDealerSplit &&
+      !isWarClashSplit &&
+      !isPokerHoldemSplit &&
+      !isOldMaidFinalSplit
         ? (() => {
             const topRatio =
-              split.reason === 'old_maid_final_two'
-                ? '50/50'
-                : typeof pWin === 'number' && typeof sWin === 'number'
-                  ? `${Math.round(pWin)}/${Math.round(sWin)}`
-                  : isTrueAllIn
-                    ? 'ALL-IN'
-                    : 'VS';
+              typeof pWin === 'number' && typeof sWin === 'number'
+                ? `${Math.round(pWin)}/${Math.round(sWin)}`
+                : isTrueAllIn
+                  ? 'ALL-IN'
+                  : 'VS';
             return `<div class="bc-diag-duel-badge" data-testid="bc-diag-duel-badge"><span class="bc-diag-duel-badge__ratio">${esc(topRatio)}</span><span class="bc-diag-duel-badge__sub">LIVE DUEL</span></div>`;
           })()
         : '';
@@ -3399,27 +3437,61 @@ function renderDualMonitorsMarkup(
             '.bj-wager-dock--instant-rebet:not([hidden]), .bj-outcome-banner:not([hidden]), [data-testid="bj-outcome-banner"]:not([hidden]), .parlor-table-chrome[data-phase="hand_over"], .parlor-table-chrome[data-phase="betting"]',
           ),
         );
-      const suppressMonitorLiveBadge = Boolean(state.showdown?.active || isBjSettledUiVisible);
-      const cornerStatusTagHtml = isShowdownStrip && feed.isSelected && feed.subtitle
+      const isOldMaidDonorSpotlight = Boolean(
+        dual.gameId === 'old_maid' &&
+          !isShowdownStrip &&
+          (streetPillKind === 'om_donor' || streetPillKind === 'om_tell_read'),
+      );
+      const isOldMaidSafeSeat = Boolean(dual.gameId === 'old_maid' && streetPillKind === 'om_safe');
+      const isOldMaidLoserSeat = Boolean(dual.gameId === 'old_maid' && streetPillKind === 'om_old_maid');
+      const anyOldMaidDonorActive = Boolean(
+        dual.gameId === 'old_maid' &&
+          dual.feeds.some((f) => f.streetActionKind === 'om_donor' || f.streetActionKind === 'om_tell_read'),
+      );
+      const suppressMonitorLiveBadge = Boolean(
+        state.showdown?.active ||
+          isBjSettledUiVisible ||
+          isOldMaidDonorSpotlight ||
+          isOldMaidSafeSeat ||
+          anyOldMaidDonorActive ||
+          (dual.gameId === 'old_maid' && !feed.isThinking),
+      );
+      const cornerStatusTagHtml = isShowdownStrip && feed.subtitle === 'SAFE ✓'
+        ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--safe" data-testid="bc-monitor-safe-badge">SAFE ✓</span>`
+        : isShowdownStrip && feed.subtitle === 'OLD MAID!'
+          ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--danger" data-testid="bc-monitor-oldmaid-badge">OLD MAID!</span>`
+          : isShowdownStrip && feed.isSelected && feed.subtitle
         ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--winner" data-testid="bc-monitor-showdown-badge">${esc(feed.subtitle)}</span>`
         : feed.isFolded
           ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--folded" data-testid="bc-monitor-folded-badge">${foldBadgeLabel}</span>`
           : feed.isAllIn
             ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--allin" data-testid="bc-monitor-allin-badge">ALL-IN</span>`
-            : feed.isGoldFlash && !goldFlashDuplicatesPill
-              ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--wish" data-testid="bc-monitor-wish-badge">${tintRedSuitGlyphsHtml(goldFlashBannerLabel)}</span>`
-              : isShowdownStrip && feed.subtitle
-                ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--${feed.isSelected ? 'winner' : 'defeated'}" data-testid="bc-monitor-showdown-badge">${esc(feed.subtitle)}</span>`
-                : isHeartsPassTarget && isStudioStrip
-                  ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--pass" data-testid="bc-monitor-pass-badge">${esc(heartsPassBadgeLabel)}</span>`
-                  : isActiveSelected && isStudioStrip && !suppressMonitorLiveBadge
-                    ? isNarrowLandscapeActiveDot
-                      ? `<span class="bc-dual-monitor__on-air bc-dual-monitor__on-air--dot bc-dual-monitor__compact-dot" data-testid="bc-monitor-on-air" aria-hidden="true"><span class="bc-live-dot"></span></span>`
-                      : `<span class="bc-dual-monitor__on-air" data-testid="bc-monitor-on-air"><span class="bc-live-dot" aria-hidden="true"></span>LIVE</span>`
-                    : feed.isDanger && isStudioStrip && !isShowdownStrip && !state.showdown?.active && streetPillKind !== 'c8_one_card'
-                      ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--danger" data-testid="bc-monitor-danger-badge">1 CARD!</span>`
-                      : '';
-      const monitorSelectedCls = (isActiveSelected && !suppressMonitorLiveBadge) || isHeartsPassTarget || (isShowdownStrip && isActiveSelected);
+            : isOldMaidSafeSeat
+              ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--safe" data-testid="bc-monitor-safe-badge">SAFE ✓</span>`
+              : isOldMaidLoserSeat
+                ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--danger" data-testid="bc-monitor-oldmaid-badge">OLD MAID!</span>`
+                : isOldMaidDonorSpotlight && isStudioStrip
+                  ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--pass" data-testid="bc-monitor-donor-badge">${esc(
+                      streetPillKind === 'om_tell_read'
+                        ? 'TELL READ'
+                        : isCompactLandscape
+                          ? '← DRAW'
+                          : '← DRAW FROM',
+                    )}</span>`
+                  : feed.isGoldFlash && !goldFlashDuplicatesPill
+                    ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--wish" data-testid="bc-monitor-wish-badge">${tintRedSuitGlyphsHtml(goldFlashBannerLabel)}</span>`
+                    : isShowdownStrip && feed.subtitle
+                      ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--${feed.isSelected ? 'winner' : 'defeated'}" data-testid="bc-monitor-showdown-badge">${esc(feed.subtitle)}</span>`
+                      : isHeartsPassTarget && isStudioStrip
+                        ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--pass" data-testid="bc-monitor-pass-badge">${esc(heartsPassBadgeLabel)}</span>`
+                        : isActiveSelected && isStudioStrip && !suppressMonitorLiveBadge
+                          ? isNarrowLandscapeActiveDot
+                            ? `<span class="bc-dual-monitor__on-air bc-dual-monitor__on-air--dot bc-dual-monitor__compact-dot" data-testid="bc-monitor-on-air" aria-hidden="true"><span class="bc-live-dot"></span></span>`
+                            : `<span class="bc-dual-monitor__on-air" data-testid="bc-monitor-on-air"><span class="bc-live-dot" aria-hidden="true"></span>LIVE</span>`
+                          : feed.isDanger && isStudioStrip && !isShowdownStrip && !state.showdown?.active && streetPillKind !== 'c8_one_card'
+                            ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--danger" data-testid="bc-monitor-danger-badge">1 CARD!</span>`
+                            : '';
+      const monitorSelectedCls = (isActiveSelected && !suppressMonitorLiveBadge) || isHeartsPassTarget || isOldMaidDonorSpotlight || (isShowdownStrip && isActiveSelected);
       const rzRoleCls = isRedZoneMosaic
         ? idx === 0
           ? ' bc-dual-monitor--redzone-hero'
@@ -3808,7 +3880,13 @@ function renderActionStatementMarkup(
   const isHeartsPassArrivalStmt = Boolean(
     stmt.gameId === 'hearts' && /\b(from\s+\w+|received|passed\s+3)\b/i.test(displayHeadline),
   );
-  const effectiveRouteLabel = isHeartsPassArrivalStmt ? '' : routeLabel;
+  // Stage 12 `[S12A-11]`: Simultaneous Classic War clash / burn statements (`WAR BURN 2/3 · 6 AT STAKE`,
+  // `I DECLARE WAR!`, `YOU WIN!`, `K♥ vs 9♠`) NEVER render a misleading single-actor `YOU` kicker!
+  const isSimultaneousWarStmt = Boolean(
+    stmt.gameId === 'classic_war' &&
+      /\b(?:war\s*burn|declare\s*war|war\s*on|tie|at\s*stake|in\s*pot|you\s+win|wins?\s*\+|vs)\b/i.test(displayHeadline),
+  );
+  const effectiveRouteLabel = isHeartsPassArrivalStmt || isSimultaneousWarStmt ? '' : routeLabel;
 
   return `
     <aside
@@ -4090,7 +4168,9 @@ export function renderBroadcastChromeMarkup(state: BroadcastChromeState): string
   // `[GAMEPLAY mh_02]`: Hearts & Crazy Eights chyrons anchor BELOW the 3-Up monitors (not in the top cornice!),
   // so NEVER hide `.bc-game-bug` during those chyrons (prevents legacy `.game-badge` `■ HEARTS NO HEARTS` peeking underneath!).
   const chyronUsesLowerSlotMarkup = Boolean(
-    state.dualMonitors?.active && (markupBugGameId === 'hearts' || markupBugGameId === 'crazy_eights'),
+    markupBugGameId === 'classic_war' ||
+      markupBugGameId === 'old_maid' ||
+      (state.dualMonitors?.active && (markupBugGameId === 'hearts' || markupBugGameId === 'crazy_eights')),
   );
   return `
     ${renderHeatAuraMarkup(state.decisionHeat, suppressOverlay)}
@@ -4864,7 +4944,9 @@ export class BroadcastChrome {
 
     const bug: BroadcastGameBugState | null = resolveEffectiveGameBug(state);
     const chyronUsesLowerSlot = Boolean(
-      state.dualMonitors?.active && (bug?.gameId === 'hearts' || bug?.gameId === 'crazy_eights'),
+      bug?.gameId === 'classic_war' ||
+        bug?.gameId === 'old_maid' ||
+        (state.dualMonitors?.active && (bug?.gameId === 'hearts' || bug?.gameId === 'crazy_eights')),
     );
     const suppressBugForChyronNow = Boolean(hasVisibleChyron && !chyronUsesLowerSlot);
     const bugVisibleNow = Boolean(

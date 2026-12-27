@@ -1458,6 +1458,122 @@ export interface CrazyEightsHudTelemetry {
   seatSnapshots: CrazyEightsSeatSnapshot[];
 }
 
+/**
+ * Stage 12 — Public-Only Old Maid (2P/3P/4P) HUD, Donor/Drawer & Non-Spoiler Tell Telemetry.
+ * ZERO hidden-card peeking: NEVER exposes donor card identities or tell `isBluff` during active play!
+ */
+export type OldMaidHudPhase = 'opening_pairs' | 'drawing' | 'final_two' | 'game_over';
+
+export interface OldMaidSeatSnapshot {
+  seatId: string;
+  name: string;
+  mascotId?: MascotId;
+  compass: SeatCompass;
+  isHuman: boolean;
+  /** Strictly `0` whenever `isSafe === true` (guarantees zero ghost cards on departed SAFE seats!). */
+  handCount: number;
+  pairsCount: number;
+  isSafe: boolean;
+  /** True for the seat currently offering its blind fan to the active drawer. */
+  isDonor: boolean;
+  /** True for the active turn seat drawing clockwise from the donor. */
+  isDrawer: boolean;
+  /** True ONLY when `phase === 'game_over'` on the seat caught holding the lone unpairable Queen. */
+  isOldMaidLoser: boolean;
+  lastActionTag: string | null;
+}
+
+export interface OldMaidLastDrawnEvent {
+  seq: number;
+  kind: 'opening_pairs' | 'pair_matched' | 'no_match' | 'old_maid_drawn' | 'safe_out';
+  actorSeatId: string;
+  actorName: string;
+  donorSeatId: string | null;
+  donorName: string | null;
+  /** Publicly laid pair rank (`pair_matched`/`opening_pairs`) or null; NEVER leaks hidden Q♠ mid-hand! */
+  rank: Rank | null;
+  pairsLaidCount: number;
+}
+
+export interface OldMaidHoverTellState {
+  active: boolean;
+  donorSeatId: string;
+  slotIndex: number;
+  tellKind: OldMaidHoverTensionSpec['tellKind'] | null;
+  intensity01: number;
+  /** Strictly non-spoiler behavioral caption (never reveals `isBluff` or whether slot holds Q♠). */
+  caption: string | null;
+}
+
+export interface OldMaidHudTelemetry {
+  rockSteadyStage: boolean;
+  mode: 'classic' | 'tell_hunter';
+  phase: OldMaidHudPhase;
+  donorSeatId: string | null;
+  donorName: string | null;
+  drawerSeatId: string | null;
+  drawerName: string | null;
+  donorCardCount: number;
+  pairsLaidTotal: number;
+  safeSeatIds: string[];
+  isFinalTwo: boolean;
+  /** Public non-spoiler Bluff Index (0..100) for the active donor (matches Plate 06). */
+  bluffIndexPct: number;
+  /**
+   * Stage 12 [CRITIC-S12-GP-01]: Exact lone Old Maid card badge (`'Q♠'`, `'Q♦'`, `'Q♥'`, etc.).
+   * Strictly `'Q♠'` in `tell_hunter`, and populated with the actual loser's Queen at `phase === 'game_over'`
+   * in `classic` (`null` mid-hand in Classic so hidden Queen suit is NEVER leaked!).
+   */
+  oldMaidCardBadge?: string | null;
+  lastDrawnEvent: OldMaidLastDrawnEvent | null;
+  hoverTellState: OldMaidHoverTellState | null;
+  /** Honest mode stakes badge (`OLD MAID · CLASSIC` vs `OLD MAID · TELL HUNTER`). */
+  stakesLabel: string;
+  /** Clean top status pill (`FINAL TWO · 50/50`, `DRAW FROM CLEO (5)`, `18 PAIRS LAID`). */
+  topStatusLabel: string;
+  seatSnapshots: OldMaidSeatSnapshot[];
+}
+
+/**
+ * Stage 12 — Public-Only Classic War (2P: Classic / Blitz 26 / Tactical War) HUD & Duel Telemetry.
+ */
+export type ClassicWarHudPhase =
+  | 'idle'
+  | 'duel'
+  | 'war_burn'
+  | 'war_flip'
+  | 'spoils_collect'
+  | 'game_over';
+
+export interface ClassicWarHudTelemetry {
+  rockSteadyStage: boolean;
+  mode: 'classic' | 'blitz26' | 'tactical';
+  roundNumber: number;
+  maxRounds: number;
+  humanCards: number;
+  rivalCards: number;
+  rivalName: string;
+  rivalMascotId?: MascotId;
+  warState: ClassicWarHudPhase;
+  warDepth: number;
+  warBurnsLaid: number;
+  warBurnsRequired: number;
+  potAtStake: number;
+  humanFlipCard: Card | null;
+  rivalFlipCard: Card | null;
+  duelWinner: 'human' | 'rival' | 'tie' | null;
+  awaitingSpoilsCollect: boolean;
+  spoilsCollectLabel: string | null;
+  /** Number of playable face-up Reserve cards in Tactical War (`0..3`), `0` in Classic/Blitz. */
+  tacticalChoicesRemaining: number;
+  /** Strictly public unseen Royals remaining in the current 52-card deck cycle (zero hidden-card peeking!). */
+  royalsRemaining?: { aces: number; kings: number; queens: number };
+  /** Honest mode stakes badge (`CLASSIC WAR · 26v26`, `BLITZ 26 · R1/26`, `TACTICAL WAR · 3-CARD`). */
+  stakesLabel: string;
+  /** Clean top status pill (`WAR! BURN 2/3 · 8 POT`, `ROUND 7/26 · 29–23`, `28–24 CARDS`). */
+  topStatusLabel: string;
+}
+
 export interface TableSceneVisualState {
   gameId: GameId;
   worldId: CanonicalWorldId;
@@ -1663,6 +1779,10 @@ export interface TableSceneVisualState {
   heartsHud?: HeartsHudTelemetry | null;
   /** Stage 11 Live Crazy Eights (2P/3P/4P) HUD telemetry (honest Classic vs Action Club stakes, draw CTA, LAST CARD!, stock recycle). */
   crazyEightsHud?: CrazyEightsHudTelemetry | null;
+  /** Stage 12 Live Old Maid (2P/3P/4P) HUD telemetry (clockwise donor/drawer spotlight, zero-spoiler tells, Final-2 50/50, zero ghost cards). */
+  oldMaidHud?: OldMaidHudTelemetry | null;
+  /** Stage 12 Live Classic War (2P: Classic / Blitz 26 / Tactical) HUD telemetry (war burn cadence, 4th-card reveal, spoils collect, Blitz R1/26). */
+  classicWarHud?: ClassicWarHudTelemetry | null;
   /** Full canonical Hold'em broadcast snapshot (side pots, honest all-in runout equities, X-Ray confessions). */
   pokerBroadcastSnapshot?: PokerBroadcastSnapshot | null;
   /** Full canonical Blackjack broadcast snapshot (shoe telemetry, tablemates, dealer bust %). */

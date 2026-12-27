@@ -554,7 +554,12 @@ export interface CareerSnapshot {
   tourWorldId: CanonicalWorldId;
   nextTourStopName: string | null;
   nextTourTarget: number | null;
+  /** Cumulative progress (`lifetimeEarnings / nextTourTarget`, 0..1) matching `($earned / $target)` 1:1. */
   tourProgress01: number;
+  /** Floor threshold (`minEarnings`) of the current tour stop. */
+  currentStopMinEarnings?: number;
+  /** Tier-relative span progress `(lifetimeEarnings - currentStopMin) / (nextTarget - currentStopMin)` (0..1). */
+  tierSpanProgress01?: number;
   allTourStops: ClubTourStopStatus[];
   perGameStats: GameCareerRecord[];
   rivalRecords: RivalCareerRecord[];

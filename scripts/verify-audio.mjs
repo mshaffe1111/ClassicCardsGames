@@ -33,11 +33,7 @@ const TOTAL_AUDIO_BUDGET_BYTES = Math.floor(15.5 * 1024 * 1024);
 const TRACK_01_MAX_BYTES = 780 * 1024;
 const MICRO_MAX_BYTES = 96 * 1024;
 const SUSPENSE_BED_MAX_BYTES = 180 * 1024;
-const SUSPENSE_BED_FILES = new Set([
-  'poker_all_in_runout.mp3',
-  'poker_river_sweat.mp3',
-  'blackjack_dealer_peek_suspense.mp3',
-]);
+const SUSPENSE_BED_FILES = new Set([]);
 
 const RETAINED_WAVS = [
   'ui_click.wav',
@@ -61,7 +57,6 @@ const EXPECTED_AMBIENCE = [
   'conservatory.mp3',
   'pullman_express.mp3',
   'velvet_club.mp3',
-  'tension_pulse.mp3',
   'pullman_rail_pass.mp3',
 ];
 
@@ -129,9 +124,6 @@ const EXPECTED_MICRO_FOLEY = [
   'blackjack_shoe_slide_02.mp3',
   'blackjack_natural_21.mp3',
   'blackjack_dealer_bust.mp3',
-  'poker_all_in_runout.mp3',
-  'poker_river_sweat.mp3',
-  'blackjack_dealer_peek_suspense.mp3',
   'poker_staredown_heartbeat.mp3',
   'tell_bluff_nervous_fidget.mp3',
   'tell_bluff_nervous_fidget_02.mp3',
@@ -160,7 +152,6 @@ const EXPECTED_MICRO_FOLEY = [
   'gofish_catch_chime.mp3',
   'poker_hand_upgrade.mp3',
   'tv_cam_cut_click.mp3',
-  'tv_dramatic_riser.mp3',
   'tv_bumper_prestige.mp3',
   'tv_bumper_noir.mp3',
   'tv_broadcast_wipe.mp3',
@@ -444,7 +435,6 @@ const SOFT_SWELL_SFX_ALLOWLIST = new Set([
   'ui_tray_close.mp3',
   'table_cam_whoosh.mp3',
   'tv_broadcast_wipe.mp3',
-  'tv_dramatic_riser.mp3',
   'tv_bumper_prestige.mp3',
   'tv_bumper_noir.mp3',
   'gin_win_fanfare.mp3',
@@ -463,14 +453,11 @@ const SOFT_SWELL_SFX_ALLOWLIST = new Set([
   'gofish_ask_knock.mp3',
   'gofish_catch_chime.mp3',
   'poker_hand_upgrade.mp3',
-  'poker_all_in_runout.mp3',
-  'poker_river_sweat.mp3',
   'poker_staredown_heartbeat.mp3',
   'tell_bluff_chair_shift.mp3',
   'tell_bluff_chair_shift_02.mp3',
   'tell_monster_calm_breath.mp3',
   'tell_monster_calm_breath_02.mp3',
-  'blackjack_dealer_peek_suspense.mp3',
   'crowd_studio_murmur.mp3',
   'crowd_studio_gasp.mp3',
   'crowd_studio_applause.mp3',
@@ -787,8 +774,8 @@ function main() {
     return measurePhoneBandStats(pcm.left, pcm.right, pcm.sampleRate).phoneRmsDb;
   });
   const ambSpreadDb = Math.max(...venueAmbPhoneDbs) - Math.min(...venueAmbPhoneDbs);
-  if (ambSpreadDb > 2.5) {
-    failures.push(`6-venue ambience phoneRMS spread ${ambSpreadDb.toFixed(2)} dB > 2.5 dB`);
+  if (ambSpreadDb > 1.4) {
+    failures.push(`6-venue ambience phoneRMS spread ${ambSpreadDb.toFixed(2)} dB > 1.40 dB`);
   }
   const railPassPcm = decodeAudioToStereoPcm(path.join(AUDIO_DIR, 'ambience', 'pullman_rail_pass.mp3'));
   const railPassPhoneDb = measurePhoneBandStats(railPassPcm.left, railPassPcm.right, railPassPcm.sampleRate).phoneRmsDb;
@@ -812,7 +799,7 @@ function main() {
     `\nLIVE-MIX PHONE-EQ BALANCE GATE PASS: Music(med)=${medianMusicEffPhoneDb.toFixed(1)} dB | SFX(med burst)=${medianSfxEffBurstDb.toFixed(1)} dB (worst ${worstSfxName} ${worstSfxDeltaDb >= 0 ? '+' : ''}${worstSfxDeltaDb.toFixed(1)} dB <= +3.5 dB) | Voices=0 (PURGED) | 6-Venue Amb spread=${ambSpreadDb.toFixed(2)} dB (eff ${(medianNum(venueAmbPhoneDbs) + ambEffGainDb).toFixed(1)} dB).`,
   );
   console.log(
-    `AUDIO VERIFICATION PASSED: ${checked} runtime assets audited (14 real-instrument tracks, 8 ambiences, ${RETAINED_WAVS.length} WAVs <5ms onset, 0 voice files [ZERO-VOICE GATE PASS], ${allNonVoiceSfxMp3s.length} pure SFX MP3s = 100% file coverage), total public/audio/ = ${(totalBytes / 1048576).toFixed(2)} MB (<= 15.5 MB), track_01 = ${(fs.statSync(path.join(AUDIO_DIR, 'music', 'track_01.mp3')).size / 1024).toFixed(1)} KB (<= ${(TRACK_01_MAX_BYTES / 1024).toFixed(0)} KB), Own Music Mode leak = 0.0000.`
+    `AUDIO VERIFICATION PASSED: ${checked} runtime assets audited (14 real-instrument tracks, ${EXPECTED_AMBIENCE.length} ambiences, ${RETAINED_WAVS.length} WAVs <5ms onset, 0 voice files [ZERO-VOICE GATE PASS], ${allNonVoiceSfxMp3s.length} pure SFX MP3s = 100% file coverage), total public/audio/ = ${(totalBytes / 1048576).toFixed(2)} MB (<= 15.5 MB), track_01 = ${(fs.statSync(path.join(AUDIO_DIR, 'music', 'track_01.mp3')).size / 1024).toFixed(1)} KB (<= ${(TRACK_01_MAX_BYTES / 1024).toFixed(0)} KB), Own Music Mode leak = 0.0000.`
   );
 }
 

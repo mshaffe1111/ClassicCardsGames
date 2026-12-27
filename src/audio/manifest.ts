@@ -264,7 +264,6 @@ export const WORLD_AMBIENCE_URLS: Record<WorldId, string> = {
 };
 
 export const DYNAMIC_AMBIENCE_URLS = {
-  tension_pulse: './audio/ambience/tension_pulse.mp3',
   pullman_rail_pass: './audio/ambience/pullman_rail_pass.mp3',
 } as const;
 
@@ -544,11 +543,8 @@ export const SHOWDOWN_LOSS_VARIANTS: readonly string[] = [
   './audio/sfx/hand_loss_cadence_02.mp3',
 ];
 
-export const CASINO_SUSPENSE_SFX_URLS: Readonly<Record<CasinoSuspenseCueId, string>> = {
-  poker_all_in_runout: './audio/sfx/poker_all_in_runout.mp3',
-  poker_river_sweat: './audio/sfx/poker_river_sweat.mp3',
-  blackjack_dealer_peek_suspense: './audio/sfx/blackjack_dealer_peek_suspense.mp3',
-};
+/** Stage 12 (`S12-PRE-06`): Legacy banned suspense stems pruned (`327.8 KB` reclaimed); kept empty for backward type parity. */
+export const CASINO_SUSPENSE_SFX_URLS: Readonly<Partial<Record<CasinoSuspenseCueId, string>>> = {};
 
 export const GRAND_SLAM_CASINO_SFX_URLS = {
   staredownHeartbeat: './audio/sfx/poker_staredown_heartbeat.mp3',
@@ -578,7 +574,6 @@ export const NORTH_STAR_BROADCAST_SFX_URLS = {
   broadcastIntroBrass: './audio/sfx/tv_broadcast_intro_brass.mp3',
   fightBellClash: './audio/sfx/tv_fight_bell_clash.mp3',
   camCutClick: './audio/sfx/tv_cam_cut_click.mp3',
-  dramaticRiser: './audio/sfx/tv_dramatic_riser.mp3',
   bumperPrestige: './audio/sfx/tv_bumper_prestige.mp3',
   bumperNoir: './audio/sfx/tv_bumper_noir.mp3',
   broadcastWipe: './audio/sfx/tv_broadcast_wipe.mp3',
@@ -723,7 +718,7 @@ export function getAllRuntimeAudioAssetUrls(): string[] {
     urls.add(u);
   }
   for (const u of Object.values(CASINO_SUSPENSE_SFX_URLS)) {
-    urls.add(u);
+    if (u) urls.add(u);
   }
   urls.add(GRAND_SLAM_CASINO_SFX_URLS.staredownHeartbeat);
   for (const u of GRAND_SLAM_CASINO_SFX_URLS.bluffTells) urls.add(u);

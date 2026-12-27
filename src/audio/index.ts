@@ -31,6 +31,7 @@ export {
   type HoldemHandUpgradeTier,
   type MicroWinCelebrationOptions,
   type MusicLoopMode,
+  type OldMaidBeatKind,
   type PlaySfxOptions,
   type PlayerChatSendTone,
   type PlayerTableEmoteId,
@@ -46,6 +47,8 @@ export {
   type StareDownOptions,
   type StareDownTellKind,
   type TableHeatTier,
+  type WarActionKind,
+  type WarActionOptions,
 } from './AudioEngine';
 export {
   ANIMAL_VOCAL_MOODS,

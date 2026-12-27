@@ -78,7 +78,6 @@ body:has(.poker-fold-skip-bar) #ui-root .parlor-top-cornice {
 }
 
 body:has(.poker-sweat-whisper) #ui-root .parlor-top-cornice__bridge,
-body:has(.parlor-popover--hint) #ui-root .parlor-top-cornice__bridge,
 body:has(.hand-outcome-ceremony) #ui-root .parlor-top-cornice__bridge,
 body:has(.poker-fold-skip-bar) #ui-root .parlor-top-cornice__bridge {
   opacity: 0;
@@ -4907,13 +4906,14 @@ body .bc-layer .bc-banter__text {
       0 6px 16px rgba(0, 0, 0, 0.48);
 }
   /* [BUG-051] & [BUG-059] Portrait Tactical Action CTAs (`Pass Upcard`, `Shuffle Deck`, `Hold & Pass`): sleek 30px obsidian/brass visual pill inside full 44px bottom-aligned touch hitbox (clears Q♠/K♥/J♣/3♦!) */
-  .parlor-table-chrome[data-game='classic_war'] .parlor-thumb-console__tactical:has([data-testid='war-shuffle-deck']) {
-    bottom: max(4px, var(--safe-bottom));
-    right: calc(max(8px, var(--safe-right)) + 96px);
-}
+  .parlor-table-chrome[data-game='classic_war'] .parlor-thumb-console__tactical:has([data-testid='war-shuffle-deck']),
   .parlor-table-chrome[data-game='classic_war'] .parlor-thumb-console.is-left-handed .parlor-thumb-console__tactical:has([data-testid='war-shuffle-deck']) {
+    position: static;
+    bottom: auto;
     right: auto;
-    left: calc(max(8px, var(--safe-left)) + 96px);
+    left: auto;
+    display: inline-flex;
+    align-items: center;
 }
   .console-tactical-chip[data-testid='gin-pass-upcard'],
   .console-tactical-chip[data-testid='war-shuffle-deck'],
@@ -11400,42 +11400,13 @@ body[data-table-heat='molten'] .bj-wager-controls .bj-btn--rebet-deal {
     transform: none;
     z-index: var(--z-popover, 34);
 }
-  .casino-dock-anchor > .poker-fold-skip-bar {
-    position: fixed;
-    left: auto;
-    right: max(12px, var(--safe-right, 0px));
-    bottom: calc(54px + var(--safe-bottom, 0px));
-    transform: none;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 6px;
-    z-index: var(--z-popover, 34);
-}
-  body:has(.bc-showdown) .casino-dock-anchor > .poker-fold-skip-bar {
-    top: 50%;
-    bottom: auto;
-    transform: translateY(-50%);
-}
-  body:has(.bc-showdown) .casino-dock-anchor > .poker-rabbit-result {
-    top: calc(50% - 56px);
-    bottom: auto;
-}
-  .casino-dock-anchor > .bj-insurance-bar,
-  .casino-dock-anchor > .poker-flash-bluff-btn {
-    position: fixed;
-    left: 50%;
-    bottom: max(10px, var(--safe-bottom));
-    transform: translateX(-50%);
-    z-index: 27;
-}
-  .casino-dock-anchor > .bj-player-totals-row {
-    position: fixed;
-    left: 50%;
-    bottom: max(12px, var(--safe-bottom));
-    transform: translateX(-50%);
-    z-index: 26;
-}
+  .casino-dock-anchor > .poker-fold-skip-bar { position: fixed; left: auto; right: max(12px, var(--safe-right, 0px)); bottom: calc(54px + var(--safe-bottom, 0px)); transform: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; z-index: var(--z-popover, 34); }
+  body:has(.bc-showdown) .casino-dock-anchor > .poker-fold-skip-bar { top: 46%; bottom: auto; transform: translateY(-50%); }
+  body:has(.bc-showdown) .casino-dock-anchor > .poker-flash-bluff-btn { left: auto; right: max(12px, var(--safe-right, 0px)); top: calc(46% + 48px); bottom: auto; transform: translateY(-50%); z-index: var(--z-popover, 34); }
+  body:has(.bc-showdown.is-xray-open) .casino-dock-anchor > .poker-fold-skip-bar, body:has(.bc-showdown.is-xray-open) .casino-dock-anchor > .poker-flash-bluff-btn, body:has(.bc-showdown.is-xray-open) .casino-dock-anchor > .poker-rabbit-result { display: none; }
+  body:has(.bc-showdown) .casino-dock-anchor > .poker-rabbit-result { top: calc(46% - 56px); bottom: auto; }
+  .casino-dock-anchor > .bj-insurance-bar, .casino-dock-anchor > .poker-flash-bluff-btn { position: fixed; left: 50%; bottom: max(10px, var(--safe-bottom)); transform: translateX(-50%); z-index: 27; }
+  .casino-dock-anchor > .bj-player-totals-row { position: fixed; left: 50%; bottom: max(12px, var(--safe-bottom)); transform: translateX(-50%); z-index: 26; }
   /* [Lead P0 s3_08_velvet_4p_bj_l998.png] During Landscape DEALER PEEK camera closeup, shift player's total pill
      cleanly RIGHT of `You · $975` (`x ≈ 206..345px` with 24px safe-left) so `[10]` NEVER clips `$975`! */
   body[data-camera-preset='bj_dealer_peek'] .casino-dock-anchor > .bj-player-totals-row,
@@ -14359,7 +14330,7 @@ body:has(.bc-equity-strip:not([hidden])) .parlor-table-chrome [data-seat-compass
 }
 
 /* Sleek Modern Felt Prompt / Action Callout (Replaces heavy diamond-ended brown Victorian plaques!) */
-.parlor-table-chrome .turn-whisper-pill {
+.parlor-table-chrome .turn-whisper-pill:not(.is-war-flip-tap) {
   border-style: solid !important;
   border-width: 1.5px !important;
   border-color: var(--s4-brass-line-strong) !important;
@@ -14711,7 +14682,7 @@ body:has([data-testid='bc-dual-monitors']) #ui-root .parlor-table-chrome:not([da
 
 /* 6. Crisp `8px` Studio Plaques (KILL puffy `999px` pills!), Sleek Smoked-Velvet Nameplates
       (KILL old brown diamond lozenges!), & Cohesive Stage 4 Primary Gameplay Action Keys! */
-#ui-root .parlor-table-chrome .turn-whisper-pill,
+#ui-root .parlor-table-chrome .turn-whisper-pill:not(.is-war-flip-tap),
 #ui-root .parlor-table-chrome .bj-sidebet-toggle,
 #ui-root .parlor-table-chrome .poker-hand-rank-pill,
 #ui-root .parlor-table-chrome .bj-hand-total,
@@ -15562,7 +15533,7 @@ body #ui-root .parlor-table-chrome .poker-skip-btn {
 /* 2. Pocket Popovers (`Coach Hint`, `Cards Out`, `Hand Log`) — Kill ALL Legacy `#1c1208` / `#362210` Cotton-Rag Ink! */
 #ui-root .parlor-popover,
 #ui-root .parlor-popover--hint {
-  padding: 14px 16px 14px !important;
+  padding: 14px 16px 14px;
 }
 
 #ui-root .parlor-popover__head {
@@ -16192,7 +16163,7 @@ body #ui-root .parlor-table-chrome .bj-chip-btn:active {
 }
 
 .parlor-top-cornice__net-tag {
-  display: inline-flex !important;
+  display: inline-flex;
   align-items: center !important;
   gap: 4px !important;
   padding: 2px 6px !important;
@@ -16366,7 +16337,7 @@ body #ui-root .parlor-table-chrome .hand-outcome-ceremony--loss {
 
 /* 7. UNIFIED HEIRLOOM TV BROADCAST STYLE (`championship_wsop`) */
 
-.parlor-table-chrome[data-broadcast-style='championship_wsop'] .turn-whisper-pill {
+.parlor-table-chrome[data-broadcast-style='championship_wsop'] .turn-whisper-pill:not(.is-war-flip-tap) {
   border-right: 3.5px solid var(--s4-brass-bright) !important;
 }
 
@@ -16564,11 +16535,11 @@ body #ui-root .parlor-table-chrome[data-broadcast-style='championship_wsop'] .pa
 }
 
 body #ui-root .parlor-table-chrome[data-broadcast-style='championship_wsop'] .parlor-top-cornice__net-tag {
-  background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%) !important;
-  border: 1px solid #fecaca !important;
-  color: #ffffff !important;
-  border-radius: 3px !important;
-  transform: skewX(-10deg);
+  background: linear-gradient(180deg, rgba(36, 26, 16, 0.94) 0%, rgba(18, 13, 8, 0.98) 100%);
+  border: 1px solid rgba(242, 204, 118, 0.68);
+  color: #f8e3a8;
+  border-radius: 3px;
+  transform: none;
 }
 
 body #ui-root .parlor-table-chrome[data-broadcast-style='championship_wsop'] .parlor-thumb-console {
@@ -16577,7 +16548,7 @@ body #ui-root .parlor-table-chrome[data-broadcast-style='championship_wsop'] .pa
 }
 
 body #ui-root .parlor-table-chrome[data-broadcast-style='championship_wsop'] .seat-medallion__plate,
-body #ui-root .parlor-table-chrome[data-broadcast-style='championship_wsop'] .turn-whisper-pill,
+body #ui-root .parlor-table-chrome[data-broadcast-style='championship_wsop'] .turn-whisper-pill:not(.is-war-flip-tap),
 body #ui-root .parlor-table-chrome[data-broadcast-style='championship_wsop'] .human-ledger-pill:not(.is-rail-embedded) {
   border-radius: 4px !important;
   border: 1.5px solid rgba(242, 202, 112, 0.78) !important;
@@ -17722,7 +17693,7 @@ body #ui-root .parlor-table-chrome .console-primary-blade {
   /* [Self-Caught C9 Visual Audit c9_02b & c9_08 + Broadcast c9_01/c9_02]: When Broadcast's `.bc-game-bug` or `.bc-live-bug`
      owns the top-center cornice bay, strip the ghost frame off `.parlor-top-cornice__bridge` so ZERO double-box appears,
      and keep `.bc-game-bug` snugly centered inside the 52px cornice channel (`max-height: 36px`, `border-radius: 8px`)! */
-  body:has(#broadcast-root .bc-game-bug:not([hidden])) #ui-root .parlor-table-chrome .parlor-top-cornice__bridge,
+  body:has(#broadcast-root .bc-game-bug:not([hidden]):not(:empty)) #ui-root .parlor-table-chrome .parlor-top-cornice__bridge,
   body:has(#broadcast-root .bc-live-bug:not([hidden])) #ui-root .parlor-table-chrome .parlor-top-cornice__bridge,
   body:has(#broadcast-root .bc-dual-monitors__live-tag:not([hidden])) #ui-root .parlor-table-chrome .parlor-top-cornice__bridge,
   body:has(#broadcast-root [data-testid='bc-dual-monitors-header']:not([hidden])) #ui-root .parlor-table-chrome .parlor-top-cornice__bridge,
@@ -19830,7 +19801,7 @@ body #ui-root .parlor-table-chrome .hand-outcome-ceremony__head {
 #modal-root .spatial-tray .setup-randomize-btn,
 body #broadcast-root .bc-game-bug,
 body #ui-root .parlor-table-chrome .seat-medallion__plate,
-body #ui-root .parlor-table-chrome .turn-whisper-pill,
+body #ui-root .parlor-table-chrome .turn-whisper-pill:not(.is-war-flip-tap),
 body #ui-root .parlor-table-chrome .parlor-top-cornice__tally,
 body #ui-root .parlor-table-chrome .brass-pin,
 body #ui-root .parlor-table-chrome .brass-pin__coin,
@@ -20448,18 +20419,18 @@ body #ui-root .parlor-table-chrome .console-tool-btn--emote.is-cooldown {
 body #ui-root .parlor-table-chrome[data-game] .table-above-hand-stack .turn-whisper-pill,
 body #ui-root .parlor-table-chrome[data-game] [data-testid='turn-whisper-pill'],
 body #ui-root .parlor-table-chrome .turn-whisper-pill {
-  font-size: clamp(16px, 4.1vw, 18.5px) !important;
+  font-size: clamp(16px, 4.1vw, 18.5px);
   font-weight: 800 !important;
   line-height: 1.22 !important;
-  padding: 7px 16px !important;
+  padding: 7px 16px;
   border-radius: 5px !important;
-  color: #fff9ea !important;
-  border: 1.5px solid rgba(242, 204, 116, 0.88) !important;
-  background-color: #16100a !important;
-  background-image: linear-gradient(180deg, #2a1d12 0%, #140d08 100%) !important;
+  color: #fff9ea;
+  border: 1.5px solid rgba(242, 204, 116, 0.88);
+  background-color: #16100a;
+  background-image: linear-gradient(180deg, #2a1d12 0%, #140d08 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 250, 228, 0.36),
-    0 6px 18px rgba(0, 0, 0, 0.78) !important;
+    0 6px 18px rgba(0, 0, 0, 0.78);
 }
 
 body #ui-root .parlor-table-chrome[data-game] .console-primary-cta,
@@ -20616,8 +20587,8 @@ body #ui-root .parlor-table-chrome[data-four-color='1'] .inline-card-chip.is-clu
 }
 
 /* 2. LAW 3 ANTI-DUPLICATION LOCK (Kills `04_crazy8_midturn_p448` two-box overlap, Go Fish double-banner & Event Pop overlap!) */
-body[data-hero-action-plaque='active'] #ui-root .parlor-table-chrome .turn-whisper-pill,
-body:has(#broadcast-root [data-testid='bc-action-statement']:not([hidden])) #ui-root .parlor-table-chrome .turn-whisper-pill,
+body[data-hero-action-plaque='active'] #ui-root .parlor-table-chrome .turn-whisper-pill:not(.is-war-flip-tap),
+body:has(#broadcast-root [data-testid='bc-action-statement']:not([hidden])) #ui-root .parlor-table-chrome .turn-whisper-pill:not(.is-war-flip-tap),
 body #ui-root .parlor-table-chrome:has([data-testid='gofish-human-reply-stage']) [data-testid='turn-whisper-pill']:not(.is-rejection),
 body #ui-root .parlor-table-chrome:has([data-testid='table-event-pop']) [data-testid='turn-whisper-pill']:not(.is-rejection) {
   opacity: 0 !important;
@@ -21988,11 +21959,7 @@ body #ui-root .parlor-table-chrome .bj-player-totals-row > :empty {
   display: none !important;
 }
 
-/* M. [BUG-UI-29 / BUG-UI-33 / Broadcast BUG-S7-WAR-02 & 02B — `d12` & `r2_20_war_clash.png`]
-      Anchor War `.table-event-pop` (`WAR ON KINGS!`) cleanly in upper felt so `K♦` & Gus's deck stay 100% uncovered! */
-body #ui-root .parlor-table-chrome[data-game='classic_war'] .table-event-pop {
-  top: 32% !important;
-}
+/* M. [Stage 12 RC2 [RC1-P0-02]] Legacy `top: 32% !important` removed so Portrait `top: 52.5%` & Landscape `tableEventPopSide` win cleanly. */
 
 /* N. [BUG-UI-32 + Stage 10 s10_02] High-specificity Landscape frameless bottom-rail unification (beats 17941 `(1,7,1)` on Gin Rummy too!) */
 @media (max-height: 539px) {
@@ -22507,7 +22474,7 @@ body #ui-root .parlor-table-chrome[data-game='classic_war'] .turn-whisper-pill.i
   opacity: 1 !important;
   visibility: visible !important;
   display: inline-flex !important;
-  border-color: rgba(242, 206, 124, 0.88) !important;
+  border-color: #ffe8a8;
 }
 
 /* `[EMERG-P1-OM-TOPBAR & BUG-S75-06]` (`old_maid_ceremony.png` + `bj_solo_1p_h1_settled.png`):
@@ -22666,20 +22633,7 @@ body #ui-root .parlor-table-chrome .gofish-book-pip--more {
   }
 }
 
-body #ui-root .parlor-table-chrome .gofish-memory-bar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  max-width: min(380px, calc(100vw - 24px));
-  padding: 4px 12px;
-  margin-bottom: 4px;
-  border-radius: 5px;
-  border: 1px solid rgba(236, 198, 114, 0.48);
-  background: linear-gradient(180deg, rgba(20, 17, 22, 0.92) 0%, rgba(11, 10, 15, 0.95) 100%);
-  color: #f5ebd6;
-  font-family: var(--font-sans); font-size: 14px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.64), inset 0 1px 0 rgba(255, 246, 214, 0.14); pointer-events: none;
-}
+body #ui-root .parlor-table-chrome .gofish-memory-bar { display: inline-flex; align-items: center; justify-content: center; gap: 8px; max-width: min(380px, calc(100vw - 24px)); padding: 4px 12px; margin-bottom: 4px; border-radius: 5px; border: 1px solid rgba(236, 198, 114, 0.48); background: linear-gradient(180deg, rgba(20, 17, 22, 0.92) 0%, rgba(11, 10, 15, 0.95) 100%); color: #f5ebd6; font-family: var(--font-sans); font-size: 14px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.64), inset 0 1px 0 rgba(255, 246, 214, 0.14); pointer-events: none; }
 body #ui-root .parlor-table-chrome .gofish-memory-bar.has-pond-alert { border-width: 1.5px; animation: goFishLowPondPulse 1.8s ease-in-out infinite; }
 body #ui-root .parlor-table-chrome .gofish-memory-bar__pond-alert { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 3px; background: linear-gradient(180deg, #b84a16 0%, #7c2b0a 100%); border: 1px solid rgba(255, 206, 134, 0.72); color: #fff6e0; font-size: 14px; font-weight: 900; letter-spacing: 0.04em; flex-shrink: 0; }
 @media (max-width: 409px) and (min-height: 540px) {
@@ -22705,7 +22659,7 @@ body #ui-root .parlor-table-chrome[data-game='go_fish']:has([data-testid='gofish
 body #ui-root .parlor-table-chrome .gin-memory-bar { position: fixed; right: max(8px, var(--safe-right, 0px)); bottom: calc(var(--safe-bottom, 0px) + 47px); z-index: calc(var(--z-bottom-rail, 22) + 2); display: inline-flex; align-items: center; gap: 5px; max-width: min(244px, calc(100vw - 156px)); padding: 3px 9px; border-radius: 5px 5px 0 0; border: 1px solid rgba(236, 198, 114, 0.56); background: linear-gradient(180deg, rgba(24, 18, 13, 0.94) 0%, rgba(12, 9, 7, 0.97) 100%); color: #f6ebd5; font-family: var(--font-sans); font-size: 13.5px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.64), inset 0 1px 0 rgba(255, 246, 214, 0.14); pointer-events: none; }
 body #ui-root .parlor-table-chrome .gin-memory-bar__text { overflow: hidden; text-overflow: ellipsis; min-width: 0; color: #f7eedc; }
 body #ui-root .parlor-table-chrome .gin-memory-bar__picks { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
-body #ui-root .parlor-table-chrome .gin-draw-bar { display: inline-flex; align-items: center; justify-content: center; gap: 8px; pointer-events: auto; }
+body #ui-root .parlor-table-chrome .gin-draw-bar { position: relative; z-index: 26; display: inline-flex; align-items: center; justify-content: center; gap: 8px; pointer-events: auto; }
 body #ui-root .parlor-table-chrome .gin-draw-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 34px; padding: 0 11px; border-radius: 6px; border: 1.5px solid rgba(242, 204, 120, 0.86); background: linear-gradient(180deg, #2d2013 0%, #171009 100%); color: #fff6de; font-family: var(--font-sans); font-size: 13.5px; font-weight: 900; letter-spacing: 0.01em; box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.34), 0 5px 14px rgba(0, 0, 0, 0.72); cursor: pointer; white-space: nowrap; }
 body #ui-root .parlor-table-chrome .gin-draw-btn::after { content: ''; position: absolute; inset: -5px 0; }
 body #ui-root .parlor-table-chrome .gin-draw-btn--upcard { background: linear-gradient(180deg, #1d573b 0%, #0f3221 100%); border-color: #98ebc0; color: #ecfff5; }
@@ -22713,7 +22667,7 @@ body #ui-root .parlor-table-chrome .gin-draw-btn--upcard.is-meld-match { backgro
 body #ui-root .parlor-table-chrome .gin-draw-btn--stock { background: linear-gradient(180deg, #253652 0%, #131e30 100%); border-color: rgba(164, 206, 255, 0.78); color: #eef6ff; }
 body #ui-root .parlor-table-chrome .console-primary-blade.is-gin-knock-glow,
 body #ui-root .parlor-table-chrome .console-tactical-chip--knock.is-gin-knock-glow { border-color: #fff0b4; background: linear-gradient(180deg, #1f7a4d 0%, #0f472b 100%); color: #f4fff8; box-shadow: 0 0 16px rgba(102, 232, 162, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.45); }
-body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .table-event-pop { top: 52%; padding: 6px 14px; }
+body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .table-event-pop { top: 59%; padding: 6px 14px; }
 body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .turn-whisper-pill.is-rejection { max-width: min(370px, calc(100vw - 24px)); padding: 4px 12px; font-size: 13.5px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body #ui-root .parlor-table-chrome[data-game='gin_rummy']:has([data-testid='gin-draw-action-bar']) .turn-whisper-pill:not(.is-rejection) { display: none; }
 body:has(#broadcast-root [data-testid='bc-action-statement']:not([hidden])) #ui-root .parlor-table-chrome .gin-memory-bar { display: none; }
@@ -22735,7 +22689,9 @@ body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='
 @media (max-height: 539px) and (orientation: landscape) {
   body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .parlor-top-cornice { display: flex; position: fixed; top: var(--safe-top, 0px); left: 0; right: 0; height: 42px; background: transparent; background-image: none; border: none; box-shadow: none; pointer-events: none; z-index: var(--z-topbar-cornice, 18); }
   body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .parlor-top-cornice__bridge { position: absolute; left: max(56px, calc(var(--safe-left, 0px) + 52px)); top: 5px; transform: none; height: 32px; padding: 0 12px; border-radius: 5px; border: 1px solid rgba(236, 198, 114, 0.58); background: linear-gradient(180deg, rgba(16, 20, 32, 0.92) 0%, rgba(8, 10, 18, 0.96) 100%); color: #fff6e0; font-size: 13.5px; font-weight: 800; max-width: calc(100vw - 260px); white-space: nowrap; }
-  body:has(#broadcast-root .bc-game-bug:not([hidden])) #ui-root .parlor-table-chrome[data-game='gin_rummy'] .parlor-top-cornice__bridge { opacity: 0; }
+  body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .parlor-top-cornice__meter,
+  body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .parlor-top-cornice__net-tag,
+  body:has(#broadcast-root .bc-game-bug:not([hidden]):not(:empty)) #ui-root .parlor-table-chrome[data-game='gin_rummy'] .parlor-top-cornice__bridge { display: none; }
   body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .seat-medallion-anchor { z-index: 25; opacity: 1; }
   body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .seat-medallion__plate,
   body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .seat-medallion__plate span { color: #fff7e4; -webkit-text-fill-color: #fff7e4; opacity: 1; }
@@ -22745,7 +22701,7 @@ body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='
   body #ui-root .parlor-table-chrome[data-game='gin_rummy']:has(.parlor-thumb-console__tactical button:not([hidden])) .table-above-hand-stack,
   body #ui-root .parlor-table-chrome[data-game='gin_rummy']:has([data-testid='gin-pass-upcard']:not([hidden])) .table-above-hand-stack { right: max(430px, calc(var(--safe-right, 0px) + 430px)); }
   body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .gin-draw-bar { position: static; gap: 6px; }
-  body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .table-event-pop { top: 46%; left: max(12px, var(--safe-left, 0px)); transform: translateY(-50%); }
+  body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .table-event-pop { top: 46%; left: max(12px, var(--safe-left, 0px)); transform: translateY(-50%); animation: tableEventPopSide 240ms cubic-bezier(0.2, 0.9, 0.3, 1.1) both; }
   body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .parlor-thumb-console__tactical { position: fixed; right: max(276px, calc(var(--safe-right, 0px) + 276px)); left: auto; bottom: var(--safe-bottom, 0px); height: 44px; max-width: 146px; display: inline-flex; align-items: center; transform: none; z-index: calc(var(--z-bottom-rail, 22) + 3); }
   body #ui-root .parlor-table-chrome .parlor-popover:not(.parlor-popover--hint) { top: calc(max(6px, var(--safe-top, 0px)) + 44px); max-height: calc(100dvh - 102px); }
   body #ui-root .parlor-table-chrome .parlor-popover--hint { top: auto; bottom: calc(var(--safe-bottom, 0px) + 52px); left: max(10px, var(--safe-left, 0px)); right: auto; transform: none; width: min(296px, 34vw); max-height: 156px; }
@@ -22836,7 +22792,9 @@ body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-roo
 body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='crazy_eights'] .seat-medallion-anchor,
 body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='crazy_eights'] .seat-medallion-anchor,
 body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='crazy_eights'] .seat-edge-cue,
-body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='crazy_eights'] .seat-edge-cue { display: none; }
+body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='crazy_eights'] .seat-edge-cue,
+body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='old_maid'] .seat-medallion-anchor, body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='old_maid'] .seat-medallion-anchor,
+body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='old_maid'] .seat-edge-cue, body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='old_maid'] .seat-edge-cue { display: none; }
 body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .crazy-suit-medallion,
 body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome .crazy-suit-medallion,
 body:has(#broadcast-root .bc-matchup-bumper:not([hidden])) #ui-root .parlor-table-chrome .crazy-suit-medallion { display: none; }
@@ -22889,12 +22847,20 @@ body[data-four-color-suits='true'] #modal-root .rule-mini-card[data-suit='clubs'
   body #ui-root .parlor-table-chrome[data-game='hearts'][data-hearts-passing='1'] .table-above-hand-stack { bottom: clamp(296px, 34dvh, 336px); }
   body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .table-above-hand-stack { bottom: clamp(236px, 28.5dvh, 282px); }
   body #ui-root .parlor-table-chrome[data-game='gin_rummy'][data-gin-discard='1'] .table-above-hand-stack { bottom: clamp(264px, 31.5dvh, 294px); }
+  body #ui-root .parlor-table-chrome[data-game='classic_war'] .table-above-hand-stack { bottom: clamp(256px, 29.5dvh, 292px); }
+  body #ui-root .parlor-table-chrome[data-game='classic_war'][data-face-down-war='1'] .table-above-hand-stack { bottom: calc(var(--safe-bottom, 0px) + 60px); }
   body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='crazy_eights'] .table-above-hand-stack,
   body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='crazy_eights'] .table-above-hand-stack,
   body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='hearts']:not([data-hearts-passing='1']) .table-above-hand-stack,
   body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='hearts']:not([data-hearts-passing='1']) .table-above-hand-stack { top: calc(var(--bc-monitors-bottom, 340px) + 8px); bottom: auto; }
   body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .parlor-popover--hint,
   body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome .parlor-popover--hint { top: calc(var(--safe-top, 0px) + 340px); bottom: auto; max-height: min(186px, 26dvh); }
+  body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .parlor-popover--hint { padding: 8px 12px 10px; max-height: min(214px, 24dvh); }
+  body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .parlor-popover--hint .parlor-popover__head { padding-bottom: 4px; margin-bottom: 5px; }
+  body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .parlor-popover--hint .parlor-popover__scroll { overflow-y: auto; }
+  body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .parlor-popover--hint .parlor-popover__body-text { line-height: 1.28; font-size: 13.5px; }
+  body #ui-root .parlor-table-chrome.is-table-cam-active .parlor-top-cornice__bridge,
+  body[data-camera-view-mode='classic_seated'] #ui-root .parlor-table-chrome .parlor-top-cornice__bridge { left: calc(50% - 28px); max-width: calc(100vw - 208px); }
   #modal-root .spatial-tray--unified-setup .launch-rows-col--unified { padding-bottom: 112px; -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 94%, transparent 100%); mask-image: linear-gradient(180deg, #000 0%, #000 94%, transparent 100%); }
 }
 @media (min-width: 760px) and (max-width: 1024px) {
@@ -22909,9 +22875,18 @@ body[data-four-color-suits='true'] #modal-root .rule-mini-card[data-suit='clubs'
   body #ui-root .parlor-table-chrome[data-game='hearts'][data-hearts-passing='1'] .table-above-hand-stack { top: auto; bottom: calc(var(--safe-bottom, 0px) + 178px); max-width: min(460px, calc(100vw - 120px)); }
   body #ui-root .parlor-table-chrome[data-game='hearts']:has([data-hearts-received='1']) .table-above-hand-stack { top: calc(var(--bc-monitors-bottom, 128px) + 6px); bottom: auto; }
   body #ui-root .parlor-table-chrome[data-game='hearts'] .turn-whisper-pill { white-space: nowrap; }
-  body #ui-root .parlor-table-chrome[data-game='crazy_eights'] .table-event-pop, body #ui-root .parlor-table-chrome[data-game='hearts'] .table-event-pop,
-  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='crazy_eights'] .table-event-pop, body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='hearts'] .table-event-pop,
-  body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='crazy_eights'] .table-event-pop, body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='hearts'] .table-event-pop { top: 44%; left: max(12px, var(--safe-left, 0px)); right: auto; transform: translateY(-50%); animation: tableEventPopSide 240ms cubic-bezier(0.2, 0.9, 0.3, 1.1) both; }
+  body #ui-root .parlor-table-chrome[data-game='crazy_eights'] .table-event-pop, body #ui-root .parlor-table-chrome[data-game='hearts'] .table-event-pop, body #ui-root .parlor-table-chrome[data-game='old_maid'] .table-event-pop, body #ui-root .parlor-table-chrome[data-game='classic_war'] .table-event-pop,
+  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='crazy_eights'] .table-event-pop, body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='hearts'] .table-event-pop, body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='old_maid'] .table-event-pop,
+  body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='crazy_eights'] .table-event-pop, body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='hearts'] .table-event-pop, body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='old_maid'] .table-event-pop { top: 44%; left: max(12px, var(--safe-left, 0px)); right: auto; transform: translateY(-50%); animation: tableEventPopSide 240ms cubic-bezier(0.2, 0.9, 0.3, 1.1) both; }
+  body #ui-root .parlor-table-chrome[data-game='classic_war'] .parlor-thumb-console__tactical:has([data-testid='war-shuffle-deck']) { position: static; right: auto; left: auto; bottom: auto; height: 34px; display: inline-flex; align-items: center; }
+  body #ui-root .parlor-table-chrome[data-game='classic_war'] .parlor-top-cornice__bridge { left: max(56px, calc(var(--safe-left, 0px) + 52px)); right: auto; transform: none; max-width: calc(100vw - 260px); }
+  body #ui-root .parlor-table-chrome[data-game='classic_war'] .table-above-hand-stack { max-width: min(440px, calc(100vw - 300px)); }
+  body #ui-root .parlor-table-chrome[data-game='classic_war'] .table-above-hand-stack .turn-whisper-pill:not(.is-rejection) { white-space: nowrap; font-size: 13.5px; padding: 4px 12px; min-height: 34px; }
+  body #ui-root .parlor-table-chrome[data-game='old_maid'] .table-above-hand-stack,
+  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='old_maid'] .table-above-hand-stack,
+  body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='old_maid'] .table-above-hand-stack { top: 56%; bottom: auto; left: max(12px, var(--safe-left, 0px)); right: auto; transform: translateY(-50%); width: auto; max-width: min(244px, 28vw); }
+  body #ui-root .parlor-table-chrome[data-handed='left'][data-game='old_maid'] .table-above-hand-stack { left: auto; right: max(12px, var(--safe-right, 0px)); }
+  body #ui-root .parlor-table-chrome .parlor-popover--hint { top: calc(var(--safe-top, 0px) + 46px); bottom: auto; max-height: calc(100dvh - 104px); }
   body #ui-root .parlor-table-chrome[data-handed='left'][data-game='crazy_eights'] .table-event-pop, body #ui-root .parlor-table-chrome[data-handed='left'][data-game='hearts'] .table-event-pop,
   body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-handed='left'][data-game='crazy_eights'] .table-event-pop, body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-handed='left'][data-game='hearts'] .table-event-pop,
   body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-handed='left'][data-game='crazy_eights'] .table-event-pop, body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-handed='left'][data-game='hearts'] .table-event-pop { left: auto; right: max(12px, var(--safe-right, 0px)); }
@@ -22944,7 +22919,8 @@ body[data-four-color-suits='true'] #modal-root .rule-mini-card[data-suit='clubs'
   #modal-root .spatial-tray--settings .hairline-jukebox-bar { background: linear-gradient(180deg, rgba(34, 24, 15, 0.96) 0%, rgba(18, 13, 8, 0.98) 100%); border-color: rgba(226, 188, 114, 0.28); padding: 4px 7px; gap: 3px; }
   #modal-root .spatial-tray--settings .hairline-jukebox-bar__track { font-size: 13px; line-height: 1.1; }
   #modal-root .spatial-tray--settings .jukebox-station-strip { padding: 2px 16px 2px 2px; gap: 5px; }
-  #modal-root .spatial-tray--settings .jukebox-station-chip { min-width: 158px; max-width: none; min-height: 34px; padding: 3px 8px; background: rgba(30, 21, 13, 0.96); white-space: normal; }
+  #modal-root .spatial-tray--settings .jukebox-station-chip { min-width: 196px; max-width: none; min-height: 36px; padding: 3px 9px; background: rgba(30, 21, 13, 0.96); white-space: normal; }
+  #modal-root .spatial-tray--settings .jukebox-station-chip__title { white-space: normal; line-height: 1.16; }
   #modal-root .spatial-tray--settings .hairline-row--footer { padding-top: 3px; }
   #modal-root .spatial-tray--rulebook .spatial-tray__grabber { display: none; }
   #modal-root .spatial-tray--rulebook .spatial-tray__header { min-height: 36px; padding: 5px 14px 4px; }
@@ -22982,4 +22958,32 @@ body #ui-root .parlor-table-chrome[data-game='blackjack'] .bj-hand-total--inacti
   body #ui-root .parlor-table-chrome[data-game='blackjack'] .casino-dock-anchor.is-bj-hand-over .hand-outcome-ceremony { position: fixed; top: auto; left: 50%; right: auto; transform: translateX(-50%); bottom: 142px; width: min(392px, calc(100vw - 40px)); margin: 0; z-index: 35; opacity: 1; animation: none; background: linear-gradient(180deg, rgba(32, 22, 16, 0.98) 0%, rgba(12, 9, 8, 0.99) 100%); border: 1.5px solid rgba(236, 198, 114, 0.82); }
   body #ui-root .parlor-table-chrome[data-game='blackjack'] .human-ledger-pill { display: none; }
   body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .gin-draw-btn { min-height: 34px; height: 34px; padding: 0 12px; font-size: 13.5px; }
+  body:has(.bc-showdown) #ui-root .parlor-table-chrome[data-game='poker_holdem'] .casino-dock-anchor > .poker-fold-skip-bar { position: fixed; top: 44%; right: 16px; left: auto; bottom: auto; transform: translateY(-50%); z-index: 36; }
+  body:has(.bc-showdown) #ui-root .parlor-table-chrome[data-game='poker_holdem'] .casino-dock-anchor > .poker-flash-bluff-btn { position: fixed; top: calc(44% + 52px); right: 16px; left: auto; bottom: auto; transform: translateY(-50%); z-index: 36; }
+  body:has(.bc-showdown.is-xray-open) #ui-root .parlor-table-chrome[data-game='poker_holdem'] .casino-dock-anchor > .poker-fold-skip-bar,
+  body:has(.bc-showdown.is-xray-open) #ui-root .parlor-table-chrome[data-game='poker_holdem'] .casino-dock-anchor > .poker-flash-bluff-btn { display: none; }
+  body #ui-root .parlor-table-chrome[data-game='classic_war'] .table-above-hand-stack { top: auto; bottom: 58px; }
 }
+/* Stage 12 — Old Maid Final-2 & Pair Popups, Classic War Clean Prompts, SAFE ✓ & Offline Fallback Tiles */
+body:has(#broadcast-root .bc-oldmaid-split:not([hidden]), #broadcast-root .bc-split-screen:not([hidden])) #ui-root .parlor-table-chrome[data-game='old_maid'] .table-above-hand-stack,
+body:has(#broadcast-root .bc-showdown:not([hidden])) #ui-root .parlor-table-chrome .human-ledger-pill,
+body:has(#broadcast-root .bc-showdown:not([hidden])) #ui-root .parlor-table-chrome .table-above-hand-stack { opacity: 0; pointer-events: none; }
+body #ui-root .parlor-table-chrome[data-game='classic_war'] .table-emote-strip { bottom: calc(var(--safe-bottom, 0px) + 50px); right: 6px; }
+body #ui-root .parlor-table-chrome[data-game='classic_war'] .parlor-thumb-console.is-left-handed,
+body #ui-root .parlor-table-chrome[data-game='old_maid'] .parlor-thumb-console.is-left-handed { flex-direction: row-reverse; }
+body #ui-root .parlor-table-chrome[data-game='old_maid'][data-oldmaid-final='1'] .turn-whisper-pill:not(.is-rejection) { border-color: #ff9c7a; background-image: linear-gradient(180deg, #4b151c 0%, #24090d 100%); box-shadow: inset 0 1px 0 rgba(255, 226, 184, 0.45), 0 0 18px rgba(255, 120, 88, 0.42), 0 8px 22px rgba(0, 0, 0, 0.8); }
+body #ui-root .parlor-table-chrome .seat-medallion__stat.is-safe-escaped { color: #7ef7b4; font-weight: 900; letter-spacing: 0.04em; }
+body #ui-root .parlor-table-chrome[data-game='classic_war'] .table-above-hand-stack .turn-whisper-pill.is-war-flip-tap { min-height: 44px; padding: 8px 20px; border: 1.5px solid #ffe8a8; background-color: #d99f34; background-image: linear-gradient(180deg, #fce296 0%, #c88d24 100%); color: #191005; font-weight: 900; letter-spacing: 0.02em; text-shadow: 0 1px 0 rgba(255, 248, 224, 0.58); box-shadow: inset 0 1px 0 rgba(255, 250, 226, 0.72), 0 8px 20px rgba(0, 0, 0, 0.72); cursor: pointer; pointer-events: auto; }
+body #ui-root .parlor-table-chrome[data-game='classic_war'] .table-above-hand-stack .turn-whisper-pill.is-war-flip-tap .turn-whisper-pill__ink { color: #191005; text-shadow: 0 1px 0 rgba(255, 248, 224, 0.58); }
+body #ui-root .parlor-table-chrome[data-game='classic_war']:has(.console-primary-blade:not(.is-idle-hidden)) .turn-whisper-pill:not(.is-rejection) { display: none; }
+@media (min-height: 540px) {
+  body #ui-root .parlor-table-chrome[data-game='classic_war'] .table-event-pop { top: 52.5%; transform: translate(-50%, 0); animation: tableEventPopTop 240ms cubic-bezier(0.2, 0.9, 0.3, 1.1) both; }
+  body #ui-root .parlor-table-chrome[data-game='old_maid'] .table-event-pop { top: calc(var(--safe-top, 0px) + 124px); transform: translate(-50%, 0); animation: tableEventPopTop 240ms cubic-bezier(0.2, 0.9, 0.3, 1.1) both; }
+  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='old_maid'] .table-event-pop,
+  body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='old_maid'] .table-event-pop { top: calc(var(--bc-monitors-bottom, 340px) + 10px); transform: translate(-50%, 0); animation: tableEventPopTop 240ms cubic-bezier(0.2, 0.9, 0.3, 1.1) both; }
+}
+body:has(#broadcast-root .bc-game-bug:not([hidden]):not(:empty)) #ui-root .parlor-table-chrome .parlor-top-cornice__bridge,
+body:has(#broadcast-root .bc-game-bug:not([hidden]):not(:empty)) #ui-root .parlor-table-chrome .parlor-top-cornice__meter,
+body:has(.parlor-popover--hint) #ui-root .parlor-table-chrome .parlor-top-cornice__meter,
+body:has(#broadcast-root .bc-game-bug:not([hidden]):not(:empty)) #ui-root .parlor-table-chrome[data-game='classic_war'] .human-ledger-pill__blitz-round { display: none; }
+#modal-root .setup-cast-chip__img, #modal-root .setup-venue-thumb, #modal-root .career-rival-row__avatar, #modal-root .rival-card__img { background: radial-gradient(circle at 50% 35%, #3a291a 0%, #1d140c 100%); box-shadow: inset 0 0 0 1px rgba(236, 198, 114, 0.24); }

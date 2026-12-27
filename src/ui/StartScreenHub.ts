@@ -624,7 +624,7 @@ export function renderStartScreenHub(
           ? api.getCareerSnapshot(rawSave)
           : null;
       if (snap && typeof snap.clubBankroll === 'number' && Number.isFinite(snap.clubBankroll)) {
-        bankroll = Math.max(0, Math.round(snap.clubBankroll));
+        bankroll = Math.max(0, Math.round(snap.clubBankroll * 100) / 100);
       }
       const rawTour = snap?.tourStopName || snap?.careerTier;
       if (rawTour && rawTour.trim()) {
@@ -650,6 +650,10 @@ export function renderStartScreenHub(
     const shortTour = tourLabel
       .replace(/\s+Regular$/i, ' Tour')
       .replace(/^Grandma's\s+/i, '');
+    const hasBankCents = Math.abs(bankroll - Math.round(bankroll)) > 0.001;
+    const bankrollFormatted = hasBankCents
+      ? `$${bankroll.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+      : `$${Math.round(bankroll).toLocaleString('en-US')}`;
     return `
       <button
         type="button"
@@ -657,10 +661,10 @@ export function renderStartScreenHub(
         data-testid="start-career-pill"
         data-folio-tab="career"
         data-lobby-util="rules_daily"
-        aria-label="Club Career: $${bankroll.toLocaleString('en-US')} bankroll, ${esc(tourLabel)}, ${bossCount} of 6 Club Bosses defeated"
+        aria-label="Club Career: ${bankrollFormatted} bankroll, ${esc(tourLabel)}, ${bossCount} of 6 Club Bosses defeated"
       >
         <span class="start-career-pill__gem" aria-hidden="true">◆</span>
-        <span class="start-career-pill__bank" data-testid="start-career-bankroll">$${bankroll.toLocaleString('en-US')}</span>
+        <span class="start-career-pill__bank" data-testid="start-career-bankroll">${bankrollFormatted}</span>
         <span class="start-career-pill__sep" aria-hidden="true">·</span>
         <span class="start-career-pill__tour">${esc(shortTour)}</span>
         <span class="start-career-pill__sep" aria-hidden="true">·</span>

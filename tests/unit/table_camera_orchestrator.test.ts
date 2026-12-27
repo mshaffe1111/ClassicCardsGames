@@ -460,4 +460,36 @@ describe('Stage 2.0 — TableCameraOrchestrator & Compile-Time BroadcastAudioBri
     expect(mainSrc).toContain('const c8StockSecondary = !isRoundEndedC8 ? `STOCK ${c8StockCount}` : undefined;');
     expect(mainSrc).toContain('Counter-Clockwise|Clockwise|CCW|CW');
   });
+
+  it('locks Stage 12 Rock-Steady Old Maid & Classic War tripod, 1-tap donor pluck, S12-PRE-01 clearHint & audio invariants in src/main.ts', () => {
+    const mainSrc = fs.readFileSync(path.resolve(__dirname, '../../src/main.ts'), 'utf8');
+    // 1. Producer Live P0 Tripod Lock & Solo 0-deg Showdown / Next-Hand / X-Ray / S12A-04 CPU-loop monitor locks:
+    expect(mainSrc).toContain('const isRoutineTripodLock = Boolean(');
+    expect(mainSrc).toContain('const keepSoloZeroDegOnNextHand = Boolean(');
+    expect(mainSrc).toContain('const isSoloZeroDegShowdown = Boolean(');
+    expect(mainSrc).toContain('const keepSoloZeroDegXRay = Boolean(');
+    expect(mainSrc).toContain('const shouldTrackDownToFelt = false;');
+    // 2. [S12-OM-06] 3P/4P Old Maid 1-tap projected blind-slot hit-testing works even in overhead_felt_action:
+    expect(mainSrc).toContain('hasProjectedSlots: true');
+    expect(mainSrc).toContain('(bounds.hasProjectedSlots || !donorIsOffscreen) &&');
+    // 3. Stage 12 Old Maid & Classic War live top cornice (zero OMTV/WBN broadcast jargon):
+    expect(mainSrc).toContain("primaryText: 'FINAL TWO'");
+    expect(mainSrc).toContain('primaryText: `⚔ WAR #${depth}`');
+    expect(mainSrc).not.toContain('OMTV');
+    expect(mainSrc).not.toContain('WBN');
+    // 4. Stage 12 Old Maid & Classic War audio hooks:
+    expect(mainSrc).toContain("playOldMaidBeat?.('donor_pluck'");
+    expect(mainSrc).toContain("playOldMaidBeat?.('safe_exit'");
+    expect(mainSrc).toContain("playOldMaidBeat?.('queen_caught'");
+    expect(mainSrc).toContain("playOldMaidBeat?.('final_two_enter')");
+    expect(mainSrc).toContain("playWarAction?.('war_tie_depth'");
+    expect(mainSrc).toContain("playWarAction?.('war_near_miss'");
+    // 5. [S12-PRE-01] Closing Hint Coach cleanly clears structured hint in controller + tableStage:
+    expect(mainSrc).toContain('this.controller.clearHint?.();');
+    expect(mainSrc).toContain('this.controller?.clearHint?.();');
+    // 6. [PRODUCER LIVE P0] Blackjack Shoe-Reshuffle Empty-Table Killer & resetForNextBlackjackHand unhide:
+    expect(mainSrc).toContain('const hasLiveBlackjackCardsOnTable = Boolean(');
+    expect(mainSrc).toContain('if (!hasLiveBlackjackCardsOnTable) {\n          director?.triggerBlackjackReshuffleCeremony?.();');
+    expect(mainSrc).toContain('this.getTableStageExt().setHandVisible?.(true);');
+  });
 });
