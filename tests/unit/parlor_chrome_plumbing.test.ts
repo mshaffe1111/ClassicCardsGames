@@ -14180,7 +14180,7 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
       expect(appCss).toContain('career-unlock-progress');
       expect(appCss).toContain('left: calc(12px + var(--safe-left, 0px)); right: auto; transform: none; bottom: calc(var(--safe-bottom, 0px) + 14px); width: min(320px, 37vw);');
       expect(chromeSrc).toContain("selector: '[data-testid=\"hand-outcome-ceremony\"]'");
-      expect(chromeSrc).toContain("bottomPx: state.visual.gameId === 'blackjack' ? 14 + safeInsets.bottom : state.visual.gameId === 'poker_holdem' ? 50 + safeInsets.bottom : 54");
+      expect(chromeSrc).toContain("bottomPx: state.visual.gameId === 'blackjack' ? 70 + safeInsets.bottom : state.visual.gameId === 'poker_holdem' ? 50 + safeInsets.bottom : 54");
       expect(appCss).toContain('bottom: calc(var(--safe-bottom, 0px) + 52px); transform: translateX(-50%); width: min(404px, calc(100vw - 36px));');
       expect(appCss).toContain("body[data-folio-open='true'] #ui-root .seat-medallion-anchor");
     } finally {

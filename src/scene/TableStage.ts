@@ -8908,20 +8908,6 @@ export class ParlorTableStage implements TableStage {
       basePose.target.set(0.0, 0.015, 0.015);
       basePose.fov = 41.5;
     }
-    // Stage 12 Critic `step_109.png` (`[Table]` classic_seated 2P Old Maid X-RAY Hank decapitation KILLER):
-    // Pull back & raise look target on Portrait 2P Old Maid X-RAY so Hank's full head, eyes & tall mule ears stay 100% uncropped!
-    if (
-      !this.isLobbyView &&
-      isPortrait &&
-      this.isXRaySnapshotActive &&
-      this.lastVisualState?.gameId === 'old_maid' &&
-      !this.directorShot.isDirectorOwned
-    ) {
-      basePose.position.set(0.0, 0.96, 1.38);
-      basePose.target.set(0.0, 0.165, -0.14);
-      basePose.fov = 50;
-      basePose.viewOffsetPx = 0;
-    }
 
     // BUG-015 & PM #2: Classic War is a 1v1 tabletop battle with ZERO 13-card player hand fan & ZERO West/East rivals!
     // Tighten BOTH Portrait (390x844) & Mobile Landscape (844x390) Classic War framing ~28-32% closer so the table,
@@ -9382,6 +9368,26 @@ export class ParlorTableStage implements TableStage {
             matched.compass === 'west' ? 0.24 : matched.compass === 'east' ? -0.24 : 0.0;
         }
       }
+    }
+
+    // Stage 12.1 Critic `step_56` + `step_109` (BOTH `[TV]` AND `[Table]` Portrait 2P Old Maid X-RAY Hank decapitation KILLER):
+    // Placed AFTER `isV2DirectPreset` / `isDirectorOwned` so BOTH `[TV]` mode AND `[Table]` mode pull back cleanly
+    // keeping Hank's full head, eyes, forehead & tall mule ears 100% uncropped inside 448x998!
+    if (
+      !this.isLobbyView &&
+      isPortrait &&
+      this.isXRaySnapshotActive &&
+      this.lastVisualState?.gameId === 'old_maid' &&
+      this.activeDualMonitorFeeds.length === 0
+    ) {
+      basePose.position.set(0.0, 0.96, 1.38);
+      basePose.target.set(0.0, 0.165, -0.14);
+      targetOffsetVec.set(0, 0, 0);
+      totalYawRad = 0;
+      totalPitchRad = 0;
+      totalZoom = 1.0;
+      effFov = 50;
+      effectiveViewOffsetPx = 0;
     }
 
     // STAGE 4 WAVE 4.3 `[BUG-S4-C1-07 / BUG-S4-C2-04]` KILLER (Lead + Broadcast + Auditor + Gameplay):

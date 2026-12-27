@@ -81,40 +81,40 @@ interface V3LivingEyeSpec {
 const V3_NORTH_BASE_EYE_RIGS: Readonly<Record<MascotId, V3LivingEyeSpec>> = {
   barnaby:   { left: [0.414, 0.368, 0.038, 0.028], right: [0.586, 0.368, 0.038, 0.028], lidShade: 1.06 },
   vesper:    { left: [0.402, 0.386, 0.054, 0.032], right: [0.610, 0.386, 0.054, 0.032], lidShade: 0.94 },
-  bramwell:  { left: [0.425, 0.344, 0.036, 0.026], right: [0.615, 0.358, 0.034, 0.026], lidShade: 0.98 },
-  aldous:    { left: [0.425, 0.258, 0.032, 0.024], right: [0.570, 0.258, 0.032, 0.024], lidShade: 1.00 },
-  clover:    { left: [0.432, 0.362, 0.034, 0.024], right: [0.568, 0.362, 0.034, 0.024], lidShade: 1.00 },
-  pip:       { left: [0.423, 0.264, 0.033, 0.026], right: [0.580, 0.266, 0.033, 0.026], lidShade: 0.92 },
-  mochi:     { left: [0.422, 0.228, 0.036, 0.028], right: [0.578, 0.228, 0.036, 0.028], lidShade: 1.00 },
+  bramwell:  { left: [0.428, 0.354, 0.032, 0.022], right: [0.616, 0.364, 0.030, 0.022], lidShade: 0.98 },
+  aldous:    { left: [0.422, 0.244, 0.030, 0.022], right: [0.564, 0.244, 0.030, 0.022], lidShade: 1.00 },
+  clover:    { left: [0.430, 0.258, 0.032, 0.024], right: [0.566, 0.258, 0.032, 0.024], lidShade: 0.92 },
+  pip:       { left: [0.415, 0.270, 0.030, 0.022], right: [0.584, 0.270, 0.030, 0.022], lidShade: 1.00 },
+  mochi:     { left: [0.428, 0.360, 0.032, 0.022], right: [0.562, 0.364, 0.032, 0.022], lidShade: 1.00 },
   rocco:     { left: [0.435, 0.314, 0.034, 0.028], right: [0.558, 0.314, 0.034, 0.028], lidShade: 1.00 },
-  peacock:   { left: [0.438, 0.312, 0.028, 0.023], right: [0.564, 0.312, 0.028, 0.023], lidShade: 0.96 },
+  peacock:   { left: [0.436, 0.324, 0.028, 0.020], right: [0.566, 0.324, 0.028, 0.020], lidShade: 0.96 },
   chameleon: { left: [0.388, 0.316, 0.042, 0.035], right: [0.618, 0.316, 0.040, 0.033], lidShade: 0.98 },
 };
 
 const V3_NORTH_REST_EYE_RIGS: Readonly<Record<MascotId, V3LivingEyeSpec>> = {
   barnaby:   { left: [0.414, 0.368, 0.038, 0.028], right: [0.586, 0.368, 0.038, 0.028], lidShade: 1.06 },
   vesper:    { left: [0.402, 0.386, 0.054, 0.032], right: [0.610, 0.386, 0.054, 0.032], lidShade: 0.94 },
-  bramwell:  { left: [0.425, 0.344, 0.036, 0.026], right: [0.615, 0.358, 0.034, 0.026], lidShade: 0.98 },
+  bramwell:  { left: [0.428, 0.354, 0.032, 0.022], right: [0.616, 0.364, 0.030, 0.022], lidShade: 0.98 },
   aldous:    { left: [0.422, 0.282, 0.034, 0.026], right: [0.574, 0.282, 0.034, 0.026], lidShade: 1.00 },
-  clover:    { left: [0.428, 0.348, 0.034, 0.024], right: [0.570, 0.348, 0.034, 0.024], lidShade: 1.00 },
-  pip:       { left: [0.424, 0.296, 0.033, 0.026], right: [0.580, 0.298, 0.033, 0.026], lidShade: 0.92 },
-  mochi:     { left: [0.422, 0.282, 0.036, 0.028], right: [0.578, 0.282, 0.036, 0.028], lidShade: 1.00 },
+  clover:    { left: [0.424, 0.288, 0.033, 0.026], right: [0.578, 0.290, 0.033, 0.026], lidShade: 0.92 },
+  pip:       { left: [0.418, 0.296, 0.030, 0.022], right: [0.578, 0.296, 0.030, 0.022], lidShade: 1.00 },
+  mochi:     { left: [0.424, 0.344, 0.032, 0.022], right: [0.568, 0.346, 0.032, 0.022], lidShade: 1.00 },
   rocco:     { left: [0.435, 0.314, 0.034, 0.028], right: [0.558, 0.314, 0.034, 0.028], lidShade: 1.00 },
-  peacock:   { left: [0.438, 0.324, 0.028, 0.023], right: [0.564, 0.324, 0.028, 0.023], lidShade: 0.96 },
-  chameleon: { left: [0.390, 0.304, 0.042, 0.035], right: [0.620, 0.306, 0.040, 0.033], lidShade: 0.98 },
+  peacock:   { left: [0.440, 0.332, 0.026, 0.019], right: [0.562, 0.332, 0.026, 0.019], lidShade: 0.96 },
+  chameleon: { left: [0.394, 0.286, 0.040, 0.032], right: [0.618, 0.292, 0.038, 0.030], lidShade: 0.98 },
 };
 
 const V3_WEST_LIVING_EYE_RIGS: Readonly<Record<MascotId, V3LivingEyeSpec>> = {
   barnaby:   { left: [0.466, 0.218, 0.032, 0.017], right: [0.584, 0.222, 0.024, 0.016], lidShade: 0.94 },
   vesper:    { left: [0.452, 0.216, 0.040, 0.019], right: [0.586, 0.218, 0.030, 0.019], lidShade: 0.88 },
   bramwell:  { left: [0.464, 0.220, 0.028, 0.016], right: [0.586, 0.222, 0.020, 0.015], lidShade: 0.92 },
-  aldous:    { left: [0.470, 0.184, 0.028, 0.018], right: [0.562, 0.182, 0.022, 0.017], lidShade: 0.96 },
-  clover:    { left: [0.486, 0.252, 0.028, 0.016], right: [0.578, 0.252, 0.018, 0.015], lidShade: 0.94 },
-  pip:       { left: [0.466, 0.184, 0.028, 0.016], right: [0.566, 0.194, 0.016, 0.014], lidShade: 0.88 },
-  mochi:     { left: [0.608, 0.194, 0.030, 0.018], right: [0.714, 0.194, 0.018, 0.016], lidShade: 0.94 },
+  aldous:    { left: [0.606, 0.194, 0.028, 0.018], right: [0.710, 0.192, 0.014, 0.015], lidShade: 0.96 },
+  clover:    { left: [0.464, 0.196, 0.026, 0.016], right: [0.556, 0.196, 0.020, 0.015], lidShade: 0.88 },
+  pip:       { left: [0.456, 0.180, 0.024, 0.016], right: [0.556, 0.184, 0.0, 0.0], lidShade: 0.94 },
+  mochi:     { left: [0.482, 0.244, 0.026, 0.016], right: [0.574, 0.246, 0.018, 0.014], lidShade: 0.94 },
   rocco:     { left: [0.494, 0.214, 0.028, 0.018], right: [0.576, 0.214, 0.024, 0.017], lidShade: 0.92 },
-  peacock:   { left: [0.490, 0.220, 0.026, 0.015], right: [0.578, 0.220, 0.016, 0.013], lidShade: 0.92 },
-  chameleon: { left: [0.474, 0.228, 0.032, 0.023], right: [0.618, 0.212, 0.022, 0.018], lidShade: 0.94 },
+  peacock:   { left: [0.494, 0.220, 0.026, 0.016], right: [0.576, 0.220, 0.0, 0.0], lidShade: 0.92 },
+  chameleon: { left: [0.492, 0.228, 0.032, 0.022], right: [0.630, 0.226, 0.018, 0.016], lidShade: 0.94 },
 };
 
 interface V3LivingEyeUniformSet {
@@ -1319,13 +1319,13 @@ export class LivingPartnerRigManager {
               lidMask = clamp(max(upperCov, lowerCov), 0.0, 1.0) * socketMask;
             }
 
-            // 3. Subtle moving wet corneal catchlight following live eye gaze (brighter on shock/smug, subdued on defeat!)
-            if (rawR < 0.78 && lidMask < 0.70) {
-              vec2 catchCenter = vec2(-0.22, 0.26) + vec2(gazeNorm.x, gazeNorm.y) * 0.34;
+            // 3. Stage 12.1 Producer Hotfix: Subtle wet corneal sparkle strictly inside open dark pupil (never a sticker dot on brow/fur!)
+            if (rawR < 0.66 && lidMask < 0.62) {
+              vec2 catchCenter = vec2(-0.18, 0.18) + vec2(gazeNorm.x, gazeNorm.y) * 0.26;
               float catchDist = length(d - catchCenter);
-              float catchDot = (1.0 - smoothstep(0.06, 0.18, catchDist)) * (1.0 - lidMask);
-              float catchGain = (1.0 + shockAmt * 0.65 + smugAmt * 0.30) * (1.0 - defeatAmt * 0.58);
-              straightSrgb = clamp(straightSrgb + vec3(0.24, 0.23, 0.21) * catchDot * catchGain, 0.0, 1.0);
+              float catchDot = (1.0 - smoothstep(0.05, 0.15, catchDist)) * (1.0 - lidMask);
+              float catchGain = (1.0 + shockAmt * 0.45 + smugAmt * 0.22) * (1.0 - defeatAmt * 0.65);
+              straightSrgb = clamp(straightSrgb + vec3(0.14, 0.135, 0.125) * catchDot * catchGain, 0.0, 1.0);
             }
 
             if (lidMask > 0.005) {

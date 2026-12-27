@@ -22376,6 +22376,44 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     );
     expect(om2Sd.getCameraState(2_050).cutawayKind).toBe('iso_actor_0deg');
     expect(om2Sd.getCameraState(2_050).shotRequest?.preserveFeltContext).toBe(true);
+    // Stage 12.1 `[Critic step_56]`: Toggling `[⚡ X-RAY]` interactively in `2P` Old Maid `[TV]` mode NEVER switches to steep overhead!
+    om2Sd.toggleShowdownXRay(); // close
+    om2Sd.toggleShowdownXRay(); // reopen
+    expect(om2Sd.getCameraState(2_100).cutawayKind).toBe('iso_actor_0deg');
+    expect(om2Sd.getCameraState(2_100).shotRequest?.preserveFeltContext).toBe(true);
+    // Stage 12.1 `[Critic step_60]`: CPU actor `requestCameraShot` in `4P` Old Maid NEVER steals `← DRAW` off canonical `oldMaidHud.donorSeatId`!
+    const om4DonorLock = createBroadcastDirector();
+    om4DonorLock.onOrientationChange('landscape', { width: 915, height: 412 });
+    om4DonorLock.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: [
+          { seatId: 'cpu-1', mascotId: 'cat', heartRateBpm: 88, tension01: 0.35, tellState: 'calm' },
+          { seatId: 'cpu-2', mascotId: 'peacock', heartRateBpm: 82, tension01: 0.25, tellState: 'calm' },
+          { seatId: 'cpu-3', mascotId: 'mule', heartRateBpm: 94, tension01: 0.5, tellState: 'calm' },
+        ],
+        oldMaidHud: {
+          phase: 'drawing',
+          donorSeatId: 'cpu-1',
+          seatSnapshots: [
+            { seatId: 'cpu-1', name: 'Cleo', mascotId: 'cat', handCount: 4, pairsCount: 2, isDonor: true },
+            { seatId: 'cpu-2', name: 'Beau', mascotId: 'peacock', handCount: 5, pairsCount: 1 },
+            { seatId: 'cpu-3', name: 'Hank', mascotId: 'mule', handCount: 3, pairsCount: 2 },
+          ],
+        },
+      } as never,
+      { gameId: 'old_maid', activeRivalCount: 3, isHumanTurn: true, phase: 'drawing' },
+      2_000,
+    );
+    om4DonorLock.requestCameraShot(
+      { gameId: 'old_maid', cutawayKind: 'iso_actor_0deg', focusSeatOrId: 'cpu-3', tier: 1, rivalCount: 3, activeRivalCount: 3 } as never,
+      2_100,
+    );
+    const om4FeedsAfterCpuShot = om4DonorLock.getRenderState(2_150).dualMonitors?.feeds ?? [];
+    expect(om4FeedsAfterCpuShot.find((f) => f.seatId === 'cpu-1')?.streetActionKind).toBe('om_donor');
+    expect(om4FeedsAfterCpuShot.find((f) => f.seatId === 'cpu-1')?.isSelected).toBe(true);
+    expect(om4FeedsAfterCpuShot.find((f) => f.seatId === 'cpu-3')?.streetActionKind).not.toBe('om_donor');
+    expect(om4FeedsAfterCpuShot.find((f) => f.seatId === 'cpu-3')?.isSelected).toBe(false);
     // (d) `step_30_shot_2`: 915x412 Classic War Showdown renders crisp `FINAL · CLASSIC WAR` + slim 74px Showdown bar!
     war.setGameBug(null);
     war.setShowdownState(

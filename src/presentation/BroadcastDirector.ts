@@ -6851,12 +6851,13 @@ export class BroadcastDirector {
     if (isTvZeroSideViewLock) {
       if (this.isRockSteadyAnyMulti(req.gameId)) {
         const targetMultiId = req.gameId ?? this.lastKnownGameId ?? 'poker_holdem';
-        if (targetMultiId === 'old_maid' && isDistinctNonHumanRivalId(req.focusSeatOrId)) {
-          this.lastOldMaidDonorSeatId = req.focusSeatOrId.trim().toLowerCase();
-        }
         if (!this.dualMonitors?.active || targetMultiId === 'old_maid') {
           this.activateStudioMonitorsForMatch(
-            { gameId: targetMultiId, activeSeatId: req.focusSeatOrId, emitLowerThird: false },
+            {
+              gameId: targetMultiId,
+              activeSeatId: targetMultiId === 'old_maid' ? this.lastOldMaidDonorSeatId : req.focusSeatOrId,
+              emitLowerThird: false,
+            },
             nowMs,
           );
         }
@@ -8875,7 +8876,10 @@ export class BroadcastDirector {
     const maxCount: 2 | 3 | 4 | 5 =
       desiredCount >= 5 ? 5 : desiredCount === 4 ? 4 : desiredCount === 3 ? 3 : 2;
     const elimSet = new Set(this.eliminatedSeatIds.map((e) => e.trim().toLowerCase()));
-    const activeKey = String(req.activeSeatId ?? '').trim().toLowerCase();
+    const activeKey =
+      req.gameId === 'old_maid' && this.lastOldMaidDonorSeatId
+        ? this.lastOldMaidDonorSeatId
+        : String(req.activeSeatId ?? '').trim().toLowerCase();
     if (
       activeKey &&
       this.activeActionStatement?.active &&
@@ -9241,8 +9245,9 @@ export class BroadcastDirector {
         const isDonorSeatNow = Boolean(
           !isOmSettled &&
             !isSafeOutSeat &&
-            ((this.lastOldMaidDonorSeatId && this.lastOldMaidDonorSeatId === k) ||
-              /\b(?:donor|draw\s+from|pick\s+from)\b/i.test(omRaw)),
+            (this.lastOldMaidDonorSeatId
+              ? this.lastOldMaidDonorSeatId === k
+              : /\b(?:donor|draw\s+from|pick\s+from)\b/i.test(omRaw)),
         );
         let omPill: { kind: BroadcastMonitorStreetActionKind; label: string } | null = null;
         if (isSafeOutSeat) {
@@ -13731,7 +13736,12 @@ export class BroadcastDirector {
       ...this.showdown,
       xrayOpen: nextXRayOpen,
     };
-    if (nextXRayOpen && this.activeViewMode === 'tv_broadcast' && this.prefs.cameraIntensity !== 'steady') {
+    if (
+      nextXRayOpen &&
+      this.activeViewMode === 'tv_broadcast' &&
+      this.prefs.cameraIntensity !== 'steady' &&
+      !this.isRockSteadySoloZeroDeg(this.showdown.gameId ?? this.lastKnownGameId)
+    ) {
       const xrayOverheadShot: BroadcastDirectorShotRequest = this.makeTvShot('overhead_felt_action', { steepTableOnlyOverhead: true });
       this.camera = { ...this.camera, tier: 2, cutawayKind: 'overhead_felt_action', directorOwned: true, focusSeatOrId: null, leanDeg: 0, activeUntilMs: 0, shotRequest: xrayOverheadShot };
     }

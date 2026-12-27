@@ -12838,7 +12838,7 @@ export function syncLiveCameraProjectionChrome(
           { selector: '[data-testid="bj-dealer-bust-banner"]', bottomPx: 54 },
           {
             selector: '[data-testid="hand-outcome-ceremony"]',
-            bottomPx: state.visual.gameId === 'blackjack' ? 14 + safeInsets.bottom : state.visual.gameId === 'poker_holdem' ? 50 + safeInsets.bottom : 54,
+            bottomPx: state.visual.gameId === 'blackjack' ? 70 + safeInsets.bottom : state.visual.gameId === 'poker_holdem' ? 50 + safeInsets.bottom : 54,
             ...(state.visual.gameId === 'blackjack' || state.visual.gameId === 'poker_holdem' ? { leftPx: Math.max(12, safeInsets.left + 12) } : {}),
           },
           { selector: '[data-testid="poker-spectator-callout"]', bottomPx: 58 },
