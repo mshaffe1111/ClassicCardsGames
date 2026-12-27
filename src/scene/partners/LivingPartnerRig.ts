@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getMascotDef, getWorldDef } from '../../core/catalog';
+import { getMascotDef, getWorldDef, MASCOTS_CATALOG } from '../../core/catalog';
 import type {
   CanonicalWorldId,
   MascotId,
@@ -559,6 +559,8 @@ interface MountedPartnerSlot {
   curV3HeadTurnYaw: number;
   curV3UpperLeanZ: number;
   curActionHemDropY: number;
+  curExprShockDefeat: number;
+  curExprSmugTense: number;
   seatDeparted: boolean;
   departedHideAfterSec: number;
   handCount: number;
@@ -1250,6 +1252,8 @@ export class LivingPartnerRigManager {
             float blinkAmt,
             float squintAmt,
             float lidShadeMult,
+            float exprShockDefeat,
+            float exprSmugTense,
             sampler2D tex,
             inout vec3 straightSrgb
           ) {
@@ -1262,6 +1266,13 @@ export class LivingPartnerRigManager {
             float ryScale = d.y > 0.0 ? 1.14 : 1.04;
             float r = length(vec2(d.x / 1.08, d.y / ryScale));
             if (r >= 1.12) return;
+
+            float shockAmt = clamp(exprShockDefeat, 0.0, 1.0);
+            float defeatAmt = clamp(-exprShockDefeat, 0.0, 1.0);
+            float smugAmt = clamp(exprSmugTense, 0.0, 1.0);
+            float tenseAmt = clamp(-exprSmugTense, 0.0, 1.0);
+            float outerSide = clamp(eyeSpec.x < eyeMidU ? -d.x : d.x, -1.0, 1.0);
+            float innerSide = -outerSide;
 
             float slotW = max(0.0001, sb.y - sb.x);
             // 1. Live Iris / Pupil Gaze Shift strictly inside open eyeball (0px head snap, zero lid smear!)
@@ -1280,14 +1291,23 @@ export class LivingPartnerRigManager {
                 vec3 shiftedSrgb = clamp(shiftedTex.rgb / max(shiftedTex.a, 0.004), 0.0, 1.0);
                 straightSrgb = mix(straightSrgb, shiftedSrgb, pupilWeight * 0.92);
               }
+              // Shock wide-eye iris crispness (brightens sclera rim subtly around open iris without white-orb blowout!)
+              if (shockAmt > 0.05) {
+                float irisOuterRing = smoothstep(0.32, 0.74, rawR) * (1.0 - smoothstep(0.74, 0.92, rawR));
+                straightSrgb = clamp(straightSrgb + vec3(0.11, 0.11, 0.10) * irisOuterRing * shockAmt, 0.0, 1.0);
+              }
             }
 
-            // 2. Stage 5 C3 (BUG-C2-16 Cleo pale-white eyelid killer + v4 Tactile Laika Clay/Fur Micro-Grain Eyelids!):
+            // 2. Stage 5 C3 + Stage 11 Round 2 Critic #8 Living Studio-Monitor Facial Expressions:
             //    Strictly sample UPPER BROW HOOD (tTop, tL, tR, tHi) — NEVER lower white muzzle (tBot) or max()!
-            float upperClose = clamp(blinkAmt * 1.05 + squintAmt * 0.34, 0.0, 1.05);
-            float lowerClose = clamp(blinkAmt * 0.88 + squintAmt * 0.28, 0.0, 1.0);
-            float lidMask = 0.0;
+            float defeatUpper = defeatAmt * (0.44 + 0.14 * max(0.0, outerSide));
+            float tenseUpper = tenseAmt * (0.22 + 0.16 * max(0.0, innerSide));
+            float upperClose = clamp(blinkAmt * 1.05 + squintAmt * 0.34 + defeatUpper + tenseUpper - shockAmt * 0.18, 0.0, 1.05);
             float curveU = 1.0 - clamp(d.x * d.x, 0.0, 1.0);
+            float smugLower = smugAmt * (0.36 + 0.14 * curveU);
+            float tenseLower = tenseAmt * 0.22;
+            float lowerClose = clamp(blinkAmt * 0.88 + squintAmt * 0.28 + smugLower + tenseLower - shockAmt * 0.12, 0.0, 1.0);
+            float lidMask = 0.0;
             float closedMeetY = -0.22 - curveU * 0.42;
             float lidLineY = mix(1.16 + curveU * 0.16, closedMeetY, clamp(upperClose, 0.0, 1.0));
             float lowerLineY = mix(-1.14, closedMeetY, lowerClose);
@@ -1299,12 +1319,13 @@ export class LivingPartnerRigManager {
               lidMask = clamp(max(upperCov, lowerCov), 0.0, 1.0) * socketMask;
             }
 
-            // 3. Subtle moving wet corneal catchlight following live eye gaze
+            // 3. Subtle moving wet corneal catchlight following live eye gaze (brighter on shock/smug, subdued on defeat!)
             if (rawR < 0.78 && lidMask < 0.70) {
               vec2 catchCenter = vec2(-0.22, 0.26) + vec2(gazeNorm.x, gazeNorm.y) * 0.34;
               float catchDist = length(d - catchCenter);
               float catchDot = (1.0 - smoothstep(0.06, 0.18, catchDist)) * (1.0 - lidMask);
-              straightSrgb = clamp(straightSrgb + vec3(0.24, 0.23, 0.21) * catchDot, 0.0, 1.0);
+              float catchGain = (1.0 + shockAmt * 0.65 + smugAmt * 0.30) * (1.0 - defeatAmt * 0.58);
+              straightSrgb = clamp(straightSrgb + vec3(0.24, 0.23, 0.21) * catchDot * catchGain, 0.0, 1.0);
             }
 
             if (lidMask > 0.005) {
@@ -1422,8 +1443,8 @@ export class LivingPartnerRigManager {
                 : baseGaze;
               float eyeMidU = 0.5 * (actEyeL.x + actEyeR.x);
               float lidShade = actHead.z > 0.2 ? actHead.z : 0.92;
-              evalV3LivingEye(srcUvLive, sbAct, eyeMidU, actEyeL, gazeL, actEyeMot.z, actEyeMot.w, lidShade, map, straightSrgb);
-              evalV3LivingEye(srcUvLive, sbAct, eyeMidU, actEyeR, gazeR, actEyeMot.z, actEyeMot.w, lidShade, map, straightSrgb);
+              evalV3LivingEye(srcUvLive, sbAct, eyeMidU, actEyeL, gazeL, actEyeMot.z, actEyeMot.w, lidShade, actMood.z, actMood.w, map, straightSrgb);
+              evalV3LivingEye(srcUvLive, sbAct, eyeMidU, actEyeR, gazeR, actEyeMot.z, actEyeMot.w, lidShade, actMood.z, actMood.w, map, straightSrgb);
             }
             vec3 srgbLow = straightSrgb / 12.92;
             vec3 srgbHigh = pow((straightSrgb + vec3(0.055)) / 1.055, vec3(2.4));
@@ -1966,6 +1987,15 @@ export class LivingPartnerRigManager {
                 float warmSkinGate = smoothstep(0.16, 0.38, baseLuma) * smoothstep(0.04, 0.14, diffuseColor.r - diffuseColor.b);
                 float sweatPulse = 0.72 + 0.28 * sin(uV3Time * 5.2 + vV3SlotUv.x * 16.0);
                 gl_FragColor.rgb += diffuseColor.rgb * vec3(0.18, 0.17, 0.15) * browSkinOnly * warmSkinGate * slotMood.y * sweatPulse * solidAlphaMask;
+              }
+              // Stage 11 Round 2 Critic #8: Albedo-locked emotional key-grade inside Studio Monitors & Main Table (ZERO white hair blowout!)
+              if (slotMood.z < -0.10) {
+                float defeatG = clamp(-slotMood.z, 0.0, 1.0);
+                gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.84, 0.87, 0.94), defeatG * 0.44 * solidAlphaMask);
+              } else if (slotMood.w > 0.10) {
+                float smugG = clamp(slotMood.w, 0.0, 1.0);
+                float smugRim = pow(1.0 - ndotv, 1.95) * obliqueDamp * upperBodyZone * (1.0 - faceEyeSafe * 0.88) * furRimAlbedoGate;
+                gl_FragColor.rgb += vec3(1.12, 0.84, 0.36) * diffuseColor.rgb * smugRim * smugG * 0.34 * solidAlphaMask;
               }
             }
             // Dedicated 3-Point Broadcast Studio Key/Shadow Sculpt inside PiP, Dual/3-Up Monitors & Diagonal Split-Screen (matches 08_TARGET crisp warmth!)
@@ -3107,7 +3137,12 @@ export class LivingPartnerRigManager {
     );
     const sfTempVal = slot.temperament === 'tilted' ? 1.0 : slot.temperament === 'ice_cold' ? -1.0 : 0.0;
     const sfSweatVal = slot.activeVisualTell === 'sweat_spike' ? 1.0 : 0.0;
-    this.v3StudioFrontEyeUniforms.mood.value[0].set(sfTempVal, sfSweatVal, 0, 0);
+    this.v3StudioFrontEyeUniforms.mood.value[0].set(
+      sfTempVal,
+      sfSweatVal,
+      THREE.MathUtils.clamp(slot.curExprShockDefeat, -1, 1),
+      THREE.MathUtils.clamp(slot.curExprSmugTense, -1, 1),
+    );
 
     this.writeStudioFrontQuadGeometry(
       this.v3StudioFrontGeom,
@@ -3463,6 +3498,8 @@ export class LivingPartnerRigManager {
     gazeX: number;
     gazeY: number;
     focalWatchActive: boolean;
+    exprShockDefeat: number;
+    exprSmugTense: number;
   } | null {
     const slot = this.findSlotBySeatOrId(seatOrId);
     if (!slot) return null;
@@ -3479,6 +3516,8 @@ export class LivingPartnerRigManager {
       gazeY: slot.curGazeY,
       focalWatchActive:
         this.latestElapsedSec >= slot.focalWatchStartSec && this.latestElapsedSec < slot.focalWatchUntilSec,
+      exprShockDefeat: slot.curExprShockDefeat,
+      exprSmugTense: slot.curExprSmugTense,
     };
   }
 
@@ -3861,10 +3900,37 @@ export class LivingPartnerRigManager {
     return out;
   }
 
+  private castPrewarmScheduled = false;
+  private castPrewarmTimer: ReturnType<typeof setTimeout> | null = null;
+
   public setLobbyMode(isLobby: boolean): void {
     const next = Boolean(isLobby);
     this.isLobbyMode = next;
     if (next) {
+      // Stage 11 Round 2 (`step_145.png` 1-frame empty Hank Monitor #2 chair KILLER):
+      // Quietly pre-warm all 10 cast `north_base.webp` plates into `v3ImageCache` 700ms after Lobby settles (0ms cold-deal flash!).
+      if (
+        !this.castPrewarmScheduled &&
+        !this.disposed &&
+        typeof window !== 'undefined' &&
+        typeof Image !== 'undefined' &&
+        typeof navigator !== 'undefined' &&
+        !/jsdom/i.test(navigator.userAgent) &&
+        !isNavigatorOffline()
+      ) {
+        this.castPrewarmScheduled = true;
+        this.castPrewarmTimer = setTimeout(() => {
+          this.castPrewarmTimer = null;
+          if (this.disposed || isNavigatorOffline()) return;
+          for (const m of MASCOTS_CATALOG) {
+            if (!m.v3CharDir) continue;
+            const nb = `${m.v3CharDir}/north_base.webp`;
+            if (!this.v3ImageCache.has(nb) && !this.v3FailedUrls.has(nb)) {
+              this.loadV3Image(nb, () => {});
+            }
+          }
+        }, 700);
+      }
       this.directorIsolateSeat = null;
       this.directorHideSeat = null;
       for (const slot of this.slots) {
@@ -4586,12 +4652,15 @@ export class LivingPartnerRigManager {
             wantFoldedDim ? { foldedDim: true } : undefined,
           );
         }
-      } else if (wantTableRest && !isNavigatorOffline() && !this.v3FailedUrls.has(targetUrl)) {
+      } else if (!isNavigatorOffline() && !this.v3FailedUrls.has(targetUrl)) {
+        // Stage 11 Round 2 (`[S11R2-C8-01]` Empty Hank Chair in Monitor #2 at t=800ms KILLER):
+        // Trigger async load on BOTH `north_table_rest` AND `north_base` cache misses, immediately falling back to whichever sibling plate is decoded!
         this.loadV3Image(targetUrl, () => {
           this.refreshV3SlotFrameNow(slot, this.latestElapsedSec);
         });
-        const fallbackImg = this.v3ImageCache.get(slot.v3BaseUrl);
-        const fallbackKey = `S3:cradle_fb${wantFoldedDim ? ':F' : ''}`;
+        const altUrl = wantTableRest ? slot.v3BaseUrl : slot.v3TableRestUrl;
+        const fallbackImg = (altUrl ? this.v3ImageCache.get(altUrl) : undefined) ?? this.v3ImageCache.get(slot.v3BaseUrl);
+        const fallbackKey = `S3:${wantTableRest ? 'cradle_fb' : 'rest_fb'}${wantFoldedDim ? ':F' : ''}`;
         if (fallbackImg && fallbackKey !== slot.v3ActiveQuadKey) {
           slot.v3ActiveQuadKey = fallbackKey;
           this.paintV3BustSlot(
@@ -5122,11 +5191,18 @@ export class LivingPartnerRigManager {
     const v3QuadW = v3FullSeatedSide ? (gripRig?.westWidth ?? 0.66) : useWestPlate ? 0.58 : (gripRig?.northSize ?? 0.66);
     const v3QuadH = v3FullSeatedSide ? v3QuadW * 1.5 : useWestPlate ? 0.78 : (gripRig?.northSize ?? 0.66);
     const v3GripUv: [number, number] = useWestPlate ? (gripRig?.westGripUv ?? [0.62, 0.52]) : (gripRig?.northGripUv ?? [0.50, 0.85]);
-    if (useWestPlate && v3CharDir && !isNavigatorOffline()) {
-      this.loadV3Image(`${v3CharDir}/north_base.webp`, () => {});
-      this.loadV3Image(`${v3CharDir}/north_grip_cap.webp`, () => {});
+    // Stage 11 Round 2 (`[S11R2-C8-01]` Empty Hank Chair in Monitor #2 KILLER):
+    // Eagerly preload ALL seated rivals' North studio plates (NOT just West/East side seats!) at t=0ms and repaint live slot on decode!
+    if (v3CharDir && !isNavigatorOffline()) {
+      const repaintSeated = () => {
+        const mounted = this.slots.find((s) => s.playerId === rival.playerId);
+        if (mounted) this.refreshV3SlotFrameNow(mounted, this.latestElapsedSec);
+        this.studioFrontPaintedBustKey = '';
+      };
+      this.loadV3Image(`${v3CharDir}/north_base.webp`, repaintSeated);
+      this.loadV3Image(`${v3CharDir}/north_grip_cap.webp`, repaintSeated);
       this.loadV3Image(`${v3CharDir}/north_nd.webp`, () => {});
-      if (isStage3NativeHero) this.loadV3Image(`${v3CharDir}/north_table_rest.webp`, () => {});
+      if (isStage3NativeHero) this.loadV3Image(`${v3CharDir}/north_table_rest.webp`, repaintSeated);
     }
     const bustPivot = new THREE.Group();
     group.add(bustPivot);
@@ -5219,6 +5295,8 @@ export class LivingPartnerRigManager {
       curV3HeadTurnYaw: 0,
       curV3UpperLeanZ: 0,
       curActionHemDropY: 0,
+      curExprShockDefeat: 0,
+      curExprSmugTense: 0,
       seatDeparted: Boolean(rival.seatDeparted),
       departedHideAfterSec: 0,
       handCount: rival.handCount,
@@ -5769,8 +5847,40 @@ export class LivingPartnerRigManager {
                 ? organicWaveA * 0.054 + slowWander * 0.020
                 : organicWaveB * 0.048 + slowWander * 0.022;
         const speechRoll = slot.hasActiveSpeech ? Math.cos(elapsedSec * 3.4 + slot.speechCadenceSeed) * 0.028 : 0;
+        const dirExprActive = elapsedSec < slot.directorExprUntilSec;
+        const dirExprKey = dirExprActive ? slot.directorExprKey : null;
+        const exprTiltSign = slot.speechCadenceSeed % 2 === 0 ? 1 : -1;
+        let exprTiltBonus = 0;
+        let exprNodBonus = 0;
+        let exprGazeYOverride: number | null = null;
+        let targetShockDefeat = 0;
+        let targetSmugTense = 0;
+        if (dirExprKey === 'shock_jolt' || posture === 'surprised_jolt') {
+          targetShockDefeat = 1.0;
+          exprNodBonus = -0.078;
+          exprTiltBonus = exprTiltSign * 0.084;
+          targetSquint = 0;
+          exprGazeYOverride = 0.08;
+        } else if (dirExprKey === 'busted_groan' || posture === 'caught_groan' || posture === ('busted_groan' as string)) {
+          targetShockDefeat = -1.0;
+          exprNodBonus = 0.148;
+          exprTiltBonus = -exprTiltSign * 0.088;
+          exprGazeYOverride = -0.56;
+        } else if (dirExprKey === 'smug_win' || posture === 'celebrate_nod') {
+          targetSmugTense = 1.0;
+          exprNodBonus = -0.048 + Math.sin(impulseAge * 7.8) * 0.056 * Math.exp(-impulseAge * 1.1);
+          exprTiltBonus = exprTiltSign * 0.082;
+          exprGazeYOverride = 0.05;
+        } else if (dirExprKey === 'tell_signature' || posture === 'nervous_watch' || slot.temperament === 'tilted') {
+          targetSmugTense = -0.85;
+          exprTiltBonus = exprTiltSign * 0.068;
+          targetSquint = Math.max(targetSquint, 0.22);
+        }
+        const exprChannelLerp = 1 - Math.exp(-clampedDt * 11.0);
+        slot.curExprShockDefeat += (targetShockDefeat - slot.curExprShockDefeat) * exprChannelLerp;
+        slot.curExprSmugTense += (targetSmugTense - slot.curExprSmugTense) * exprChannelLerp;
         const targetCuriosityTilt = THREE.MathUtils.clamp(
-          (idleCock + targetHeadRollZ * 0.32 + speechRoll) * personalityLiveliness,
+          (idleCock + targetHeadRollZ * 0.32 + speechRoll + exprTiltBonus) * personalityLiveliness,
           -0.118,
           0.118,
         );
@@ -5813,6 +5923,9 @@ export class LivingPartnerRigManager {
           targetNodPitch += Math.sin(impulseAge * 7.8) * 0.068 * Math.exp(-impulseAge * 1.4);
         } else if (posture === 'caught_groan' || posture === 'busted_groan' as string) {
           targetNodPitch += 0.055;
+        }
+        if (Math.abs(exprNodBonus) > 0.001) {
+          targetNodPitch = exprNodBonus < 0 ? Math.min(targetNodPitch, exprNodBonus) : Math.max(targetNodPitch, exprNodBonus);
         }
         if (slot.hasActiveSpeech) {
           targetNodPitch += Math.sin(elapsedSec * 5.2 + slot.speechCadenceSeed) * 0.026;
@@ -5898,6 +6011,9 @@ export class LivingPartnerRigManager {
             // Live relaxed eye saccades even when folded/idle inside Studio Monitors (`[BUG-C2-03B]`)!
             targetGazeX = THREE.MathUtils.clamp(saccadeWave(0.66) * 0.46 + slowWander * 0.18, -0.54, 0.54);
             targetGazeY = THREE.MathUtils.clamp(-0.14 + Math.sin(elapsedSec * 0.44 + slot.breathPhaseOffset) * 0.18, -0.38, 0.12);
+          }
+          if (exprGazeYOverride !== null) {
+            targetGazeY = exprGazeYOverride;
           }
         }
 
@@ -6272,7 +6388,12 @@ export class LivingPartnerRigManager {
           const batchTempVal =
             slot.temperament === 'tilted' ? 1.0 : slot.temperament === 'ice_cold' ? -1.0 : 0.0;
           const batchSweatVal = slot.activeVisualTell === 'sweat_spike' ? 1.0 : 0.0;
-          this.v3BatchEyeUniforms.mood.value[bi].set(batchTempVal, batchSweatVal, 0, 0);
+          this.v3BatchEyeUniforms.mood.value[bi].set(
+            batchTempVal,
+            batchSweatVal,
+            THREE.MathUtils.clamp(slot.curExprShockDefeat, -1, 1),
+            THREE.MathUtils.clamp(slot.curExprSmugTense, -1, 1),
+          );
         }
       }
     }
@@ -6909,6 +7030,10 @@ export class LivingPartnerRigManager {
 
   public dispose(): void {
     this.disposed = true;
+    if (this.castPrewarmTimer !== null) {
+      clearTimeout(this.castPrewarmTimer);
+      this.castPrewarmTimer = null;
+    }
     this.clearSlots();
     this.v3BustBatchGeom.dispose();
     this.v3BustBatchMat.dispose();

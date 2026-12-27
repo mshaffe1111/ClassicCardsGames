@@ -353,7 +353,7 @@ function renderRulebookDiagramHtml(gameId: GameId): string {
       steps = [
         { caption: 'Match Suit/Rank', cards: [{ label: '5♥', tone: 'ruby' }, { label: '9♥', tone: 'ruby' }] },
         { caption: 'Any 8 Is Wild', cards: [{ label: '8♦', tone: 'ruby' }], outcome: 'Pick New Suit!' },
-        { caption: 'Action Club', cards: [{ label: '2♠' }, { label: 'Q♥', tone: 'ruby' }, { label: 'J♣' }], outcome: '+2 / Skip / Rev' },
+        { caption: 'Action Club', cards: [{ label: '2♥', tone: 'ruby' }, { label: 'Q♠' }, { label: 'J♦', tone: 'ruby' }], outcome: '+2 / Skip / Rev' },
       ];
       break;
     case 'old_maid':

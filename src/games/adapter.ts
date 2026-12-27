@@ -1367,6 +1367,12 @@ export interface HeartsHudTelemetry {
   trickHighHolderName: string | null;
   moonThreatSeatId: string | null;
   moonThreatName: string | null;
+  /** Stage 11 Round 2: Active Shoot-the-Moon alert seat when 1 seat holds >= 18 raw penalty pts & all other seats hold 0. */
+  moonWatchSeatId?: string | null;
+  /** Stage 11 Round 2: Exact raw penalty pts (18..26) of the active Moon Watch seat (0 when inactive). */
+  moonWatchPts?: number;
+  /** Stage 11 Round 2: True whenever Q♠ is currently visible face-up on the live trick felt (including Trick-Complete Hold). */
+  qSpadeOnTable?: boolean;
   /** Plain-English top status pill (e.g. "PASS 3 LEFT → GLIMMER", "♥ LOCKED · Q♠ IN PLAY", "♥ BROKEN · Q♠ TAKEN"). */
   topStatusLabel: string;
   /** Honest Turn-0 & HUD stakes string (e.g. "HEARTS · TO 100" or "HEARTS · J♦ -10 · TO 50"). */
@@ -1397,6 +1403,14 @@ export type CrazyEightsLastMoveKind =
   | 'pass'
   | 'skip'
   | 'reverse';
+
+export interface CrazyEightsActionClubBeat {
+  kind: 'draw_two_stack' | 'skip' | 'reverse' | 'stock_recycle';
+  actorSeatId: string;
+  victimSeatId?: string | null;
+  stackTotal?: number;
+  seq?: number;
+}
 
 export interface CrazyEightsHudTelemetry {
   rockSteadyStage: boolean;
@@ -1437,6 +1451,10 @@ export interface CrazyEightsHudTelemetry {
   lastMoveSeatId: string | null;
   lastMoveKind: CrazyEightsLastMoveKind | null;
   lastMoveSummary: string | null;
+  /** Stage 11 Round 2: Live per-suit non-8 card counts in Hero's hand (drives Wild-8 Suit Picker medallion badges). */
+  heldSuitCounts?: Record<Suit, number>;
+  /** Stage 11 Round 2: Structured Action Club / Stock Recycle choreography beat for Broadcast, Graphics & Audio. */
+  lastActionClubBeat?: CrazyEightsActionClubBeat | null;
   seatSnapshots: CrazyEightsSeatSnapshot[];
 }
 

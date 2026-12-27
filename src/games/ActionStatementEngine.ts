@@ -865,6 +865,8 @@ export function buildHeartsActionStatement(params: {
   trickWinnerName?: string;
   trickPoints?: number;
   winningCard?: Card;
+  /** True ONLY when winning a trick containing J♦ in Jack-of-Diamonds (-10) mode. */
+  tookJackOfDiamonds?: boolean;
   specialEvent?: 'PASS_EXCHANGE' | 'TRAM_CLAIM' | 'SHOOT_THE_MOON';
   passDirection?: 'left' | 'right' | 'across';
   receivedFromName?: string;
@@ -943,7 +945,30 @@ export function buildHeartsActionStatement(params: {
     const pts = params.trickPoints ?? 0;
     const ptsTag = pts > 0 ? ` (+${pts})` : pts < 0 ? ` (${pts})` : '';
     const verb = winU === 'YOU' ? 'WIN' : 'WINS';
+    const takeVerb = winU === 'YOU' ? 'TAKE' : 'TAKES';
     const winLabel = params.winningCard ? formatStatementCard(params.winningCard) : undefined;
+    if (params.tookJackOfDiamonds) {
+      const signedJ = pts > 0 ? `+${pts}` : `${pts}`;
+      return createActionStatement({
+        seq: params.seq,
+        gameId: 'hearts',
+        headline: `${winU} ${takeVerb} J♦ (${signedJ})!`,
+        actorSeatId: params.actorSeatId,
+        actorName: params.trickWinnerName,
+        actorMascotId: params.actorMascotId,
+        targetSeatId: params.targetSeatId,
+        targetName: params.targetName,
+        cardLabel: 'J♦',
+        highlightCardIds: ['diamonds-11'],
+        inlineCardLabels: ['J♦'],
+        outcomeKind: 'win',
+        phase: 'result',
+        tone: 'emerald',
+        triggerDiagonalSplit: false,
+        durationMs: 2100,
+        postActionHoldMs: 1750,
+      });
+    }
     return createActionStatement({
       seq: params.seq,
       gameId: 'hearts',
@@ -982,7 +1007,7 @@ export function buildHeartsActionStatement(params: {
   if (isQSpade) {
     headline = `${actorU} ${isYou ? 'DROP' : 'DROPS'} Q♠ (+13!)`;
   } else if (params.heartsBroken) {
-    headline = `HEARTS BROKEN! (${cLabel})`;
+    headline = `${actorU} ${isYou ? 'BREAK' : 'BREAKS'} ♥ (${cLabel})!`;
   } else if (isJDiamond) {
     headline = `${actorU} ${playVerb} J♦ (-10)`;
   } else {

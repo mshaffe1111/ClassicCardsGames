@@ -852,6 +852,24 @@ function buildBeveledTokenGeometry(radius = 0.044, height = 0.0062, segs = 28): 
     }
   }
 
+  // 3. Stage 11 Round 2: Solid milled antique-brass reverse underside (y = 0, normal = -Y) so 360-deg Wild-8 coin flips never show hollow backface culling!
+  const botCenterIdx = positions.length / 3;
+  positions.push(0, 0, 0);
+  normals.push(0, -1, 0);
+  uvs.push(-10.0, 0.35);
+  for (let i = 0; i <= segs; i += 1) {
+    const uFrac = i / segs;
+    const a = uFrac * Math.PI * 2;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    positions.push(ca * rInner, 0, sa * rInner);
+    normals.push(0, -1, 0);
+    uvs.push(-10.0 + uFrac, 0.72);
+  }
+  for (let i = 0; i < segs; i += 1) {
+    indices.push(botCenterIdx, botCenterIdx + 1 + i, botCenterIdx + 1 + i + 1);
+  }
+
   const geom = new THREE.BufferGeometry();
   geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geom.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
@@ -957,6 +975,8 @@ interface ActiveFlight {
   isGinDiscardSnatch?: boolean;
   isGinLayoffFlight?: boolean;
   isBjDealerFlip?: boolean;
+  // Stage 11 Round 2: Graceful lateral bow on Hearts Pass-3 fan slides & Trick-Winner Monitor-Bezel sweeps!
+  lateralArc?: number;
 }
 
 interface ComputedHandPlacement {
@@ -1073,6 +1093,15 @@ export class CardInstancedPool {
   private activeMaxSqueeze01 = 0;
   private riffleShuffleAnim: { startMs: number; durationMs: number; origin: THREE.Vector3 } | null =
     null;
+  // Stage 11 Round 2: Physical 3D flipping 4-Color Crazy Eights Antique-Brass & Jewel-Enamel Suit Medallion (+0 draws!)
+  private wildCoinFlipAnim: {
+    startMs: number;
+    durationMs: number;
+    fromSuit: Card['suit'];
+    toSuit: Card['suit'];
+  } | null = null;
+  private lastTrackedCrazySuit: Card['suit'] | null = null;
+  private readonly wildSuitFlipGlintUniform = { value: 0.0 };
   private pokerBlackjackState: PokerBlackjackVisualState | null = null;
   private lastPbMode: 'inactive' | 'poker' | 'blackjack' = 'inactive';
   private lastPbCommunityIds: string[] = [];
@@ -1503,6 +1532,7 @@ export class CardInstancedPool {
       metalness: 0.08,
     });
     sealMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uSealFlipGlint = this.wildSuitFlipGlintUniform;
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
@@ -1515,20 +1545,23 @@ export class CardInstancedPool {
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          `#include <common>\nvarying vec4 vSealUvRect;\nvarying vec2 vRawSealUv;`,
+          `#include <common>\nuniform float uSealFlipGlint;\nvarying vec4 vSealUvRect;\nvarying vec2 vRawSealUv;`,
         )
         .replace(
           '#include <map_fragment>',
           `#ifdef USE_MAP
              if (vRawSealUv.x < -5.0) {
-               // Milled fluted antique-brass & clay outer casino token rim with 24 crisp coin reeds!
+               // Milled fluted antique-brass & clay outer casino token rim with 24 crisp coin reeds + warm flip glint!
                float reedU = vRawSealUv.x + 10.0;
                float reedFlute = 0.80 + 0.20 * cos(reedU * 150.796);
                float bevelShade = mix(0.62, 1.12, 1.0 - smoothstep(0.0, 0.88, vRawSealUv.y));
-               diffuseColor *= vec4(vec3(0.84, 0.65, 0.28) * reedFlute * bevelShade, 1.0);
+               vec3 brassRgb = vec3(0.84, 0.65, 0.28) * reedFlute * bevelShade;
+               brassRgb += vec3(0.28, 0.22, 0.09) * uSealFlipGlint;
+               diffuseColor *= vec4(brassRgb, 1.0);
              } else {
                vec2 sealUv = vSealUvRect.xy + clamp(vRawSealUv, 0.0, 1.0) * vSealUvRect.zw;
-               diffuseColor *= texture2D(map, sealUv);
+               diffuseColor *= texture2D(map, sealUv, -0.35);
+               diffuseColor.rgb += vec3(0.14, 0.11, 0.04) * uSealFlipGlint;
              }
            #endif`,
         );
@@ -1632,29 +1665,65 @@ export class CardInstancedPool {
       ctx.clearRect(ox, oy, cellPx, cellPx);
       const isSuitGlyph = label === '♣' || label === '♦' || label === '♥' || label === '♠';
       if (isSuitGlyph) {
-        // High-contrast 0.2s-legible Wild-8 Antique Brass & Warm Ivory Suit Medallion (4-color aware!)
-        ctx.fillStyle = '#1B1209';
+        // Stage 11 Round 2: Sculpted Beveled Antique-Brass & Jewel-Enamel Wild-8 Suit Coin (4-Color Suit Ink + crisp mip-LOD!)
+        const cx = ox + 64;
+        const cy = oy + 64;
+        // 1. Dark burnished bronze outer coin rim
+        ctx.fillStyle = '#201408';
         ctx.beginPath();
-        ctx.arc(ox + 64, oy + 64, 62, 0, Math.PI * 2);
+        ctx.arc(cx, cy, 63, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#EBC875';
+        // 2. Multi-stop directional brushed antique-brass beveled bezel
+        const brassGrad = ctx.createRadialGradient(cx - 20, cy - 22, 6, cx, cy, 61);
+        brassGrad.addColorStop(0, '#FFF5C4');
+        brassGrad.addColorStop(0.45, '#DFB154');
+        brassGrad.addColorStop(0.82, '#9A6C22');
+        brassGrad.addColorStop(1, '#4C300C');
+        ctx.fillStyle = brassGrad;
         ctx.beginPath();
-        ctx.arc(ox + 64, oy + 64, 57, 0, Math.PI * 2);
+        ctx.arc(cx, cy, 60, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#FAF3E3';
-        ctx.beginPath();
-        ctx.arc(ox + 64, oy + 64, 48, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = hexColor;
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.arc(ox + 64, oy + 64, 44, 0, Math.PI * 2);
-        ctx.stroke();
+        // 3. 16 precision-milled coin bezel flutes
+        ctx.strokeStyle = 'rgba(255, 246, 212, 0.56)';
+        ctx.lineWidth = 2.4;
+        for (let fi = 0; fi < 16; fi += 1) {
+          const ang = (fi / 16) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(ang) * 51, cy + Math.sin(ang) * 51);
+          ctx.lineTo(cx + Math.cos(ang) * 58, cy + Math.sin(ang) * 58);
+          ctx.stroke();
+        }
+        // 4. Deep recessed jewel-enamel bevel ring matching active suit color
         ctx.fillStyle = hexColor;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 50, 0, Math.PI * 2);
+        ctx.fill();
+        // 5. Satin pearl-ivory enamel dome with subtle top-left studio sheen & recessed bezel AO
+        const enamelGrad = ctx.createRadialGradient(cx - 14, cy - 16, 4, cx, cy, 45);
+        enamelGrad.addColorStop(0, '#FFFDF7');
+        enamelGrad.addColorStop(0.68, '#F6ECD8');
+        enamelGrad.addColorStop(1, '#DFCFAE');
+        ctx.fillStyle = enamelGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 44, 0, Math.PI * 2);
+        ctx.fill();
+        // 6. Hairline inner brass filigree ring
+        ctx.strokeStyle = 'rgba(180, 134, 52, 0.72)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 41, 0, Math.PI * 2);
+        ctx.stroke();
+        // 7. Crisp embossed suit emblem with subtle cast bevel & jewel top specular
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.font = '900 72px "Segoe UI Symbol", "Segoe UI", Arial, sans-serif';
-        ctx.fillText(label, ox + 64, oy + 68, 86);
+        ctx.font = '900 66px "Segoe UI Symbol", "Segoe UI", Arial, sans-serif';
+        ctx.fillStyle = 'rgba(20, 12, 4, 0.24)';
+        ctx.fillText(label, cx + 1.8, cy + 5.8, 82);
+        ctx.fillStyle = hexColor;
+        ctx.fillText(label, cx, cy + 4, 82);
+        ctx.strokeStyle = 'rgba(255, 252, 240, 0.34)';
+        ctx.lineWidth = 1.1;
+        ctx.strokeText(label, cx, cy + 3.5, 82);
       } else {
         // Hefty milled antique-brass & clay parlor count medallion with radial lighting, 8 Paulson rim ticks & recessed enamel inlay!
         const cx = ox + 64;
@@ -2249,6 +2318,9 @@ export class CardInstancedPool {
     this.sweptCenterIds.clear();
     this.feltGhostSlips = [];
     this.riffleShuffleAnim = null;
+    this.wildCoinFlipAnim = null;
+    this.lastTrackedCrazySuit = null;
+    this.wildSuitFlipGlintUniform.value = 0.0;
     this.warDominoAnim = null;
     this.activeMicroVictory = null;
     this.lastSeenMicroVictoryId = null;
@@ -2896,17 +2968,124 @@ export class CardInstancedPool {
     }
   }
 
+  public triggerWildSuitCoinFlip(newSuit: Card['suit'], prevSuit?: Card['suit'] | null): void {
+    const fromSuit = prevSuit ?? this.lastTrackedCrazySuit ?? newSuit;
+    this.lastTrackedCrazySuit = newSuit;
+    this.wildCoinFlipAnim = {
+      startMs: performance.now(),
+      durationMs: 560,
+      fromSuit,
+      toSuit: newSuit,
+    };
+    if (this.lastVisualState) {
+      this.syncVisualState(this.lastVisualState, this.cameraRef);
+    }
+  }
+
+  /**
+   * Stage 11 Round 2: Tactile 3D Hearts Pass-3 Card-Slide Exchange — fans 3 outgoing cards smoothly to the pass
+   * neighbor's live Studio Monitor bezel while gliding 3 newly received cards smoothly into Hero's hand!
+   */
+  public triggerHeartsPassSlideExchange(opts: {
+    outgoingCards: Card[];
+    outgoingToSeatOrCompass: string;
+    incomingCards: Card[];
+    incomingFromSeatOrCompass: string;
+  }): void {
+    const now = performance.now();
+    const resolvePassSeatPos = (seatKey: string, fallbackX: number): THREE.Vector3 => {
+      const k = seatKey.trim().toLowerCase();
+      const mon = this.monitorWorldAnchors.get(k);
+      if (mon) {
+        return new THREE.Vector3(
+          THREE.MathUtils.clamp(mon.pos.x, -0.34, 0.34),
+          BASE_CARD_Y + 0.014,
+          THREE.MathUtils.clamp(mon.pos.z, -0.34, -0.14),
+        );
+      }
+      if (k === 'west' || k.includes('west')) return new THREE.Vector3(-0.32, BASE_CARD_Y + 0.014, -0.16);
+      if (k === 'east' || k.includes('east')) return new THREE.Vector3(0.32, BASE_CARD_Y + 0.014, -0.16);
+      if (k === 'north' || k.includes('north')) return new THREE.Vector3(0.0, BASE_CARD_Y + 0.014, -0.30);
+      return new THREE.Vector3(fallbackX, BASE_CARD_Y + 0.014, -0.22);
+    };
+
+    const outDst = resolvePassSeatPos(opts.outgoingToSeatOrCompass, -0.26);
+    const inSrc = resolvePassSeatPos(opts.incomingFromSeatOrCompass, 0.26);
+
+    // 1. Outgoing 3-card fan sliding low across open mid-felt before swooping up into pass neighbor monitor (zero banner collision `[S11R2-H-01]`!)
+    opts.outgoingCards.slice(0, 3).forEach((card, idx) => {
+      const centered = idx - (Math.min(3, opts.outgoingCards.length) - 1) * 0.5;
+      const startInfo = this.resolveFlightEndpointPos('human', card.id);
+      const startPos = startInfo.pos.clone();
+      startPos.x += centered * 0.048;
+      const fanTarget = outDst.clone().add(new THREE.Vector3(centered * 0.026, idx * 0.0022, 0.03));
+      const sweepBow = outDst.x < -0.05 ? -0.052 : outDst.x > 0.05 ? 0.052 : centered * 0.028;
+      this.activeFlights.push({
+        card,
+        faceUp: false,
+        startFaceUp: true,
+        fromPos: startPos,
+        toPos: fanTarget,
+        startTimeMs: now,
+        delayMs: idx * 65,
+        durationMs: 490,
+        arcHeight: 0.022,
+        startRotY: centered * -0.12,
+        spinYaw: centered * 0.14,
+        kind: 'deal_or_play',
+        startScale: 0.70,
+        toScale: 0.42,
+        lateralArc: sweepBow + centered * 0.018,
+        isDiscardSweep: true,
+        arrivalTone: 'gold',
+      });
+    });
+
+    // 2. Incoming 3-card glide arriving smoothly from donor monitor directly into Hero's hand slots!
+    opts.incomingCards.slice(0, 3).forEach((card, idx) => {
+      const centered = idx - (Math.min(3, opts.incomingCards.length) - 1) * 0.5;
+      const fromPos = inSrc.clone().add(new THREE.Vector3(centered * 0.028, idx * 0.0025, 0));
+      const dstInfo = this.resolveFlightEndpointPos('human', card.id);
+      this.activeFlights.push({
+        card,
+        faceUp: true,
+        startFaceUp: false,
+        fromPos,
+        toPos: dstInfo.pos.clone(),
+        toEndpoint: 'human',
+        startTimeMs: now,
+        delayMs: 170 + idx * 75,
+        durationMs: 520,
+        arcHeight: 0.052,
+        startRotY: 0,
+        spinYaw: centered * 0.08,
+        kind: 'deal_or_play',
+        startScale: 0.46,
+        toScale: dstInfo.scale,
+        holdDestinationUntilLand: true,
+        lateralArc: centered * 0.024,
+        arrivalTone: 'gold',
+        endGlow: [0.32, 0.24, 0.05],
+      });
+    });
+
+    if (this.lastVisualState) {
+      this.syncVisualState(this.lastVisualState, this.cameraRef);
+    }
+  }
+
   /**
    * Sweeps 1..N center trick or battle cards along a gathered, banked parabolic glide to the winning compass seat.
    */
   public triggerTrickSweepToSeat(
     cardIds: string[],
     seatDir: SeatCompassDirection,
-    durationMs = 420,
+    durationMs = 460,
+    winnerSeatOrId?: string,
   ): void {
     // Law 3 Glitch (a)+(b) fix: ALWAYS sweep won tricks LOW along tabletop leather (Y <= 0.032m),
     // NEVER soaring up through Sunny's or any rival's held fan, and tucking South tricks cleanly off-frame below the bottom console!
-    const targetPos = this.resolveTrickSweepTabletopTarget(seatDir);
+    const targetPos = this.resolveTrickSweepTabletopTarget(seatDir, winnerSeatOrId);
     const now = performance.now();
     const cleanInputIds: string[] = [];
     const seenInput = new Set<string>();
@@ -2994,11 +3173,21 @@ export class CardInstancedPool {
         gatherPos: stackGather,
         toPos: targetPos.clone().add(new THREE.Vector3(0, layerSepY, 0)),
         startTimeMs: now,
-        delayMs: idx * 16,
+        delayMs: idx * 18,
         durationMs: safeDuration,
-        arcHeight: 0.006,
+        arcHeight: this.lastVisualState?.gameId === 'hearts' ? 0.018 : 0.006,
         startRotY: entry.rotY,
         spinYaw: seatDir === 'west' ? 0.36 : seatDir === 'east' ? -0.36 : 0.20,
+        lateralArc:
+          this.lastVisualState?.gameId === 'hearts'
+            ? seatDir === 'west'
+              ? -0.042
+              : seatDir === 'east'
+                ? 0.042
+                : seatDir === 'north'
+                  ? 0.024
+                  : 0
+            : 0,
         kind: 'trick_sweep',
         sweepSourceId: entry.rawId,
         sweepSeatDir: seatDir,
@@ -3010,7 +3199,10 @@ export class CardInstancedPool {
     }
   }
 
-  private resolveTrickSweepTabletopTarget(seatDir: SeatCompassDirection): THREE.Vector3 {
+  private resolveTrickSweepTabletopTarget(
+    seatDir: SeatCompassDirection,
+    winnerSeatOrId?: string,
+  ): THREE.Vector3 {
     if (this.lastVisualState?.gameId === 'classic_war') {
       // Classic War physical capture sweep: glide won cards directly onto the winner's 3D Won/Capture Stack on the felt!
       if (seatDir === 'south') {
@@ -3023,6 +3215,20 @@ export class CardInstancedPool {
     if (seatDir === 'south') {
       // Tuck smoothly below the bottom table apron / viewport edge so won player tricks NEVER poke out beneath the bottom console!
       return new THREE.Vector3(0.0, -0.14, 0.46);
+    }
+    // Stage 11 Round 2: In Hearts with live Studio Monitors, sweep gathered 4-card tricks directly to the winning monitor's bezel edge!
+    if (this.lastVisualState?.gameId === 'hearts') {
+      const candidates = [winnerSeatOrId, seatDir].filter((v): v is string => Boolean(v));
+      for (const rawKey of candidates) {
+        const mon = this.monitorWorldAnchors.get(rawKey.trim().toLowerCase());
+        if (mon) {
+          return new THREE.Vector3(
+            THREE.MathUtils.clamp(mon.pos.x, -0.36, 0.36),
+            BASE_CARD_Y + 0.012,
+            THREE.MathUtils.clamp(mon.pos.z, -0.34, -0.14),
+          );
+        }
+      }
     }
     if (seatDir === 'west') {
       return new THREE.Vector3(-0.44, BASE_CARD_Y + 0.008, 0.02);
@@ -5558,12 +5764,22 @@ export class CardInstancedPool {
       frameIdx += 1;
     };
 
-    const pushWaxSeal = (pos: THREE.Vector3, label: string, colorHex: string, scale = 1.0) => {
+    const pushWaxSeal = (
+      pos: THREE.Vector3,
+      label: string,
+      colorHex: string,
+      scale = 1.0,
+      rotEuler?: THREE.Euler,
+    ) => {
       if (isIsolatedRivalPass && !inRivalFanSection) return;
       if (sealIdx >= MAX_SEAL_INSTANCES) return;
       const rect = this.getOrBakeWaxSealUvRect(label, colorHex);
       dummy.position.copy(pos);
-      dummy.rotation.set(0, 0, 0);
+      if (rotEuler) {
+        dummy.rotation.copy(rotEuler);
+      } else {
+        dummy.rotation.set(0, 0, 0);
+      }
       dummy.scale.setScalar(scale);
       dummy.updateMatrix();
       this.waxSealMesh.setMatrixAt(sealIdx, dummy.matrix);
@@ -5758,7 +5974,7 @@ export class CardInstancedPool {
                   ? isShortLandCenterShift
                     ? state.rivals.length >= 2
                       ? -0.068
-                      : -0.118
+                      : -0.172
                     : -0.036
                   : state.gameId === 'go_fish'
                     ? 0.018
@@ -5840,8 +6056,14 @@ export class CardInstancedPool {
                 : 0.90;
         const isTopStockHovered =
           state.pond.isClickable && (this.hoveredPondSlot !== null || isKbFocused);
+        // Stage 11 Round 2 (`step_318_shot_1` Crazy Eights mid-deal dark Stock shadow block KILLER):
+        // During deals/recycles (`isRiffleActive || activeFlights.length > 0`), strictly emit ONE single-layer shadow beneath Stock!
         if (visibleSlices > 0) {
-          pushTableCardShadow(pondX, pondZ, 0, stockScale, Math.min(0.028, visibleSlices * 0.0016));
+          const singleLayerStockShadow = isRiffleActive || this.activeFlights.length > 0;
+          const stockShadH = singleLayerStockShadow
+            ? 0.008
+            : Math.min(0.028, visibleSlices * 0.0016);
+          pushTableCardShadow(pondX, pondZ, 0, stockScale, stockShadH, singleLayerStockShadow);
         }
         const isCrazy8NoMatchStock = Boolean(
           state.gameId === 'crazy_eights' &&
@@ -6061,7 +6283,7 @@ export class CardInstancedPool {
         this.viewportWidth / Math.max(1, this.viewportHeight) > 1.55 && this.viewportHeight < 520;
 
       if (state.gameId === 'crazy_eights') {
-        const crazyZ = isPortraitCenter ? -0.122 : isShortLandCenter ? (state.rivals.length >= 2 ? -0.068 : -0.118) : -0.036;
+        const crazyZ = isPortraitCenter ? -0.122 : isShortLandCenter ? (state.rivals.length >= 2 ? -0.068 : -0.172) : -0.036;
         if (isTopWildEight) {
           adjX = 0.0;
           adjZ = crazyZ;
@@ -6293,7 +6515,9 @@ export class CardInstancedPool {
       const warApexElevY =
         state.gameId === 'classic_war' && state.centerCards.length > 2
           ? warCustomElevY
-          : 0;
+          : state.gameId === 'hearts'
+            ? warCustomElevY + (cc.faceUp && cc.card.suit === 'spades' && cc.card.rank === 12 ? 0.0038 : 0)
+            : 0;
       // Stage 7 [BUG-GFX-06]: Enforce >= 2.6mm (>2.2mm thickness) War clash card separation while respecting warApexElevY ceiling (y <= 0.0576m)!
       const warStaticSepY =
         state.gameId === 'classic_war'
@@ -6413,23 +6637,29 @@ export class CardInstancedPool {
         euler.x += smCenter.tiltAddX;
         euler.y += smCenter.yawAdd;
       }
+      const isQueenOfSpadesLiveTrick = Boolean(
+        state.gameId === 'hearts' && cc.faceUp && cc.card.suit === 'spades' && cc.card.rank === 12,
+      );
+      const qsEmberPulse = isQueenOfSpadesLiveTrick ? 0.78 + 0.22 * Math.sin(now * 0.0072) : 0;
       const glow: [number, number, number] = smCenter.active
         ? smCenter.glowAdd
         : shake
           ? [0.22 * shake.envelope, 0.03 * shake.envelope, 0.02 * shake.envelope]
-          : isSpotlightCenterWinner
-            ? [0.38, 0.28, 0.07]
-            : isHeartsDramaCard
-              ? [0.32, 0.06, 0.14]
-              : isWildEightDramaCard || warChampGlowBoost
-                ? [0.28, 0.21, 0.05]
-                : arrCenter.active
-                  ? arrCenter.glow
-                  : isKbFocused || cc.highlight === 'winner' || cc.highlight === 'selected'
-                    ? [0.25, 0.19, 0.05]
-                    : cc.highlight === 'playable'
-                      ? [0.12, 0.09, 0.02]
-                      : [0, 0, 0];
+          : isQueenOfSpadesLiveTrick
+            ? [0.50 * qsEmberPulse, 0.055 * qsEmberPulse, 0.085 * qsEmberPulse]
+            : isSpotlightCenterWinner
+              ? [0.38, 0.28, 0.07]
+              : isHeartsDramaCard
+                ? [0.32, 0.06, 0.14]
+                : isWildEightDramaCard || warChampGlowBoost
+                  ? [0.28, 0.21, 0.05]
+                  : arrCenter.active
+                    ? arrCenter.glow
+                    : isKbFocused || cc.highlight === 'winner' || cc.highlight === 'selected'
+                      ? [0.25, 0.19, 0.05]
+                      : cc.highlight === 'playable'
+                        ? [0.12, 0.09, 0.02]
+                        : [0, 0, 0];
       const centerTint = isSpotlightCenterDim ? spotlightDimTint : BRIGHT_LEGAL_TINT;
       pushTableCardShadow(pos.x, pos.z, effYaw, centerScale, 0.004 + tiltLiftCenterY * 0.55);
       if (cc.faceUp && handHiDpiUvs?.has(cc.card.id) && centerSqueeze <= 0.001) {
@@ -6437,14 +6667,16 @@ export class CardInstancedPool {
       } else {
         pushTableCard(pos, euler, uv, glow, centerScale, centerTint, centerSqueeze);
       }
-      if (isSpotlightCenterWinner || isHeartsDramaCard || isWildEightDramaCard || warChampGlowBoost) {
-        const frameHex = isSpotlightCenterWinner
-          ? '#FFE066'
-          : isHeartsDramaCard
-            ? '#FF6B8A'
-            : activeWarClashBeat?.kind === 'war_near_miss' && cc.card.id === activeWarClashWinId
-              ? '#FF9654'
-              : '#FFE27A';
+      if (isQueenOfSpadesLiveTrick || isSpotlightCenterWinner || isHeartsDramaCard || isWildEightDramaCard || warChampGlowBoost) {
+        const frameHex = isQueenOfSpadesLiveTrick
+          ? '#E0314B'
+          : isSpotlightCenterWinner
+            ? '#FFE066'
+            : isHeartsDramaCard
+              ? '#FF6B8A'
+              : activeWarClashBeat?.kind === 'war_near_miss' && cc.card.id === activeWarClashWinId
+                ? '#FF9654'
+                : '#FFE27A';
         pushActiveCardFrame(
           pos,
           new THREE.Quaternion().setFromEuler(euler),
@@ -7077,50 +7309,94 @@ export class CardInstancedPool {
       this.envelopeGroup.visible = false;
     }
 
-    // 3B. Stage 11 Crazy Eights Declared/Active Suit Matte 4-Color Brass & Ivory Medallion:
-    //     Aligned cleanly outboard beside Discard (above Hero's hand arc -> 0% burial by Q♠/8♠/J♣, 0 lamp glare, +0 draws!)
+    // 3B. Stage 11 Round 2: Sculpted 3D Flipping 4-Color Antique-Brass & Jewel-Enamel Crazy Eights Suit Medallion (+0 draws!)
+    //     Aligned cleanly outboard beside Discard; physically flips 360 deg w/ warm glint whenever active suit changes!
     const activeCrazySuit =
       this.crazyEightsWildSuit ??
       (state as TableSceneVisualState & { crazyEightsHud?: { activeSuit?: Card['suit'] | null } }).crazyEightsHud?.activeSuit ??
       null;
+    if (state.gameId !== 'crazy_eights') {
+      this.wildCoinFlipAnim = null;
+      this.lastTrackedCrazySuit = null;
+      this.wildSuitFlipGlintUniform.value = 0.0;
+    } else if (activeCrazySuit) {
+      if (this.lastTrackedCrazySuit !== null && this.lastTrackedCrazySuit !== activeCrazySuit) {
+        this.wildCoinFlipAnim = {
+          startMs: now,
+          durationMs: 560,
+          fromSuit: this.lastTrackedCrazySuit,
+          toSuit: activeCrazySuit,
+        };
+      }
+      this.lastTrackedCrazySuit = activeCrazySuit;
+    }
     if (
       state.gameId === 'crazy_eights' &&
       activeCrazySuit &&
       state.phase !== 'choosing_wild_suit' &&
+      state.phase !== 'hand_over' &&
+      state.phase !== 'match_over' &&
       !suppressClassicTablePiles
     ) {
+      let displayedSuit: Card['suit'] = activeCrazySuit;
+      let coinLiftY = 0;
+      let coinScaleMul = 1.0;
+      let coinEuler: THREE.Euler | undefined;
+      if (this.wildCoinFlipAnim) {
+        const fp = (now - this.wildCoinFlipAnim.startMs) / this.wildCoinFlipAnim.durationMs;
+        if (fp >= 1.0) {
+          this.wildCoinFlipAnim = null;
+          this.wildSuitFlipGlintUniform.value = 0.0;
+        } else {
+          const pClamped = THREE.MathUtils.clamp(fp, 0, 1);
+          // Swap face seamlessly at edge-on 90-deg apex (p=0.25) so player sees the coin physically flip into the new suit!
+          displayedSuit = pClamped < 0.25 ? this.wildCoinFlipAnim.fromSuit : this.wildCoinFlipAnim.toSuit;
+          const mainArc = pClamped < 0.84 ? Math.sin((pClamped / 0.84) * Math.PI) : 0;
+          const settleHop = pClamped >= 0.84 ? Math.sin(((pClamped - 0.84) / 0.16) * Math.PI) * 0.0055 : 0;
+          coinLiftY = mainArc * 0.068 + settleHop;
+          coinScaleMul = 1.0 + mainArc * 0.12;
+          const rotX = pClamped < 0.84 ? (pClamped / 0.84) * Math.PI * 2.0 : 0;
+          const rotZ = mainArc * 0.22;
+          const rotY = Math.sin(pClamped * Math.PI * 2.0) * 0.16;
+          coinEuler = new THREE.Euler(rotX, rotY, rotZ, 'YXZ');
+          this.wildSuitFlipGlintUniform.value = Math.sin(pClamped * Math.PI);
+        }
+      } else {
+        this.wildSuitFlipGlintUniform.value = 0.0;
+      }
       const suitGlyph =
-        activeCrazySuit === 'clubs'
+        displayedSuit === 'clubs'
           ? '♣'
-          : activeCrazySuit === 'diamonds'
+          : displayedSuit === 'diamonds'
             ? '♦'
-            : activeCrazySuit === 'hearts'
+            : displayedSuit === 'hearts'
               ? '♥'
               : '♠';
       const suitColorHex =
-        activeCrazySuit === 'clubs'
+        displayedSuit === 'clubs'
           ? this.fourColorSuits
-            ? '#147A42'
-            : '#16161A'
-          : activeCrazySuit === 'diamonds'
+            ? '#117E43'
+            : '#15171F'
+          : displayedSuit === 'diamonds'
             ? this.fourColorSuits
-              ? '#1D5CC6'
-              : '#B81D29'
-            : activeCrazySuit === 'hearts'
-              ? '#B81D29'
-              : '#16161A';
+              ? '#1659C8'
+              : '#BE1D2D'
+            : displayedSuit === 'hearts'
+              ? '#BE1D2D'
+              : '#15171F';
       const wildAspect = this.viewportWidth / Math.max(1, this.viewportHeight);
       const isPortraitWild = wildAspect < 0.85;
       const isShortLandWild = wildAspect > 1.55 && this.viewportHeight < 520;
       pushWaxSeal(
         new THREE.Vector3(
           isPortraitWild ? 0.168 : isShortLandWild ? 0.194 : 0.204,
-          BASE_CARD_Y + 0.006,
-          isPortraitWild ? -0.122 : isShortLandWild ? (state.rivals.length >= 2 ? -0.068 : -0.118) : -0.036,
+          BASE_CARD_Y + 0.006 + coinLiftY,
+          isPortraitWild ? -0.122 : isShortLandWild ? (state.rivals.length >= 2 ? -0.068 : -0.172) : -0.036,
         ),
         suitGlyph,
         suitColorHex,
-        isPortraitWild ? 0.78 : isShortLandWild ? 0.88 : 0.96,
+        (isPortraitWild ? 0.78 : isShortLandWild ? 0.88 : 0.96) * coinScaleMul,
+        coinEuler,
       );
     }
 
@@ -8604,8 +8880,12 @@ export class CardInstancedPool {
     }
 
     // 7. 3-Phase Physical Card Flights (Vertical Unstick Peel -> Parabolic Arc & Flip -> Optional Peek-Poise & Tuck)
-    // Stage 11 (`p0_01` Hearts 52-card deal black shadow square KILLER): emit at most 1 origin shadow for queued deal cards!
+    // Stage 11 Round 2 (`step_318_shot_1` + `p0_01` dark Stock shadow block KILLER):
+    // Never stack extra deal-flight shadows over the Stock footprint or during an active riffle cut, and cap concurrent deal shadows <= 2!
     let dealOriginShadowEmitted = false;
+    let activeDealFlightShadows = 0;
+    const stockShadowX = this.lastPondTopWorldPos.x;
+    const stockShadowZ = this.lastPondTopWorldPos.z;
     for (const f of this.activeFlights) {
       if (f.kind === 'deal_or_play' && f.toEndpoint) {
         const liveTarget = this.resolveFlightEndpointPos(f.toEndpoint, f.card.id);
@@ -8636,17 +8916,20 @@ export class CardInstancedPool {
       let flightScale = THREE.MathUtils.lerp(startSc, endSc, p);
 
       if (f.kind === 'trick_sweep' && f.gatherPos) {
-        if (p < 0.26) {
-          const gp = p / 0.26;
+        if (p < 0.30) {
+          const gp = p / 0.30;
           const gEase = 1 - Math.pow(1 - gp, 2.4);
           pos.lerpVectors(f.fromPos, f.gatherPos, gEase);
           travelDx = f.gatherPos.x - f.fromPos.x;
           travelDz = f.gatherPos.z - f.fromPos.z;
           bankEnv = Math.sin(gp * Math.PI) * 0.45;
         } else {
-          const sp = (p - 0.26) / 0.74;
+          const sp = (p - 0.30) / 0.70;
           const sEase = sp < 0.5 ? 2 * sp * sp : 1 - Math.pow(-2 * sp + 2, 2) / 2;
           pos.lerpVectors(f.gatherPos, f.toPos, sEase);
+          if (f.lateralArc && Math.abs(f.lateralArc) > 0.0005) {
+            pos.x += Math.sin(sp * Math.PI) * f.lateralArc;
+          }
           // Keep North trick sweeps strictly flush on tabletop baize (never crossing Hank's chest/hooves at z=-0.43!)
           if (f.sweepSeatDir === 'north') {
             pos.z = Math.max(-0.31, pos.z);
@@ -8930,16 +9213,22 @@ export class CardInstancedPool {
             ]
           : baseFlightGlow;
       const flightTint = f.endTint ?? BRIGHT_LEGAL_TINT;
-      // Stage 11 (`p0_01` Hearts 52-card deal pitch-black shadow rectangle KILLER):
-      // Emit at most ONE stack shadow for queued/departing flights sitting at origin (`p <= 0.06`), never stacking 40+ dark alphas!
-      if (pos.z < 0.42 && pos.y <= 0.024 && flightScale > 0.12) {
-        if (p <= 0.06) {
-          if (!dealOriginShadowEmitted) {
+      // Stage 11 Round 2 (`step_318_shot_1` + `d01_hearts` dark deal/Stock shadow block KILLER):
+      // Emit AT MOST 1 soft shadow over Stock or deal-launch stack (`< 9.5cm`) & cap concurrent face-down deal flight shadows <= 2!
+      if (!isRiffleActive && pos.z < 0.42 && pos.y <= 0.024 && flightScale > 0.12) {
+        const isMassDealFlight =
+          isHumanHandDeal || (f.kind === 'deal_or_play' && !f.faceUp && !f.startFaceUp);
+        const nearStockOrigin = Math.hypot(pos.x - stockShadowX, pos.z - stockShadowZ) < 0.085;
+        const nearLaunchOrigin =
+          isMassDealFlight && Math.hypot(pos.x - f.fromPos.x, pos.z - f.fromPos.z) < 0.095;
+        if (p <= 0.06 || nearLaunchOrigin) {
+          if (!dealOriginShadowEmitted && !nearStockOrigin) {
             dealOriginShadowEmitted = true;
-            pushTableCardShadow(pos.x, pos.z, yaw, flightScale, 0.009, true);
+            pushTableCardShadow(pos.x, pos.z, yaw, flightScale, 0.008, true);
           }
-        } else {
-          pushTableCardShadow(pos.x, pos.z, yaw, flightScale, Math.min(0.009, Math.max(0.004, pos.y)), true);
+        } else if (!nearStockOrigin && (!isMassDealFlight || activeDealFlightShadows < 2)) {
+          if (isMassDealFlight) activeDealFlightShadows += 1;
+          pushTableCardShadow(pos.x, pos.z, yaw, flightScale, Math.min(0.008, Math.max(0.004, pos.y)), true);
         }
       }
       const flexDamp = 1.0 - Math.max(rivalFanLandingBlend, rivalFanFlexFlatten, rivalFanDepartFlatten);
@@ -8988,8 +9277,22 @@ export class CardInstancedPool {
       const cardStepY = 0.0018;
       const shScale = 1.12;
 
-      pushTableCardShadow(ox - 0.075, oz, 0, shScale, 0.026);
-      pushTableCardShadow(ox + 0.075, oz, 0, shScale, 0.026);
+      // Stage 11 Round 2 (`step_318_shot_1` + `rc2_01` twin pitch-black riffle shadow rectangles KILLER):
+      // Dynamic single-layer soft shadows track the actual split packet positions and collapse into 1 clean shadow on merge!
+      const riffleSplitFrac =
+        p < 0.25
+          ? 1 - Math.pow(1 - p / 0.25, 2.4)
+          : p < 0.72
+            ? 1 - THREE.MathUtils.smoothstep(p, 0.34, 0.70)
+            : 0;
+      const shShadowScale = shScale * 0.94;
+      if (riffleSplitFrac > 0.18) {
+        const dynSplitX = splitOffsetX * riffleSplitFrac;
+        pushTableCardShadow(ox - dynSplitX, oz, 0, shShadowScale, 0.008, true);
+        pushTableCardShadow(ox + dynSplitX, oz, 0, shShadowScale, 0.008, true);
+      } else {
+        pushTableCardShadow(ox, oz, 0, shShadowScale, 0.009, true);
+      }
 
       for (let i = 0; i < count; i += 1) {
         const isRightHalf = i % 2 === 1;
@@ -9658,11 +9961,13 @@ export class CardInstancedPool {
     const archDrop = isPortrait
       ? useTwoTier
         ? 0.028
-        : isPortraitGinSingle && hand.length >= 9
-          ? 0.036
-          : hand.length >= 11
-            ? 0.044
-            : 0.052
+        : hand.length <= 2
+          ? 0.010
+          : isPortraitGinSingle && hand.length >= 9
+            ? 0.036
+            : hand.length >= 11
+              ? 0.044
+              : 0.052
       : isShortLandscape
         ? this.lastVisualState?.gameId === 'gin_rummy'
           ? 0.016
@@ -9725,12 +10030,16 @@ export class CardInstancedPool {
                       ? 0.65
                       : 0.72
                     : this.lastVisualState?.gameId === 'crazy_eights'
-                      ? this.handFocused
-                        ? 0.75
-                        : 0.72
-                      : this.handFocused
-                        ? 0.86
-                        : 0.83
+                      ? hand.length <= 2
+                        ? 0.65
+                        : this.handFocused
+                          ? 0.69
+                          : 0.67
+                      : hand.length <= 2
+                        ? 0.74
+                        : this.handFocused
+                          ? 0.86
+                          : 0.83
           : isDesktopCenterPileGame
             ? this.lastVisualState?.gameId === 'gin_rummy'
               ? 0.54
@@ -10070,7 +10379,7 @@ export class CardInstancedPool {
       const safePadLeft = baseVisHalfW * (isPortrait ? (useTwoTier ? 0.008 : nCards >= 11 ? 0.024 : 0.030) : isShortLandGinRow ? 0.065 : isShortLandscape ? 0.115 : nCards >= 11 ? 0.165 : 0.045);
       const safePadRight = baseVisHalfW * (isPortrait ? (useTwoTier ? 0.008 : nCards >= 11 ? 0.024 : 0.030) : isShortLandGinRow ? 0.065 : isShortLandscape ? 0.115 : nCards >= 11 ? 0.165 : 0.045);
       // Stage 11 RC2 (`915x412` Hearts Trick-1 `0.195` + Crazy Eights `0.178` + `step_202` Gin `0.148` + Desktop `0.135`/`0.098`):
-      const safePadY = baseVisHalfH * (isShortLandHeartsRow ? 0.195 : isShortLandCrazy8Row ? 0.178 : isShortLandGoFishRow ? 0.145 : isShortLandGinRow ? 0.148 : isShortLandscape ? 0.185 : isPortrait ? (useTwoTier ? 0.172 : isPortraitGinSingle ? 0.118 : nCards >= 11 ? 0.168 : 0.174) : isDesktopCenterPileGame ? 0.135 : nCards >= 11 ? 0.098 : 0.065);
+      const safePadY = baseVisHalfH * (isShortLandHeartsRow ? 0.195 : isShortLandCrazy8Row ? ((this.lastVisualState?.rivals.length ?? 0) >= 2 ? 0.178 : 0.095) : isShortLandGoFishRow ? 0.145 : isShortLandGinRow ? 0.148 : isShortLandscape ? 0.185 : isPortrait ? (useTwoTier ? 0.172 : isPortraitGinSingle ? 0.118 : nCards >= 11 ? 0.168 : 0.174) : isDesktopCenterPileGame ? 0.135 : nCards >= 11 ? 0.098 : 0.065);
       const viewOffsetCompY = -camViewOffYNorm * (2 * baseVisHalfH);
 
       const maxDownwardCenterY = Math.max(
@@ -10107,15 +10416,18 @@ export class CardInstancedPool {
               ? -16
               : -24
           : 0;
-      // [BUG-RM3-08] + Stage 7.5 [EMERG-P1-C8-04]: Dip single-row Portrait Crazy Eights hand cleanly into the open
-      // lower felt band in POV/seated cameras (`camViewOffYNorm > -0.01`) so Stock & Discard upcard are 100% unblocked!
+      // [BUG-RM3-08] + Stage 7.5 [EMERG-P1-C8-04] + Stage 11 R2 Critic C8 #6: Dip single-row Portrait Crazy Eights hand cleanly
+      // into lower felt band so Stock/Discard AND turn prompt above 1-2 remaining cards stay 100% unblocked!
       const crazyEightsPortraitDipPx =
         isPortrait &&
         !useTwoTier &&
-        camViewOffYNorm > -0.01 &&
         this.lastVisualState?.gameId === 'crazy_eights' &&
         this.lastVisualState.phase === 'playing'
-          ? -48
+          ? camViewOffYNorm > -0.01
+            ? -48
+            : nCards <= 2
+              ? -24
+              : 0
           : 0;
       const extraSituationalDipPx = oldMaidBlindDipPx + war3CardHandDipPx + rivalTurnDipPx + crazyEightsPortraitDipPx;
       const effectiveDipPx =
@@ -10622,7 +10934,7 @@ export class CardInstancedPool {
             const maxTuckPx = useTwoTier && rowIndex === 0 ? 6 : 14;
             stateLift = -Math.min(maxTuckPx === 6 ? 0.009 : 0.020, Math.max(maxTuckPx === 6 ? 0.006 : 0.014, maxTuckPx * pxToMetersY));
           }
-        } else if (hc.isNewlyReceived) {
+        } else if (hc.isNewlyReceived && !isDimmed) {
           stateLift = activeGameId === 'gin_rummy' ? 0.004 : Math.max(0.011, 11 * pxToMetersY);
         } else if (hc.isHinted && !isDimmed) {
           stateLift = Math.max(0.016, 16 * pxToMetersY);
@@ -10857,7 +11169,7 @@ export class CardInstancedPool {
           ? [0.22 * shake.envelope, 0.03 * shake.envelope, 0.02 * shake.envelope]
           : isGinGlintCard
             ? [0.28 * ginGlintPulse, 0.21 * ginGlintPulse, 0.045 * ginGlintPulse]
-            : arrHand.active
+            : arrHand.active && !isDimmed
               ? arrHand.glow
               : isDragged && isDragPlayZoneReady && !isDimmed
                 ? [0.14, 0.13, 0.05]
@@ -11702,6 +12014,7 @@ export class CardInstancedPool {
       this.dragInputState !== null ||
       this.pulledTableCard !== null ||
       this.riffleShuffleAnim !== null ||
+      this.wildCoinFlipAnim !== null ||
       this.rabbitHuntOverride !== null ||
       (this.pbShowdownLiftStartMs > 0 && performance.now() - this.pbShowdownLiftStartMs < 240) ||
       (this.handUpgradePulseStartMs > 0 &&

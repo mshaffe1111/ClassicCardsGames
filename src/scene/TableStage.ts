@@ -2972,11 +2972,19 @@ export class ParlorTableStage implements TableStage {
   private lastActionHighlightSig = '';
   private lastThinkingTurnRivalId = '';
   private lastMicroVictoryJuiceSig = '';
-  // Stage 11: Hearts & Crazy Eights live 3D storytelling trackers
+  // Stage 11 + Round 2: Hearts & Crazy Eights live 3D storytelling trackers
   private lastCrazyEightsRecycleSeq = 0;
+  private lastCrazyEightsActiveSuit: Suit | null = null;
+  private lastCrazyEightsDirection: 1 | -1 | null = null;
+  private lastCrazyEightsActionClubSeq = 0;
   private lastHeartsBrokenFeltState = false;
   private lastHeartsDramaRippleSig = '';
   private lastHeartsPassArrivalSig = '';
+  private lastHeartsPassSelectedCards: Card[] = [];
+  private lastHeartsPassRecipientKey = 'west';
+  private lastHeartsPassDirection: 'left' | 'right' | 'across' | 'hold' = 'left';
+  private lastHeartsQSpadeTableActive = false;
+  private lastPhaseOutcomeExprSig = '';
   private lastSyncedBjSideBet21Plus3 = -1;
   // Stage 8 #1 Priority: Live Poker & Go Fish gaze/reaction transition trackers
   private lastPokerCommunityCount = 0;
@@ -4196,20 +4204,30 @@ export class ParlorTableStage implements TableStage {
         this.lastClutchSlowMoCardId = '';
         this.lastClutchPotSweepSig = '';
       }
-      // Stage 11: Live Hearts (`heartsHud`) & Crazy Eights (`crazyEightsHud`) 3D Physical Storytelling!
+      // Stage 11 + Round 2: Live Hearts (`heartsHud`) & Crazy Eights (`crazyEightsHud`) 3D Physical Storytelling!
       const s11State = state as TableSceneVisualState & {
         heartsBroken?: boolean;
         heartsHud?: {
+          passDirection?: 'left' | 'right' | 'across' | 'hold';
+          passRecipientSeatId?: string | null;
           receivedPassCardIds?: string[];
+          receivedFromSeatId?: string | null;
           heartsBroken?: boolean;
           heartsJustBroken?: boolean;
           queenOfSpadesPlayed?: boolean;
+          qSpadeOnTable?: boolean;
           completedTrickSummary?: { seq?: number; hasQueenOfSpades?: boolean } | null;
         } | null;
         crazyEightsHud?: {
           activeSuit?: Suit | null;
+          wildDeclared?: boolean;
+          direction?: 1 | -1;
           lastRecycleSeq?: number;
           oneCardWarningSeatIds?: string[];
+          lastActionClubBeat?: {
+            kind?: 'draw_two_stack' | 'skip' | 'reverse' | 'stock_recycle';
+            seq?: number;
+          } | null;
         } | null;
       };
       if (state.gameId === 'hearts') {
@@ -4219,22 +4237,88 @@ export class ParlorTableStage implements TableStage {
           this.worldController?.setHeartsBroken(heartsBrokenNow);
         }
         const hbJust = Boolean(s11State.heartsHud?.heartsJustBroken);
-        const qsJust = Boolean(s11State.heartsHud?.queenOfSpadesPlayed || s11State.heartsHud?.completedTrickSummary?.hasQueenOfSpades);
-        const dramaSig = `${hbJust ? 'HB' : ''}|${qsJust ? 'QS' : ''}|${s11State.heartsHud?.completedTrickSummary?.seq ?? 0}`;
+        const qsOnTableNow = Boolean(
+          s11State.heartsHud?.qSpadeOnTable ||
+            state.centerCards.some((c) => c.faceUp && c.card.suit === 'spades' && c.card.rank === 12),
+        );
+        const qsJustLanded = qsOnTableNow && !this.lastHeartsQSpadeTableActive;
+        this.lastHeartsQSpadeTableActive = qsOnTableNow;
+        const qsJust = Boolean(
+          qsJustLanded ||
+            s11State.heartsHud?.queenOfSpadesPlayed ||
+            s11State.heartsHud?.completedTrickSummary?.hasQueenOfSpades,
+        );
+        const dramaSig = `${hbJust ? 'HB' : ''}|${qsJust ? 'QS' : ''}|${s11State.heartsHud?.completedTrickSummary?.seq ?? 0}|${qsJustLanded ? state.centerCards.length : 0}`;
         if ((hbJust || qsJust) && dramaSig !== this.lastHeartsDramaRippleSig) {
           this.lastHeartsDramaRippleSig = dramaSig;
-          this.worldController?.triggerFeltImpactRipple(0, -0.06, 1.55, 0.18, 0.24, 0.92);
-          this.worldController?.triggerTabletopSlamImpulse(qsJust ? 0.82 : 0.64);
+          this.worldController?.triggerFeltImpactRipple(0, -0.06, 1.55, 0.18, 0.24, qsJust ? 0.96 : 0.88);
+          this.worldController?.triggerTabletopSlamImpulse(qsJust ? 0.86 : 0.64);
+          // Stage 11 Round 2 Critic #8: Visible Studio-Monitor rival expressions on Hearts Broken & Q♠ (+13) drop!
+          const trickWinnerId =
+            (s11State.heartsHud?.completedTrickSummary as { winnerId?: string } | null | undefined)?.winnerId ?? null;
+          for (const rv of state.rivals) {
+            if (qsJust) {
+              const expr: DirectorExpressionKey =
+                trickWinnerId && rv.playerId === trickWinnerId
+                  ? 'busted_groan'
+                  : rv.isActiveTurn
+                    ? 'smug_win'
+                    : 'shock_jolt';
+              this.partnerManager?.triggerDirectorExpression(rv.playerId, expr, 2300);
+            } else {
+              this.partnerManager?.triggerDirectorExpression(
+                rv.playerId,
+                rv.isActiveTurn ? 'smug_win' : 'shock_jolt',
+                1900,
+              );
+            }
+          }
+        }
+        if (state.phase === 'passing_cards') {
+          this.lastHeartsPassArrivalSig = '';
+          const tray = state.passEnvelope?.passTrayCards;
+          const picked =
+            tray && tray.length > 0
+              ? tray
+              : state.humanHand.filter((h) => h.isSelected).map((h) => h.card);
+          if (picked.length > 0) {
+            this.lastHeartsPassSelectedCards = picked.slice(0, 3);
+          }
+          const pDir = s11State.heartsHud?.passDirection ?? 'left';
+          this.lastHeartsPassDirection = pDir;
+          this.lastHeartsPassRecipientKey =
+            s11State.heartsHud?.passRecipientSeatId ??
+            (pDir === 'right' ? 'east' : pDir === 'across' ? 'north' : 'west');
         }
         const passArrIds = s11State.heartsHud?.receivedPassCardIds ?? [];
         if (passArrIds.length > 0) {
           const arrSig = passArrIds.join(',');
           if (arrSig !== this.lastHeartsPassArrivalSig) {
             this.lastHeartsPassArrivalSig = arrSig;
+            const incomingCards = state.humanHand
+              .filter((h) => passArrIds.includes(h.card.id))
+              .map((h) => h.card);
+            const fallbackDonor =
+              this.lastHeartsPassDirection === 'right'
+                ? 'west'
+                : this.lastHeartsPassDirection === 'across'
+                  ? 'north'
+                  : 'east';
+            const donorKey = s11State.heartsHud?.receivedFromSeatId ?? fallbackDonor;
+            if (this.lastHeartsPassSelectedCards.length > 0 || incomingCards.length > 0) {
+              this.cardPool?.triggerHeartsPassSlideExchange({
+                outgoingCards: this.lastHeartsPassSelectedCards,
+                outgoingToSeatOrCompass: this.lastHeartsPassRecipientKey,
+                incomingCards,
+                incomingFromSeatOrCompass: donorKey,
+              });
+              this.lastHeartsPassSelectedCards = [];
+            }
             this.highlightRecentCardIds(passArrIds, { durationMs: 2200, tone: 'gold' });
+            // Stage 11 Round 2 Critic #8: Pass-3 arrival reaction across 3-Up Studio Monitors!
+            this.partnerManager?.triggerDirectorExpression(donorKey, 'smug_win', 1700);
+            this.partnerManager?.triggerDirectorExpression(this.lastHeartsPassRecipientKey, 'tell_signature', 1600);
           }
-        } else if (state.phase === 'passing_cards') {
-          this.lastHeartsPassArrivalSig = '';
         }
       } else {
         if (this.lastHeartsBrokenFeltState) {
@@ -4243,15 +4327,64 @@ export class ParlorTableStage implements TableStage {
         }
         this.lastHeartsDramaRippleSig = '';
         this.lastHeartsPassArrivalSig = '';
+        this.lastHeartsPassSelectedCards = [];
+        this.lastHeartsQSpadeTableActive = false;
       }
       if (state.gameId === 'crazy_eights') {
         const c8Hud = s11State.crazyEightsHud;
         if (c8Hud?.activeSuit && this.worldController?.getCrazyEightsBaizeWatermark() !== c8Hud.activeSuit) {
           this.setCrazyEightsBaizeWatermark(c8Hud.activeSuit);
         }
-        if (typeof c8Hud?.lastRecycleSeq === 'number' && c8Hud.lastRecycleSeq > this.lastCrazyEightsRecycleSeq) {
-          this.lastCrazyEightsRecycleSeq = c8Hud.lastRecycleSeq;
+        if (c8Hud?.activeSuit) {
+          if (
+            this.lastCrazyEightsActiveSuit !== null &&
+            this.lastCrazyEightsActiveSuit !== c8Hud.activeSuit
+          ) {
+            this.cardPool?.triggerWildSuitCoinFlip(c8Hud.activeSuit, this.lastCrazyEightsActiveSuit);
+            this.worldController?.triggerFeltImpactRipple(0.18, -0.09, 1.25, 0.94, 0.44, 0.56);
+          }
+          this.lastCrazyEightsActiveSuit = c8Hud.activeSuit;
+        }
+        const curDir = c8Hud?.direction;
+        const beat = c8Hud?.lastActionClubBeat;
+        const beatSeq = typeof beat?.seq === 'number' ? beat.seq : 0;
+        const isNewBeat = beatSeq > this.lastCrazyEightsActionClubSeq;
+        if (
+          (curDir !== undefined && this.lastCrazyEightsDirection !== null && curDir !== this.lastCrazyEightsDirection) ||
+          (isNewBeat && beat?.kind === 'reverse')
+        ) {
+          this.worldController?.triggerDirectionReverseShimmer(curDir ?? -1, 0.88);
+        }
+        if (curDir !== undefined) {
+          this.lastCrazyEightsDirection = curDir;
+        }
+        const wantsRecycleRiffle =
+          (typeof c8Hud?.lastRecycleSeq === 'number' && c8Hud.lastRecycleSeq > this.lastCrazyEightsRecycleSeq) ||
+          (isNewBeat && beat?.kind === 'stock_recycle');
+        if (wantsRecycleRiffle) {
+          if (typeof c8Hud?.lastRecycleSeq === 'number') {
+            this.lastCrazyEightsRecycleSeq = Math.max(this.lastCrazyEightsRecycleSeq, c8Hud.lastRecycleSeq);
+          }
           this.cardPool?.triggerRiffleShuffleCut(640);
+        }
+        if (isNewBeat) {
+          this.lastCrazyEightsActionClubSeq = beatSeq;
+          const beatMeta = beat as {
+            kind?: 'draw_two_stack' | 'skip' | 'reverse' | 'stock_recycle';
+            actorSeatId?: string | null;
+            affectedSeatId?: string | null;
+          } | null;
+          if (
+            beatMeta &&
+            (beatMeta.kind === 'draw_two_stack' || beatMeta.kind === 'skip' || beatMeta.kind === 'reverse')
+          ) {
+            if (beatMeta.actorSeatId && beatMeta.actorSeatId !== 'human') {
+              this.partnerManager?.triggerDirectorExpression(beatMeta.actorSeatId, 'smug_win', 1700);
+            }
+            if (beatMeta.affectedSeatId && beatMeta.affectedSeatId !== 'human') {
+              this.partnerManager?.triggerDirectorExpression(beatMeta.affectedSeatId, 'shock_jolt', 1900);
+            }
+          }
         }
         const lowCardWarning = Boolean(
           c8Hud?.oneCardWarningSeatIds?.includes('human') && state.humanHand.length === 1,
@@ -4261,6 +4394,9 @@ export class ParlorTableStage implements TableStage {
         }
       } else {
         this.lastCrazyEightsRecycleSeq = 0;
+        this.lastCrazyEightsActiveSuit = null;
+        this.lastCrazyEightsDirection = null;
+        this.lastCrazyEightsActionClubSeq = 0;
       }
       // Stage 11 (`step_178_shot_1` BJ 21+3 side-bet call-order sync): re-sync PokerBlackjackPropsRig whenever blackjackHud.sideBet21Plus3Chips changes!
       if (state.gameId === 'blackjack' && this.lastPokerBlackjackState?.mode === 'blackjack') {
@@ -4276,6 +4412,30 @@ export class ParlorTableStage implements TableStage {
         }
       } else {
         this.lastSyncedBjSideBet21Plus3 = -1;
+      }
+      // Stage 11 Round 2 Critic #8: Sustained Showdown / Hand-Over / Match-Over Studio-Monitor expressions (`DEFEATED` droop vs `WINNER` smirk)!
+      if (state.phase === 'hand_over' || state.phase === 'match_over') {
+        const outcomeWinnerId = state.handOutcome?.winnerId ?? state.handOutcome?.winnerSeatId ?? null;
+        const heroWon = state.handOutcome?.heroOutcome === 'win';
+        const leaderName = state.scorepad?.rows?.find((row) => row.isLeader)?.name ?? null;
+        const phaseSig = `${state.gameId}|${state.phase}|${outcomeWinnerId ?? ''}|${heroWon ? 1 : 0}|${state.rivals.map((r) => `${r.playerId}:${r.score}:${r.isEliminated ? 1 : 0}`).join(',')}`;
+        if (phaseSig !== this.lastPhaseOutcomeExprSig) {
+          this.lastPhaseOutcomeExprSig = phaseSig;
+          for (const rv of state.rivals) {
+            const isRivalWinner =
+              !heroWon &&
+              !rv.isEliminated &&
+              ((outcomeWinnerId !== null && rv.playerId === outcomeWinnerId) ||
+                (outcomeWinnerId === null && leaderName !== null && rv.name === leaderName));
+            this.partnerManager?.triggerDirectorExpression(
+              rv.playerId,
+              isRivalWinner ? 'smug_win' : 'busted_groan',
+              4800,
+            );
+          }
+        }
+      } else {
+        this.lastPhaseOutcomeExprSig = '';
       }
       this.cardPool.setRivalFanModifiers(this.partnerManager.getLiveRivalFanModifiers());
       this.cardPool.setRivalFidgetStates(this.partnerManager.getLiveRivalFidgetStates());
@@ -4373,9 +4533,13 @@ export class ParlorTableStage implements TableStage {
   public triggerTrickSweepToSeat(
     cardIds: string[],
     seatDir: SeatCompassDirection,
-    durationMs = 400,
+    durationMs = 460,
   ): void {
-    this.cardPool?.triggerTrickSweepToSeat(cardIds, seatDir, durationMs);
+    const winnerRival =
+      seatDir !== 'south'
+        ? this.lastVisualState?.rivals.find((r) => (r.compass ?? r.seatCompass) === seatDir)
+        : undefined;
+    this.cardPool?.triggerTrickSweepToSeat(cardIds, seatDir, durationMs, winnerRival?.playerId);
   }
 
   public triggerCardFlightSpec(spec: CardFlightSpec, durationScale = 1.0): void {

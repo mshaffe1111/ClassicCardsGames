@@ -330,6 +330,7 @@ function pickBestWildSuit(
     publicDiscards?: readonly Card[];
     difficulty?: DifficultyTier;
     avoidSuitIfPossible?: Suit;
+    isOneCardEmergency?: boolean;
   },
 ): Suit {
   const suits: Suit[] = ['spades', 'hearts', 'diamonds', 'clubs'];
@@ -347,15 +348,24 @@ function pickBestWildSuit(
     const otherSuitHeld = suits.some(
       (s) => s !== options.avoidSuitIfPossible && heldPerSuit[s] > 0,
     );
-    if (otherSuitHeld) {
+    if (options.isOneCardEmergency) {
+      // Blocking a 1-card rival (LAST CARD!) takes decisive priority over staying in the same active suit.
+      counts[options.avoidSuitIfPossible] -= otherSuitHeld ? 26 : 14;
+    } else if (otherSuitHeld) {
       counts[options.avoidSuitIfPossible] -= 8;
     }
   }
   if (options?.useVoidMemory && options.nextPlayerVoids) {
     for (const s of suits) {
       if (options.nextPlayerVoids[s]) {
-        // Never let a 0-card void suit (+favSuit) outrank a suit we actually hold!
-        counts[s] += heldPerSuit[s] > 0 ? 16 : 4.5;
+        // Never let a 0-card void suit (+favSuit) outrank a suit we actually hold unless blocking a 1-card emergency!
+        counts[s] += options.isOneCardEmergency
+          ? heldPerSuit[s] > 0
+            ? 24
+            : 10
+          : heldPerSuit[s] > 0
+            ? 16
+            : 4.5;
       }
     }
   }
@@ -440,6 +450,7 @@ export function chooseCrazyEightsCpuAction(
           difficulty: view.difficulty,
           avoidSuitIfPossible:
             nextPlayerLow && !nextPlayerVoids?.[view.activeSuit] ? view.activeSuit : undefined,
+          isOneCardEmergency: nextPlayer.handCount === 1,
         }),
       );
     }
@@ -626,19 +637,26 @@ export function computeCrazyEightsHint(state: CrazyEightsState): {
   const nextPlayer = state.players[nextIdx];
   const nextPlayerVoids = state.knownVoidSuits?.[nextPlayer?.id ?? ''];
   if (state.phase === 'choosing_wild_suit') {
+    const nextIsOneCard = (nextPlayer?.hand.length ?? 9) === 1;
     const s = pickBestWildSuit(human.hand, undefined, undefined, {
       nextPlayerVoids,
       useVoidMemory: true,
       publicDiscards: state.discardPile,
       difficulty: 'master',
       avoidSuitIfPossible: (nextPlayer?.hand.length ?? 9) <= 2 ? state.activeSuit : undefined,
+      isOneCardEmergency: nextIsOneCard,
     });
     const exploitsVoid = Boolean(nextPlayer && nextPlayerVoids?.[s]);
+    const shiftedOffActive = s !== state.activeSuit;
     return {
       recommendedSuit: s,
       reason: exploitsVoid
-        ? `Call ${getSuitSymbol(s)} ${formatSuitTitle(s)} — ${nextPlayer.name} ran out of that suit earlier and may have to draw!`
-        : `Call ${getSuitSymbol(s)} ${formatSuitTitle(s)} — your strongest remaining suit in hand!`,
+        ? nextIsOneCard
+          ? `Call ${getSuitSymbol(s)} ${formatSuitTitle(s)} — ${nextPlayer.name} has 1 card left and ran out of ${formatSuitTitle(s)} earlier!`
+          : `Call ${getSuitSymbol(s)} ${formatSuitTitle(s)} — ${nextPlayer.name} ran out of that suit earlier and may have to draw!`
+        : nextIsOneCard && shiftedOffActive
+          ? `Call ${getSuitSymbol(s)} ${formatSuitTitle(s)} — shifts away from ${formatSuitTitle(state.activeSuit)} to block ${nextPlayer.name} on 1 card!`
+          : `Call ${getSuitSymbol(s)} ${formatSuitTitle(s)} — your strongest remaining suit in hand!`,
     };
   }
   const view: CrazyEightsCpuPublicView = {
@@ -676,10 +694,11 @@ export function computeCrazyEightsHint(state: CrazyEightsState): {
       };
     }
     if (card.rank === 8) {
+      const targetSuit = act.chosenSuit!;
       return {
         cardId: card.id,
-        recommendedSuit: act.chosenSuit,
-        reason: `Play Wild ${badge} and pivot the suit to ${getSuitSymbol(act.chosenSuit!)}.`,
+        recommendedSuit: targetSuit,
+        reason: `Play Wild ${badge} and call ${getSuitSymbol(targetSuit)} ${formatSuitTitle(targetSuit)}.`,
       };
     }
     if (state.config.mode === 'countdown_club') {

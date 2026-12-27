@@ -3745,6 +3745,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       'You',
     );
     const hVis = heartsCtrl.getVisualState();
+    hVis.phase = 'playing';
     hVis.completedTrickHold = {
       trickNumber: 2,
       winnerId: 'human',
@@ -3950,6 +3951,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         'MaximilianClub',
       );
       const vis = heartsCtrl.getVisualState();
+      vis.phase = 'playing';
       const host = document.createElement('div');
       document.body.appendChild(host);
 
@@ -3989,6 +3991,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       );
       const toolsEl = host.querySelector<HTMLElement>('.parlor-thumb-console__tools')!;
       const ctaEl = host.querySelector<HTMLElement>('[data-testid="console-primary-cta"]')!;
+      toolsEl.hidden = false;
+      ctaEl.hidden = false;
       toolsEl.getBoundingClientRect = () => mkRect(933, 746, 1256, 790);
       ctaEl.getBoundingClientRect = () => mkRect(24, 744, 176, 792);
       syncLiveCameraProjectionChrome(host, {
@@ -12030,7 +12034,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       });
       chrome.render(dir.getRenderState(1200));
       const dirEl = host.querySelector<HTMLElement>('[data-testid="bc-game-bug-direction"]');
-      expect(dirEl?.textContent).toBe('↺ CCW');
+      expect(dirEl?.textContent).toBe('↺ REV');
       expect(dirEl?.classList.contains('is-reversed')).toBe(true);
       expect(dirEl?.dataset.reverseSeq).toBe('2');
 
@@ -16891,7 +16895,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         2_000,
       );
       const c8Feeds = c8StatsDir.getRenderState(2_050).dualMonitors?.feeds ?? [];
-      expect(c8Feeds.find((f) => f.seatId === 'west')?.statLine).toBe('1 CARD!');
+      expect(c8Feeds.find((f) => f.seatId === 'west')?.statLine).toBe('1 card');
+      expect(c8Feeds.find((f) => f.seatId === 'west')?.streetActionLabel).toBe('1 CARD!');
       expect(c8Feeds.find((f) => f.seatId === 'west')?.isDanger).toBe(true);
       expect(c8Feeds.find((f) => f.seatId === 'north')?.statLine).toBe('5 cards');
 
@@ -18637,7 +18642,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(p13State.dualMonitors?.mode).toBe('showdown_reaction');
     expect(p13State.dualMonitors?.feeds).toHaveLength(3);
     c3Dir.toggleShowdownXRay();
-    expect(c3Dir.getRenderState(8_100).dualMonitors).toBeNull();
+    // Stage 11 R2 `[S11R2-H-07]`: Multi-rival Showdown Studio Monitors stay LIVE when `[⚡ X-RAY]` opens (zero 40% bare-carpet drop!)
+    expect(c3Dir.getRenderState(8_100).dualMonitors?.active).toBe(true);
+    expect(c3Dir.getRenderState(8_100).dualMonitors?.feeds).toHaveLength(3);
 
     // 4. `[BUG-C2-08A]` Premature Blackjack `"DEALER REVEALS"` suppressed during Hero decision turn!
     const bjC3 = createBroadcastDirector();
@@ -18877,6 +18884,17 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
           clutchDrama: { active: true, level01: 0.88, reason: 'hearts_moon' },
         },
         6_000,
+      );
+      // Stage 11 R2 `[S11R2-H-05]`: 4P Hearts stays rock-steady on 3-Up Studio Monitors (never auto-flipping to RedZone on false Q♠/Moon alerts);
+      // verify explicit Plate `20` RedZone 60/40 Mosaic directly via `activateRedZoneMosaic`.
+      rzDir.activateRedZoneMosaic(
+        {
+          gameId: 'hearts',
+          heroSeatId: 'west',
+          headline: 'ROCCO MOON WATCH · 22/26',
+          networkLabel: 'HEARTS',
+        },
+        6_020,
       );
       const rzState = rzDir.getRenderState(6_050);
       expect(rzState.dualMonitors?.mode).toBe('redzone_mosaic');
@@ -21596,5 +21614,451 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     // - `[S11A-06]` Slim `915x412` Hold'em Showdown bottom bar (`max-height: 74px`) & `[S11A-03]` inset badge!
     expect(s11Css).toContain("max-height: 74px");
     expect(s11Css).toContain("top: 5px;\n  left: 6px;");
+  });
+
+  it('60. Stage 11 Round 2 Certification — Zero Pass-3 Trick Overlap, Full 4-Color #broadcast-root Ink Parity, BJ 4P Settled LIVE Wipe, Crisp Folded 5-Up Scrim & Hearts/Crazy Eights Climax Storytelling (BC_IMP <= 360)', () => {
+    // 1. `[Critic P2 step_325_shot_3]` Hearts Pass-3 arrival chyron & action statement tag cleanly with 4-color inline card chips!
+    const hrtR2 = createBroadcastDirector();
+    hrtR2.onOrientationChange('landscape', { width: 915, height: 412 });
+    const hrtR2Bios = [
+      { seatId: 'west', mascotId: 'flashy_magpie', name: 'Glimmer', heartRateBpm: 74 } as any,
+      { seatId: 'north', mascotId: 'peacock_showboat', name: 'Beau', heartRateBpm: 76 } as any,
+      { seatId: 'east', mascotId: 'chameleon_hustler', name: 'Camille', heartRateBpm: 78 } as any,
+    ];
+    hrtR2.syncNorthStarTelemetry(
+      { tablePace: 'broadcast', rivalBiometrics: hrtR2Bios, heartRateBpmBySeat: {}, peakHeartRateBpm: 78 },
+      {
+        gameId: 'hearts',
+        activeRivalCount: 3,
+        isHumanTurn: true,
+        rivalStats: [
+          { seatId: 'west', mascotId: 'flashy_magpie', name: 'Glimmer', score: 0, secondaryStatLabel: '♥ 0' },
+          { seatId: 'north', mascotId: 'peacock_showboat', name: 'Beau', score: 0, secondaryStatLabel: '♥ 0' },
+          { seatId: 'east', mascotId: 'chameleon_hustler', name: 'Camille', score: 0, secondaryStatLabel: '♥ 0' },
+        ],
+      },
+      1_000,
+    );
+    hrtR2.showChyron(
+      { badge: 'FROM CAMILLE', detail: 'Received 10♣ · K♦ · K♥', tone: 'gold', priority: 'P1', durationMs: 1850, gameId: 'hearts' },
+      1_050,
+    );
+    const passChyronHtml = renderBroadcastChromeMarkup({ ...hrtR2.getRenderState(1_100), fourColorSuits: true });
+    expect(passChyronHtml).toContain('data-chyron-kind="hearts_pass_arrival"');
+    expect(passChyronHtml).toContain('bc-inline-card--club');
+    expect(passChyronHtml).toContain('bc-inline-card--diamond');
+    expect(passChyronHtml).toContain('bc-inline-card--heart');
+
+    // 2. Hearts Climax Storytelling: `♥ BROKEN!`, `Q♠ +13`, `MOON WATCH · 20/26`, & `+26 MOON!` — 0 routine flips, 3-Up stays locked!
+    const brokenRes = hrtR2.requestMicroWinChoreography(
+      { gameId: 'hearts', reason: 'hearts_broken', actorId: 'west', chyronBadge: '♥ BROKEN!', chyronDetail: 'Glimmer breaks Hearts!', priority: 'P0' },
+      2_000,
+    );
+    expect(brokenRes.decision.shotRequest?.preset).toBe('overhead_felt_action');
+    const brokenState = hrtR2.getRenderState(2_050);
+    expect(brokenState.heartsBrokenPulseActive).toBe(true);
+    expect(brokenState.dualMonitors?.feeds).toHaveLength(3);
+    expect(brokenState.dualMonitors?.feeds.find((f) => f.seatId === 'west')?.streetActionKind).toBe('hearts_broken');
+    // `[GAMEPLAY mh_02]` Hearts `♥ BROKEN!` chyron below 3-Up NEVER hides `.bc-game-bug` (prevents `■ HEARTS NO HEARTS` peek!)
+    hrtR2.setGameBug({ gameId: 'hearts', primaryText: '♥ BROKEN', secondaryText: 'Q♠ IN PLAY' });
+    const brokenHtml = renderBroadcastChromeMarkup({ ...hrtR2.getRenderState(2_050), fourColorSuits: true });
+    expect(brokenHtml).toContain('<span class="bc-suit-heart bc-game-bug__suit-red">♥</span> BROKEN!');
+    expect(brokenHtml).toContain('data-testid="bc-game-bug"');
+    expect(brokenHtml).not.toContain('data-testid="bc-monitor-wish-badge"');
+    expect(brokenHtml).not.toContain('DROPPED!');
+
+    hrtR2.syncNorthStarTelemetry(
+      { tablePace: 'broadcast', rivalBiometrics: hrtR2Bios, heartRateBpmBySeat: {}, peakHeartRateBpm: 92 },
+      {
+        gameId: 'hearts',
+        activeRivalCount: 3,
+        isHumanTurn: false,
+        heartsMoonWatch: { seatId: 'north', pts: 20 },
+        rivalStats: [
+          { seatId: 'west', mascotId: 'flashy_magpie', name: 'Glimmer', score: 0, secondaryStatLabel: '♥ 0' },
+          { seatId: 'north', mascotId: 'peacock_showboat', name: 'Beau', score: 20, secondaryStatLabel: '♥ 20' },
+          { seatId: 'east', mascotId: 'chameleon_hustler', name: 'Camille', score: 0, secondaryStatLabel: '♥ 0' },
+        ],
+      },
+      3_000,
+    );
+    hrtR2.activateStudioMonitorsForMatch({ gameId: 'hearts', activeSeatId: 'north', emitLowerThird: false }, 3_020);
+    const mwState = hrtR2.getRenderState(3_050);
+    expect(mwState.dualMonitors?.feeds.find((f) => f.seatId === 'north')?.streetActionKind).toBe('hearts_moon_watch');
+    expect(mwState.dualMonitors?.feeds.find((f) => f.seatId === 'north')?.streetActionLabel).toBe('MOON 20/26');
+    expect(mwState.chyron?.badge).toContain('MOON WATCH');
+
+    // 3. Crazy Eights Action Club: `+4 STACK!`, `⊘ SKIP`, `↺ REVERSED`, `STOCK RESHUFFLE` — 0 flips, Hero actions never stamp onto Rocco, Showdown clears all pills!
+    const c8R2 = createBroadcastDirector();
+    c8R2.onOrientationChange('portrait', { width: 448, height: 998 });
+    const c8R2Bios = [
+      { seatId: 'west', mascotId: 'cheeky_monkey', name: 'Rocco', heartRateBpm: 76 } as any,
+      { seatId: 'north', mascotId: 'golden_retriever', name: 'Sunny', heartRateBpm: 74 } as any,
+      { seatId: 'east', mascotId: 'flashy_magpie', name: 'Glimmer', heartRateBpm: 78 } as any,
+    ];
+    c8R2.syncNorthStarTelemetry(
+      { tablePace: 'broadcast', rivalBiometrics: c8R2Bios, heartRateBpmBySeat: {}, peakHeartRateBpm: 78 },
+      {
+        gameId: 'crazy_eights',
+        activeRivalCount: 3,
+        isHumanTurn: false,
+        crazyEightsActionClubBeat: { kind: 'draw_two_stack', actorSeatId: 'west', victimSeatId: 'north', stackTotal: 4, seq: 1 },
+        rivalStats: [
+          { seatId: 'west', mascotId: 'cheeky_monkey', name: 'Rocco', handCount: 4, secondaryStatLabel: '4 cards' },
+          { seatId: 'north', mascotId: 'golden_retriever', name: 'Sunny', handCount: 5, secondaryStatLabel: '5 cards' },
+          { seatId: 'east', mascotId: 'flashy_magpie', name: 'Glimmer', handCount: 6, secondaryStatLabel: '6 cards' },
+        ],
+      },
+      1_000,
+    );
+    c8R2.activateStudioMonitorsForMatch({ gameId: 'crazy_eights', activeSeatId: 'north', emitLowerThird: false }, 1_020);
+    const stackState = c8R2.getRenderState(1_040);
+    expect(stackState.dualMonitors?.feeds.find((f) => f.seatId === 'north')?.streetActionLabel).toBe('+4 STACK!');
+    expect(stackState.dualMonitors?.feeds.find((f) => f.seatId === 'north')?.isShaking).toBe(true);
+    expect(stackState.chyron?.badge).toBe('+4 STACK!');
+
+    c8R2.syncNorthStarTelemetry(
+      { tablePace: 'broadcast', rivalBiometrics: c8R2Bios, heartRateBpmBySeat: {}, peakHeartRateBpm: 78 },
+      {
+        gameId: 'crazy_eights',
+        activeRivalCount: 3,
+        isHumanTurn: false,
+        crazyEightsActionClubBeat: { kind: 'reverse', actorSeatId: 'east', seq: 2 },
+      },
+      2_000,
+    );
+    c8R2.activateStudioMonitorsForMatch({ gameId: 'crazy_eights', activeSeatId: 'east', emitLowerThird: false }, 2_020);
+    const revState = c8R2.getRenderState(2_040);
+    expect(revState.dualMonitors?.feeds.find((f) => f.seatId === 'east')?.streetActionKind).toBe('c8_reverse');
+    expect(revState.dualMonitors?.feeds.find((f) => f.seatId === 'east')?.streetActionLabel).toBe('↺ REVERSED');
+    // `[ALPHA-CATCH-01]`: Dedupe top-left gold-flash badge when bottom pill ALREADY shows `↺ REVERSED` (zero duplicate inside same monitor!)
+    const revHtml = renderBroadcastChromeMarkup({ ...revState, fourColorSuits: true });
+    expect(revHtml).not.toContain('data-testid="bc-monitor-wish-badge"');
+
+    c8R2.syncNorthStarTelemetry(
+      { tablePace: 'broadcast', rivalBiometrics: c8R2Bios, heartRateBpmBySeat: {}, peakHeartRateBpm: 78 },
+      {
+        gameId: 'crazy_eights',
+        activeRivalCount: 3,
+        isHumanTurn: true,
+        crazyEightsActionClubBeat: { kind: 'stock_recycle', actorSeatId: 'table', seq: 3 },
+      },
+      3_000,
+    );
+    expect(c8R2.getRenderState(3_040).chyron?.badge).toBe('RESHUFFLED!');
+
+    // 4. `[Critic P2 step_356_shot_1]` Blackjack 4P settled `hand_over` MUST wipe stale `[● LIVE]` off Glimmer & all seats!
+    const bjR2 = createBroadcastDirector();
+    bjR2.onOrientationChange('landscape', { width: 915, height: 412 });
+    const bjR2Bios = [
+      { seatId: 'north', mascotId: 'flashy_magpie', name: 'Glimmer', heartRateBpm: 72 } as any,
+      { seatId: 'tablemate-0', mascotId: 'gentle_elephant', name: 'Hector', heartRateBpm: 74 } as any,
+      { seatId: 'tablemate-1', mascotId: 'sly_cat', name: 'Cleo', heartRateBpm: 76 } as any,
+      { seatId: 'tablemate-2', mascotId: 'golden_retriever', name: 'Sunny', heartRateBpm: 78 } as any,
+    ];
+    bjR2.syncNorthStarTelemetry(
+      { tablePace: 'broadcast', rivalBiometrics: bjR2Bios, heartRateBpmBySeat: {}, peakHeartRateBpm: 78 },
+      { gameId: 'blackjack', activeRivalCount: 4, blackjackPhase: 'dealer_turn', isHumanTurn: false },
+      1_000,
+    );
+    bjR2.activateStudioMonitorsForMatch({ gameId: 'blackjack', activeSeatId: 'north', emitLowerThird: false }, 1_020);
+    expect(bjR2.getRenderState(1_040).dualMonitors?.feeds.find((f) => f.seatId === 'north')?.isSelected).toBe(true);
+    // Hand settles (`hand_over`) WITHOUT mounting `.bc-showdown` (uses instant-rebet dock) -> `[● LIVE]` MUST wipe!
+    bjR2.syncNorthStarTelemetry(
+      { tablePace: 'broadcast', rivalBiometrics: bjR2Bios, heartRateBpmBySeat: {}, peakHeartRateBpm: 72 },
+      { gameId: 'blackjack', activeRivalCount: 4, blackjackPhase: 'hand_over', isHumanTurn: false },
+      2_000,
+    );
+    bjR2.activateStudioMonitorsForMatch({ gameId: 'blackjack', activeSeatId: 'north', emitLowerThird: false }, 2_020);
+    const bjSettledState = bjR2.getRenderState(2_040);
+    expect(bjSettledState.dualMonitors?.feeds.every((f) => !f.isSelected && !f.isThinking)).toBe(true);
+    expect(renderBroadcastChromeMarkup(bjSettledState)).not.toContain('bc-monitor-on-air');
+
+    // 5. `[S11R2-H-05]`, `[S11R2-H-07]`, Critic #1 (zero duplicate Q♠ +13 on 0-pt shedder), Critic #3 (`915x412` Landscape preserves `♥ 0 · 13 pts` & `TILT`), & Critic #8 (`HEARTS BROKEN!` <= 1350ms)!
+    const hrtFalseMoon = createBroadcastDirector();
+    hrtFalseMoon.onOrientationChange('landscape', { width: 915, height: 412 });
+    hrtFalseMoon.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: hrtR2Bios,
+        heartRateBpmBySeat: {},
+        peakHeartRateBpm: 90,
+        clutchDrama: { active: true, level01: 0.9, reason: 'hearts_moon' },
+        actionStatement: {
+          seq: 9,
+          gameId: 'hearts',
+          actorSeatId: 'north',
+          actorName: 'Beau',
+          headline: 'BEAU PLAYS Q♠',
+          text: 'Beau sloughs Queen of Spades',
+          tone: 'crimson',
+        },
+      } as any,
+      {
+        gameId: 'hearts',
+        activeRivalCount: 3,
+        isHumanTurn: false,
+        rivalStats: [
+          { seatId: 'west', mascotId: 'flashy_magpie', name: 'Glimmer', score: 4, secondaryStatLabel: '♥ 0' },
+          { seatId: 'north', mascotId: 'peacock_showboat', name: 'Beau', score: 0, secondaryStatLabel: '♥ 0', lastActionTag: 'PLAYS Q♠' },
+          { seatId: 'east', mascotId: 'chameleon_hustler', name: 'Camille', score: 13, secondaryStatLabel: '♥ 13', lastActionTag: 'TAKES Q♠ +13', temperament: 'tilted' },
+        ],
+      },
+      1_500,
+    );
+    hrtFalseMoon.activateStudioMonitorsForMatch({ gameId: 'hearts', activeSeatId: 'east', emitLowerThird: false }, 1_510);
+    const fmRender = hrtFalseMoon.getRenderState(1_520);
+    expect(fmRender.dualMonitors?.mode).not.toBe('redzone_mosaic');
+    expect(fmRender.dualMonitors?.promptTitle ?? '').not.toContain('CAMILLE MOON ALERT');
+    // Critic #1: ONLY Camille (`♥ 13`, `TAKES Q♠ +13`) gets `Q♠ +13` — Beau (`♥ 0`, `PLAYS Q♠`) NEVER gets duplicate `Q♠ +13`!
+    expect(fmRender.dualMonitors?.feeds.find((f) => f.seatId === 'north')?.streetActionKind ?? null).toBeNull();
+    expect(fmRender.dualMonitors?.feeds.find((f) => f.seatId === 'east')?.streetActionLabel).toBe('Q♠ +13');
+    // Critic #3: `915x412` Landscape preserves `♥ 0 · 4 pts` cumulative scores & `TILT` badge!
+    const fmHtml = renderBroadcastChromeMarkup({ ...fmRender, fourColorSuits: true });
+    expect(fmHtml).toContain('<span class="bc-suit-heart bc-game-bug__suit-red">♥</span> 0 · 4 pts');
+    // Verify `TILT` badge renders on Landscape 3-Up when no street pill occupies that slot
+    hrtFalseMoon.syncNorthStarTelemetry(
+      { tablePace: 'broadcast', rivalBiometrics: hrtR2Bios, heartRateBpmBySeat: {}, peakHeartRateBpm: 90 },
+      {
+        gameId: 'hearts',
+        activeRivalCount: 3,
+        isHumanTurn: true,
+        rivalStats: [
+          { seatId: 'west', mascotId: 'flashy_magpie', name: 'Glimmer', score: 4, secondaryStatLabel: '♥ 0' },
+          { seatId: 'north', mascotId: 'peacock_showboat', name: 'Beau', score: 0, secondaryStatLabel: '♥ 0' },
+          { seatId: 'east', mascotId: 'chameleon_hustler', name: 'Camille', score: 13, secondaryStatLabel: '♥ 0', temperament: 'tilted' },
+        ],
+      },
+      1_800,
+    );
+    hrtFalseMoon.activateStudioMonitorsForMatch({ gameId: 'hearts', activeSeatId: null, emitLowerThird: false }, 1_810);
+    const landHand2Html = renderBroadcastChromeMarkup({ ...hrtFalseMoon.getRenderState(1_820), fourColorSuits: true });
+    expect(landHand2Html).toContain('<span class="bc-suit-heart bc-game-bug__suit-red">♥</span> 0 · 4 pts');
+    expect(landHand2Html).toContain('<span class="bc-suit-heart bc-game-bug__suit-red">♥</span> 0 · 13 pts');
+    expect(landHand2Html).toContain('data-testid="bc-monitor-temperament"');
+    // Critic #8: `HEARTS BROKEN!` chyron expires strictly <= 1350ms (even under broadcast pace preset)
+    const hbChyron = hrtFalseMoon.showChyron(
+      { badge: '♥ HEARTS BROKEN!', detail: 'Glimmer breaks Hearts', tone: 'crimson', priority: 'P0', durationMs: 2600, gameId: 'hearts' },
+      2_000,
+    );
+    expect(hbChyron).not.toBeNull();
+    expect(hbChyron!.expiresAtMs - hbChyron!.startedAtMs).toBeLessThanOrEqual(1350);
+    // `[CRITIC-ALPHA-P0-02]` & `[CRITIC-ALPHA-P1-01]`:
+    // (a) When `heartsHud.moonWatchSeatId === null` (e.g. Human already took penalty pts!), Beau holding `♥ 18` MUST NOT show `MOON 18/26`!
+    hrtFalseMoon.syncNorthStarTelemetry(
+      { tablePace: 'broadcast', rivalBiometrics: hrtR2Bios, heartRateBpmBySeat: {}, peakHeartRateBpm: 92 },
+      {
+        gameId: 'hearts',
+        activeRivalCount: 3,
+        isHumanTurn: true,
+        heartsHud: { phase: 'playing', moonWatchSeatId: null, moonWatchPts: 0 },
+        rivalStats: [
+          { seatId: 'west', mascotId: 'flashy_magpie', name: 'Glimmer', score: 0, secondaryStatLabel: '♥ 0' },
+          { seatId: 'north', mascotId: 'peacock_showboat', name: 'Beau', score: 18, secondaryStatLabel: '♥ 18' },
+          { seatId: 'east', mascotId: 'chameleon_hustler', name: 'Camille', score: 0, secondaryStatLabel: '♥ 0' },
+        ],
+      },
+      2_200,
+    );
+    hrtFalseMoon.activateStudioMonitorsForMatch({ gameId: 'hearts', activeSeatId: null, emitLowerThird: false }, 2_210);
+    expect(hrtFalseMoon.getRenderState(2_220).dualMonitors?.feeds.find((f) => f.seatId === 'north')?.streetActionKind ?? null).toBeNull();
+    // (b) `[S11R2-H-07]` & `[CRITIC-ALPHA-P1-01]`: `[⚡ X-RAY]` keeps all 3 Hearts Studio Monitors LIVE, AND tied `0-pt` co-winners (`★ Glimmer` + `★ Beau`) BOTH get `TIED` (NEVER `DEFEATED`!)
+    hrtFalseMoon.onOrientationChange('portrait', { width: 448, height: 998 });
+    hrtFalseMoon.setShowdownState(
+      {
+        active: true,
+        gameId: 'hearts',
+        winnerSeatId: 'west',
+        winnerName: 'Glimmer',
+        headline: 'ROUND 1 COMPLETE',
+        xrayOpen: true,
+        replaySteps: [],
+        selectedReplayIndex: 0,
+        standings: [
+          { name: 'You', score: 10, deltaText: '+10' },
+          { name: 'Glimmer', score: 0, deltaText: '+0', isWinner: true },
+          { name: 'Beau', score: 0, deltaText: '+0', isWinner: true },
+          { name: 'Camille', score: 16, deltaText: '+16' },
+        ],
+      },
+      2_500,
+    );
+    const xrayRender = hrtFalseMoon.getRenderState(2_520);
+    expect(xrayRender.dualMonitors?.active).toBe(true);
+    expect(xrayRender.dualMonitors?.feeds).toHaveLength(3);
+    expect(xrayRender.dualMonitors?.feeds.find((f) => f.seatId === 'west')?.subtitle).toBe('TIED');
+    expect(xrayRender.dualMonitors?.feeds.find((f) => f.seatId === 'north')?.subtitle).toBe('TIED');
+    expect(xrayRender.dualMonitors?.feeds.find((f) => f.seatId === 'east')?.subtitle).toBe('DEFEATED');
+    expect(renderBroadcastChromeMarkup(xrayRender)).toContain('data-testid="bc-dual-monitors"');
+
+    // 6. `[S11R2-C8-04/07/08]` Crazy Eights victim-only `⊘ SKIPPED`/`DRAW +2` attribution via `crazyEightsHud`, turn-advance wipe, zero `1 CARD! [1 CARD!]` duplicate, and Portrait Round-End `WINNER`/`DEFEATED` preservation!
+    const c8Aud = createBroadcastDirector();
+    c8Aud.onOrientationChange('portrait', { width: 448, height: 998 });
+    const c8AudBios = [
+      { seatId: 'west', mascotId: 'stubborn_mule', name: 'Hank', heartRateBpm: 75 } as any,
+      { seatId: 'north', mascotId: 'sloppy_pig', name: 'Gus', heartRateBpm: 77 } as any,
+      { seatId: 'east', mascotId: 'cheeky_monkey', name: 'Rocco', heartRateBpm: 79 } as any,
+    ];
+    c8Aud.syncNorthStarTelemetry(
+      { tablePace: 'broadcast', rivalBiometrics: c8AudBios, heartRateBpmBySeat: {}, peakHeartRateBpm: 79 },
+      {
+        gameId: 'crazy_eights',
+        activeRivalCount: 3,
+        isHumanTurn: false,
+        crazyEightsHud: {
+          phase: 'playing',
+          pendingDrawCount: 0,
+          lastActionClubBeat: { kind: 'skip', actorSeatId: 'west', victimSeatId: 'north', seq: 11 },
+        },
+        rivalStats: [
+          { seatId: 'west', mascotId: 'stubborn_mule', name: 'Hank', handCount: 1, lastActionTag: 'SKIPS GUS' },
+          { seatId: 'north', mascotId: 'sloppy_pig', name: 'Gus', handCount: 4, lastActionTag: 'SKIPPED!' },
+          { seatId: 'east', mascotId: 'cheeky_monkey', name: 'Rocco', handCount: 5, lastActionTag: 'DRAWS +2' },
+        ],
+      },
+      1_000,
+    );
+    c8Aud.activateStudioMonitorsForMatch({ gameId: 'crazy_eights', activeSeatId: 'east', emitLowerThird: false }, 1_020);
+    const skipState = c8Aud.getRenderState(1_040);
+    const hankFeed1 = skipState.dualMonitors?.feeds.find((f) => f.seatId === 'west');
+    const gusFeed1 = skipState.dualMonitors?.feeds.find((f) => f.seatId === 'north');
+    const roccoFeed1 = skipState.dualMonitors?.feeds.find((f) => f.seatId === 'east');
+    expect(gusFeed1?.streetActionLabel).toBe('⊘ SKIPPED');
+    expect(hankFeed1?.streetActionKind).toBe('c8_one_card');
+    expect(hankFeed1?.statLine).toBe('1 card');
+    expect(roccoFeed1?.streetActionKind ?? null).toBeNull();
+    // Next turn (`lastActionClubBeat: null`) clears `⊘ SKIPPED` off Gus cleanly!
+    c8Aud.syncNorthStarTelemetry(
+      { tablePace: 'broadcast', rivalBiometrics: c8AudBios, heartRateBpmBySeat: {}, peakHeartRateBpm: 76 },
+      {
+        gameId: 'crazy_eights',
+        activeRivalCount: 3,
+        isHumanTurn: false,
+        crazyEightsHud: { phase: 'playing', pendingDrawCount: 0, lastActionClubBeat: null },
+      },
+      2_000,
+    );
+    c8Aud.activateStudioMonitorsForMatch({ gameId: 'crazy_eights', activeSeatId: 'east', emitLowerThird: false }, 2_020);
+    expect(c8Aud.getRenderState(2_040).dualMonitors?.feeds.find((f) => f.seatId === 'north')?.streetActionKind ?? null).toBeNull();
+    // Hank skips `human` -> ZERO rivals get `⊘ SKIPPED` (never stamped onto caster Hank!)
+    c8Aud.syncNorthStarTelemetry(
+      { tablePace: 'broadcast', rivalBiometrics: c8AudBios, heartRateBpmBySeat: {}, peakHeartRateBpm: 76 },
+      {
+        gameId: 'crazy_eights',
+        activeRivalCount: 3,
+        isHumanTurn: false,
+        crazyEightsHud: {
+          phase: 'playing',
+          pendingDrawCount: 0,
+          lastActionClubBeat: { kind: 'skip', actorSeatId: 'west', victimSeatId: 'human', seq: 12 },
+        },
+      },
+      2_500,
+    );
+    c8Aud.activateStudioMonitorsForMatch({ gameId: 'crazy_eights', activeSeatId: 'north', emitLowerThird: false }, 2_520);
+    expect(c8Aud.getRenderState(2_540).dualMonitors?.feeds.every((f) => f.streetActionKind !== 'c8_skip')).toBe(true);
+    // Portrait Round-End Showdown (`WINNER`/`DEFEATED`) survives subsequent `activateStudioMonitorsForMatch` ticks with ZERO stale `[● LIVE]`/`[1 CARD!]`/`[DRAW +2]`!
+    c8Aud.setShowdownState(
+      {
+        active: true,
+        gameId: 'crazy_eights',
+        winnerSeatId: 'west',
+        winnerName: 'Hank',
+        headline: 'HANK WINS HAND 1',
+        xrayOpen: false,
+        replaySteps: [],
+        selectedReplayIndex: 0,
+        standings: [
+          { name: 'Hank', score: 42, deltaText: '+42' },
+          { name: 'You', score: 0, deltaText: '+0' },
+          { name: 'Gus', score: 0, deltaText: '+0' },
+          { name: 'Rocco', score: 0, deltaText: '+0' },
+        ],
+      },
+      3_000,
+    );
+    c8Aud.activateStudioMonitorsForMatch({ gameId: 'crazy_eights', activeSeatId: 'north', emitLowerThird: false }, 3_020);
+    const c8EndState = c8Aud.getRenderState(3_040);
+    expect(c8EndState.dualMonitors?.mode).toBe('showdown_reaction');
+    expect(c8EndState.dualMonitors?.feeds.find((f) => f.seatId === 'west')?.subtitle).toBe('WINNER');
+    expect(c8EndState.dualMonitors?.feeds.find((f) => f.seatId === 'north')?.subtitle).toBe('DEFEATED');
+    expect(c8EndState.dualMonitors?.feeds.every((f) => !f.streetActionKind)).toBe(true);
+    expect(renderBroadcastChromeMarkup(c8EndState)).not.toContain('bc-monitor-on-air');
+
+    // Critic C8 #3/#4/#8c: Hand 2+ monitors show cumulative `3c · 88 pts` across Portrait & Landscape,
+    // false `MATCH POINT` overlay & false `🔥 TILT` on calm 0-pt 4-card Gus are suppressed, and Showdown renders `★ Hank 88 pts` (no `1 hand`)!
+    c8Aud.onOrientationChange('landscape', { width: 915, height: 412 });
+    c8Aud.setShowdownState(null, 3_500);
+    c8Aud.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: c8AudBios,
+        heartRateBpmBySeat: {},
+        peakHeartRateBpm: 79,
+        tvDirector: { seq: 44, dramaMomentKind: 'match_point' },
+      } as any,
+      {
+        gameId: 'crazy_eights',
+        activeRivalCount: 3,
+        isHumanTurn: true,
+        crazyEightsHud: { phase: 'playing', pendingDrawCount: 0, lastActionClubBeat: null },
+        rivalStats: [
+          { seatId: 'west', mascotId: 'stubborn_mule', name: 'Hank', handCount: 3, score: 88 },
+          { seatId: 'north', mascotId: 'sloppy_pig', name: 'Gus', handCount: 4, score: 0, temperament: 'tilted', heartRateBpm: 77 } as any,
+          { seatId: 'east', mascotId: 'cheeky_monkey', name: 'Rocco', handCount: 1, score: 42 },
+        ],
+      },
+      4_000,
+    );
+    c8Aud.activateStudioMonitorsForMatch({ gameId: 'crazy_eights', activeSeatId: null, emitLowerThird: false }, 4_020);
+    const c8Hand2State = c8Aud.getRenderState(4_040);
+    expect(c8Hand2State.dualMonitors?.feeds.find((f) => f.seatId === 'west')?.statLine).toBe('3c · 88 pts');
+    expect(c8Hand2State.dualMonitors?.feeds.find((f) => f.seatId === 'east')?.statLine).toBe('1c · 42 pts');
+    expect(c8Hand2State.dualMonitors?.feeds.find((f) => f.seatId === 'north')?.temperament).toBeUndefined();
+    const c8Hand2Html = renderBroadcastChromeMarkup({ ...c8Hand2State, fourColorSuits: true });
+    expect(c8Hand2Html).toContain('3c · 88 pts');
+    expect(c8Hand2Html).toContain('1c · 42 pts');
+    expect(c8Hand2Html).not.toContain('data-testid="bc-key-play-badge"');
+    expect(c8Hand2Html).not.toContain('data-testid="bc-monitor-temperament"');
+    c8Aud.setShowdownState(
+      {
+        active: true,
+        gameId: 'crazy_eights',
+        winnerSeatId: 'west',
+        winnerName: 'Hank',
+        headline: 'HANK WINS HAND 1',
+        xrayOpen: false,
+        replaySteps: [],
+        selectedReplayIndex: 0,
+        standings: [
+          { name: 'Hank', score: 88, deltaText: '+88 pts · 1 hand', isWinner: true },
+          { name: 'You', score: 0, deltaText: '0 pts · 0 hands' },
+          { name: 'Gus', score: 0, deltaText: '0 pts · 0 hands' },
+          { name: 'Rocco', score: 0, deltaText: '0 pts · 0 hands' },
+        ],
+      },
+      4_500,
+    );
+    const c8SdPtsHtml = renderBroadcastChromeMarkup(c8Aud.getRenderState(4_520));
+    expect(c8SdPtsHtml).toContain('88 pts');
+    expect(c8SdPtsHtml).not.toContain('1 hand');
+    expect(c8SdPtsHtml).not.toContain('0 hands');
+    expect(c8SdPtsHtml).not.toContain('+88 pts');
+
+    // 7. Hard Budgets & CSS Locks (`BC_IMP <= 360`, Desktop 860px `[Deal Next Hand]` zero-chop, full names in standings, folded scrim, 4-Color `#broadcast-root` specificity, Pass-3 air-pocket!)
+    const r2Css = fs.readFileSync(path.resolve(process.cwd(), 'src/presentation/broadcast.css'), 'utf8');
+    const r2Chrome = fs.readFileSync(path.resolve(process.cwd(), 'src/presentation/BroadcastChrome.ts'), 'utf8');
+    expect((r2Css.match(/!important/g) ?? []).length).toBeLessThanOrEqual(360);
+    expect((r2Css.match(/text-overflow\s*:\s*ellipsis/g) ?? []).length).toBe(0);
+    expect((r2Chrome.match(/<circle\b/g) ?? []).length).toBe(0);
+    expect(r2Css).toContain('.bc-layer .bc-dual-monitor.is-folded {\n  opacity: 1;');
+    expect(r2Css).toContain('background: rgba(10, 14, 22, 0.94);');
+    expect(r2Css).toContain("html body[data-four-color-suits='true'] #broadcast-root .bc-layer .bc-action-statement .bc-inline-card--club");
+    expect(r2Css).toContain("html body[data-four-color-suits='true'] #broadcast-root .bc-layer .bc-suit-club");
+    expect(r2Css).toContain("html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'][data-game-vibe='hearts'] .bc-chyron");
+    expect(r2Css).toContain("html body #broadcast-root .bc-layer[data-viewport-class='desktop'] .bc-showdown:not(.is-xray-open) {\n  width: min(860px, calc(100vw - 48px));");
+    expect(r2Css).toContain("html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-showdown:not(.is-xray-open) .bc-showdown__verdict {\n  flex: 1 1 0;\n  min-width: 0;");
+    expect(r2Css).toContain("html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-showdown:not(.is-xray-open) .bc-showdown__actions .bc-blade--deal {\n  flex: 0 0 auto;\n  white-space: nowrap;");
+    expect(r2Css).toContain("html body #broadcast-root .bc-layer[data-viewport-class='desktop'] .bc-showdown:not(.is-xray-open) .bc-standing-chip__name {\n  flex-shrink: 0;\n  overflow: visible;");
   });
 });

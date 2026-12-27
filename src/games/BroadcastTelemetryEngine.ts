@@ -730,13 +730,14 @@ export function computePublicBroadcastChyron(
     }
 
     case 'hearts': {
-      // Moon Watch / Moon Shot: strictly one seat with >= 8 raw penalty pts (Hearts + Q♠) and all other seats at 0 penalty pts
+      // Stage 11 Round 2 [S11R2-H-05]: Moon Watch / Moon Shot strictly requires ONE seat with >= 18 raw
+      // penalty pts (Hearts + Q♠) and all other 3 seats at 0 raw penalty pts (zero false Q♠ +13 Moon Alerts!).
       const penaltyOf = (s: { points: number; rawPenaltyPoints?: number }): number => {
         const v = s.rawPenaltyPoints ?? s.points;
         return Number.isFinite(v) ? v : 0;
       };
       const scoringSeats = input.seatHandPoints.filter((s) => penaltyOf(s) > 0);
-      if (scoringSeats.length === 1 && penaltyOf(scoringSeats[0]) >= 8) {
+      if (scoringSeats.length === 1 && penaltyOf(scoringSeats[0]) >= 18) {
         const shooter = scoringSeats[0];
         const shooterPts = penaltyOf(shooter);
         const shortName = shortenSeatName(shooter.name, 10);

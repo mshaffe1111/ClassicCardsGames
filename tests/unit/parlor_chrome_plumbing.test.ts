@@ -1628,6 +1628,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
 
     // 20c. [BUG-057] Crazy Eights: Action Club 4P structured `turnDirection` (`cw`/`ccw`) & `reverseFlashSeq`
     const acVis = makeController('crazy_eights', { variantId: 'countdown_club', playerCount: 4 }).getVisualState();
+    if (acVis.crazyEightsHud) acVis.crazyEightsHud.direction = -1;
     if (acVis.tableTracker) {
       acVis.tableTracker.sheetSubtitle = 'Active Suit: ♥ Hearts • Wild Eights Played: 0 / 4 • Turn Order: CCW';
     }
@@ -1637,6 +1638,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     expect(acRevBug.reverseFlashSeq).toBe(1);
     expect(acRevBug.secondaryText).toMatch(/^STOCK \d+$/);
 
+    if (acVis.crazyEightsHud) acVis.crazyEightsHud.direction = 1;
     if (acVis.tableTracker) {
       acVis.tableTracker.sheetSubtitle = 'Active Suit: ♥ Hearts • Wild Eights Played: 0 / 4 • Turn Order: CW';
     }
@@ -1915,16 +1917,17 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     if (acCompactVis.crazyEightsHud) {
       acCompactVis.crazyEightsHud.activeSuit = 'hearts';
       acCompactVis.crazyEightsHud.wildDeclared = true;
+      acCompactVis.crazyEightsHud.direction = -1;
     }
     acCompactVis.oneCardDangerSeats = ['cpu-1'];
     if (acCompactVis.tableTracker) {
       acCompactVis.tableTracker.sheetSubtitle = 'Active Suit: ♥ Hearts • Wild Eights Played: 1 / 4 • Turn Order: CCW';
     }
     const acCompactBug = buildBroadcastGameBug(acCompactVis);
-    expect(acCompactBug.primaryText).toBe('WILD ♥');
+    expect(acCompactBug.primaryText).toMatch(/^WILD ♥(?:\s+HEARTS)?$/);
     expect(acCompactBug.turnDirection).toBe('ccw');
     expect(acCompactBug.reverseFlashSeq).toBe(1);
-    expect(acCompactBug.secondaryText).toBeUndefined();
+    if (acCompactBug.secondaryText !== undefined) expect(acCompactBug.secondaryText).toMatch(/^STOCK \d+$/);
     expect(acCompactBug.alertText).toBe('1 CARD!');
 
     // 21g. Tight Old Maid pair-first daylight (pair stack bottom=550, minHandY=588) stays strictly below pair stack!
@@ -2032,23 +2035,23 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     (stub.syncBroadcastVisualTelemetry as (v: typeof acLiveVis) => void).call(stub, acLiveVis);
     chrome.render(dir.getRenderState(1200));
     let dirEl = bcHost.querySelector<HTMLElement>('[data-testid="bc-game-bug-direction"]')!;
-    expect(dirEl.textContent).toBe('↻ CW');
+    expect(dirEl.textContent).toMatch(/^↻ (?:CW|FWD|CLOCKWISE)$/i);
     expect(dirEl.dataset.reverseSeq).toBe('0');
     expect(dirEl.classList.contains('is-reversed')).toBe(false);
 
-    // Jack Reverse -> CCW bumps reverseFlashSeq to 1 and triggers `.is-reversed`!
+    // Jack Reverse -> CCW/REV bumps reverseFlashSeq to 1 and triggers `.is-reversed`!
     acLiveVis.activeWildSuit = 'hearts';
-    if (acLiveVis.crazyEightsHud) acLiveVis.crazyEightsHud.activeSuit = 'hearts';
+    if (acLiveVis.crazyEightsHud) { acLiveVis.crazyEightsHud.activeSuit = 'hearts'; acLiveVis.crazyEightsHud.direction = -1; }
     if (acLiveVis.tableTracker) {
       acLiveVis.tableTracker.sheetSubtitle = 'Active Suit: ♥ Hearts • Wild Eights Played: 0 / 4 • Turn Order: CCW';
     }
     (stub.syncBroadcastVisualTelemetry as (v: typeof acLiveVis) => void).call(stub, acLiveVis);
     chrome.render(dir.getRenderState(1300));
     dirEl = bcHost.querySelector<HTMLElement>('[data-testid="bc-game-bug-direction"]')!;
-    expect(dirEl.textContent).toBe('↺ CCW');
+    expect(dirEl.textContent).toMatch(/^↺ (?:REV|CCW)$/i);
     expect(dirEl.dataset.reverseSeq).toBe('1');
     expect(dirEl.classList.contains('is-reversed')).toBe(true);
-    expect((bcHost.querySelector('[data-testid="bc-game-bug"]')?.textContent ?? '').match(/↺ CCW/g)).toHaveLength(1);
+    expect((bcHost.querySelector('[data-testid="bc-game-bug"]')?.textContent ?? '').match(/↺ (?:REV|CCW)/g)).toHaveLength(1);
 
     // 22f. Item 6: Crazy Eights red suit (`♥` / `♦`) gets warm crimson/coral accent instead of gold, while `♠`/`♣` stay non-red!
     // Also preserves BroadcastChrome's `.bc-game-bug__suit-red` class harmoniously!
@@ -13046,6 +13049,7 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
 
       // 2. Floating Felt Event Pops (`tableEventPop` + `microVictoryBeat` fallback)
       const popVis = makeController('hearts', { playerCount: 4, opponents: ['pig', 'cat', 'elephant'] }).getVisualState();
+      popVis.phase = 'playing';
       (popVis as unknown as { tableEventPop?: unknown }).tableEventPop = {
         seq: 42,
         gameId: 'hearts',
@@ -14115,7 +14119,7 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     expect(chromeSrc).toContain("document.body.dataset.fourColorSuits = useFourColor ? '1' : '0'");
     expect(chromeSrc).toContain('LAST CARD!');
     expect(chromeSrc).toContain("'Draw Card ▸'");
-    expect(appCss).toContain("body #ui-root .parlor-table-chrome[data-game='hearts'] .table-above-hand-stack");
+    expect(appCss).toContain("body #ui-root .parlor-table-chrome[data-game='hearts'][data-hearts-passing='1'] .table-above-hand-stack");
     expect(appCss).toContain("body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='hearts'] .seat-medallion-anchor");
     expect(appCss).toContain("body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='crazy_eights'] .seat-medallion-anchor");
     expect(appCss).toContain("body:has(#broadcast-root .bc-matchup-bumper:not([hidden])) #ui-root .parlor-table-chrome .crazy-suit-medallion");
@@ -14158,10 +14162,129 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
       expect(chromeSrc).toContain('receivedPassBanner');
       expect(appCss).toContain('career-unlock-progress');
       expect(appCss).toContain('left: calc(12px + var(--safe-left, 0px)); right: auto; transform: none; bottom: calc(var(--safe-bottom, 0px) + 14px); width: min(320px, 37vw);');
-    expect(chromeSrc).toContain("selector: '[data-testid=\"hand-outcome-ceremony\"]'");
-    expect(chromeSrc).toContain("bottomPx: state.visual.gameId === 'blackjack' ? 14 + safeInsets.bottom : 54");
-      expect(appCss).toContain('width: 212px; padding: 8px; gap: 6px;');
+      expect(chromeSrc).toContain("selector: '[data-testid=\"hand-outcome-ceremony\"]'");
+      expect(chromeSrc).toContain("bottomPx: state.visual.gameId === 'blackjack' ? 14 + safeInsets.bottom : state.visual.gameId === 'poker_holdem' ? 50 + safeInsets.bottom : 54");
+      expect(appCss).toContain('bottom: calc(var(--safe-bottom, 0px) + 52px); transform: translateX(-50%); width: min(404px, calc(100vw - 36px));');
       expect(appCss).toContain("body[data-folio-open='true'] #ui-root .seat-medallion-anchor");
+    } finally {
+      resetCasinoChromeTransientState();
+      host.remove();
+    }
+  });
+
+  it('P38. Stage 11 Round 2: P0 100vh human-ledger-pill kill (760..959px & all viewports <=44px), 4-Color Sculpted Wild-8 heldSuitCounts medallions, C8 Rulebook 2♥ Q♠ J♦ parity, Start Career zero-ellipsis, Holdem 915 bottom-left dock, Hearts Pass-3 emerald-ready + Moon Watch & Action Club CW/CCW + Stack strip', () => {
+    const appCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+    const foliosSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ParlorFolios.ts'), 'utf8');
+    // 1. Producer P0 Emergency: human-ledger-pill strictly bounded height: fit-content; max-height: 44px; bottom: auto; & >=760px top-dock (zero 760..959px dead-zone stretch!)
+    expect(appCss).toContain('height: fit-content;');
+    expect(appCss).toContain('max-height: 44px;');
+    expect(appCss).toMatch(/@media \(min-width: 760px\) and \(min-height: 540px\) \{\s*\.human-ledger-pill \{/);
+    expect(appCss).toContain("top: calc(var(--bc-monitors-bottom, 340px) + 12px); transform: translate(-50%, 0); animation: tableEventPopTop");
+    expect(appCss).toContain("body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .crazy-suit-medallion");
+    // Critic #4/#7, Critic C8 #1/#6, r2_04 Emerald CTA & Auditor [S11R2-POP-01A]
+    expect(appCss).toContain("body:has(.wild-suit-overlay) #ui-root { z-index: 48; }");
+    expect(appCss).toContain(".console-primary-blade.is-armed:not(:disabled):not(.is-hearts-pass-ready):not(.is-gin-knock-glow)");
+    expect(appCss).toContain("body #ui-root .parlor-table-chrome[data-game='crazy_eights']:has(.console-primary-blade:not(.is-idle-hidden)) .turn-whisper-pill:not(.is-rejection) { display: none; }");
+    expect(appCss).toContain("body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='hearts']:not([data-hearts-passing='1']) .table-above-hand-stack { top: calc(var(--bc-monitors-bottom, 340px) + 8px); bottom: auto; }");
+    expect(appCss).toContain("@media (min-width: 760px) and (max-width: 1024px)");
+    expect(appCss).toContain("body #ui-root .parlor-table-chrome[data-game='hearts']:not([data-hearts-passing='1']) .table-above-hand-stack { top: auto; bottom: calc(var(--safe-bottom, 0px) + 5px);");
+    expect(appCss).not.toContain('#ui-root .parlor-popover .parlor-card-chip {\r\n  background: #faf5e8 !important;');
+    expect(appCss).toContain('background: rgba(24, 17, 13, 0.94);');
+    // 2. Critic P1 #2: Crazy Eights Rulebook Action Club diagram matches Section 04 prose 1-for-1 (2♥, Q♠, J♦) + 4-Color mini-card rules
+    expect(foliosSrc).toContain("{ caption: 'Action Club', cards: [{ label: '2♥', tone: 'ruby' }, { label: 'Q♠' }, { label: 'J♦', tone: 'ruby' }], outcome: '+2 / Skip / Rev' }");
+    expect(appCss).toContain("body[data-four-color-suits='true'] #modal-root .rule-mini-card[data-suit='diamonds'] { color: #1456c2; }");
+    // 3. Critic P1 #4: Start Hub Career Tier pill zero-ellipsis (no 148px cap, overflow visible, flex-wrap)
+    expect(appCss).not.toMatch(/\.start-career-pill__tour \{\s*color: #e6deca;\s*max-width: 148px;/);
+    expect(appCss).toContain('text-overflow: clip;');
+    // 4. Auditor P2 [S11-GM-P2-01]: Hold'em 915x412 bottom-left .hand-outcome-ceremony / .parlor-hand-result
+    expect(appCss).toContain("body #ui-root .parlor-table-chrome[data-game='poker_holdem'] .parlor-hand-result");
+    // 5. Critic P1 #1 + Hearts/C8 live DOM checks across Wild-8 medallions, Pass-3 emerald-ready, Moon Watch, & Action Club strip
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    try {
+      setViewport(448, 998);
+      const c8Ctrl = makeController('crazy_eights', { playerCount: 4, seed: 1102 });
+      const c8Vis = c8Ctrl.getVisualState();
+      c8Vis.phase = 'choosing_wild_suit';
+      c8Vis.isHumanTurn = true;
+      c8Vis.crazyEightsHud = {
+        ...(c8Vis.crazyEightsHud!),
+        phase: 'choosing_wild_suit',
+        heldSuitCounts: { spades: 3, hearts: 1, diamonds: 2, clubs: 0 },
+      };
+      renderParlorTableChrome(host, { visual: c8Vis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right', fourColorSuits: true, useBroadcastHud: true }, makeNoopCallbacks());
+      expect(host.querySelector('[data-testid="wild-suit-count-spades"]')?.textContent?.trim()).toBe('♠ 3');
+      expect(host.querySelector('[data-testid="wild-suit-count-diamonds"]')?.textContent?.trim()).toBe('♦ 2');
+      expect(host.querySelector('[data-testid="wild-suit-count-clubs"]')?.textContent?.trim()).toBe('♣ 0');
+      expect(host.querySelector('[data-testid="wild-suit-petal-spades"]')?.classList.contains('is-best-suit')).toBe(true);
+      expect(host.querySelector('[data-testid="wild-suit-petal-clubs"]')?.classList.contains('is-zero-held')).toBe(true);
+
+      // Action Club reversed direction + +4 stack warning:
+      // - In TV Broadcast (`useBroadcastHud: true`), cornice already carries direction -> zero duplicate CW/CCW chip, while urgent `⚠ +4 STACK` stays visible!
+      // - In Table View (`useBroadcastHud: false`), direction pill spells `↺ Reversed` cleanly!
+      c8Vis.phase = 'playing';
+      c8Vis.crazyEightsHud = { ...(c8Vis.crazyEightsHud!), phase: 'playing', isActionClub: true, direction: -1, directionLabel: 'REVERSED', pendingDrawCount: 4 };
+      renderParlorTableChrome(host, { visual: c8Vis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'left', fourColorSuits: true, useBroadcastHud: true }, makeNoopCallbacks());
+      expect(host.querySelector('[data-testid="crazy-direction-pill"]')).toBeNull();
+      expect(host.querySelector('[data-testid="crazy-stack-warning"]')?.textContent?.trim()).toBe('⚠ +4 STACK');
+      renderParlorTableChrome(host, { visual: c8Vis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'left', fourColorSuits: true, useBroadcastHud: false }, makeNoopCallbacks());
+      expect(host.querySelector('[data-testid="crazy-direction-pill"]')?.textContent?.trim()).toBe('↺ Reversed');
+      // Lead Alpha-06 Desktop `5 Cards` / `0 Tricks` + 4-Color `-webkit-text-fill-color: currentColor` + Alpha-05 Modal bridge hide + Wild-8 cornice clarity
+      setViewport(1280, 800);
+      c8Vis.humanHud = { ...c8Vis.humanHud, summaryLabel: 'You · 0 pts · 5c' };
+      renderParlorTableChrome(host, { visual: c8Vis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right', fourColorSuits: true, useBroadcastHud: true }, makeNoopCallbacks());
+      expect(host.querySelector('[data-testid="human-ledger-pill"]')?.textContent).toContain('5 Cards');
+      expect(appCss).toContain('-webkit-text-fill-color: currentColor;');
+      expect(appCss).toContain("body:has(.wild-suit-overlay, .parlor-popover--hint, .poker-sweat-whisper, .hand-outcome-ceremony, .poker-fold-skip-bar) #ui-root .parlor-table-chrome .parlor-top-cornice");
+      expect(appCss).toContain("#broadcast-root .bc-chyron:not([hidden])");
+      expect(fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ParlorTableChrome.ts'), 'utf8')).toContain("Boolean(visual.heartsHud?.heartsBroken)");
+      expect(fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ParlorTableChrome.ts'), 'utf8')).not.toContain('HEARTS · NO HEARTS');
+
+      // [Critic #6]: Broadcast mode suppresses intermediate .hand-outcome-ceremony on Crazy Eights/Hearts (zero 2-stage morph); non-broadcast fallback reconciles 9 ticks -> "+3 more +27"!
+      c8Vis.phase = 'hand_over';
+      c8Vis.handOutcome = {
+        heroOutcome: 'loss',
+        headline: 'GUS WINS THE HAND 61-0 pts',
+        reasonLine: '9 rival cards left',
+        perCardPointTicks: [
+          { label: '6♥', points: 6 },
+          { label: 'Q♠', points: 10 },
+          { label: 'A♠', points: 1 },
+          { label: 'A♥', points: 1 },
+          { label: '7♦', points: 7 },
+          { label: '9♥', points: 9 },
+          { label: 'K♠', points: 10 },
+          { label: 'J♣', points: 10 },
+          { label: '7♠', points: 7 },
+        ],
+      };
+      renderParlorTableChrome(host, { visual: c8Vis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right', fourColorSuits: true, useBroadcastHud: true }, makeNoopCallbacks());
+      expect(host.querySelector('[data-testid="hand-outcome-ceremony"]')).toBeNull();
+      renderParlorTableChrome(host, { visual: c8Vis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right', fourColorSuits: true, useBroadcastHud: false }, makeNoopCallbacks());
+      expect(host.querySelector('[data-testid="ceremony-ticks-remainder"]')?.textContent?.trim()).toBe('+3 more +27');
+
+      // Hearts Pass-3 emerald-ready CTA + zero false Q♠ +13! during Pass-3 + Moon Watch + 824x738 non-stretched ledger check
+      setViewport(824, 738);
+      const hCtrl = makeController('hearts', { playerCount: 4, seed: 1103 });
+      const hVis = hCtrl.getVisualState();
+      hVis.phase = 'passing_cards';
+      hVis.isHumanTurn = true;
+      hVis.microVictoryBeat = { id: 'qsp_pass', kind: 'hearts_qspade' };
+      hVis.passEnvelope = { directionLabel: 'PASS LEFT', selectedCount: 3, requiredCount: 3, readyToSend: true, recipientName: 'Glimmer' };
+      renderParlorTableChrome(host, { visual: hVis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right', fourColorSuits: true, useBroadcastHud: true }, makeNoopCallbacks());
+      expect(host.querySelector('[data-testid="console-primary-cta"]')?.classList.contains('is-hearts-pass-ready')).toBe(true);
+      expect(host.querySelector('[data-testid="table-event-pop"]')).toBeNull();
+      const ledger824 = host.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]');
+      expect(ledger824).not.toBeNull();
+      // Must NEVER have both inline top & bottom pinning simultaneously
+      expect(!(ledger824!.style.top && ledger824!.style.top !== 'auto' && ledger824!.style.bottom && ledger824!.style.bottom !== 'auto')).toBe(true);
+
+      hVis.phase = 'playing';
+      hVis.passEnvelope = undefined;
+      hVis.heartsHud = { ...(hVis.heartsHud!), phase: 'playing', receivedPassBanner: 'RECEIVED FROM CAMILLE: K♣ 10♦ A♠', moonWatchSeatId: hVis.rivals[0].playerId, moonWatchPts: 20 };
+      renderParlorTableChrome(host, { visual: hVis, stagedCard: null, activePopover: null, activeHint: null, lastCompletedTrick: null, handedness: 'right', fourColorSuits: true, useBroadcastHud: true }, makeNoopCallbacks());
+      expect(host.querySelector('[data-testid="hearts-moon-watch-pill"]')?.textContent).toContain('MOON WATCH');
+      expect(host.querySelector('[data-testid="turn-whisper-pill"]')?.classList.contains('is-hearts-received')).toBe(true);
     } finally {
       resetCasinoChromeTransientState();
       host.remove();

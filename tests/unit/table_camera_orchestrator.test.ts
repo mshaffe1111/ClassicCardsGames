@@ -410,7 +410,8 @@ describe('Stage 2.0 — TableCameraOrchestrator & Compile-Time BroadcastAudioBri
     // 2. Hearts Pass-3 monitor target highlight + plain-English top cornice + Stage 11 audio hooks:
     expect(mainSrc).toContain('turnMonitorActiveSeatId');
     expect(mainSrc).toContain("primaryText: heartsBroken ? '♥ BROKEN' : '♥ LOCKED'");
-    expect(mainSrc).toContain("secondaryText: queenOut ? 'Q♠ TAKEN' : 'Q♠ IN PLAY'");
+    expect(mainSrc).toContain("'Q♠ TAKEN'");
+    expect(mainSrc).toContain("'Q♠ IN PLAY'");
     expect(mainSrc).toContain('playHeartsPassExchange');
     expect(mainSrc).toContain('playHeartsTrickSweep');
     expect(mainSrc).toContain('playCrazyEightsAction');
@@ -430,5 +431,33 @@ describe('Stage 2.0 — TableCameraOrchestrator & Compile-Time BroadcastAudioBri
     expect(mainSrc).toContain('isMultiSeatRockSteadyShowdown');
     expect(mainSrc).toContain('heartsPassGlow');
     expect(mainSrc).toContain('heartsReceivedIds');
+  });
+
+  it('locks Stage 11 Round 2 Hearts/Crazy Eights choreography, audio dedupe & RC2 skip-monitor invariants in src/main.ts', () => {
+    const mainSrc = fs.readFileSync(path.resolve(__dirname, '../../src/main.ts'), 'utf8');
+    // 1. Audio P2 Pass-3 4ms double card_slide & card_riffle collision kill + unified Wild-8 handler:
+    expect(mainSrc).toContain('isRecentHeartsPassScrub');
+    expect(mainSrc).toContain('playedSurfaceCardSlide');
+    expect(mainSrc).toContain('isHeartsPassExchangeStep');
+    expect(mainSrc).toContain('private handleWildSuitSelection(suit: Suit)');
+    // 2. Hearts Pass-3 FROM arrival banner clears cleanly BEFORE Trick 1 leads:
+    expect(mainSrc).toContain('if (isHeartsPassReveal) {\n          // Stage 11 R2 Critic Catch');
+    // 3. Stage 11 R2 Action Club (`draw_stack`, `reverse_spin`, `skip_tap`) & Moon Watch wiring:
+    expect(mainSrc).toContain("playCrazyEightsAction?.('draw_stack'");
+    expect(mainSrc).toContain("playCrazyEightsAction?.('reverse_spin'");
+    expect(mainSrc).toContain("playCrazyEightsAction?.('skip_tap'");
+    expect(mainSrc).toContain('visual.crazyEightsHud?.lastActionClubBeat');
+    expect(mainSrc).toContain('visual.heartsHud?.moonWatchSeatId');
+    expect(mainSrc).toContain('MOON WATCH ·');
+    // 4. RC2 `[RC1-P0-01]` Hold'em Skip-to-Next-Hand monitor lock + Stage 11 R2 `[S11R2-H-01/06/08]`:
+    expect(mainSrc).toContain('keepMultiRivalOverheadOnSkip');
+    expect(mainSrc).toContain('J♦ -10 · ♥ LOCKED');
+    expect(mainSrc).toContain('passRevealDelayMs');
+    expect(mainSrc).toContain('BREAKS ♥');
+    expect(mainSrc).toContain('keepMultiSeatXRayOverhead');
+    expect(mainSrc).toContain('keepRockSteadyOnNextHand');
+    // 5. Critic C8 #4/#7: Keep STOCK visible during 1 CARD! alert & read Action Club CW/CCW directly from c8Hud + Clockwise/Counter-Clockwise:
+    expect(mainSrc).toContain('const c8StockSecondary = !isRoundEndedC8 ? `STOCK ${c8StockCount}` : undefined;');
+    expect(mainSrc).toContain('Counter-Clockwise|Clockwise|CCW|CW');
   });
 });

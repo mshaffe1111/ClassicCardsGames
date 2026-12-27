@@ -539,6 +539,12 @@ export class SurfacePbrLibrary {
   // Stage 11: Zero-draw-call Hearts Broken crimson-ruby felt perimeter vignette (0..1)
   private readonly heartsBrokenPulseUniform = { value: 0.0 };
   private targetHeartsBrokenPulse = 0.0;
+  // Stage 11 Round 2: Zero-draw-call Crazy Eights Action Club Reverse (CW/CCW) brushed-velvet specular ring sweep!
+  private readonly directionSweepStateUniform = { value: new THREE.Vector3(1.0, 1.0, 0.0) }; // (age01, dirSign, strength)
+  private directionSweepAgeSec = 1.0;
+  private directionSweepDurationSec = 0.76;
+  private directionSweepDirSign = 1.0;
+  private directionSweepStrength = 0.0;
   // Zero-draw-call damped Table-Cam / tactical inspect felt highlight bloom (0..1)
   private readonly feltTacticalBloomUniform = { value: 0.0 };
   private targetFeltTacticalBloom = 0.0;
@@ -665,6 +671,18 @@ export class SurfacePbrLibrary {
     return this.heartsBrokenPulseUniform.value;
   }
 
+  public triggerDirectionReverseShimmer(direction: 1 | -1, strength = 0.85): void {
+    this.directionSweepAgeSec = 0;
+    this.directionSweepDurationSec = 0.76;
+    this.directionSweepDirSign = direction < 0 ? -1.0 : 1.0;
+    this.directionSweepStrength = THREE.MathUtils.clamp(strength, 0.1, 1.0);
+    this.directionSweepStateUniform.value.set(0.0, this.directionSweepDirSign, this.directionSweepStrength);
+  }
+
+  public getDirectionReverseShimmerStrength(): number {
+    return this.directionSweepStateUniform.value.z;
+  }
+
   public setFeltTacticalBloom(active: boolean): void {
     this.targetFeltTacticalBloom = active ? 1.0 : 0.0;
   }
@@ -719,6 +737,18 @@ export class SurfacePbrLibrary {
         this.feltImpactStateUniform.value.w = this.feltImpactStrength * (1.0 - age01) * (1.0 - age01);
       }
     }
+
+    if (this.directionSweepStrength > 0.001) {
+      this.directionSweepAgeSec += dt;
+      const age01 = clamp01(this.directionSweepAgeSec / Math.max(0.1, this.directionSweepDurationSec));
+      if (age01 >= 1.0) {
+        this.directionSweepStrength = 0;
+        this.directionSweepStateUniform.value.set(1.0, this.directionSweepDirSign, 0.0);
+      } else {
+        const env = Math.sin(age01 * Math.PI) * (1.0 - age01 * 0.35);
+        this.directionSweepStateUniform.value.set(age01, this.directionSweepDirSign, this.directionSweepStrength * env);
+      }
+    }
   }
 
   public getFeltTacticalBloomValue(): number {
@@ -747,6 +777,7 @@ export class SurfacePbrLibrary {
       shader.uniforms.uBaizeWatermarkSuit = this.baizeWatermarkSuitUniform;
       shader.uniforms.uBaizeWatermarkFourColor = this.baizeWatermarkFourColorUniform;
       shader.uniforms.uHeartsBrokenPulse = this.heartsBrokenPulseUniform;
+      shader.uniforms.uDirectionSweepState = this.directionSweepStateUniform;
       shader.uniforms.uFeltTacticalBloom = this.feltTacticalBloomUniform;
       shader.uniforms.uPebbledLeatherLoaded = this.pebbledLeatherLoadedUniform;
       shader.uniforms.uCuratedPlayfieldLoaded = this.curatedPlayfieldLoadedUniform;
@@ -781,6 +812,7 @@ export class SurfacePbrLibrary {
            uniform float uBaizeWatermarkSuit;
            uniform float uBaizeWatermarkFourColor;
            uniform float uHeartsBrokenPulse;
+           uniform vec3 uDirectionSweepState;
            uniform float uFeltTacticalBloom;
            uniform float uPebbledLeatherLoaded;
            uniform vec4 uCuratedPlayfieldLoaded;
@@ -1419,6 +1451,16 @@ export class SurfacePbrLibrary {
                  diffuseColor.rgb * vec3(1.14, 0.84, 0.86) + vec3(0.068, 0.008, 0.014),
                  rimR * hbBreath * uHeartsBrokenPulse * 0.65 * pfUp
                );
+             }
+             if (uDirectionSweepState.z > 0.005 && pfUp > 0.01) {
+               float rDist = length(pfXz * vec2(0.92, 1.06));
+               float ringBand = smoothstep(0.12, 0.21, rDist) * (1.0 - smoothstep(0.28, 0.38, rDist));
+               float ang = atan(pfXz.y, pfXz.x);
+               float sweepHead = uDirectionSweepState.y * (uDirectionSweepState.x * 6.2831853 - 1.5707963);
+               float angDelta = atan(sin(ang - sweepHead), cos(ang - sweepHead));
+               float trail = smoothstep(-2.1, 0.0, angDelta * uDirectionSweepState.y) * (1.0 - smoothstep(0.0, 0.55, angDelta * uDirectionSweepState.y));
+               float satinSheen = ringBand * trail * uDirectionSweepState.z * pfUp;
+               diffuseColor.rgb += vec3(0.072, 0.058, 0.026) * satinSheen;
              }
              if (uFeltTacticalBloom > 0.005 && pfUp > 0.01) {
                float centerPool = 1.0 - smoothstep(0.18, 0.45, length(pfXz * vec2(0.86, 1.12)));

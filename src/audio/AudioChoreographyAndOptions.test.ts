@@ -3658,11 +3658,11 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       expect(fetched.some((u) => u.includes('crazy_eight_wild_swagger.mp3'))).toBe(true);
       expect(fetched.some((u) => u.includes('crazy_eight_wild_swagger_02.mp3'))).toBe(true);
 
-      // 31B. Hearts Pass-3 Directional Stereo Sweeps ('left' -> -0.36, 'right' -> +0.36, 'across' -> -0.08..+0.08, 'hold' calm double tap)
+      // 31B. Hearts Pass-3 Directional Stereo Sweeps ('left' -> -0.36 + arrival whisper/tuck = 5 layers, 'right' -> +0.36, 'hold' calm double tap)
       const pBeforePassLeft = harness.panners.length;
       const srcBeforePassLeft = harness.sources.length;
       await engine.playHeartsPassExchange('left');
-      expect(harness.sources.length - srcBeforePassLeft).toBe(4);
+      expect(harness.sources.length - srcBeforePassLeft).toBe(5);
       expect(
         harness.panners.slice(pBeforePassLeft).some(
           (p) => p.pan.calls.some((c) => c.method === 'linearRampToValueAtTime' && Math.abs((c.value ?? 0) - -0.36) < 0.01),
@@ -3755,6 +3755,136 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       vi.advanceTimersByTime(1250);
       await engine.playLastCardAlert('east');
       expect(harness.sources.length - srcBeforeAlert).toBe(6);
+
+      engine.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('32. Stage 11 Round 2: Hearts Full-Arc <180ms Anti-Collision & Shoot-Moon Dedupe + Crazy Eights Action Club (+2/+4/+6 Draw Stack, Reverse Spin, Skip Tap & Triple-Beat Alert Stagger)', async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = installWebAudioHarness({ sampleRate: 48000 });
+      const fetched: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          fetched.push(String(url));
+          return { ok: true, arrayBuffer: async () => harness.makeDurationBytes(0.9) };
+        }),
+      );
+      const engine = createAudioEngine({
+        musicVolume: 0.58,
+        ambienceVolume: 0.36,
+        sfxVolume: 0.82,
+        ownMusicMode: false,
+      });
+      await engine.unlock();
+      engine.setActiveGame('hearts');
+
+      // 32A. Hearts Anti-Collision #1: Q♠ breaks Hearts on same card -> qspade owns shock beat, hearts_broken suppresses colliding sting!
+      fetched.length = 0;
+      await engine.playMicroWinCelebration('qspade', { seatCompass: 'east' });
+      expect(fetched.some((u) => u.includes('qspade_shock.mp3'))).toBe(true);
+      fetched.length = 0;
+      const srcBeforeHbSuppressed = harness.sources.length;
+      await engine.playMicroWinCelebration('hearts_broken', { seatCompass: 'east' });
+      expect(fetched.some((u) => u.includes('hearts_broken_sting.mp3'))).toBe(false);
+      expect(harness.sources.length - srcBeforeHbSuppressed).toBe(1); // clean card snap only!
+
+      // 32B. Hearts Anti-Collision #2: Moon Watch alert firing right after Q♠ staggers cleanly by +320ms (zero <180ms clash!)
+      const tMoonAlert = harness.getTime();
+      const srcBeforeMoonAlert = harness.sources.length;
+      await engine.playLastCardAlert('west');
+      const moonAlertSources = harness.sources.slice(srcBeforeMoonAlert).filter((s) => !s.loop);
+      expect(moonAlertSources.length).toBe(3);
+      expect(moonAlertSources[0].startArgs[0][0]).toBeGreaterThanOrEqual(tMoonAlert + 0.30);
+
+      // 32C. Hearts Anti-Collision #3: If hearts_broken fires first and Q♠ fires 40ms later, Q♠ staggers +220ms!
+      vi.advanceTimersByTime(1500);
+      await engine.playMicroWinCelebration('hearts_broken', { seatCompass: 'west' });
+      vi.advanceTimersByTime(40);
+      const tQAfterHb = harness.getTime();
+      const srcBeforeQAfterHb = harness.sources.length;
+      await engine.playMicroWinCelebration('qspade', { seatCompass: 'north' });
+      const qAfterSources = harness.sources.slice(srcBeforeQAfterHb).filter((s) => !s.loop);
+      expect(qAfterSources.length).toBe(2);
+      expect(qAfterSources[0].startArgs[0][0]).toBeGreaterThanOrEqual(tQAfterHb + 0.20);
+
+      // 32D. Shoot the Moon -> Round-End win_hand outcome dedupes cleanly within 2200ms (zero double win_ceremony!)
+      vi.advanceTimersByTime(500);
+      const srcBeforeMoon = harness.sources.length;
+      await engine.playShowdownStinger('shoot_moon');
+      const srcAfterMoon = harness.sources.length;
+      expect(srcAfterMoon).toBeGreaterThan(srcBeforeMoon);
+      vi.advanceTimersByTime(400);
+      await engine.playHandOutcomeSting('win_hand');
+      expect(harness.sources.length).toBe(srcAfterMoon); // deduped cleanly!
+      for (let i = 0; i < 6; i += 1) await Promise.resolve();
+
+      // 32E. Crazy Eights Action Club: +2 -> +4 -> +6 ascending pitch escalation on draw_stack!
+      engine.setActiveGame('crazy_eights');
+      const getMaxRate = async (stackCount: number) => {
+        const idx = harness.sources.length;
+        await engine.playCrazyEightsAction('draw_stack', 'north', { stackCount });
+        const added = harness.sources.slice(idx).filter((s) => !s.loop);
+        expect(added.length).toBe(3);
+        return Math.max(...added.map((s) => s.playbackRate.value));
+      };
+      const ratePlus2 = await getMaxRate(2);
+      const ratePlus4 = await getMaxRate(4);
+      const ratePlus6 = await getMaxRate(6);
+      expect(ratePlus4).toBeGreaterThan(ratePlus2 + 0.08);
+      expect(ratePlus6).toBeGreaterThan(ratePlus4 + 0.08);
+
+      // 32F. Crazy Eights Action Club: reverse_spin (counter-panned sweep) & skip_tap (dry knuckle double-tap)
+      const pBeforeRev = harness.panners.length;
+      const srcBeforeRev = harness.sources.length;
+      await engine.playCrazyEightsAction('reverse_spin', 'east');
+      expect(harness.sources.length - srcBeforeRev).toBe(3);
+      expect(
+        harness.panners.slice(pBeforeRev).some(
+          (p) => p.pan.calls.some((c) => c.method === 'linearRampToValueAtTime'),
+        ),
+      ).toBe(true);
+
+      fetched.length = 0;
+      const srcBeforeSkip = harness.sources.length;
+      await engine.playCrazyEightsAction('skip_tap', 'west');
+      expect(harness.sources.length - srcBeforeSkip).toBe(2);
+      expect(fetched.some((u) => u.includes('poker_check_tap'))).toBe(true);
+
+      // 32G. Crazy Eights Triple-Beat Anti-Collision: suit_declared -> wild_slam (+240ms) -> 1 CARD! alert (+320ms) + 0.0000 Own Music leak!
+      vi.advanceTimersByTime(1500);
+      engine.setOwnMusicMode(true);
+      fetched.length = 0;
+      const tTriple = harness.getTime();
+      await engine.playCrazyEightsAction('suit_declared', 'south');
+      const srcBeforeWild3 = harness.sources.length;
+      await engine.playCrazyEightsAction('wild_slam', 'south');
+      const wild3 = harness.sources.slice(srcBeforeWild3).filter((s) => !s.loop);
+      expect(wild3[0].startArgs[0][0]).toBeGreaterThanOrEqual(tTriple + 0.22);
+      const srcBeforeLast3 = harness.sources.length;
+      await engine.playLastCardAlert('south');
+      const last3 = harness.sources.slice(srcBeforeLast3).filter((s) => !s.loop);
+      expect(last3[0].startArgs[0][0]).toBeGreaterThanOrEqual(tTriple + 0.30);
+      expect(fetched.some((u) => u.includes('/music/'))).toBe(false);
+
+      // 32H. Stage 11 R2 Live Alpha Catch (`[S11R2-AUD-ALPHA-01]`): `wool_felt` slide fires ONE crisp `card_slide`
+      // + ONE damped wool-felt `felt_tap` cushion settle (ZERO 12ms double `card_slide` flam on Hearts Pass-3 clicks!).
+      const woolSlideEngine = createAudioEngine({ sfxVolume: 0.85, ownMusicMode: true });
+      await woolSlideEngine.unlock();
+      fetched.length = 0;
+      const srcBeforeWoolSlide = harness.sources.length;
+      await woolSlideEngine.playSeatedCardAction('slide', 'south', 'wool_felt');
+      const woolSlideSources = harness.sources.slice(srcBeforeWoolSlide).filter((s) => !s.loop);
+      expect(woolSlideSources.length).toBe(2);
+      const woolCardSlideUrls = fetched.filter((u) => u.includes('card_slide_'));
+      const woolFeltTapUrls = fetched.filter((u) => u.includes('felt_tap_'));
+      expect(woolCardSlideUrls.length).toBe(1);
+      expect(woolFeltTapUrls.length).toBe(1);
+      woolSlideEngine.dispose();
 
       engine.dispose();
     } finally {

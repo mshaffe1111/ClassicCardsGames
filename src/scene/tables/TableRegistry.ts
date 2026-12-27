@@ -4572,6 +4572,14 @@ export class WorldTableStageController {
     return this.pbrLibrary.getHeartsBrokenValue();
   }
 
+  public triggerDirectionReverseShimmer(direction: 1 | -1, strength = 0.85): void {
+    this.pbrLibrary.triggerDirectionReverseShimmer(direction, strength);
+  }
+
+  public getDirectionReverseShimmerStrength(): number {
+    return this.pbrLibrary.getDirectionReverseShimmerStrength();
+  }
+
   public setFeltTacticalBloom(active: boolean): void {
     this.pbrLibrary.setFeltTacticalBloom(active);
   }

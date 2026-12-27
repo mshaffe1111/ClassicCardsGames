@@ -20,6 +20,7 @@ export {
   type CasinoSuspenseMode,
   type CardSqueezeAudioKind,
   type CrazyEightsActionKind,
+  type CrazyEightsActionOptions,
   type GinDrawActionKind,
   type GinMeldCompleteTier,
   type GoFishBeatKind,

@@ -299,7 +299,7 @@ describe('Phase 0 — Broadcast Telemetry Contract, Engine, Poker/BJ Math & Huma
         gameId: 'hearts',
         seatHandPoints: [
           { playerId: 'human', name: 'You', points: 0 },
-          { playerId: 'cpu-1', name: 'Cleo', points: 14 },
+          { playerId: 'cpu-1', name: 'Cleo', points: 18 },
         ],
         queenOfSpadesPlayed: true,
         heartsBroken: true,
@@ -1339,7 +1339,7 @@ describe('Phase 0 — Broadcast Telemetry Contract, Engine, Poker/BJ Math & Huma
     const moonWithJack = computePublicBroadcastChyron({
       gameId: 'hearts',
       seatHandPoints: [
-        { playerId: 'human', name: 'You', points: 4, rawPenaltyPoints: 14 },
+        { playerId: 'human', name: 'You', points: 9, rawPenaltyPoints: 19 },
         { playerId: 'cpu-1', name: 'Cleo', points: 0, rawPenaltyPoints: 0 },
       ],
       queenOfSpadesPlayed: true,

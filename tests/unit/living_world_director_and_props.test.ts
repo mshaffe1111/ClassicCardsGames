@@ -5602,7 +5602,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(stageSrc).toContain('private resolveLiveSplitVertical(vw: number, vh: number): boolean');
     // BUG-Q21-01, BUG-Q21-02 & BUG-Q24-03 guards: Desktop 1280x800 + Landscape 915x412 Gin & Crazy Eights Stock/Discard clearance + Turn 2 side_duel/eyes_over_cards + staggered rival blink
     expect(poolSrc).toContain('const isDesktopCenterPileGame =');
-    expect(poolSrc).toContain('const crazyZ = isPortraitCenter ? -0.122 : isShortLandCenter ? (state.rivals.length >= 2 ? -0.068 : -0.118) : -0.036;');
+    expect(poolSrc).toContain('const crazyZ = isPortraitCenter ? -0.122 : isShortLandCenter ? (state.rivals.length >= 2 ? -0.068 : -0.172) : -0.036;');
     expect(partnerSrc).toContain('nextBlinkSec: this.latestElapsedSec + 1.45 + index * 1.15');
     const deskSideDuelGin = solveDirectorPresetOptics({ preset: 'side_duel_angle', width: 1280, height: 800, focusSeatOrId: 'north' });
     expect(deskSideDuelGin.position.y).toBeGreaterThanOrEqual(0.76);
@@ -7067,5 +7067,92 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(dLand?.visible).toBe(true);
     expect(Math.abs(dLand!.position.x)).toBeLessThanOrEqual(0.292);
     land6MaxRig.dispose();
+  });
+
+  it('56. Stage 11 Round 2 Deep Polish: Zero Stock/Riffle Shadow Blocks, 360-deg Flipping 4-Color Suit Coin, Hearts Pass-3 Flight + Monitor Sweep + Q♠ Ember Rim & Action Club Reverse Shimmer', () => {
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8').replace(/\r\n/g, '\n');
+    const poolSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardInstancedPool.ts'), 'utf8');
+    const pbrSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/SurfacePbrFactory.ts'), 'utf8');
+    const regSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/TableRegistry.ts'), 'utf8');
+
+    // 56a. Crazy Eights Mid-Deal Dark Stock Shadow Block Killer (`step_318_shot_1` + `rc2_01`) + Empty Hank Monitor #2 Preload (`[S11R2-C8-01]`):
+    const rigSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/partners/LivingPartnerRig.ts'), 'utf8');
+    expect(poolSrc).toContain('const singleLayerStockShadow = isRiffleActive || this.activeFlights.length > 0;');
+    expect(poolSrc).toContain('pushTableCardShadow(pondX, pondZ, 0, stockScale, stockShadH, singleLayerStockShadow);');
+    expect(poolSrc).toContain('const nearStockOrigin = Math.hypot(pos.x - stockShadowX, pos.z - stockShadowZ) < 0.085;');
+    expect(poolSrc).toContain('const dynSplitX = splitOffsetX * riffleSplitFrac;');
+    expect(rigSrc).toContain('if (v3CharDir && !isNavigatorOffline()) {');
+
+    // 56b. Solid 360-deg Flipping 4-Color Antique-Brass & Jewel-Enamel Suit Medallion (+0 draws!):
+    expect(poolSrc).toContain('const botCenterIdx = positions.length / 3;');
+    expect(poolSrc).toContain('public triggerWildSuitCoinFlip(');
+    expect(poolSrc).toContain('uniform float uSealFlipGlint;');
+    expect(poolSrc).toContain('this.wildCoinFlipAnim !== null ||');
+    expect(poolSrc).toContain("state.phase !== 'hand_over' &&\n      state.phase !== 'match_over' &&");
+    expect(poolSrc).toContain(': hand.length <= 2\n          ? 0.010');
+    expect(stageSrc).toContain('this.cardPool?.triggerWildSuitCoinFlip(c8Hud.activeSuit, this.lastCrazyEightsActiveSuit);');
+
+    // 56c. Tactile 3D Hearts Craft: Pass-3 Card-Slide Flight, Illegal Off-Suit Dim Guard (`[S11R2-H-02]`), Monitor-Bezel Trick Sweep & Q♠ Crimson Ember Rim!
+    expect(poolSrc).toContain('public triggerHeartsPassSlideExchange(');
+    expect(poolSrc).toContain('} else if (hc.isNewlyReceived && !isDimmed) {');
+    expect(poolSrc).toContain(': arrHand.active && !isDimmed');
+    expect(poolSrc).toContain("const isQueenOfSpadesLiveTrick = Boolean(");
+    expect(poolSrc).toContain("const frameHex = isQueenOfSpadesLiveTrick\n          ? '#E0314B'");
+    expect(stageSrc).toContain('this.cardPool?.triggerHeartsPassSlideExchange({');
+    expect(stageSrc).toContain('this.cardPool?.triggerTrickSweepToSeat(cardIds, seatDir, durationMs, winnerRival?.playerId);');
+
+    // 56d. Tasteful Action Club Reverse (CW/CCW) Felt Specular Shimmer (+0 draws, 0 floating dots!) + behavioral decay proof:
+    expect(pbrSrc).toContain('uniform vec3 uDirectionSweepState;');
+    expect(regSrc).toContain('public triggerDirectionReverseShimmer(');
+    expect(stageSrc).toContain('this.worldController?.triggerDirectionReverseShimmer(curDir ?? -1, 0.88);');
+
+    const pbrLib = new SurfacePbrLibrary(4);
+    expect(pbrLib.getDirectionReverseShimmerStrength()).toBe(0);
+    pbrLib.triggerDirectionReverseShimmer(-1, 0.88);
+    expect(pbrLib.getDirectionReverseShimmerStrength()).toBeGreaterThan(0.5);
+    for (let ti = 0; ti < 3; ti += 1) pbrLib.tickPlayfieldEffects(0.1);
+    expect(pbrLib.getDirectionReverseShimmerStrength()).toBeGreaterThan(0.1);
+    for (let ti = 0; ti < 8; ti += 1) pbrLib.tickPlayfieldEffects(0.1);
+    expect(pbrLib.getDirectionReverseShimmerStrength()).toBe(0);
+    pbrLib.dispose();
+
+    // 56e. Critic #8 Living Studio-Monitor Facial Expressions (`shock_jolt`, `busted_groan`/`DEFEATED`, `smug_win`, `tell_signature`):
+    expect(rigSrc).toContain('float exprShockDefeat,');
+    expect(rigSrc).toContain('float defeatUpper = defeatAmt * (0.44 + 0.14 * max(0.0, outerSide));');
+    expect(rigSrc).toContain('float smugLower = smugAmt * (0.36 + 0.14 * curveU);');
+    expect(stageSrc).toContain("this.partnerManager?.triggerDirectorExpression(rv.playerId, expr, 2300);");
+
+    const exprScene = new THREE.Scene();
+    const exprRig = new LivingPartnerRigManager(exprScene);
+    exprRig.setVisible(true);
+    const exprWorld = new WorldTableStageController(exprScene, new GLTFLoader(), new SurfacePbrLibrary(2), 2);
+    const exprPoses = exprWorld.getSeatsForViewport(TABLE_WORLD_SPECS.park_bench, 3, true);
+    exprRig.syncRivals(
+      [
+        { playerId: 'cpu-glimmer', name: 'Glimmer', mascotId: 'clover', handCount: 10, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, seatCompass: 'west' },
+        { playerId: 'cpu-beau', name: 'Beau', mascotId: 'peacock', handCount: 10, score: 13, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, seatCompass: 'north' },
+        { playerId: 'cpu-camille', name: 'Camille', mascotId: 'chameleon', handCount: 10, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, seatCompass: 'east' },
+      ],
+      exprPoses,
+      'park_bench',
+      true,
+      'classic_4',
+    );
+    const exprCam = new THREE.PerspectiveCamera(45, 0.5, 0.1, 20);
+    exprCam.position.set(0, 0.9, 1.2);
+    exprRig.triggerDirectorExpression('cpu-glimmer', 'shock_jolt', 2200);
+    exprRig.triggerDirectorExpression('cpu-beau', 'busted_groan', 2200);
+    exprRig.triggerDirectorExpression('cpu-camille', 'smug_win', 2200);
+    for (let f = 1; f <= 8; f += 1) {
+      exprRig.update(f * 0.05, 0.05, exprCam);
+    }
+    const gState = exprRig.getLivingPostureDebugState('cpu-glimmer')!;
+    const bState = exprRig.getLivingPostureDebugState('cpu-beau')!;
+    const cState = exprRig.getLivingPostureDebugState('cpu-camille')!;
+    expect(gState.exprShockDefeat).toBeGreaterThan(0.7);
+    expect(bState.exprShockDefeat).toBeLessThan(-0.7);
+    expect(cState.exprSmugTense).toBeGreaterThan(0.7);
+    expect(bState.headNodPitch).toBeGreaterThan(gState.headNodPitch + 0.12);
+    exprRig.dispose();
   });
 });

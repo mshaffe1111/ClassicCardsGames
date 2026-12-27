@@ -349,16 +349,14 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
         { playerId: st.players[2].id, seatIndex: 2, card: card('hearts', 2) },
         { playerId: st.players[3].id, seatIndex: 3, card: card('hearts', 3) },
       ];
-      // West already captured 7 clean hearts; winning Trick 5 puts West at 11 raw penalty pts cleanly (0 on all others)
+      // West already captured Q♠ + 4 clean hearts (17 raw pts); winning Trick 5 puts West at 21 raw penalty pts cleanly (0 on all others)
       st.players[0].capturedCards = [];
       st.players[1].capturedCards = [
+        card('spades', 12),
         card('hearts', 4),
         card('hearts', 5),
         card('hearts', 6),
         card('hearts', 7),
-        card('hearts', 8),
-        card('hearts', 9),
-        card('hearts', 10),
       ];
       st.players[2].capturedCards = [];
       st.players[3].capturedCards = [];
@@ -1597,10 +1595,9 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       st.heartsBroken = false;
       st.activePlayerIndex = 0;
       st.knownVoidSuits = { human: {}, 'cpu-1': {}, 'cpu-2': {}, 'cpu-3': {} };
-      // Give Human 7 raw penalty pts so winning this 4th-seat trick with 1♥ pushes Human to 8/26 (Moon Watch!) while ALSO breaking hearts!
+      // Give Human Q♠ + 4 hearts (17 raw penalty pts) so winning this 4th-seat trick with 1♥ pushes Human to 18/26 (Moon Watch!) while ALSO breaking hearts!
       st.players[0].capturedCards = [
-        card('hearts', 2), card('hearts', 3), card('hearts', 4), card('hearts', 5),
-        card('hearts', 6), card('hearts', 7), card('hearts', 8),
+        card('spades', 12), card('hearts', 2), card('hearts', 3), card('hearts', 4), card('hearts', 5),
       ];
       st.players[1].capturedCards = [];
       st.players[2].capturedCards = [];
@@ -1652,15 +1649,14 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
         'cpu-1': ['diamonds'],
       };
       vSt.players[1].capturedCards = [
-        card('hearts', 2), card('hearts', 3), card('hearts', 4), card('hearts', 5),
-        card('hearts', 6), card('hearts', 7), card('hearts', 8),
+        card('spades', 12), card('hearts', 2), card('hearts', 3), card('hearts', 4), card('hearts', 5),
       ];
       vSt.currentTrick = [
         { playerId: 'cpu-1', seatIndex: 1, card: card('clubs', 14) },
         { playerId: 'cpu-2', seatIndex: 2, card: card('clubs', 5) },
         { playerId: 'cpu-3', seatIndex: 3, card: card('clubs', 6) },
       ];
-      // Human has NO clubs -> sloughs 10♥, breaking hearts for the first time AND giving cpu-1 8/26 Moon Watch on the SAME trick!
+      // Human has NO clubs -> sloughs 10♥, breaking hearts for the first time AND giving cpu-1 18/26 Moon Watch on the SAME trick!
       vSt.players[0].hand = [card('hearts', 10), card('spades', 4)];
       vSt.players[1].hand = [card('diamonds', 2), card('spades', 5)];
       vSt.players[2].hand = [card('diamonds', 3), card('spades', 6)];
@@ -3510,7 +3506,7 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
         },
       );
 
-      // Trick 5: West crosses raw >= 8 (7 -> 11) -> MUST emit milestone #1 (m8)
+      // Trick 5: West crosses raw >= 18 (17 -> 21) -> MUST emit Moon Watch once (m18)!
       st.phase = 'playing';
       st.trickNumber = 5;
       st.heartsBroken = true;
@@ -3520,13 +3516,11 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
         p.handPoints = 0;
       });
       st.players[1].capturedCards = [
+        card('spades', 12),
         card('hearts', 2),
         card('hearts', 3),
         card('hearts', 4),
         card('hearts', 5),
-        card('hearts', 6),
-        card('hearts', 7),
-        card('hearts', 8),
       ];
       st.currentTrick = [
         { playerId: st.players[1].id, seatIndex: 1, card: card('hearts', 14) },
@@ -3571,42 +3565,22 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       ctrl.handleHandCardClick('diamonds-5');
       expect(moonWatchCalls).toHaveLength(1);
 
-      // Trick 8: West already has 11 hearts + Q♠ captured (= 17 -> 19 via 2 hearts on trick 8, no Q♠ conflict) -> escalates ONCE (m18)!
+      // Trick 8 & 9: m18 already fired -> winning more hearts (21 -> 23 -> 25) MUST NOT spam again!
       vi.advanceTimersByTime(4000);
       const st8 = (ctrl as unknown as { heartsState: HeartsState }).heartsState;
       st8.trickNumber = 8;
       st8.activePlayerIndex = 0;
-      st8.players[1].capturedCards = [
-        card('spades', 12), // Q♠ (13)
-        card('hearts', 2),
-        card('hearts', 3),
-        card('hearts', 4),
-        card('hearts', 5), // 17 raw pts
-      ];
-      st8.players[0].hand = [card('hearts', 11), card('hearts', 12), card('clubs', 2)];
+      st8.players[0].hand = [card('hearts', 12), card('clubs', 2)];
       st8.players[1].hand = [card('clubs', 3), card('clubs', 10)];
       st8.players[2].hand = [card('clubs', 4), card('clubs', 11)];
       st8.players[3].hand = [card('clubs', 8), card('clubs', 12)];
       st8.currentTrick = [
-        { playerId: st8.players[1].id, seatIndex: 1, card: card('hearts', 14) },
+        { playerId: st8.players[1].id, seatIndex: 1, card: card('hearts', 13) },
         { playerId: st8.players[2].id, seatIndex: 2, card: card('hearts', 6) },
         { playerId: st8.players[3].id, seatIndex: 3, card: card('clubs', 7) },
       ];
-      ctrl.handleHandCardClick('hearts-11');
-      expect(moonWatchCalls).toHaveLength(2);
-
-      // Trick 9: Even if West wins another heart (20 -> 22), m18 already fired -> MUST NOT spam again!
-      vi.advanceTimersByTime(4000);
-      const st9 = (ctrl as unknown as { heartsState: HeartsState }).heartsState;
-      st9.trickNumber = 9;
-      st9.activePlayerIndex = 0;
-      st9.currentTrick = [
-        { playerId: st9.players[1].id, seatIndex: 1, card: card('hearts', 13) },
-        { playerId: st9.players[2].id, seatIndex: 2, card: card('clubs', 4) },
-        { playerId: st9.players[3].id, seatIndex: 3, card: card('clubs', 8) },
-      ];
       ctrl.handleHandCardClick('hearts-12');
-      expect(moonWatchCalls).toHaveLength(2);
+      expect(moonWatchCalls).toHaveLength(1);
     });
 
     it('Bug 1D & 7F: Hearts J♦ + 1♥ (-9 net) and 26/26 Moon Shot do NOT trigger caught_groan on trick winner, and hearts_jack_diamonds omits self targetName', () => {
@@ -7173,8 +7147,14 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       hSt.trickNumber = 6;
       hSt.heartsBroken = true;
       hSt.activePlayerIndex = 0;
-      // Vesper (cpu-1) already has 13 penalty pts (Q♠) -> trigger Moon Watch first!
-      hSt.players[1].capturedCards = [card('spades', 12)];
+      // Vesper (cpu-1) already has 17 penalty pts (Q♠ + 4 hearts) -> trigger >=18 Moon Watch first!
+      hSt.players[1].capturedCards = [
+        card('spades', 12),
+        card('hearts', 5),
+        card('hearts', 6),
+        card('hearts', 7),
+        card('hearts', 8),
+      ];
       hSt.players[0].capturedCards = [];
       hSt.players[2].capturedCards = [];
       hSt.players[3].capturedCards = [];
@@ -8589,7 +8569,7 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       c8St.direction = -1;
       const c8Tracker = c8Ctrl.getVisualState().tableTracker;
       expect(c8Tracker.sheetSubtitle).toContain('Draw +4 Live!');
-      expect(c8Tracker.sheetSubtitle).toContain('Turn Order: CCW');
+      expect(c8Tracker.sheetSubtitle).toContain('Turn Order: Counter-Clockwise');
 
       // D. Classic War 1-down house rule: ledger subtitle + ZERO "three down / three cards / ten cards" in banter across ALL 10 mascots
       const warCtrl = new MultiGameController(

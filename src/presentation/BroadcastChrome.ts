@@ -298,10 +298,16 @@ export function formatBroadcastChyronBadge(
 }
 
 function renderChyronBadgeHtml(formattedBadge: string): string {
-  return esc(formattedBadge).replace(
+  const pluralized = esc(formattedBadge).replace(
     /\b(10|[2-9])s\b/g,
     '$1<span class="bc-chyron__plural-s">s</span>',
   );
+  return pluralized.replace(/([♥♦♣♠])/g, (_m, suit) => {
+    if (suit === '♥') return '<span class="bc-suit-heart bc-game-bug__suit-red">♥</span>';
+    if (suit === '♦') return '<span class="bc-suit-diamond bc-game-bug__suit-red">♦</span>';
+    if (suit === '♣') return '<span class="bc-suit-club">♣</span>';
+    return '<span class="bc-suit-spade">♠</span>';
+  });
 }
 
 function renderChyronMarkup(
@@ -364,13 +370,17 @@ function renderChyronMarkup(
         ? '<span class="bc-chyron__bj-diamond" aria-hidden="true">◆</span>'
         : '';
 
+  const isHeartsPassArrivalChyron = Boolean(
+    showId === 'hearts' && /\b(from\s+\w+|received)\b/i.test(`${badge} ${detail}`),
+  );
   return `
     <aside
-      class="bc-chyron bc-chyron--${esc(chyron.tone)}${showClass}${tierClass}${suitClass}"
+      class="bc-chyron bc-chyron--${esc(chyron.tone)}${showClass}${tierClass}${suitClass}${isHeartsPassArrivalChyron ? ' bc-chyron--hearts-pass-arrival' : ''}"
       data-testid="bc-climax-chyron"
       data-priority="${esc(chyron.priority)}"
       data-show-vibe="${esc(showId)}"
       data-escalation-tier="${tier}"
+      ${isHeartsPassArrivalChyron ? 'data-chyron-kind="hearts_pass_arrival"' : ''}
       ${suitAccent ? `data-suit-accent="${esc(suitAccent)}"` : ''}
       role="status"
       aria-live="polite"
@@ -385,7 +395,7 @@ function renderChyronMarkup(
           ${showOrnamentRight}
         </span>
         ${detail ? '<span class="bc-chyron__sep" aria-hidden="true"></span>' : ''}
-        ${detail ? `<span class="bc-chyron__detail" data-testid="bc-chyron-detail">${esc(detail)}</span>` : ''}
+        ${detail ? `<span class="bc-chyron__detail" data-testid="bc-chyron-detail">${renderInlineCardChipsHtml(detail)}</span>` : ''}
       </div>
       <div class="bc-chyron__hairline" aria-hidden="true"></div>
     </aside>
@@ -733,9 +743,11 @@ function resolveBroadcastFourColorActive(state: BroadcastChromeState): boolean {
   if (typeof state.fourColorSuits === 'boolean') return state.fourColorSuits;
   if (typeof state.showdown?.fourColorSuits === 'boolean') return state.showdown.fourColorSuits;
   if (typeof document !== 'undefined') {
-    if (document.body?.dataset?.fourColorSuits === '1') return true;
+    const bodyAttr = document.body?.dataset?.fourColorSuits ?? document.body?.getAttribute('data-four-color-suits');
+    if (bodyAttr === '1' || bodyAttr === 'true') return true;
     const chrome = document.querySelector('.parlor-table-chrome');
-    if (chrome?.getAttribute('data-four-color') === '1') return true;
+    const chromeAttr = chrome?.getAttribute('data-four-color');
+    if (chromeAttr === '1' || chromeAttr === 'true') return true;
   }
   return false;
 }
@@ -1002,7 +1014,7 @@ function renderGameBugMarkup(
     bug.gameId === 'crazy_eights' && bug.turnDirection
       ? `<span class="bc-game-bug__dir bc-game-bug__dir--${esc(bug.turnDirection)}${shouldFlashReverse ? ' is-reversed' : ''}" data-testid="bc-game-bug-direction" data-dir="${esc(bug.turnDirection)}" data-reverse-seq="${bug.reverseFlashSeq ?? 0}" aria-label="${
           bug.turnDirection === 'ccw' ? 'Counter-clockwise turn order' : 'Clockwise turn order'
-        }">${bug.turnDirection === 'ccw' ? '↺ CCW' : '↻ CW'}</span>`
+        }">${bug.turnDirection === 'ccw' ? '↺ REV' : '↻ CW'}</span>`
       : '';
 
   const hasVariantPrefix = Boolean(oklahomaKnockHtml || doubleSpadesHtml);
@@ -1270,12 +1282,33 @@ function renderShowdownMarkup(
               const displayScoreNum = liveCount !== null ? liveCount : st.score;
               const isCurrencyScore = isCurrencyGame && liveCount === null;
               const displayScore = formatStandingScoreDisplay(displayScoreNum, isCurrencyScore);
+              // Critic C8 #8c & Auditor `[S11R2-A-03]`: Render `54 pts` / `0 pts` cleanly ONCE on Crazy Eights standings
+              // (strip `'· 1 hand'`, `'0 hands'`, `'0 pts'`, and duplicate `'+54 pts'` matching total score!).
+              const isC8PtsStanding = showdown.gameId === 'crazy_eights' && liveCount === null && !isCurrencyScore;
+              const displayScoreFinal =
+                isC8PtsStanding && !/\bpts?\b/i.test(displayScore) ? `${displayScore} pts` : displayScore;
               const displayScoreHtml =
                 isCurrencyScore && Number.isInteger(displayScoreNum) && Math.abs(displayScoreNum) >= 10_000
                   ? renderUsdResponsiveHtml(displayScoreNum)
-                  : esc(displayScore);
-              const rawDelta =
+                  : esc(displayScoreFinal);
+              const rawDeltaCandidate =
                 liveCount !== null ? `${liveCount} cards` : (st.deltaText ?? '').trim();
+              let rawDelta = rawDeltaCandidate;
+              if (isC8PtsStanding) {
+                const strippedHands = rawDeltaCandidate
+                  .replace(/(?:\s*[·•]\s*)?\b\d+\s+hands?\b/gi, '')
+                  .replace(/^\s*[·•]\s*|\s*[·•]\s*$/g, '')
+                  .trim();
+                const strippedNorm = strippedHands.replace(/^\+/, '').trim().toLowerCase();
+                const isRedundantC8Delta =
+                  !strippedHands ||
+                  /^\+?0(?:\s*pts?)?$/i.test(strippedHands) ||
+                  strippedNorm === displayScoreFinal.toLowerCase() ||
+                  strippedNorm === displayScore.toLowerCase();
+                rawDelta = isRedundantC8Delta
+                  ? ''
+                  : strippedHands.replace(/\s*pts?\b/i, '').trim();
+              }
               const displayDeltaHtml =
                 isCurrencyScore && rawDelta ? renderUsdDeltaResponsiveHtml(rawDelta) : esc(rawDelta);
               const escapedScorePrefix = displayScore.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1371,8 +1404,12 @@ function renderShowdownMarkup(
       const winner = showdown.standings?.find((s) => s.isWinner) ?? showdown.standings?.[0];
       const winnerSafeName = String(winner?.name ?? '').trim() || 'Winner';
       const leadVerb = winner && /^you$/i.test(winnerSafeName) ? 'lead' : 'leads';
+      const winnerScoreSummary =
+        winner && showdown.gameId === 'crazy_eights' && typeof winner.score === 'number'
+          ? `${winner.score} pts`
+          : winner?.deltaText || winner?.score;
       return winner
-        ? nbspUnits(`${winnerSafeName} ${leadVerb} (${winner.deltaText || winner.score})`)
+        ? nbspUnits(`${winnerSafeName} ${leadVerb} (${winnerScoreSummary})`)
         : showdown.isMatchOver
           ? 'Match complete'
           : 'Hand complete';
@@ -2980,11 +3017,15 @@ function renderDualMonitorsMarkup(
   overrideRects?: readonly BroadcastNormalizedScissorRect[] | null,
 ): string {
   const dual: BroadcastDualMonitorsState | null | undefined = state.dualMonitors;
+  // Stage 11 R2 `[S11R2-H-07]`: Keep multi-rival Studio Monitors LIVE even when `[⚡ X-RAY]` opens!
   const allowShowdownDualMarkup = Boolean(
     state.showdown?.active &&
-      !state.showdown.xrayOpen &&
       (dual?.mode === 'showdown_reaction' ||
-        ((dual?.gameId === 'poker_holdem' || dual?.gameId === 'blackjack') &&
+        ((dual?.gameId === 'poker_holdem' ||
+          dual?.gameId === 'blackjack' ||
+          dual?.gameId === 'hearts' ||
+          dual?.gameId === 'crazy_eights' ||
+          dual?.gameId === 'go_fish') &&
           dual?.mode === 'studio_strip')),
   );
   if (
@@ -3230,7 +3271,8 @@ function renderDualMonitorsMarkup(
             actStr = actStr.replace(/^(?:RAISE|BET)\s+(\$[\d,]+)$/i, '+$1');
           }
           cleanedStat = actStr;
-        } else if (cleanedStat.length > 10) {
+        } else if (cleanedStat.length > 10 && dual.gameId !== 'hearts' && dual.gameId !== 'crazy_eights') {
+          // Critic #3 & C8 #3 [P0]: NEVER slice Hearts `♥ 0 · 4 pts` or Crazy Eights `3c · 88 pts` cumulative scores on `915x412` Landscape!
           cleanedStat = cleanedStat.split(/\s*[·•]\s*/)[0].trim();
         }
       }
@@ -3253,10 +3295,12 @@ function renderDualMonitorsMarkup(
       const isNarrowLandscapeActiveDot = false;
       const tempLabelTilted = isNarrowTightTile || feedCount >= 3 ? 'TILT' : (feed.temperamentLabel || 'TILTED');
       const tempLabelIce = isNarrowTightTile || feedCount >= 3 ? 'LOCKED' : (feed.temperamentLabel || 'LOCKED IN');
+      // Critic #3 [P0]: Keep `TILT` / `LOCKED` consistently visible on `915x412` Landscape 3-Up (`208px` wide!)
+      // matching Portrait 1:1 (only suppress on narrow 4/5-Up `isUltraCompactFiveUp` tiles).
       const tempBadgeHtml =
-        !isCompactLandscape && feedCount <= 3 && !feed.isFolded && feed.temperament === 'tilted'
+        !isUltraCompactFiveUp && feedCount <= 3 && !feed.isFolded && feed.temperament === 'tilted'
           ? `<span class="bc-temp-badge bc-temp-badge--tilted" data-testid="bc-monitor-temperament">${BC_FLAME_ICON_SVG}<span>${esc(tempLabelTilted)}</span></span>`
-          : !isCompactLandscape && feedCount <= 3 && !feed.isFolded && feed.temperament === 'ice_cold'
+          : !isUltraCompactFiveUp && feedCount <= 3 && !feed.isFolded && feed.temperament === 'ice_cold'
             ? `<span class="bc-temp-badge bc-temp-badge--ice" data-testid="bc-monitor-temperament">${BC_FROST_ICON_SVG}<span>${esc(tempLabelIce)}</span></span>`
             : '';
       const foldBadgeLabel = isNarrowTightTile || feedCount >= 4 ? 'FOLD' : 'FOLDED';
@@ -3336,31 +3380,46 @@ function renderDualMonitorsMarkup(
             ? '↑ PASS TO'
             : 'PASS TO →';
       const goldFlashBannerLabel =
-        dual.gameId === 'hearts'
+        (dual.fishedWishBanner && dual.fishedWishBanner.trim()) ||
+        (dual.gameId === 'hearts'
           ? 'Q♠ DROPPED!'
           : dual.gameId === 'crazy_eights'
             ? 'WILD 8!'
-            : 'MATCH! GO AGAIN';
+            : 'MATCH! GO AGAIN');
+      const goldFlashDuplicatesPill = Boolean(
+        hasFooterStreetActionPill &&
+          goldFlashBannerLabel.replace(/[^a-z0-9]+/gi, '').toLowerCase() ===
+            compactStreetPillLabel.replace(/[^a-z0-9]+/gi, '').toLowerCase(),
+      );
+      const isBjSettledUiVisible =
+        dual.gameId === 'blackjack' &&
+        typeof document !== 'undefined' &&
+        Boolean(
+          document.querySelector(
+            '.bj-wager-dock--instant-rebet:not([hidden]), .bj-outcome-banner:not([hidden]), [data-testid="bj-outcome-banner"]:not([hidden]), .parlor-table-chrome[data-phase="hand_over"], .parlor-table-chrome[data-phase="betting"]',
+          ),
+        );
+      const suppressMonitorLiveBadge = Boolean(state.showdown?.active || isBjSettledUiVisible);
       const cornerStatusTagHtml = isShowdownStrip && feed.isSelected && feed.subtitle
         ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--winner" data-testid="bc-monitor-showdown-badge">${esc(feed.subtitle)}</span>`
         : feed.isFolded
           ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--folded" data-testid="bc-monitor-folded-badge">${foldBadgeLabel}</span>`
           : feed.isAllIn
             ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--allin" data-testid="bc-monitor-allin-badge">ALL-IN</span>`
-            : feed.isGoldFlash
+            : feed.isGoldFlash && !goldFlashDuplicatesPill
               ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--wish" data-testid="bc-monitor-wish-badge">${tintRedSuitGlyphsHtml(goldFlashBannerLabel)}</span>`
               : isShowdownStrip && feed.subtitle
                 ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--${feed.isSelected ? 'winner' : 'defeated'}" data-testid="bc-monitor-showdown-badge">${esc(feed.subtitle)}</span>`
                 : isHeartsPassTarget && isStudioStrip
                   ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--pass" data-testid="bc-monitor-pass-badge">${esc(heartsPassBadgeLabel)}</span>`
-                  : isActiveSelected && isStudioStrip && !state.showdown?.active
+                  : isActiveSelected && isStudioStrip && !suppressMonitorLiveBadge
                     ? isNarrowLandscapeActiveDot
                       ? `<span class="bc-dual-monitor__on-air bc-dual-monitor__on-air--dot bc-dual-monitor__compact-dot" data-testid="bc-monitor-on-air" aria-hidden="true"><span class="bc-live-dot"></span></span>`
                       : `<span class="bc-dual-monitor__on-air" data-testid="bc-monitor-on-air"><span class="bc-live-dot" aria-hidden="true"></span>LIVE</span>`
                     : feed.isDanger && isStudioStrip && !isShowdownStrip && !state.showdown?.active && streetPillKind !== 'c8_one_card'
                       ? `<span class="bc-dual-monitor__status-badge bc-dual-monitor__status-badge--danger" data-testid="bc-monitor-danger-badge">1 CARD!</span>`
                       : '';
-      const monitorSelectedCls = (isActiveSelected && !state.showdown?.active) || isHeartsPassTarget || (isShowdownStrip && isActiveSelected);
+      const monitorSelectedCls = (isActiveSelected && !suppressMonitorLiveBadge) || isHeartsPassTarget || (isShowdownStrip && isActiveSelected);
       const rzRoleCls = isRedZoneMosaic
         ? idx === 0
           ? ' bc-dual-monitor--redzone-hero'
@@ -3746,9 +3805,14 @@ function renderActionStatementMarkup(
           .join('')}</span>`
       : '';
 
+  const isHeartsPassArrivalStmt = Boolean(
+    stmt.gameId === 'hearts' && /\b(from\s+\w+|received|passed\s+3)\b/i.test(displayHeadline),
+  );
+  const effectiveRouteLabel = isHeartsPassArrivalStmt ? '' : routeLabel;
+
   return `
     <aside
-      class="bc-action-statement bc-action-statement--${esc(tone)} bc-action-statement--phase-${esc(stmt.phase)}"
+      class="bc-action-statement bc-action-statement--${esc(tone)} bc-action-statement--phase-${esc(stmt.phase)}${isHeartsPassArrivalStmt ? ' bc-action-statement--hearts-pass-arrival' : ''}"
       data-testid="bc-action-statement"
       data-stage6-hero-plaque="true"
       data-phase="${esc(stmt.phase)}"
@@ -3756,10 +3820,11 @@ function renderActionStatementMarkup(
       data-tone="${esc(tone)}"
       data-game="${esc(stmt.gameId ?? '')}"
       data-actor-seat="${esc(stmt.actorSeatId ?? '')}"
+      ${isHeartsPassArrivalStmt ? 'data-statement-kind="hearts_pass_arrival"' : ''}
       role="status"
       aria-live="polite"
     >
-      ${routeLabel ? `<span class="bc-action-statement__kicker">${esc(routeLabel)}</span>` : ''}
+      ${effectiveRouteLabel ? `<span class="bc-action-statement__kicker">${esc(effectiveRouteLabel)}</span>` : ''}
       <span class="bc-action-statement__row"><span class="bc-action-statement__text">${renderInlineCardChipsHtml(displayHeadline)}</span>${trailingChipsHtml}</span>
     </aside>
   `;
@@ -4008,7 +4073,11 @@ export function renderBroadcastChromeMarkup(state: BroadcastChromeState): string
       (state.dualMonitors?.active && state.tvLowerThird?.cameraId !== 'cam_5_table_rail_pot'),
   );
   const kpVisibleMarkup = Boolean(
-    !suppressOverlay && !isNonTvViewModeMarkup && state.keyPlayBadge?.active && state.keyPlayBadge.label?.trim(),
+    !suppressOverlay &&
+      !isNonTvViewModeMarkup &&
+      !state.dualMonitors?.active &&
+      state.keyPlayBadge?.active &&
+      state.keyPlayBadge.label?.trim(),
   );
   const mbVisibleMarkup = Boolean(
     !suppressLowerThirdForStage4 && state.matchupBumper?.active && state.matchupBumper.networkTitle?.trim(),
@@ -4017,6 +4086,12 @@ export function renderBroadcastChromeMarkup(state: BroadcastChromeState): string
     suppressLowerThirdForStage4 || Boolean(state.tvLowerThird?.active) || kpVisibleMarkup || mbVisibleMarkup,
   );
 
+  const markupBugGameId = resolveEffectiveGameBug(state)?.gameId ?? state.gameBug?.gameId ?? state.dualMonitors?.gameId;
+  // `[GAMEPLAY mh_02]`: Hearts & Crazy Eights chyrons anchor BELOW the 3-Up monitors (not in the top cornice!),
+  // so NEVER hide `.bc-game-bug` during those chyrons (prevents legacy `.game-badge` `■ HEARTS NO HEARTS` peeking underneath!).
+  const chyronUsesLowerSlotMarkup = Boolean(
+    state.dualMonitors?.active && (markupBugGameId === 'hearts' || markupBugGameId === 'crazy_eights'),
+  );
   return `
     ${renderHeatAuraMarkup(state.decisionHeat, suppressOverlay)}
     ${renderStareDownVignetteMarkup(state.stareDown, suppressOverlay)}
@@ -4029,7 +4104,7 @@ export function renderBroadcastChromeMarkup(state: BroadcastChromeState): string
     ${renderAllInEquityMarkup(state)}
     ${renderTableCueMarkup(state.tableCue, state.splitScreen?.sweatCueText, suppressOverlay)}
     ${renderViewfinderMarkup(state)}
-    ${renderGameBugMarkup(state, hasVisibleChyron && !actionStmtVisible)}
+    ${renderGameBugMarkup(state, hasVisibleChyron && !actionStmtVisible && !chyronUsesLowerSlotMarkup)}
     ${actionStmtVisible ? '' : renderChyronMarkup(chyron, state.oddsMode, state.gameBug?.gameId)}
     ${suppressBanterForStage4 ? '' : renderBanterRailMarkup(banter, state.orientation, pipSameSpeakerMarkup)}
     ${actionStmtVisible ? '' : renderActionStampMarkup(state.actionStamp, suppressOverlay)}
@@ -4037,7 +4112,7 @@ export function renderBroadcastChromeMarkup(state: BroadcastChromeState): string
     ${renderTvStatCardMarkup(state.tvStatCard, statCardSuppressedMarkup, state.tvChannel?.code, state.gameBug?.gameId ?? state.dualMonitors?.gameId ?? null)}
     ${renderReactionCutawayMarkup(state.reactionCutaway, suppressLowerThirdForStage4 || Boolean(state.dualMonitors?.active))}
     ${renderMatchupBumperMarkup(state.matchupBumper, suppressLowerThirdForStage4)}
-    ${renderKeyPlayBadgeMarkup(state.keyPlayBadge, suppressOverlay || isNonTvViewModeMarkup || actionStmtVisible || Boolean(state.splitScreen?.active))}
+    ${renderKeyPlayBadgeMarkup(state.keyPlayBadge, suppressOverlay || isNonTvViewModeMarkup || actionStmtVisible || Boolean(state.splitScreen?.active) || Boolean(state.dualMonitors?.active))}
     ${renderBroadcastWipeMarkup(state.broadcastWipeSeq, state.broadcastWipeTone, resolveLiveTelevisedStyle(state.televisedStyle), state.broadcastTransitionKind)}
     ${renderTableCamButtonMarkup(state)}
     ${renderShowdownMarkup(state.showdown, state.oddsMode)}
@@ -4536,12 +4611,12 @@ export class BroadcastChrome {
 
     const allowShowdownDualDom = Boolean(
       state.showdown?.active &&
-        !state.showdown.xrayOpen &&
         (state.dualMonitors?.mode === 'showdown_reaction' ||
           ((state.dualMonitors?.gameId === 'poker_holdem' ||
             state.dualMonitors?.gameId === 'blackjack' ||
             state.dualMonitors?.gameId === 'hearts' ||
-            state.dualMonitors?.gameId === 'crazy_eights') &&
+            state.dualMonitors?.gameId === 'crazy_eights' ||
+            state.dualMonitors?.gameId === 'go_fish') &&
             state.dualMonitors?.mode === 'studio_strip')),
     );
     const allowInteractiveTargetDualDom = Boolean(
@@ -4788,11 +4863,15 @@ export class BroadcastChrome {
     this.rootEl.dataset.escalationTier = String(state.momentum?.escalationTier ?? 0);
 
     const bug: BroadcastGameBugState | null = resolveEffectiveGameBug(state);
+    const chyronUsesLowerSlot = Boolean(
+      state.dualMonitors?.active && (bug?.gameId === 'hearts' || bug?.gameId === 'crazy_eights'),
+    );
+    const suppressBugForChyronNow = Boolean(hasVisibleChyron && !chyronUsesLowerSlot);
     const bugVisibleNow = Boolean(
       bug && (!state.tableCam.active || shouldKeepBugVisibleInTableCam(bug)),
     );
     const bugKey = bugVisibleNow && bug
-      ? `${hasVisibleChyron ? 'yield' : 'show'}|${state.tableCam.active ? 'tc' : 'st'}|${bug.gameId}|${bug.primaryText}|${bug.secondaryText ?? ''}|${bug.alertText ?? ''}|${bug.isPulse ? 1 : 0}|${bug.isReady ? 1 : 0}|${bug.meterPct ?? ''}|${bug.focusVignette ? 1 : 0}|${bug.hasTacticalChip ? 1 : 0}|${bug.knockLimit ?? ''}|${bug.doubleSpades ? 1 : 0}|${bug.turnDirection ?? ''}|${bug.reverseFlashSeq ?? 0}|${bug.pokerBlindsText ?? ''}|${bug.pokerPotAmount ?? ''}|${bug.pokerStreet ?? ''}|${bug.pokerAllIn ? 1 : 0}|${bug.blackjackShoeRemaining ?? ''}|${bug.blackjackBankroll ?? ''}|${bug.blackjackBetAmount ?? ''}|${bug.blackjackActiveHandIndex ?? ''}|${bug.blackjackTotalHands ?? ''}`
+      ? `${suppressBugForChyronNow ? 'yield' : 'show'}|${state.tableCam.active ? 'tc' : 'st'}|${bug.gameId}|${bug.primaryText}|${bug.secondaryText ?? ''}|${bug.alertText ?? ''}|${bug.isPulse ? 1 : 0}|${bug.isReady ? 1 : 0}|${bug.meterPct ?? ''}|${bug.focusVignette ? 1 : 0}|${bug.hasTacticalChip ? 1 : 0}|${bug.knockLimit ?? ''}|${bug.doubleSpades ? 1 : 0}|${bug.turnDirection ?? ''}|${bug.reverseFlashSeq ?? 0}|${bug.pokerBlindsText ?? ''}|${bug.pokerPotAmount ?? ''}|${bug.pokerStreet ?? ''}|${bug.pokerAllIn ? 1 : 0}|${bug.blackjackShoeRemaining ?? ''}|${bug.blackjackBankroll ?? ''}|${bug.blackjackBetAmount ?? ''}|${bug.blackjackActiveHandIndex ?? ''}|${bug.blackjackTotalHands ?? ''}`
       : 'off';
     if (this.gameBugSlot && bugKey !== this.lastGameBugKey) {
       this.lastGameBugKey = bugKey;
@@ -4808,12 +4887,12 @@ export class BroadcastChrome {
       this.lastPokerPotAmount = curPokerPot;
       this.gameBugSlot.innerHTML = renderGameBugMarkup(
         state,
-        hasVisibleChyron,
+        suppressBugForChyronNow,
         shouldFlashReverse,
         shouldBumpPot,
       );
     }
-    if (bugVisibleNow && !hasVisibleChyron) {
+    if (bugVisibleNow && !suppressBugForChyronNow) {
       this.positionNonCollidingGameBug(state);
     }
 
@@ -4969,7 +5048,7 @@ export class BroadcastChrome {
 
     const kp = state.keyPlayBadge;
     const kpSuppressed = Boolean(
-      state.showdown?.active || state.tableCam.active || isNonTvViewMode || actionStmtActive || splitActive,
+      state.showdown?.active || state.tableCam.active || isNonTvViewMode || actionStmtActive || splitActive || dualActive,
     );
     const kpKey =
       !kpSuppressed && kp?.active && kp.label?.trim() ? `${kp.kind}|${kp.label}|${kp.tone}` : 'off';

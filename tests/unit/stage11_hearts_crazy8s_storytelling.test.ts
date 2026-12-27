@@ -1,18 +1,25 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BEGINNER_RULEBOOK_CHAPTERS } from '../../src/core/catalog';
+import { mulberry32 } from '../../src/core/rng';
 import type { Card, Rank, Suit } from '../../src/core/types';
 import {
   buildGoFishBroadcastMonitorTelemetry,
   buildRecommendedCameraBeat,
+  computePublicBroadcastChyron,
 } from '../../src/games/BroadcastTelemetryEngine';
 import { MultiGameController } from '../../src/games/MultiGameController';
 import {
+  chooseCrazyEightsCpuAction,
+  computeCrazyEightsHint,
   createInitialCrazyEightsState,
+  toCrazyEightsCpuPublicView,
   type CrazyEightsState,
 } from '../../src/games/crazy-eights/rules';
 import {
+  chooseHeartsCpuCard,
   computeHeartsHint,
   createInitialHeartsState,
+  toHeartsCpuPublicView,
   type HeartsState,
 } from '../../src/games/hearts/rules';
 import { type PokerState } from '../../src/games/poker-holdem/rules';
@@ -712,5 +719,607 @@ describe('Stage 11 — Rock-Steady 0% Side-View Hearts (4P), Crazy Eights (2–4
         }
       }
     }
+  });
+
+  it('6. Stage 11 Round 2 Hearts Deep Polish: [S11R2-H-05] P0 zero false Q♠ Moon Alert, >=18 Moon Watch + AI sniping, void-suit Q♠ & J♦ (-10) emerald Coach/callout, and [S11R2-H-02] Trick-1 pass-lift clear', () => {
+    // A. [S11R2-H-05] P0: Camille dumping Q♠ (+13) onto Beau while Camille has 0 pts MUST NEVER fire MOON ALERT!
+    const ctrl = new MultiGameController(
+      {
+        gameId: 'hearts',
+        variantId: 'jack_diamonds',
+        playerCount: 4,
+        opponents: ['pip', 'peacock', 'chameleon'],
+        difficulty: 'club',
+        targetMode: 'standard',
+        seed: 112101,
+      },
+      'You',
+    );
+    const passVis = ctrl.getVisualState();
+    expect(passVis.heartsHud?.jackOfDiamondsEnabled).toBe(true);
+
+    // [S11R2-H-02] & [S11R2-H-01]: Complete Pass-3 -> banner & lifted incoming cards show BEFORE Trick 1 starts,
+    // then clear immediately once Trick 1's first card hits the felt!
+    for (const hc of passVis.humanHand.slice(0, 3)) {
+      ctrl.handleHandCardClick(hc.clickKey);
+    }
+    ctrl.handlePassEnvelopeClick();
+    const afterPassVis = ctrl.getVisualState();
+    expect(afterPassVis.heartsHud?.receivedPassBanner).toMatch(/^RECEIVED FROM /);
+    expect(afterPassVis.humanHand.some((h) => h.isNewlyReceived)).toBe(true);
+
+    const hSt = (ctrl as unknown as { heartsState: HeartsState }).heartsState;
+    // Simulate Trick 1 lead (Glimmer leads 2♣)
+    hSt.trickNumber = 1;
+    hSt.currentTrick = [{ playerId: 'cpu-1', seatIndex: 1, card: mkCard('clubs', 2) }];
+    const afterTrick1LeadVis = ctrl.getVisualState();
+    expect(afterTrick1LeadVis.heartsHud?.receivedPassBanner).toBeNull();
+    expect(afterTrick1LeadVis.humanHand.every((h) => !h.isNewlyReceived)).toBe(true);
+
+    // Now test Camille dumping Q♠ onto Beau (Beau = +13, Camille = 0):
+    hSt.phase = 'playing';
+    hSt.trickNumber = 6;
+    hSt.heartsBroken = true;
+    hSt.activePlayerIndex = 0;
+    hSt.players.forEach((p) => {
+      p.capturedCards = [];
+      p.handPoints = 0;
+    });
+    hSt.currentTrick = [
+      { playerId: 'cpu-1', seatIndex: 1, card: mkCard('diamonds', 5) },
+      { playerId: 'cpu-2', seatIndex: 2, card: mkCard('diamonds', 14) }, // Beau currently winning
+      { playerId: 'cpu-3', seatIndex: 3, card: mkCard('spades', 12) }, // Camille dumps Q♠!
+    ];
+    hSt.players[0].hand = [mkCard('diamonds', 2), mkCard('clubs', 3)];
+    hSt.players[1].hand = [mkCard('clubs', 4)];
+    hSt.players[2].hand = [mkCard('clubs', 5)];
+    hSt.players[3].hand = [mkCard('clubs', 6)];
+
+    const qLiveVis = ctrl.getVisualState();
+    expect(qLiveVis.heartsHud?.qSpadeOnTable).toBe(true);
+    expect(qLiveVis.heartsHud?.moonWatchSeatId).toBeNull();
+    expect(qLiveVis.heartsHud?.moonWatchPts).toBe(0);
+    expect(qLiveVis.clutchDrama?.reason).not.toBe('hearts_moon');
+
+    // Complete trick (Beau takes +13, Camille has 0 pts) -> STILL zero Moon Watch!
+    ctrl.handleHandCardClick('diamonds-2');
+    const postQVis = ctrl.getVisualState();
+    expect(postQVis.heartsHud?.qSpadeOnTable).toBe(true); // Visible during Trick-Complete Hold!
+    expect(postQVis.heartsHud?.moonWatchSeatId).toBeNull();
+    expect(postQVis.clutchDrama?.reason).not.toBe('hearts_moon');
+
+    // Public Broadcast Chyron also requires >= 18 raw pts (NOT 13!)
+    expect(
+      computePublicBroadcastChyron({
+        gameId: 'hearts',
+        seatHandPoints: [
+          { playerId: 'human', name: 'You', points: 0, rawPenaltyPoints: 0 },
+          { playerId: 'cpu-2', name: 'Beau', points: 13, rawPenaltyPoints: 13 },
+          { playerId: 'cpu-3', name: 'Camille', points: 0, rawPenaltyPoints: 0 },
+        ],
+        queenOfSpadesPlayed: true,
+        heartsBroken: true,
+        jackOfDiamondsMode: false,
+        tricksRemaining: 7,
+      }),
+    ).toBeNull();
+
+    // B. Genuine >= 18-pt Moon Watch (Beau holds Q♠ + 5 Hearts = 18 raw pts, all 3 others = 0):
+    ctrl.clearCompletedTrickHold();
+    const hSt2 = (ctrl as unknown as { heartsState: HeartsState }).heartsState;
+    hSt2.players[2].capturedCards = [
+      mkCard('spades', 12),
+      mkCard('hearts', 2),
+      mkCard('hearts', 3),
+      mkCard('hearts', 4),
+      mkCard('hearts', 5),
+      mkCard('hearts', 6),
+    ];
+    hSt2.currentTrick = [];
+    const moonVis = ctrl.getVisualState();
+    expect(moonVis.heartsHud?.moonWatchSeatId).toBe('cpu-2');
+    expect(moonVis.heartsHud?.moonWatchPts).toBe(18);
+    expect(moonVis.clutchDrama?.reason).toBe('hearts_moon');
+    expect(moonVis.clutchDrama?.potSweepWinnerSeatId).toBe('cpu-2');
+
+    // Club-tier AI actively snipes 1 cheap Heart to block an 18+ Moon Watch rival!
+    const moonDefenseState = createInitialHeartsState(
+      {
+        mode: 'classic',
+        targetMode: 'standard',
+        difficulty: 'club',
+        opponents: ['pip', 'peacock', 'chameleon'],
+        seed: 112109,
+      },
+      'You',
+    );
+    moonDefenseState.phase = 'playing';
+    moonDefenseState.trickNumber = 9;
+    moonDefenseState.heartsBroken = true;
+    moonDefenseState.players.forEach((p) => {
+      p.capturedCards = [];
+    });
+    moonDefenseState.players[2].capturedCards = [
+      mkCard('spades', 12),
+      mkCard('hearts', 2),
+      mkCard('hearts', 3),
+      mkCard('hearts', 4),
+      mkCard('hearts', 5),
+      mkCard('hearts', 6),
+    ]; // Beau = 18 raw pts!
+    moonDefenseState.currentTrick = [
+      { playerId: 'cpu-2', seatIndex: 2, card: mkCard('hearts', 10) }, // Beau leading 10♥!
+    ];
+    moonDefenseState.activePlayerIndex = 3; // Camille to act
+    moonDefenseState.players[3].hand = [mkCard('hearts', 7), mkCard('hearts', 14)];
+    const cpuSnipe = chooseHeartsCpuCard(toHeartsCpuPublicView(moonDefenseState, 3), mulberry32(9));
+    expect(cpuSnipe.id).toBe('hearts-14'); // Actively snipes the Heart to kill Beau's Moon!
+
+    // C. Void-suit Q♠ Coach names BOTH void suit AND rival ("Void in Clubs — drop Q♠ (+13) onto Beau!")
+    const voidQState = createInitialHeartsState(
+      {
+        mode: 'classic',
+        targetMode: 'standard',
+        difficulty: 'club',
+        opponents: ['pip', 'peacock', 'chameleon'],
+        seed: 112110,
+      },
+      'You',
+    );
+    voidQState.phase = 'playing';
+    voidQState.trickNumber = 4;
+    voidQState.activePlayerIndex = 0;
+    voidQState.currentTrick = [
+      { playerId: 'cpu-1', seatIndex: 1, card: mkCard('clubs', 6) },
+      { playerId: 'cpu-2', seatIndex: 2, card: mkCard('clubs', 13) }, // Beau winning with K♣
+    ];
+    voidQState.players[0].hand = [mkCard('spades', 12), mkCard('diamonds', 4)];
+    const voidQHint = computeHeartsHint(voidQState);
+    expect(voidQHint.cardIds).toEqual(['spades-12']);
+    expect(voidQHint.reason).toMatch(/Void in Clubs.*drop Q♠ \(\+13\) onto Beau!/);
+
+    // D. [S11R2-H-08] Jack of Diamonds (-10) Coach & Emerald Trick-Win Callout (`YOU TAKE J♦ (-10)!`)
+    const jCtrl = new MultiGameController(
+      {
+        gameId: 'hearts',
+        variantId: 'jack_diamonds',
+        playerCount: 4,
+        opponents: ['pip', 'peacock', 'chameleon'],
+        difficulty: 'club',
+        targetMode: 'standard',
+        seed: 112111,
+      },
+      'You',
+    );
+    const jSt = (jCtrl as unknown as { heartsState: HeartsState }).heartsState;
+    jSt.phase = 'playing';
+    jSt.trickNumber = 5;
+    jSt.activePlayerIndex = 0;
+    jSt.currentTrick = [
+      { playerId: 'cpu-1', seatIndex: 1, card: mkCard('diamonds', 4) },
+      { playerId: 'cpu-2', seatIndex: 2, card: mkCard('diamonds', 7) },
+      { playerId: 'cpu-3', seatIndex: 3, card: mkCard('diamonds', 9) },
+    ];
+    jSt.players[0].hand = [mkCard('diamonds', 11), mkCard('diamonds', 2)]; // Hero can bank J♦ (-10) last!
+    jSt.players[1].hand = [mkCard('clubs', 5)];
+    jSt.players[2].hand = [mkCard('clubs', 6)];
+    jSt.players[3].hand = [mkCard('clubs', 7)];
+    const jHint = computeHeartsHint(jSt);
+    expect(jHint.cardIds).toEqual(['diamonds-11']);
+    expect(jHint.reason).toMatch(/Jack of Diamonds \(J♦\).*-10/);
+    const jRes = jCtrl.handleHandCardClick('diamonds-11');
+    expect(jRes?.actionStatement?.headline).toBe('YOU TAKE J♦ (-10)!');
+    expect(jRes?.actionStatement?.tone).toBe('emerald');
+
+    // E. Critic #1, #2, #3/#8: Zero spurious Q♠ +13! explosion on Pass-3 receive; zero duplicate Q♠ +13 on shedder + winner;
+    // named HEARTS BROKEN! clears cleanly on clearCompletedTrickHold()!
+    const qPassCtrl = new MultiGameController(
+      {
+        gameId: 'hearts',
+        variantId: 'classic',
+        playerCount: 4,
+        opponents: ['pip', 'peacock', 'chameleon'],
+        difficulty: 'club',
+        targetMode: 'standard',
+        seed: 112112,
+      },
+      'You',
+    );
+    const qPassSt = (qPassCtrl as unknown as { heartsState: HeartsState }).heartsState;
+    // Force sender (cpu-3 Camille on Pass Left) to hold Q♠ + A♠ + K♠ so Q♠ is guaranteed passed to Human!
+    qPassSt.players[3].hand = [
+      mkCard('spades', 12),
+      mkCard('spades', 14),
+      mkCard('spades', 13),
+      ...qPassSt.players[3].hand.filter((c) => c.suit !== 'spades').slice(0, 10),
+    ];
+    for (const hc of qPassCtrl.getVisualState().humanHand.slice(0, 3)) {
+      qPassCtrl.handleHandCardClick(hc.clickKey);
+    }
+    qPassCtrl.handlePassEnvelopeClick();
+    const afterQPass = qPassCtrl.getVisualState();
+    expect(afterQPass.tableEventPop?.label ?? '').not.toMatch(/Q♠ \+13/);
+
+    // Complete a trick where Beau (cpu-2) sloughed Q♠ and Camille (cpu-3) won the trick:
+    // ONLY Camille has `TAKES Q♠ +13` (Beau's shedder tag wiped so zero duplicate Q♠ +13!).
+    const dupQSt = (qPassCtrl as unknown as { heartsState: HeartsState }).heartsState;
+    dupQSt.phase = 'playing';
+    dupQSt.trickNumber = 4;
+    dupQSt.heartsBroken = false;
+    dupQSt.activePlayerIndex = 2; // Beau to slough Q♠
+    dupQSt.currentTrick = [
+      { playerId: 'cpu-1', seatIndex: 1, card: mkCard('diamonds', 4) },
+    ];
+    dupQSt.players[2].hand = [mkCard('spades', 12), mkCard('clubs', 4)];
+    dupQSt.players[3].hand = [mkCard('diamonds', 14), mkCard('clubs', 5)];
+    dupQSt.players[0].hand = [mkCard('diamonds', 2), mkCard('clubs', 6)];
+    dupQSt.players[1].hand = [mkCard('clubs', 7)];
+    qPassCtrl.stepCpuTurn(); // Beau sloughs Q♠ (`DROPS Q♠!`, NOT `DROPS Q♠ +13`)
+    expect(
+      qPassCtrl.getVisualState().heartsHud?.seatSnapshots.find((s) => s.seatId === 'cpu-2')?.lastActionTag,
+    ).toBe('DROPS Q♠!');
+    qPassCtrl.stepCpuTurn(); // Camille plays A♦
+    qPassCtrl.handleHandCardClick('diamonds-2'); // Human finishes trick -> Camille takes Q♠ +13
+    const afterDupQ = qPassCtrl.getVisualState();
+    const beauTag = afterDupQ.heartsHud?.seatSnapshots.find((s) => s.seatId === 'cpu-2')?.lastActionTag;
+    const camilleTag = afterDupQ.heartsHud?.seatSnapshots.find((s) => s.seatId === 'cpu-3')?.lastActionTag;
+    expect(camilleTag).toBe('TAKES Q♠ +13');
+    expect(beauTag).toBeNull();
+
+    // [CRITIC-ALPHA-P0-02]: When HUMAN already took +7 raw penalty pts (even if J♦ -10 offsets human net
+    // score to -3!), a rival holding 18 raw penalty pts MUST NEVER trigger Moon Watch/Threat/Clutch!
+    const hCtrlBlocked = new MultiGameController(
+      {
+        gameId: 'hearts',
+        variantId: 'jack_diamonds',
+        playerCount: 4,
+        opponents: ['pip', 'peacock', 'vesper'],
+        difficulty: 'club',
+        targetMode: 'standard',
+        seed: 112109,
+      },
+      'You',
+    );
+    const hBlockedSt = (hCtrlBlocked as unknown as { heartsState: HeartsState }).heartsState;
+    hBlockedSt.phase = 'playing';
+    hBlockedSt.trickNumber = 10;
+    hBlockedSt.heartsBroken = true;
+    hBlockedSt.players[0].capturedCards = [
+      mkCard('diamonds', 11), // J♦ (-10) -> net score is -3, BUT raw penalty is STILL +7!
+      mkCard('hearts', 2),
+      mkCard('hearts', 3),
+      mkCard('hearts', 4),
+      mkCard('hearts', 5),
+      mkCard('hearts', 6),
+      mkCard('hearts', 7),
+      mkCard('hearts', 8),
+    ];
+    hBlockedSt.players[1].capturedCards = [];
+    hBlockedSt.players[2].capturedCards = [];
+    hBlockedSt.players[3].capturedCards = [
+      mkCard('spades', 12), // Q♠ (+13) + 5 Hearts = 18 raw penalty pts (26/26 IMPOSSIBLE!)
+      mkCard('hearts', 9),
+      mkCard('hearts', 10),
+      mkCard('hearts', 11),
+      mkCard('hearts', 12),
+      mkCard('hearts', 13),
+    ];
+    const visBlocked = hCtrlBlocked.getVisualState();
+    expect(visBlocked.heartsHud?.moonWatchSeatId).toBeNull();
+    expect(visBlocked.heartsHud?.moonWatchPts).toBe(0);
+    expect(visBlocked.heartsHud?.moonThreatSeatId).toBeNull();
+    expect(visBlocked.clutchDrama?.reason).not.toBe('hearts_moon');
+
+    // Critic #3/#8: Breaking Hearts names actor + card and clears on clearCompletedTrickHold()!
+    qPassCtrl.clearCompletedTrickHold();
+    const brkSt = (qPassCtrl as unknown as { heartsState: HeartsState }).heartsState;
+    brkSt.phase = 'playing';
+    brkSt.trickNumber = 5;
+    brkSt.heartsBroken = false;
+    brkSt.activePlayerIndex = 0;
+    brkSt.currentTrick = [
+      { playerId: 'cpu-1', seatIndex: 1, card: mkCard('clubs', 3) },
+      { playerId: 'cpu-2', seatIndex: 2, card: mkCard('clubs', 8) },
+      { playerId: 'cpu-3', seatIndex: 3, card: mkCard('clubs', 9) },
+    ];
+    brkSt.players[0].hand = [mkCard('hearts', 13), mkCard('diamonds', 3)];
+    const brkRes = qPassCtrl.handleHandCardClick('hearts-13');
+    expect(brkRes?.actionStatement?.headline).toBe('YOU BREAK ♥ (K♥)!');
+    expect(qPassCtrl.getVisualState().heartsJustBroken).toBe(true);
+    qPassCtrl.clearCompletedTrickHold();
+    const postSweepBrk = qPassCtrl.getVisualState();
+    expect(postSweepBrk.heartsJustBroken).toBe(false);
+    expect(postSweepBrk.actionStatement).toBeNull();
+    expect(postSweepBrk.tableEventPop).toBeNull();
+  });
+
+  it('7. Stage 11 Round 2 Crazy Eights Deep Polish: non-8 heldSuitCounts, lastActionClubBeat, [S11R2-C8-04/08] victim tags, 2P Reverse extra turn, 1-card Wild-8 blocking, [S11R2-C8-07] full penalty ticks & Rulebook 2♥/Q♠/J♦ parity', () => {
+    // A. Non-8 heldSuitCounts + Action Club lastActionClubBeat + [S11R2-C8-04/08] Victim Attribution
+    const ctrl = new MultiGameController(
+      {
+        gameId: 'crazy_eights',
+        variantId: 'countdown_club',
+        playerCount: 4,
+        opponents: ['rocco', 'clover', 'pip'],
+        difficulty: 'club',
+        targetMode: 'standard',
+        seed: 112201,
+      },
+      'You',
+    );
+    const st = (ctrl as unknown as { crazyState: CrazyEightsState }).crazyState;
+    st.phase = 'playing';
+    st.activePlayerIndex = 0;
+    st.direction = 1;
+    st.activeSuit = 'clubs';
+    st.discardPile = [mkCard('clubs', 6)];
+    st.players[0].hand = [
+      mkCard('clubs', 2),
+      mkCard('hearts', 8), // Wild 8 MUST be excluded from heldSuitCounts!
+      mkCard('hearts', 9),
+      mkCard('hearts', 13),
+      mkCard('spades', 4),
+    ];
+    st.players[1].hand = [mkCard('diamonds', 2), mkCard('clubs', 9)];
+    st.players[2].hand = [mkCard('spades', 10), mkCard('diamonds', 7)];
+    st.players[3].hand = [mkCard('clubs', 12), mkCard('hearts', 5)];
+
+    const beforeVis = ctrl.getVisualState();
+    expect(beforeVis.crazyEightsHud?.heldSuitCounts).toEqual({
+      clubs: 1,
+      hearts: 2, // 8♥ excluded!
+      spades: 1,
+      diamonds: 0,
+    });
+
+    // Human plays 2♣ -> Draw +2 beat targets Rocco (`cpu-1`), and Rocco gets `DRAW +2` tag (NOT Hero!)
+    ctrl.handleHandCardClick('clubs-2');
+    const afterTwoVis = ctrl.getVisualState();
+    expect(afterTwoVis.crazyEightsHud?.lastActionClubBeat?.kind).toBe('draw_two_stack');
+    expect(afterTwoVis.crazyEightsHud?.lastActionClubBeat?.actorSeatId).toBe('human');
+    expect(afterTwoVis.crazyEightsHud?.lastActionClubBeat?.victimSeatId).toBe('cpu-1');
+    expect(afterTwoVis.crazyEightsHud?.lastActionClubBeat?.stackTotal).toBe(2);
+    const heroSnap = afterTwoVis.crazyEightsHud?.seatSnapshots.find((s) => s.seatId === 'human');
+    const roccoSnap = afterTwoVis.crazyEightsHud?.seatSnapshots.find((s) => s.seatId === 'cpu-1');
+    expect(heroSnap?.lastActionTag).not.toMatch(/DRAW \+2/);
+    expect(roccoSnap?.lastActionTag).toBe('DRAW +2');
+
+    // Rocco stacks 2♦ -> Draw +4 beat targets Sunny (`cpu-2`)!
+    ctrl.stepCpuTurn();
+    const afterStack4 = ctrl.getVisualState();
+    expect(afterStack4.crazyEightsHud?.lastActionClubBeat?.kind).toBe('draw_two_stack');
+    expect(afterStack4.crazyEightsHud?.lastActionClubBeat?.actorSeatId).toBe('cpu-1');
+    expect(afterStack4.crazyEightsHud?.lastActionClubBeat?.victimSeatId).toBe('cpu-2');
+    expect(afterStack4.crazyEightsHud?.lastActionClubBeat?.stackTotal).toBe(4);
+    expect(afterStack4.crazyEightsHud?.seatSnapshots.find((s) => s.seatId === 'cpu-2')?.lastActionTag).toBe('DRAW +4');
+
+    // Queen Skip puts `SKIPPED!` on the VICTIM (`cpu-1`), NOT the caster!
+    const stSkip = (ctrl as unknown as { crazyState: CrazyEightsState }).crazyState;
+    stSkip.phase = 'playing';
+    stSkip.activePlayerIndex = 0;
+    stSkip.pendingDrawCount = 0;
+    stSkip.direction = 1;
+    stSkip.activeSuit = 'spades';
+    stSkip.discardPile = [mkCard('spades', 5)];
+    stSkip.players[0].hand = [mkCard('spades', 12), mkCard('hearts', 4)];
+    ctrl.handleHandCardClick('spades-12');
+    const afterSkip = ctrl.getVisualState();
+    expect(afterSkip.crazyEightsHud?.lastActionClubBeat?.kind).toBe('skip');
+    expect(afterSkip.crazyEightsHud?.lastActionClubBeat?.victimSeatId).toBe('cpu-1');
+    expect(afterSkip.crazyEightsHud?.seatSnapshots.find((s) => s.seatId === 'human')?.lastActionTag).not.toMatch(/SKIP/);
+    expect(afterSkip.crazyEightsHud?.seatSnapshots.find((s) => s.seatId === 'cpu-1')?.lastActionTag).toBe('SKIPPED!');
+
+    // B. 2P Action Club Jack Reverse grants an immediate extra turn!
+    const twoP = new MultiGameController(
+      {
+        gameId: 'crazy_eights',
+        variantId: 'countdown_club',
+        playerCount: 2,
+        opponents: ['rocco'],
+        difficulty: 'club',
+        targetMode: 'standard',
+        seed: 112202,
+      },
+      'You',
+    );
+    const st2p = (twoP as unknown as { crazyState: CrazyEightsState }).crazyState;
+    st2p.phase = 'playing';
+    st2p.activePlayerIndex = 0;
+    st2p.activeSuit = 'diamonds';
+    st2p.discardPile = [mkCard('diamonds', 4)];
+    st2p.players[0].hand = [mkCard('diamonds', 11), mkCard('clubs', 3)];
+    twoP.handleHandCardClick('diamonds-11');
+    const afterRev2p = twoP.getVisualState();
+    expect(afterRev2p.isHumanTurn).toBe(true); // Immediate extra turn in 2P!
+    expect(afterRev2p.crazyEightsHud?.lastActionClubBeat?.kind).toBe('reverse');
+
+    // C. Smarter AI Wild-8 1-card blocking: shifts AWAY from activeSuit even when holding 2 activeSuit cards vs 1 other suit!
+    const blockState = createInitialCrazyEightsState(
+      {
+        mode: 'classic',
+        playerCount: 2,
+        opponents: ['vesper'],
+        difficulty: 'master',
+        targetMode: 'standard',
+        seed: 112203,
+      },
+      'You',
+    );
+    blockState.phase = 'playing';
+    blockState.activePlayerIndex = 1; // Cleo to act
+    blockState.activeSuit = 'spades';
+    blockState.discardPile = [mkCard('spades', 4)];
+    blockState.players[0].hand = [mkCard('spades', 9)]; // Human on 1 CARD!
+    blockState.players[1].hand = [
+      mkCard('hearts', 8),
+      mkCard('spades', 10),
+      mkCard('spades', 13),
+      mkCard('diamonds', 7),
+    ];
+    const wildBlockAct = chooseCrazyEightsCpuAction(toCrazyEightsCpuPublicView(blockState, 'cpu-1'), mulberry32(3));
+    if (wildBlockAct.type === 'PLAY_CARD' && wildBlockAct.cardId === 'hearts-8') {
+      expect(wildBlockAct.chosenSuit).not.toBe('spades');
+    }
+    // Also verify Wild-8 Suit Picker Coach explicitly blocks 1-card rival!
+    blockState.phase = 'choosing_wild_suit';
+    blockState.activePlayerIndex = 0;
+    blockState.players[1].hand = [mkCard('spades', 9)]; // Rival on 1 card!
+    blockState.players[0].hand = [mkCard('spades', 10), mkCard('spades', 13), mkCard('hearts', 7)];
+    const wildHint = computeCrazyEightsHint(blockState);
+    expect(wildHint.recommendedSuit).toBe('hearts');
+    expect(wildHint.reason).toMatch(/1 card/);
+
+    // D. [S11R2-C8-07] Round-End perCardPointTicks sums to 100% of losing rival's 9-card hand (ZERO 8-card cap truncation!)
+    const nineCardCtrl = new MultiGameController(
+      {
+        gameId: 'crazy_eights',
+        variantId: 'classic',
+        playerCount: 2,
+        opponents: ['rocco'],
+        difficulty: 'club',
+        targetMode: 'standard',
+        seed: 112204,
+      },
+      'You',
+    );
+    const st9 = (nineCardCtrl as unknown as { crazyState: CrazyEightsState }).crazyState;
+    st9.phase = 'playing';
+    st9.activePlayerIndex = 0;
+    st9.activeSuit = 'clubs';
+    st9.discardPile = [mkCard('clubs', 5)];
+    st9.players[0].hand = [mkCard('clubs', 9)]; // Winning final card!
+    st9.players[1].hand = [
+      mkCard('hearts', 13), // 10
+      mkCard('spades', 12), // 10
+      mkCard('diamonds', 11), // 10
+      mkCard('clubs', 10), // 10
+      mkCard('hearts', 7), // 7
+      mkCard('spades', 6), // 6
+      mkCard('diamonds', 4), // 4
+      mkCard('clubs', 3), // 3
+      mkCard('hearts', 14), // 1 -> Total = 61 pts across 9 cards!
+    ];
+    nineCardCtrl.handleHandCardClick('clubs-9');
+    const vis9 = nineCardCtrl.getVisualState();
+    const ticks9 = vis9.handOutcome?.perCardPointTicks ?? [];
+    expect(ticks9).toHaveLength(9);
+    const tickSum9 = ticks9.reduce((acc, t) => acc + t.points, 0);
+    expect(tickSum9).toBe(61);
+
+    // E. Rulebook Section 04 prose matches Mobile UI diagram 1-for-1 (`2♥ / Q♠ / J♦`) + [S11R2-POP-01B] plain English Clockwise/Counter-Clockwise
+    const sec04 = BEGINNER_RULEBOOK_CHAPTERS.crazy_eights.sections.find((s) => s.num === '04');
+    const actionItem = sec04?.items?.find((i) => /Action Club/i.test(i)) ?? '';
+    expect(actionItem).toContain('[2♥]');
+    expect(actionItem).toContain('[Q♠]');
+    expect(actionItem).toContain('[J♦]');
+    const trackerSub = ctrl.getVisualState().tableTracker?.sheetSubtitle ?? '';
+    expect(trackerSub).toMatch(/Turn Order: (Clockwise|Counter-Clockwise)/);
+    expect(trackerSub).not.toMatch(/Turn Order: (CW|CCW)\b/);
+  });
+
+  it('8. Stage 11 Round 2 Crazy Eights Critic P0/P1 Closures: stale SKIP/REVERSE/DRAW tag wipe preserving LAST CARD!, exact 1-card match_point seat attribution, runaway-leader LOCKED IN temperament, Action Club Skip/Reverse dwell & explicit pts Showdown subtotals', () => {
+    const ctrl = new MultiGameController(
+      {
+        gameId: 'crazy_eights',
+        variantId: 'countdown_club',
+        playerCount: 4,
+        opponents: ['barnaby', 'mochi', 'vesper'],
+        difficulty: 'club',
+        targetMode: 'standard',
+        seed: 112208,
+      },
+      'You',
+    );
+    ctrl.setBroadcastPacePreset('broadcast');
+    const st = (ctrl as unknown as { crazyState: CrazyEightsState }).crazyState;
+    st.phase = 'playing';
+    st.direction = 1;
+    st.activePlayerIndex = 0; // Human
+    st.activeSuit = 'hearts';
+    st.discardPile = [mkCard('hearts', 5)];
+    st.pendingDrawCount = 0;
+    st.players[0].hand = [mkCard('hearts', 12), mkCard('clubs', 7), mkCard('spades', 9)]; // Q♥ skips Gus (cpu-1)!
+    st.players[1].hand = [mkCard('diamonds', 4), mkCard('clubs', 6), mkCard('spades', 3), mkCard('hearts', 10)]; // Gus 4 cards
+    st.players[2].hand = [mkCard('hearts', 9), mkCard('diamonds', 11)]; // Hank 2 cards -> plays 9♥ -> 1 card (LAST CARD!)
+    st.players[3].hand = [mkCard('hearts', 3), mkCard('clubs', 4), mkCard('spades', 5)]; // Cleo 3 cards
+
+    // Step 1: Human plays Q♥ -> Gus (cpu-1) is tagged SKIPPED!, Hank (cpu-2) is next to act
+    ctrl.handleHandCardClick('hearts-12');
+    const vAfterSkip = ctrl.getVisualState();
+    const gusAfterSkip = vAfterSkip.crazyEightsHud?.seatSnapshots.find((s) => s.seatId === 'cpu-1');
+    expect(gusAfterSkip?.lastActionTag).toBe('SKIPPED!');
+
+    // Step 2: Hank (cpu-2) plays 9♥ -> drops to 1 card (LAST CARD!); Gus's stale SKIPPED! MUST wipe cleanly!
+    const hankRes = ctrl.stepCpuTurn();
+    expect(hankRes).toBeTruthy();
+    const vAfterHank = ctrl.getVisualState();
+    const gusAfterHank = vAfterHank.crazyEightsHud?.seatSnapshots.find((s) => s.seatId === 'cpu-1');
+    const hankAfterHank = vAfterHank.crazyEightsHud?.seatSnapshots.find((s) => s.seatId === 'cpu-2');
+    expect(gusAfterHank?.lastActionTag).toBeNull();
+    expect(hankAfterHank?.lastActionTag).toBe('LAST CARD!');
+    // Clutch Drama match_point MUST attribute to 1-card threat seat Hank (cpu-2), NEVER null or 4-card Gus!
+    expect(vAfterHank.clutchDrama?.reason).toBe('match_point');
+    expect(vAfterHank.clutchDrama?.potSweepWinnerSeatId).toBe('cpu-2');
+
+    // Step 3: Cleo (cpu-3) plays 3♥ -> Hank STILL retains LAST CARD!, Gus stays null, Cleo gets PLAYS 3♥
+    ctrl.stepCpuTurn();
+    const vAfterCleo = ctrl.getVisualState();
+    expect(vAfterCleo.crazyEightsHud?.seatSnapshots.find((s) => s.seatId === 'cpu-1')?.lastActionTag).toBeNull();
+    expect(vAfterCleo.crazyEightsHud?.seatSnapshots.find((s) => s.seatId === 'cpu-2')?.lastActionTag).toBe('LAST CARD!');
+
+    // Step 4: Human draws 1 card from Stock -> summary names WHY (`No ♥ or 3 — you drew 1 card`)
+    const stAfterCleo = (ctrl as unknown as { crazyState: CrazyEightsState }).crazyState;
+    stAfterCleo.activePlayerIndex = 0;
+    stAfterCleo.players[0].hand = [mkCard('clubs', 7), mkCard('spades', 9)];
+    stAfterCleo.stock = [mkCard('diamonds', 6), mkCard('clubs', 10)];
+    ctrl.handlePondClick();
+    const vAfterDraw = ctrl.getVisualState();
+    expect(vAfterDraw.crazyEightsHud?.lastMoveSummary).toMatch(/No ♥ or 3 — you drew 1 card/);
+
+    // Step 5: CPU Action Club Skip dwell >= 1380ms even on fast-tempo Gus (clear back-to-back Skip readability)
+    const stForSkip = (ctrl as unknown as { crazyState: CrazyEightsState }).crazyState;
+    stForSkip.hasDrawnThisTurn = false;
+    stForSkip.pendingDrawCount = 0;
+    stForSkip.activePlayerIndex = 1; // Gus
+    stForSkip.activeSuit = 'diamonds';
+    stForSkip.discardPile = [mkCard('diamonds', 6)];
+    stForSkip.players[1].hand = [mkCard('diamonds', 12), mkCard('clubs', 3)];
+    const skipStep = ctrl.stepCpuTurn();
+    expect(skipStep?.actionStatement?.headline ?? '').toMatch(/SKIPS/i);
+    expect(skipStep?.recommendedDwellMs ?? 0).toBeGreaterThanOrEqual(1380);
+
+    // Step 6: Runaway Hand-1 winner Hank (+88 pts) gets `ice_cold` (`LOCKED IN`), NOT 0-pt loser on random TILT + explicit pts Showdown subtotals!
+    const winCtrl = new MultiGameController(
+      {
+        gameId: 'crazy_eights',
+        variantId: 'countdown_club',
+        playerCount: 4,
+        opponents: ['barnaby', 'mochi', 'vesper'],
+        difficulty: 'club',
+        targetMode: 'standard',
+        seed: 112209,
+      },
+      'You',
+    );
+    const wst = (winCtrl as unknown as { crazyState: CrazyEightsState }).crazyState;
+    wst.phase = 'playing';
+    wst.activePlayerIndex = 2; // Hank
+    wst.activeSuit = 'spades';
+    wst.discardPile = [mkCard('spades', 4)];
+    wst.players[0].hand = [mkCard('hearts', 13), mkCard('clubs', 12), mkCard('diamonds', 11), mkCard('hearts', 7)]; // 37 pts
+    wst.players[1].hand = [mkCard('clubs', 13), mkCard('diamonds', 12), mkCard('hearts', 9)]; // 29 pts (below 45 -> stays calm!)
+    wst.players[2].hand = [mkCard('spades', 9)]; // Hank empties hand -> scores 37+29+22 = 88 pts!
+    wst.players[3].hand = [mkCard('diamonds', 13), mkCard('clubs', 9), mkCard('hearts', 3)]; // 22 pts
+    winCtrl.stepCpuTurn();
+    const winVis = winCtrl.getVisualState();
+    const hankRival = winVis.rivals.find((r) => r.playerId === 'cpu-2');
+    const gusRival = winVis.rivals.find((r) => r.playerId === 'cpu-1');
+    expect(hankRival?.temperament).toBe('ice_cold');
+    expect(gusRival?.temperament).not.toBe('tilted');
+    const postSum = winCtrl.getPostHandSummary();
+    const hankRow = postSum.standings.find((row) => row.playerId === 'cpu-2');
+    const gusRow = postSum.standings.find((row) => row.playerId === 'cpu-1');
+    expect(hankRow?.detail).toContain('+88 pts');
+    expect(gusRow?.detail).toContain('29 pts trapped');
   });
 });

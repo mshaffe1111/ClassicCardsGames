@@ -1151,9 +1151,20 @@ export function shouldShowLiveBroadcastGameBug(
       const oneCardRival =
         (visual.oneCardDangerSeats && visual.oneCardDangerSeats.length > 0) ||
         visual.rivals.some((r) => r.handCount === 1);
-      // [BUG-057] Crazy Eights: Action Club 3P/4P live `↻ CW` / `↺ CCW` direction indicator in Row-0!
-      const dirMatch = visual.tableTracker?.sheetSubtitle?.match(/Turn Order:\s*(CW|CCW)\b/i);
-      const actionClubDir = dirMatch ? (dirMatch[1].toLowerCase() as 'cw' | 'ccw') : null;
+      // [BUG-057 + Stage 11 R2]: Crazy Eights Action Club 3P/4P live `↻ CW` / `↺ CCW` direction indicator in Row-0!
+      const c8HudPre = visual.crazyEightsHud;
+      const dirMatch = visual.tableTracker?.sheetSubtitle?.match(
+        /Turn Order:\s*(Counter-Clockwise|Clockwise|CCW|CW)\b/i,
+      );
+      const actionClubDir: 'cw' | 'ccw' | null = c8HudPre?.isActionClub
+        ? c8HudPre.direction === -1
+          ? 'ccw'
+          : 'cw'
+        : dirMatch
+          ? /ccw|counter/i.test(dirMatch[1])
+            ? 'ccw'
+            : 'cw'
+          : null;
       const showActionClubDir = Boolean(
         actionClubDir !== null ||
           opts?.actionClubDirectionChanged ||
@@ -1240,16 +1251,27 @@ export function buildBroadcastGameBug(
         return {
           gameId: 'hearts',
           primaryText: dirText,
-          secondaryText: '♥ LOCKED',
+          secondaryText: heartsHud?.jackOfDiamondsEnabled ? 'J♦ -10 · ♥ LOCKED' : '♥ LOCKED',
           isPulse: false,
           hasTacticalChip,
         };
       }
+      const isRoundEndedHearts =
+        visual.phase === 'hand_over' ||
+        visual.phase === 'match_over' ||
+        heartsHud?.phase === 'hand_over' ||
+        heartsHud?.phase === 'match_over';
       return {
         gameId: 'hearts',
         primaryText: heartsBroken ? '♥ BROKEN' : '♥ LOCKED',
-        secondaryText: queenOut ? 'Q♠ TAKEN' : 'Q♠ IN PLAY',
-        isPulse: heartsBroken && !queenOut,
+        secondaryText: heartsHud?.jackOfDiamondsEnabled
+          ? queenOut
+            ? 'Q♠ OUT · J♦ -10'
+            : 'Q♠ LIVE · J♦ -10'
+          : queenOut
+            ? 'Q♠ TAKEN'
+            : 'Q♠ IN PLAY',
+        isPulse: !isRoundEndedHearts && heartsBroken && !queenOut,
         hasTacticalChip,
       };
     }
@@ -1376,12 +1398,22 @@ export function buildBroadcastGameBug(
         0,
         Math.round(c8Hud?.stockCount ?? visual.pond?.count ?? 0),
       );
-      const c8StockSecondary = !isRoundEndedC8 && !oneCardRival ? `STOCK ${c8StockCount}` : undefined;
-      // [BUG-057] Crazy Eights: Action Club 3P/4P live `↻ CW` / `↺ CCW` turn-direction & Jack Reverse flash seq
-      const dirMatch = visual.tableTracker?.sheetSubtitle?.match(/Turn Order:\s*(CW|CCW)\b/i);
-      const turnDirection: 'cw' | 'ccw' | undefined = dirMatch
-        ? (dirMatch[1].toLowerCase() as 'cw' | 'ccw')
-        : undefined;
+      const c8StockSecondary = !isRoundEndedC8 ? `STOCK ${c8StockCount}` : undefined;
+      // [BUG-057 + Stage 11 R2]: Crazy Eights Action Club 3P/4P live `↻ CW` / `↺ CCW` turn-direction & Jack Reverse flash seq
+      const dirMatch = visual.tableTracker?.sheetSubtitle?.match(
+        /Turn Order:\s*(Counter-Clockwise|Clockwise|CCW|CW)\b/i,
+      );
+      const turnDirection: 'cw' | 'ccw' | undefined = isRoundEndedC8
+        ? undefined
+        : c8Hud?.isActionClub
+          ? c8Hud.direction === -1
+            ? 'ccw'
+            : 'cw'
+          : dirMatch
+            ? /ccw|counter/i.test(dirMatch[1])
+              ? 'ccw'
+              : 'cw'
+            : undefined;
       const reverseFlashSeq: number | undefined = turnDirection
         ? typeof opts?.actionClubReverseFlashSeq === 'number'
           ? Math.max(0, Math.round(opts.actionClubReverseFlashSeq))
@@ -1392,11 +1424,7 @@ export function buildBroadcastGameBug(
       if (activeSuit && (c8Hud?.wildDeclared ?? isWildDeclared)) {
         return {
           gameId: 'crazy_eights',
-          primaryText: turnDirection
-            ? oneCardRival
-              ? `WILD ${getSuitSymbol(activeSuit)}`
-              : `WILD ${getSuitSymbol(activeSuit)} ${formatSuitUpperName(activeSuit)}`
-            : `WILD ${getSuitSymbol(activeSuit)} ${formatSuitUpperName(activeSuit)}`,
+          primaryText: `WILD ${getSuitSymbol(activeSuit)} ${formatSuitUpperName(activeSuit)}`,
           secondaryText: c8StockSecondary,
           turnDirection,
           reverseFlashSeq,
@@ -1410,9 +1438,7 @@ export function buildBroadcastGameBug(
         gameId: 'crazy_eights',
         primaryText: activeSuit
           ? turnDirection
-            ? oneCardRival
-              ? `${getSuitSymbol(activeSuit)}`
-              : `${getSuitSymbol(activeSuit)} ${formatSuitUpperName(activeSuit)}`
+            ? `${getSuitSymbol(activeSuit)} ${formatSuitUpperName(activeSuit)}`
             : `SUIT: ${getSuitSymbol(activeSuit)} ${formatSuitUpperName(activeSuit)}`
           : 'CRAZY 8s',
         secondaryText: c8StockSecondary,
@@ -1828,7 +1854,10 @@ export class ClassicsApp {
   private deferGoFishBeat2Audio = false;
   private lastGoFishBonusResyncKey = '';
   private lastCrazyRecycleKey = '';
+  private lastCrazyActionClubBeatKey = '';
+  private lastCrazyActionAudioMs = 0;
   private lastHeartsBrokenPulseKey = '';
+  private lastHeartsMoonWatchKey = '';
   private lastWarChoreographyKey = '';
   private lastWarDuelCameraKey = '';
   private lastLaydownRevealSeq = -1;
@@ -2148,13 +2177,45 @@ export class ClassicsApp {
         // X-Ray / Slow-Mo Replay is open so rivals NEVER appear decapitated behind the top cornice bar!
         if (this.activeShowdownSummary) {
           const director = this.tableStage.getDirectorApi?.();
-          director?.setShot?.({
-            preset: next?.xrayOpen ? 'overhead_felt_action' : 'table_cam',
-            steepTableOnlyOverhead: Boolean(next?.xrayOpen),
-            shallowDofBokeh: false,
-            blendMs: next?.xrayOpen ? 160 : 280,
-            holdMs: 0,
-          });
+          const liveXRayVis = this.controller?.getVisualState?.();
+          const normXRayRivals = liveXRayVis ? normalizeCasinoVisualState(liveXRayVis).rivals : [];
+          const isRockSteadyXRayGame =
+            this.config.gameId === 'hearts' ||
+            this.config.gameId === 'crazy_eights' ||
+            this.config.gameId === 'poker_holdem' ||
+            this.config.gameId === 'blackjack' ||
+            this.config.gameId === 'go_fish' ||
+            this.config.gameId === 'gin_rummy';
+          const keepMultiSeatXRayOverhead = Boolean(
+            isRockSteadyXRayGame &&
+              normXRayRivals.length >= 2 &&
+              getCameraIntensity(this.save) !== 'steady',
+          );
+          const keepSoloZeroDegXRayClose = Boolean(
+            !next?.xrayOpen &&
+              isRockSteadyXRayGame &&
+              normXRayRivals.length === 1 &&
+              getCameraIntensity(this.save) !== 'steady',
+          );
+          if (keepSoloZeroDegXRayClose) {
+            director?.setShot?.({
+              preset: 'iso_actor_0deg',
+              focusSeatOrId: normXRayRivals[0]?.playerId ?? 'north',
+              preserveFeltContext: true,
+              steepTableOnlyOverhead: false,
+              shallowDofBokeh: false,
+              blendMs: 180,
+              holdMs: 0,
+            });
+          } else {
+            director?.setShot?.({
+              preset: next?.xrayOpen || keepMultiSeatXRayOverhead ? 'overhead_felt_action' : 'table_cam',
+              steepTableOnlyOverhead: Boolean(next?.xrayOpen || keepMultiSeatXRayOverhead),
+              shallowDofBokeh: false,
+              blendMs: next?.xrayOpen ? 160 : keepMultiSeatXRayOverhead ? 0 : 280,
+              holdMs: 0,
+            });
+          }
           director?.setFeltTacticalBloom?.(true);
         }
         this.syncDirectorMultiFeeds();
@@ -2499,8 +2560,7 @@ export class ClassicsApp {
           }
           void this.handleUserResult(this.controller?.handleTableStackClick(actionId) ?? null);
         },
-        onWildSuitClick: (suit: Suit) =>
-          void this.handleUserResult(this.controller?.handleWildSuitClick(suit) ?? null),
+        onWildSuitClick: (suit: Suit) => this.handleWildSuitSelection(suit),
         onPassEnvelopeClick: () =>
           void this.handleUserResult(this.controller?.handlePassEnvelopeClick() ?? null),
         onDiegeticControlClick: (control: DiegeticControlHit) =>
@@ -4347,6 +4407,14 @@ export class ClassicsApp {
         }
       }
     }, ttlMs);
+  }
+
+  private handleWildSuitSelection(suit: Suit): void {
+    const res = this.controller?.handleWildSuitClick(suit) ?? null;
+    if (res) {
+      void this.audioEngine.playCrazyEightsAction?.('suit_declared', 'south');
+    }
+    void this.handleUserResult(res);
   }
 
   private handlePondInteraction(pondSlot?: number, insertSlot?: number): void {
@@ -7190,6 +7258,11 @@ export class ClassicsApp {
     this.qSpadeStingFiredThisHand = false;
     this.lastGoFishCaughtChimeMs = 0;
     this.lastCrazyRecycleAudioMs = 0;
+    this.lastCrazyRecycleKey = '';
+    this.lastCrazyActionClubBeatKey = '';
+    this.lastCrazyActionAudioMs = 0;
+    this.lastHeartsBrokenPulseKey = '';
+    this.lastHeartsMoonWatchKey = '';
     this.humanMicroWinStreak = 0;
     this.lastHandScrubCardId = null;
     this.stagedHandCard = null;
@@ -7222,7 +7295,28 @@ export class ClassicsApp {
     this.getTableStageExt().setXRayTableSnapshot?.(null);
     this.getTableStageExt().setHandVisible?.(true);
     this.tableStage.getDirectorApi?.()?.setFeltTacticalBloom?.(false);
-    this.tableStage.getDirectorApi?.()?.releaseCamera(220);
+    const nextHandVis = this.controller?.getVisualState?.();
+    const nextHandNormRivals = nextHandVis ? normalizeCasinoVisualState(nextHandVis).rivals : [];
+    const keepRockSteadyOnNextHand = Boolean(
+      getCameraIntensity(this.save) !== 'steady' &&
+        (this.config.gameId === 'hearts' ||
+          this.config.gameId === 'crazy_eights' ||
+          this.config.gameId === 'poker_holdem' ||
+          this.config.gameId === 'blackjack' ||
+          this.config.gameId === 'go_fish') &&
+        nextHandNormRivals.length >= 2,
+    );
+    if (keepRockSteadyOnNextHand) {
+      this.tableStage.getDirectorApi?.()?.setShot?.({
+        preset: 'overhead_felt_action',
+        steepTableOnlyOverhead: true,
+        shallowDofBokeh: false,
+        blendMs: 0,
+        holdMs: 0,
+      });
+    } else {
+      this.tableStage.getDirectorApi?.()?.releaseCamera(220);
+    }
     this.resetHandPresentationTrackers();
     this.resetCasinoPerHandTrackers();
     if (this.config.gameId === 'poker_holdem') {
@@ -7540,7 +7634,10 @@ export class ClassicsApp {
     this.lastGoFishHandoverKey = '';
     this.lastGoFishBonusResyncKey = '';
     this.lastCrazyRecycleKey = '';
+    this.lastCrazyActionClubBeatKey = '';
+    this.lastCrazyActionAudioMs = 0;
     this.lastHeartsBrokenPulseKey = '';
+    this.lastHeartsMoonWatchKey = '';
     this.resetHandPresentationTrackers({ clearBroadcastFeeds: true });
     this.humanTurnStartedAtMs = 0;
     this.resetCasinoPerHandTrackers();
@@ -8108,21 +8205,31 @@ export class ClassicsApp {
       await this.delay(qDwellMs);
       if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
     } else if (hold.pointsInTrick >= 4) {
-      // Big Hearts penalty trick (>= 4 pts): keep 3-Up Studio Monitors locked & give generous dwell to read penalty cards!
+      // Big Hearts penalty trick (>= 4 pts): keep 3-Up Studio Monitors locked, react live on victim, & give generous dwell!
+      if (hold.winnerId && hold.winnerId !== 'human') {
+        director?.triggerRivalExpression?.(hold.winnerId, 'shock_jolt', 1650);
+      }
       const isFastPenHearts = getTablePace(this.save) === 'fast';
       const dwellMs = isFastPenHearts ? 560 : Math.max(1450, scaleMsByGamePace(1550, this.save));
       await this.delay(dwellMs);
       if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
     } else {
-      // Stage 6 + Stage 11 Rock-Steady Hearts Trick-Read Hold:
-      // Keep 3-Up Studio Monitors + Overhead Felt completely calm & still while all 4 trick cards & winner read clearly!
+      // Stage 6 + Stage 11 R2 Rock-Steady Hearts Trick-Read Hold:
+      // Keep 3-Up Studio Monitors + Overhead Felt calm & show clear rival reaction (`shock_jolt` on penalty, `smug_win` on clean)!
+      if (hold.winnerId && hold.winnerId !== 'human') {
+        director?.triggerRivalExpression?.(
+          hold.winnerId,
+          hold.pointsInTrick > 0 ? 'shock_jolt' : 'smug_win',
+          1250,
+        );
+      }
       const isFastHearts = getTablePace(this.save) === 'fast';
-      const dwellMs = isFastHearts ? 420 : Math.max(1250, scaleMsByGamePace(1350, this.save));
+      const dwellMs = isFastHearts ? 460 : Math.max(1320, scaleMsByGamePace(1420, this.save));
       await this.delay(dwellMs);
       if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
     }
 
-    const sweepMs = Math.max(200, scaleMsByGamePace(400, this.save));
+    const sweepMs = Math.max(220, scaleMsByGamePace(420, this.save));
     this.tableStage.triggerTrickSweepToSeat(hold.cardIds, hold.winnerCompass, sweepMs);
     if (typeof this.audioEngine.playHeartsTrickSweep === 'function') {
       void this.audioEngine.playHeartsTrickSweep(hold.winnerCompass, hold.pointsInTrick);
@@ -8131,6 +8238,10 @@ export class ClassicsApp {
     }
     this.controller.clearCompletedTrickHold();
     this.renderScreen();
+    // Stage 11 R2 Critic P1 Fix: Let the 4-card sweep arc finish visibly gliding to the winning monitor
+    // BEFORE the next trick's lead card hits the empty felt!
+    await this.delay(Math.min(460, sweepMs + 40));
+    if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
 
     // Stage 11 Rock-Steady Hearts Law: NEVER call `requestRivalBroadcastFocus` or `director.releaseCamera(300)`
     // after a Hearts trick sweep (which yanked Hearts off 3-Up Studio Monitors into oblique/isolated views on every trick!).
@@ -8571,6 +8682,17 @@ export class ClassicsApp {
           (heartsReceivedIds.length > 0 && Boolean(res.flights?.some((f) => f.to === 'human')))),
     );
     if (isHeartsPassReveal && heartsReceivedIds.length > 0) {
+      const passDirRaw =
+        visualAfterHuman.heartsHud?.passDirection ??
+        ((visualAfterHuman.diegeticPrompt ?? '').match(/\b(left|right|across)\b/i)?.[1]?.toLowerCase() as
+          | 'left'
+          | 'right'
+          | 'across'
+          | undefined) ??
+        'left';
+      if (passDirRaw === 'left' || passDirRaw === 'right' || passDirRaw === 'across') {
+        void this.audioEngine.playHeartsPassExchange?.(passDirRaw);
+      }
       const receivedCardLabels = heartsReceivedIds
         .map((cid) => visualAfterHuman.humanHand.find((h) => h.card.id === cid)?.card)
         .filter((c): c is Card => Boolean(c))
@@ -8581,16 +8703,24 @@ export class ClassicsApp {
         tone: 'gold',
       });
       if (receivedCardLabels.length > 0) {
-        this.broadcastDirector?.showChyron(
-          {
-            badge: `FROM ${fromName.toUpperCase()}`,
-            detail: `Received ${receivedCardLabels.join(' · ')}`,
-            tone: 'gold',
-            priority: 'P1',
-            durationMs: 1850,
-          },
-          performance.now(),
-        );
+        // Stage 11 R2 `[S11R2-H-01]`: Let the outgoing 3-card fan leave & incoming 3 cards land (~560ms)
+        // BEFORE flashing `FROM <Name>` so it never spoils or covers the outgoing Pass-3 fan mid-flight!
+        const passChyronToken = token;
+        const passRevealDelayMs = Math.max(220, scaleMsByGamePace(560, this.save));
+        setTimeout(() => {
+          if (passChyronToken !== this.runToken || this.mode !== 'table' || this.isFolioOpen) return;
+          this.broadcastDirector?.showChyron(
+            {
+              badge: `FROM ${fromName.toUpperCase()}`,
+              detail: `Received ${receivedCardLabels.join(' · ')}`,
+              tone: 'gold',
+              priority: 'P1',
+              durationMs: 1120,
+            },
+            performance.now(),
+          );
+          this.renderBroadcastHud();
+        }, passRevealDelayMs);
       }
     }
     const isHumanGoFishPondDraw = Boolean(
@@ -8696,10 +8826,10 @@ export class ClassicsApp {
           floorMs = Math.max(floorMs, isFastHumanLaydown ? 300 : 1050);
         }
         if (isHeartsPassReveal) {
-          // Stage 11 `[S11-HRT-07]` Pass-3 Arrival Reveal: Hold >= 1,450ms so players unmistakably see
-          // WHICH 3 cards their neighbor passed to them (highlighted in #FFE27A gold!) BEFORE Trick 1 leads!
-          dwellMs = Math.max(dwellMs, isFastHumanLaydown ? 550 : 1450);
-          floorMs = Math.max(floorMs, isFastHumanLaydown ? 420 : 1250);
+          // Stage 11 R2 `[S11-HRT-07 / S11R2-H-01]` Pass-3 Arrival Reveal: Hold >= 1,780ms (560ms flights
+          // + 1,120ms `FROM <Name>` reveal + gold hand highlight) BEFORE Trick 1 leads!
+          dwellMs = Math.max(dwellMs, isFastHumanLaydown ? 650 : 1780);
+          floorMs = Math.max(floorMs, isFastHumanLaydown ? 480 : 1550);
         }
         if (freshHumanMicroBeat) {
           this.lastDweltMicroVictoryId = freshHumanMicroBeat.id;
@@ -8717,6 +8847,12 @@ export class ClassicsApp {
           this.isResolving = true;
           await this.awaitCpuBeat(dwellMs, token, floorMs);
           if (token !== this.runToken || !this.controller) return;
+        }
+        if (isHeartsPassReveal) {
+          // Stage 11 R2 Critic Catch (`step_325_shot_3`): Clear the Pass-3 `FROM <Name>` arrival banner
+          // cleanly BEFORE Trick 1's `2♣`/`3♣` lands on center felt so it never touches center trick cards!
+          this.broadcastDirector?.clearChyron?.();
+          this.renderBroadcastHud();
         }
         this.humanLaydownSettleUntilMs = 0;
         this.isResolving = false;
@@ -8930,18 +9066,34 @@ export class ClassicsApp {
       } else if (
         beat.kind === 'crazy_draw_chain' ||
         (beat.kind === 'rival_play' &&
-          beat.cards?.some((c) => c.rank === 11) &&
+          beat.cards?.some((c) => c.rank === 11 || c.rank === 12) &&
           this.config?.gameId === 'crazy_eights')
       ) {
-        // Stage 11 Rock-Steady Crazy Eights Law: Keep Studio Monitors / 2P 0° iso 100% locked across
-        // Draw +2/+4 chains & Jack skips — fire tactile impact, shocked rival expression, & audio cue only!
-        void this.audioEngine.playCrazyEightsAction?.(
-          beat.kind === 'crazy_draw_chain' ? 'stock_draw' : 'play_match',
-          beat.actorCompass ?? 'north',
-        );
+        // Stage 11 R2 Rock-Steady Crazy Eights Law: Keep Studio Monitors / 2P 0° iso 100% locked across
+        // Action Club +2/+4/+6 Draw-Two stacks, Queen Skips, & Jack Reverses — fire bespoke acoustic & tactile cues!
+        const c8Compass = beat.actorCompass ?? 'north';
+        const isDrawChain = beat.kind === 'crazy_draw_chain';
+        const isQueenSkip = !isDrawChain && Boolean(beat.cards?.some((c) => c.rank === 12));
+        const isJackReverse = !isDrawChain && Boolean(beat.cards?.some((c) => c.rank === 11));
+        if (nowMs - this.lastCrazyActionAudioMs >= 160) {
+          this.lastCrazyActionAudioMs = nowMs;
+          if (isDrawChain) {
+            void this.audioEngine.playCrazyEightsAction?.('draw_stack', c8Compass, {
+              stackCount: Math.max(2, beat.pointsDelta ?? 2),
+            });
+          } else if (isQueenSkip) {
+            void this.audioEngine.playCrazyEightsAction?.('skip_tap', c8Compass);
+          } else if (isJackReverse) {
+            void this.audioEngine.playCrazyEightsAction?.('reverse_spin', c8Compass);
+          } else {
+            void this.audioEngine.playCrazyEightsAction?.('play_match', c8Compass);
+          }
+        }
         if ((beat.pointsDelta ?? 0) >= 4) {
           director.triggerCameraMicroJolt?.(4.5, 130);
           director.triggerTabletopSlamImpulse?.(0.88);
+        } else if (isJackReverse) {
+          director.triggerTabletopSlamImpulse?.(0.42);
         }
         if (beat.targetId && beat.targetId !== 'human') {
           director.triggerRivalExpression?.(beat.targetId, 'shock_jolt', 1500);
@@ -9377,6 +9529,38 @@ export class ClassicsApp {
       }
     }
 
+    // 5.45. Stage 11 R2 Crazy Eights Action Club Acoustic & Tactile Choreography (Draw +2/+4/+6, Queen Skip, Jack Reverse)
+    if (visual.gameId === 'crazy_eights' && visual.crazyEightsHud?.lastActionClubBeat) {
+      const acb = visual.crazyEightsHud.lastActionClubBeat;
+      const acbKey = `${acb.seq ?? 0}:${acb.kind}:${acb.actorSeatId}:${acb.victimSeatId ?? ''}:${acb.stackTotal ?? 0}`;
+      if (acbKey !== this.lastCrazyActionClubBeatKey) {
+        this.lastCrazyActionClubBeatKey = acbKey;
+        const actorCompass = this.resolveCompassForSeatId(visual, acb.actorSeatId);
+        if (acb.kind === 'stock_recycle') {
+          this.playCrazyRecycleRiffleOnce(nowMs);
+          director?.triggerRiffleShuffleCut?.(440);
+        } else if (nowMs - this.lastCrazyActionAudioMs >= 160) {
+          this.lastCrazyActionAudioMs = nowMs;
+          if (acb.kind === 'draw_two_stack') {
+            const stackTotal = Math.max(2, acb.stackTotal ?? visual.crazyEightsHud.pendingDrawCount ?? 2);
+            void this.audioEngine.playCrazyEightsAction?.('draw_stack', actorCompass, { stackCount: stackTotal });
+            if (stackTotal >= 4) {
+              director?.triggerCameraMicroJolt?.(4.2, 125);
+              director?.triggerTabletopSlamImpulse?.(0.82);
+            }
+          } else if (acb.kind === 'reverse') {
+            void this.audioEngine.playCrazyEightsAction?.('reverse_spin', actorCompass);
+            director?.triggerTabletopSlamImpulse?.(0.42);
+          } else if (acb.kind === 'skip') {
+            void this.audioEngine.playCrazyEightsAction?.('skip_tap', actorCompass);
+          }
+        }
+        if (acb.victimSeatId && acb.victimSeatId !== 'human') {
+          director?.triggerRivalExpression?.(acb.victimSeatId, 'shock_jolt', 1400);
+        }
+      }
+    }
+
     // 5.5. Hearts Broken Diegetic Crimson Edge Pulse + Dread Sting + Table Flash (fires ONCE on the exact break beat!)
     let heartsBrokenStingFiredThisSync = false;
     if (visual.gameId === 'hearts') {
@@ -9387,6 +9571,16 @@ export class ClassicsApp {
         if (breakKey !== this.lastHeartsBrokenPulseKey) {
           this.lastHeartsBrokenPulseKey = breakKey;
           heartsBrokenStingFiredThisSync = true;
+          const breakerActorId =
+            visual.microVictoryBeat?.kind === 'hearts_broken'
+              ? visual.microVictoryBeat.actorId
+              : visual.centerCards[visual.centerCards.length - 1]?.ownerId;
+          const breakerName =
+            breakerActorId === 'human'
+              ? 'You'
+              : breakerActorId
+                ? (visual.rivals.find((r) => r.playerId === breakerActorId)?.name ?? null)
+                : null;
           const breakerCompass: SeatCompass =
             visual.microVictoryBeat?.kind === 'hearts_broken'
               ? this.resolveCompassForSeatId(visual, visual.microVictoryBeat.actorId)
@@ -9398,11 +9592,11 @@ export class ClassicsApp {
             {
               reason: 'hearts_broken',
               gameId: 'hearts',
-              actorId: visual.microVictoryBeat?.kind === 'hearts_broken' ? visual.microVictoryBeat.actorId : undefined,
+              actorId: breakerActorId,
               seatCompass: breakerCompass,
               durationMs: 1120,
               suitAccent: 'hearts',
-              chyronBadge: '♥ BROKEN',
+              chyronBadge: breakerName ? `${breakerName.toUpperCase()} BREAKS ♥` : '♥ BROKEN',
               chyronDetail: 'Hearts may now be led',
             },
             nowMs,
@@ -9422,6 +9616,43 @@ export class ClassicsApp {
           });
           this.scheduleAtmosphereMoodReset(1180);
           // Stage 11 Rock-Steady 4P Hearts Law: Keep 3-Up Studio Monitors locked on Hearts Broken ignition!
+        }
+      }
+      // 5.55. Stage 11 R2 Hearts Shoot-the-Moon Watch Choreography (`>= 18/26` with all rivals at 0)
+      const moonSeat = visual.heartsHud?.moonWatchSeatId ?? null;
+      const moonPts = visual.heartsHud?.moonWatchPts ?? 0;
+      if (!moonSeat || moonPts < 18) {
+        if ((visual.heartsHud?.trickNumber ?? 1) <= 1) {
+          this.lastHeartsMoonWatchKey = '';
+        }
+      } else {
+        const moonKey = `${visual.heartsHud?.handNumber ?? 1}:${moonSeat}`;
+        if (moonKey !== this.lastHeartsMoonWatchKey) {
+          this.lastHeartsMoonWatchKey = moonKey;
+          const moonCompass = this.resolveCompassForSeatId(visual, moonSeat);
+          const moonName =
+            moonSeat === 'human'
+              ? 'You'
+              : (visual.rivals.find((r) => r.playerId === moonSeat)?.name ?? 'Rival');
+          this.broadcastDirector?.setTension(0.84, 420);
+          void this.audioEngine.playLastCardAlert?.(moonCompass);
+          this.broadcastDirector?.showChyron(
+            {
+              badge: `MOON WATCH · ${moonPts}/26`,
+              detail: `${moonName} chasing Shoot the Moon!`,
+              tone: 'crimson',
+              priority: 'P1',
+              durationMs: 1850,
+            },
+            nowMs,
+          );
+          director?.setAtmosphereMood?.({
+            tensionVignette: 0.28,
+            spotlightFocus: 1.32,
+            hearthFlare: 1.22,
+            durationMs: 1350,
+          });
+          this.scheduleAtmosphereMoodReset(1350);
         }
       }
     }
@@ -11197,12 +11428,22 @@ export class ClassicsApp {
       void ginHumanAud?.playGinDrawAction?.(ginHumanDrawKind, 'south');
     }
     const isGinDrawHandledByStage10 = isGinRivalDrawAudioStep || ginHumanDrawKind !== null;
+    // Stage 11 R2 Audio P2 Fix: Suppress duplicate 4ms `card_slide` when clicking a Hearts Pass-3 card
+    // right after `triggerHandFanScrubAudio()` already played the lift slide, AND never double-fire raw
+    // `ev === 'card_slide'` after `res.useSurfaceCardSlide` already played `playSeatedCardAction('slide')`!
+    const isRecentHeartsPassScrub = Boolean(
+      this.config.gameId === 'hearts' &&
+        this.controller?.getVisualState?.()?.phase === 'passing_cards' &&
+        performance.now() - this.lastHandScrubTsMs < 85,
+    );
     const hasMeldThump = res.audioEvents.includes('book_thump');
+    let playedSurfaceCardSlide = false;
     if (hasMeldThump) {
       void this.audioEngine.playSeatedCardAction('meld', activeSpatialCompass);
     } else if (res.useSurfaceCardSlap) {
       void this.audioEngine.playSeatedCardAction('slap', activeSpatialCompass);
-    } else if (res.useSurfaceCardSlide && !isGinDrawHandledByStage10) {
+    } else if (res.useSurfaceCardSlide && !isGinDrawHandledByStage10 && !isRecentHeartsPassScrub) {
+      playedSurfaceCardSlide = true;
       void this.audioEngine.playSeatedCardAction('slide', activeSpatialCompass);
     }
 
@@ -11297,7 +11538,12 @@ export class ClassicsApp {
       if (ev === 'poker_hole_squeeze' && this.isContinuousCardSqueezeActive) continue;
       if (ev === 'blackjack_dealer_bust' && suppressRawBjDealerBust) continue;
       if (ev === 'blackjack_shoe_slide' && handledBlackjackShoeSlide) continue;
-      if (ev === 'card_slide' && isGinDrawHandledByStage10) continue;
+      if (
+        ev === 'card_slide' &&
+        (isGinDrawHandledByStage10 || playedSurfaceCardSlide || isRecentHeartsPassScrub)
+      ) {
+        continue;
+      }
       // Stage 10 Audio-Visual Sync (`[S10-AUD-ALPHA-02]` Audio `086ef4f8` Catch): Blackjack settlement stings
       // (`playHandOutcomeSting`, `blackjack_dealer_bust.mp3`, `hand_loss_cadence`) own ceramic chip sweeps cleanly —
       // skip raw `res.audioEvents` `chip_pot_sweep` so it NEVER double-fires or fires 2.4s early!
@@ -11335,6 +11581,17 @@ export class ClassicsApp {
         }
       }
       if (ev === 'card_riffle') {
+        // Stage 11 R2 Audio Anti-Collision: On Hearts Pass-3 commit (`human -> rival` + `rival -> human`),
+        // `playHeartsPassExchange` already plays the directional 3-card fan whoosh + incoming tuck snap —
+        // skip the generic 8-card `playDealCascade` so it never collides on top!
+        const isHeartsPassExchangeStep = Boolean(
+          this.config.gameId === 'hearts' &&
+            res.flights?.some((f) => f.from === 'human') &&
+            res.flights?.some((f) => f.to === 'human'),
+        );
+        if (isHeartsPassExchangeStep) {
+          continue;
+        }
         if (this.config.gameId === 'classic_war') {
           const hasWarRecycleBeat = Boolean(
             res.directorBeats?.some((b) => b.kind === 'war_recycle_won_pile'),
@@ -14460,6 +14717,19 @@ export class ClassicsApp {
       director?.setShot?.(postSdCam.shotRequest);
       this.syncBodyCameraPresetDataset(visual);
     }
+    // Stage 11 R2 Critic #8 Soul Fix: Give winning & defeated rivals live Studio Monitor reactions at Showdown!
+    for (const rv of postSdNormRivals) {
+      if (!rv.playerId || rv.seatDeparted) continue;
+      const isRivalSdWinner = Boolean(
+        summary.winnerId === rv.playerId ||
+          summary.standings.some((s) => s.playerId === rv.playerId && s.isWinner),
+      );
+      director?.triggerRivalExpression?.(
+        rv.playerId,
+        isRivalSdWinner ? 'smug_win' : 'shock_jolt',
+        3600,
+      );
+    }
     this.syncDirectorMultiFeeds();
     this.renderBroadcastHud();
     this.renderTableChromeOnly(visual);
@@ -14773,10 +15043,7 @@ export class ClassicsApp {
             this.controller?.handleRivalBlindSlotClick(id, slot) ?? null,
           );
         },
-        onWildSuit: (suit) => {
-          void this.audioEngine.playCrazyEightsAction?.('suit_declared', 'south');
-          void this.handleUserResult(this.controller?.handleWildSuitClick(suit) ?? null);
-        },
+        onWildSuit: (suit) => this.handleWildSuitSelection(suit),
         onCenterCard: (actionId) => {
           if (this.tryConsumeWarSpoilsTap()) return;
           this.flushPendingNormalWarSweepImmediate();
@@ -14790,21 +15057,8 @@ export class ClassicsApp {
           }
           void this.handleUserResult(this.controller?.handleTableStackClick(actionId) ?? null);
         },
-        onPassEnvelope: () => {
-          const passVis = this.controller?.getVisualState?.();
-          const passDirRaw =
-            passVis?.heartsHud?.passDirection ??
-            ((passVis?.diegeticPrompt ?? '').match(/\b(left|right|across)\b/i)?.[1]?.toLowerCase() as
-              | 'left'
-              | 'right'
-              | 'across'
-              | undefined) ??
-            'left';
-          if (passDirRaw === 'left' || passDirRaw === 'right' || passDirRaw === 'across') {
-            void this.audioEngine.playHeartsPassExchange?.(passDirRaw);
-          }
-          void this.handleUserResult(this.controller?.handlePassEnvelopeClick() ?? null);
-        },
+        onPassEnvelope: () =>
+          void this.handleUserResult(this.controller?.handlePassEnvelopeClick() ?? null),
         onHoldAndPass: () =>
           void this.handleUserResult(this.controller?.handleHoldAndPassAfterDraw() ?? null),
         onLayOldMaidPairs: () =>

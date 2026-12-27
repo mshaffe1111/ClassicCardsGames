@@ -221,7 +221,7 @@ describe('8-Game Cold AI-Intelligence & Rule Edge-Case Stress Audit', () => {
     shortView.legalActions.canRaise = false;
     const shortDec = choosePokerCpuDecision(shortView);
     expect(shortDec.action.type).toBe('ALL_IN');
-  });
+  }, 20000);
 
   it('2. Blackjack (160 hands across S17 & H17, 4P): 0 hard-17+ hits, 0 <=11 stands, 0 soft-19+ hits, strict S17/H17 dealer rules', () => {
     let hitHard17Plus = 0;

@@ -76,6 +76,7 @@ import {
   type ClutchDramaSpec,
   type CompletedTrickHold,
   type CompletedTrickPlayCard,
+  type CrazyEightsActionClubBeat,
   type CrazyEightsHudTelemetry,
   type CrazyEightsLastMoveKind,
   type CrazyEightsSeatSnapshot,
@@ -1435,6 +1436,8 @@ export class MultiGameController {
   private crazyEightsLastMoveKind: CrazyEightsLastMoveKind | null = null;
   private crazyEightsLastMoveSummary: string | null = null;
   private crazyEightsLastActionTagBySeat: Record<string, string> = {};
+  private crazyEightsActionClubBeatSeq = 0;
+  private crazyEightsLastActionClubBeat: CrazyEightsActionClubBeat | null = null;
   private postHandBroadcastSummary: PostHandBroadcastSummary | null = null;
   private initialHandTableSnapshot?: PostHandTurnTableSnapshot;
   private handBroadcastHistory: PostHandHistoryBeatInput[] = [];
@@ -1657,6 +1660,7 @@ export class MultiGameController {
     this.crazyEightsLastMoveKind = null;
     this.crazyEightsLastMoveSummary = null;
     this.crazyEightsLastActionTagBySeat = {};
+    this.crazyEightsLastActionClubBeat = null;
     this.postHandBroadcastSummary = null;
     this.activeShowdownCallback = null;
     this.initialHandTableSnapshot = undefined;
@@ -2435,13 +2439,13 @@ export class MultiGameController {
     } else if (/MATCH! PAIR OF/i.test(h)) {
       label = h.replace(/^MATCH!\s*/i, '');
       tone = 'emerald';
-    } else if (/Q♠/i.test(h) && stmt.gameId === 'hearts') {
+    } else if (/Q♠/i.test(h) && stmt.gameId === 'hearts' && !/^(?:FROM\s+|PASSED|RECEIVED)/i.test(h)) {
       label = 'Q♠ +13!';
       tone = 'crimson';
     } else if (/SHOT THE MOON/i.test(h)) {
       label = 'SHOT THE MOON!';
       tone = 'crimson';
-    } else if (/HEARTS BROKEN/i.test(h)) {
+    } else if (/HEARTS BROKEN|BREAKS?\s+♥/i.test(h)) {
       label = 'HEARTS BROKEN!';
       tone = 'gold';
     } else if (/J♦ \(-10\)/i.test(h)) {
@@ -3406,7 +3410,7 @@ export class MultiGameController {
         const scoringIndices = rawBySeat
           .map((raw, idx) => ({ raw, idx }))
           .filter((x) => x.raw > 0);
-        const moonThreatActive = scoringIndices.length === 1 && scoringIndices[0].raw >= 8;
+        const moonThreatActive = scoringIndices.length === 1 && scoringIndices[0].raw >= 18;
         const isLateEndgame = st.trickNumber >= 10 && st.trickNumber <= 12;
 
         if (hasQueenInTrick || hasJackInTrick) {
@@ -4412,7 +4416,7 @@ export class MultiGameController {
         p.capturedCards.reduce((s, c) => s + getRawHeartPenaltyPoints(c), 0),
       );
       const scoring = rawBySeat.filter((pts) => pts > 0);
-      const moonWatch = scoring.length === 1 && scoring[0] >= 8;
+      const moonWatch = scoring.length === 1 && scoring[0] >= 18;
       heat = 0.14 + trickFrac * 0.28 + (st.heartsBroken ? 0.14 : 0);
       if (queenUnplayed && st.trickNumber >= 5) heat += 0.12;
       if (hasJackBonusInTrick) heat = Math.max(heat, 0.76);
@@ -5373,15 +5377,13 @@ export class MultiGameController {
         raw: player.capturedCards.reduce((s, c) => s + getRawHeartPenaltyPoints(c), 0),
       }))
       .filter((x) => x.raw > 0);
-    if (nonZero.length !== 1 || nonZero[0].raw < 8) {
+    // Stage 11 Round 2 [S11R2-H-05]: Strictly require ONE seat with >= 18 raw penalty pts & all 3 others at 0!
+    // Never fire Moon Watch merely from a single +13 Q♠ dump!
+    if (nonZero.length !== 1 || nonZero[0].raw < 18) {
       return null;
     }
     const { player: shooter, idx: shooterIdx, raw: shooterRaw } = nonZero[0];
-    const baseKey = `${shooter.id}:m8`;
     const highKey = `${shooter.id}:m18`;
-    if (!this.heartsMoonWatchEmitted.has(baseKey)) {
-      return { shooter, shooterIdx, shooterRaw, milestoneKey: baseKey };
-    }
     const wonNewPenaltyOnThisTrick =
       holdRawPenaltyPoints === undefined ||
       (holdRawPenaltyPoints > 0 && (!holdWinnerId || holdWinnerId === shooter.id));
@@ -8352,6 +8354,26 @@ export class MultiGameController {
     );
   }
 
+  /**
+   * Stage 11 R2 (Critic Crazy Eights P0 #1): Wipe stale turn-specific tags (`SKIPPED!`, `REVERSE ↺`,
+   * `DRAW +2`, `PLAYS ...`, `PASSES`) from earlier turns so they NEVER stick onto other monitors across
+   * subsequent turns — preserving ONLY `'LAST CARD!'` for seats that still hold exactly 1 card.
+   */
+  private setCrazyEightsTurnTags(freshTags: Record<string, string>): void {
+    const next: Record<string, string> = {};
+    if (this.crazyState) {
+      for (const p of this.crazyState.players) {
+        if (p.hand.length === 1) {
+          next[p.id] = 'LAST CARD!';
+        }
+      }
+    }
+    for (const [seatId, tag] of Object.entries(freshTags)) {
+      next[seatId] = tag;
+    }
+    this.crazyEightsLastActionTagBySeat = next;
+  }
+
   public handleHoldAndPassAfterDraw(): StepExecutionResult | null {
     this.beginActionStep();
     const inactive = this.rejectIfInactiveTurn({ target: 'hold_and_pass' });
@@ -8375,11 +8397,9 @@ export class MultiGameController {
     this.crazyEightsLastMoveSeq += 1;
     this.crazyEightsLastMoveSeatId = 'human';
     this.crazyEightsLastMoveKind = 'pass';
+    this.crazyEightsLastActionClubBeat = null;
     this.crazyEightsLastMoveSummary = 'You passed after drawing';
-    this.crazyEightsLastActionTagBySeat = {
-      ...this.crazyEightsLastActionTagBySeat,
-      human: 'PASSES',
-    };
+    this.setCrazyEightsTurnTags({ human: 'PASSES' });
     const passStmt = this.setActionStatement(
       buildCrazyEightsActionStatement({
         seq: this.nextActionStatementSeq(),
@@ -9174,12 +9194,27 @@ export class MultiGameController {
 
   public clearCompletedTrickHold(): void {
     this.activeCompletedTrickHold = undefined;
-    // Stage 11 [CRITIC-A2]: Clear any completed trick-winner banner right as the 4 cards sweep away
-    // so a stale "BEAU WINS TRICK" never lingers over the start of the next trick!
+    // Stage 11 R2 [Critic #3/#8]: Clear Hearts Broken beat + stale trick-end banners immediately
+    // right as the 4 cards sweep away so neither "WINS TRICK" nor "HEARTS BROKEN!" hangs into the next trick!
+    this.heartsJustBrokenThisBeat = false;
+    if (
+      this.activeMicroVictory?.beat.kind === 'hearts_broken' ||
+      this.activeMicroVictory?.beat.kind === 'hearts_qspade'
+    ) {
+      this.activeMicroVictory = null;
+    }
+    if (
+      this.activeTableEventPop &&
+      /HEARTS BROKEN|Q♠/i.test(this.activeTableEventPop.label)
+    ) {
+      this.activeTableEventPop = null;
+    }
     if (
       this.activeActionStatement?.gameId === 'hearts' &&
-      this.activeActionStatement.phase === 'result' &&
-      /\bWINS?\s+TRICK\b/i.test(this.activeActionStatement.headline)
+      (this.activeActionStatement.phase === 'result' ||
+        /\bWINS?\s+TRICK\b|TAKES?\s+J♦|HEARTS\s+BROKEN|BREAKS?\s+♥|DROPS?\s+Q♠/i.test(
+          this.activeActionStatement.headline,
+        ))
     ) {
       this.activeActionStatement = null;
     }
@@ -9219,10 +9254,14 @@ export class MultiGameController {
         : last.pointsInTrick > 0
           ? `TAKES +${last.pointsInTrick} PTS`
           : 'WINS TRICK';
-    this.heartsLastActionTagBySeat = {
-      ...this.heartsLastActionTagBySeat,
-      [winner.id]: winTag,
-    };
+    // Stage 11 R2 [Critic #1]: When Q♠ is captured on trick completion, clear any prior shedder tag
+    // so ONLY the trick winner who actually absorbed +13 displays `TAKES Q♠ +13` (zero duplicate badges!).
+    this.heartsLastActionTagBySeat = hasQueenOfSpades
+      ? { [winner.id]: winTag }
+      : {
+          ...this.heartsLastActionTagBySeat,
+          [winner.id]: winTag,
+        };
 
     return {
       trickNumber,
@@ -12160,21 +12199,32 @@ export class MultiGameController {
         card.rank === 8
           ? `You played Wild ${humanC8Badge}`
           : `You played ${humanC8Badge}`;
-      this.crazyEightsLastActionTagBySeat = {
-        ...this.crazyEightsLastActionTagBySeat,
+      const c8HumanCountNow = this.crazyState.players.length;
+      const c8HumanNextNow = this.crazyState.players[this.crazyState.activePlayerIndex];
+      const c8HumanSkippedNow =
+        isActionClubPlay && card.rank === 12 && c8HumanCountNow > 1
+          ? this.crazyState.players[
+              ((0 + this.crazyState.direction) % c8HumanCountNow + c8HumanCountNow) % c8HumanCountNow
+            ]
+          : undefined;
+      // Stage 11 R2 [S11R2-C8-04/08] + Critic P0 #1: Attribute DRAW +2 and SKIPPED! strictly onto the
+      // VICTIM seat AND wipe prior turns' stale SKIPPED!/REVERSE/DRAW tags while preserving LAST CARD!.
+      this.setCrazyEightsTurnTags({
         human:
           this.crazyState.players[0].hand.length === 1
             ? 'LAST CARD!'
             : card.rank === 8
               ? 'WILD 8'
-              : isActionClubPlay && card.rank === 2 && this.crazyState.pendingDrawCount > 0
-                ? `DRAW +${this.crazyState.pendingDrawCount}`
-                : isActionClubPlay && card.rank === 12
-                  ? `SKIP ${humanC8Badge}`
-                  : isActionClubPlay && card.rank === 11
-                    ? 'REVERSE ↺'
-                    : `PLAYS ${humanC8Badge}`,
-      };
+              : isActionClubPlay && card.rank === 11
+                ? 'REVERSE ↺'
+                : `PLAYS ${humanC8Badge}`,
+        ...(isActionClubPlay && card.rank === 2 && this.crazyState.pendingDrawCount > 0 && c8HumanNextNow
+          ? { [c8HumanNextNow.id]: `DRAW +${this.crazyState.pendingDrawCount}` }
+          : {}),
+        ...(c8HumanSkippedNow && c8HumanSkippedNow.id !== 'human'
+          ? { [c8HumanSkippedNow.id]: 'SKIPPED!' }
+          : {}),
+      });
       if (prevPendingDraw > 0 && card.rank === 2) {
         this.handCrazyDrawDeflected = true;
       }
@@ -12296,6 +12346,34 @@ export class MultiGameController {
           : undefined;
       const c8HumanTargetSeat =
         c8HumanSkippedSeat ?? (nextC8Seat && !nextC8Seat.isHuman ? nextC8Seat : undefined);
+      if (isActionClubPlay && card.rank === 2 && this.crazyState.pendingDrawCount > 0) {
+        this.crazyEightsActionClubBeatSeq += 1;
+        this.crazyEightsLastActionClubBeat = {
+          kind: 'draw_two_stack',
+          actorSeatId: 'human',
+          victimSeatId: nextC8Seat?.id ?? null,
+          stackTotal: this.crazyState.pendingDrawCount,
+          seq: this.crazyEightsActionClubBeatSeq,
+        };
+      } else if (c8HumanSpecialRule === 'QUEEN_SKIP') {
+        this.crazyEightsActionClubBeatSeq += 1;
+        this.crazyEightsLastActionClubBeat = {
+          kind: 'skip',
+          actorSeatId: 'human',
+          victimSeatId: c8HumanSkippedSeat?.id ?? null,
+          seq: this.crazyEightsActionClubBeatSeq,
+        };
+      } else if (c8HumanSpecialRule === 'JACK_REVERSE') {
+        this.crazyEightsActionClubBeatSeq += 1;
+        this.crazyEightsLastActionClubBeat = {
+          kind: 'reverse',
+          actorSeatId: 'human',
+          victimSeatId: nextC8Seat?.id ?? null,
+          seq: this.crazyEightsActionClubBeatSeq,
+        };
+      } else {
+        this.crazyEightsLastActionClubBeat = null;
+      }
       const c8HumanStmt = this.setActionStatement(
         buildCrazyEightsActionStatement({
           seq: this.nextActionStatementSeq(),
@@ -12550,7 +12628,7 @@ export class MultiGameController {
           ...this.heartsLastActionTagBySeat,
           human:
             card.id === QUEEN_OF_SPADES_ID
-              ? 'DROPS Q♠ +13'
+              ? 'DROPS Q♠!'
               : humanJustBrokeHrt
                 ? `BREAKS ♥ (${humanHrtBadge})`
                 : trickLenBefore === 0
@@ -12837,6 +12915,8 @@ export class MultiGameController {
                   trickWinnerName: hrtHumanWinner?.isHuman ? 'You' : (hrtHumanWinner?.name ?? 'You'),
                   trickPoints: hold.pointsInTrick,
                   winningCard: hold.winningCard,
+                  tookJackOfDiamonds:
+                    hold.hasJackOfDiamonds && this.heartsState.config.mode === 'jack_diamonds',
                 })
               : buildHeartsActionStatement({
                   seq: this.nextActionStatementSeq(),
@@ -13699,6 +13779,14 @@ export class MultiGameController {
             lastRecycledSz > 0 ? lastRecycledSz : Math.max(1, prevDiscardLen - 1);
           this.crazyEightsRecycleSeq += 1;
           this.crazyEightsLastRecycledCount = recycledCount;
+          this.crazyEightsActionClubBeatSeq += 1;
+          this.crazyEightsLastActionClubBeat = {
+            kind: 'stock_recycle',
+            actorSeatId: 'human',
+            victimSeatId: null,
+            stackTotal: recycledCount,
+            seq: this.crazyEightsActionClubBeatSeq,
+          };
           this.activeCrazyEightsRecycleBeat = {
             recycledCount,
             keptTopCardId: topDiscardNow?.id ?? '',
@@ -13713,6 +13801,7 @@ export class MultiGameController {
             label: `Recycled ${recycledCount} discards`,
           });
         } else {
+          this.crazyEightsLastActionClubBeat = null;
           this.activeCrazyEightsRecycleBeat = null;
         }
         if (drawnCards.length > 0) {
@@ -13765,21 +13854,25 @@ export class MultiGameController {
             : drawnCards.length >= 2
               ? 'draw_penalty'
               : 'draw';
+        const topDiscardForReason = this.crazyState.discardPile[this.crazyState.discardPile.length - 1];
+        const drawReasonPrefix =
+          topDiscardForReason && topDiscardForReason.rank !== 8
+            ? `No ${getSuitSymbol(this.crazyState.activeSuit)} or ${getRankLabel(topDiscardForReason.rank)} — `
+            : `No ${getSuitSymbol(this.crazyState.activeSuit)} — `;
         this.crazyEightsLastMoveSummary =
           drawnCards.length === 0
             ? 'You passed (stock empty)'
             : drawnCards.length === 1
-              ? 'You drew 1 card from Stock'
+              ? `${drawReasonPrefix}you drew 1 card`
               : `You drew ${drawnCards.length} cards from Stock`;
-        this.crazyEightsLastActionTagBySeat = {
-          ...this.crazyEightsLastActionTagBySeat,
+        this.setCrazyEightsTurnTags({
           human:
             drawnCards.length === 0
               ? 'PASSES'
               : drawnCards.length >= 2
                 ? `DRAWS +${drawnCards.length}`
                 : 'DRAWS 1',
-        };
+        });
         // Stage 11 [CRITIC-B3]: Always emit crisp visible feedback when Hero draws from Stock
         // (zero silent dead clicks!) or passes when Stock is completely empty.
         const c8DrawStmt = this.setActionStatement(
@@ -14440,14 +14533,14 @@ export class MultiGameController {
     this.crazyEightsLastMoveSeq += 1;
     this.crazyEightsLastMoveSeatId = 'human';
     this.crazyEightsLastMoveKind = 'wild_8';
+    this.crazyEightsLastActionClubBeat = null;
     this.crazyEightsLastMoveSummary = `You called ${formatSuitTitleWithSymbol(suit)}`;
-    this.crazyEightsLastActionTagBySeat = {
-      ...this.crazyEightsLastActionTagBySeat,
+    this.setCrazyEightsTurnTags({
       human:
         this.crazyState.players[0].hand.length === 1
           ? 'LAST CARD!'
           : `WILD 8 → ${getSuitSymbol(suit)}`,
-    };
+    });
     this.recordHandBroadcastBeat({
       turn: this.crazyState.turnNumber,
       actorId: 'human',
@@ -19416,6 +19509,14 @@ export class MultiGameController {
             lastRecycledSz > 0 ? lastRecycledSz : Math.max(1, prevDiscardLen - 1);
           this.crazyEightsRecycleSeq += 1;
           this.crazyEightsLastRecycledCount = recycledCount;
+          this.crazyEightsActionClubBeatSeq += 1;
+          this.crazyEightsLastActionClubBeat = {
+            kind: 'stock_recycle',
+            actorSeatId: actor.id,
+            victimSeatId: null,
+            stackTotal: recycledCount,
+            seq: this.crazyEightsActionClubBeatSeq,
+          };
           this.activeCrazyEightsRecycleBeat = {
             recycledCount,
             keptTopCardId: topDiscardNow?.id ?? '',
@@ -19647,20 +19748,16 @@ export class MultiGameController {
       if (act.type === 'PASS_AFTER_DRAW' || isEmptyStockAutoPass) {
         this.crazyEightsLastMoveKind = 'pass';
         this.crazyEightsLastMoveSummary = `${cpuActorShort} passed`;
-        this.crazyEightsLastActionTagBySeat = {
-          ...this.crazyEightsLastActionTagBySeat,
-          [actor.id]: 'PASSES',
-        };
+        this.setCrazyEightsTurnTags({ [actor.id]: 'PASSES' });
       } else if (act.type === 'DRAW') {
         this.crazyEightsLastMoveKind = drawnCards.length >= 2 ? 'draw_penalty' : 'draw';
         this.crazyEightsLastMoveSummary =
           drawnCards.length === 1
             ? `${cpuActorShort} drew 1 card`
             : `${cpuActorShort} drew ${drawnCards.length} cards`;
-        this.crazyEightsLastActionTagBySeat = {
-          ...this.crazyEightsLastActionTagBySeat,
+        this.setCrazyEightsTurnTags({
           [actor.id]: drawnCards.length >= 2 ? `DRAWS +${drawnCards.length}` : 'DRAWS 1',
-        };
+        });
       } else if (playedCard) {
         this.crazyEightsLastMoveKind =
           playedCard.rank === 8
@@ -19674,21 +19771,32 @@ export class MultiGameController {
           playedCard.rank === 8
             ? `${cpuActorShort} played Wild ${cpuCardBadge} → ${formatSuitTitleWithSymbol(this.crazyState.activeSuit)}`
             : `${cpuActorShort} played ${cpuCardBadge}`;
-        this.crazyEightsLastActionTagBySeat = {
-          ...this.crazyEightsLastActionTagBySeat,
-          [actor.id]:
-            afterActor.hand.length === 1
-              ? 'LAST CARD!'
-              : playedCard.rank === 8
-                ? `WILD 8 → ${getSuitSymbol(this.crazyState.activeSuit)}`
-                : playedCard.rank === 2 && this.crazyState.pendingDrawCount > 0
-                  ? `DRAW +${this.crazyState.pendingDrawCount}`
-                  : c8CpuSpecialRule === 'QUEEN_SKIP'
-                    ? `SKIP ${cpuCardBadge}`
-                    : c8CpuSpecialRule === 'JACK_REVERSE'
-                      ? 'REVERSE ↺'
-                      : `PLAYS ${cpuCardBadge}`,
-        };
+      const c8CpuCountForTag = this.crazyState.players.length;
+      const c8CpuSkippedForTag =
+        c8CpuSpecialRule === 'QUEEN_SKIP' && c8CpuCountForTag > 1
+          ? this.crazyState.players[
+              ((actorIdx + this.crazyState.direction) % c8CpuCountForTag + c8CpuCountForTag) %
+                c8CpuCountForTag
+            ]
+          : undefined;
+      // Stage 11 R2 [S11R2-C8-04/08] + Critic P0 #1: Attribute DRAW +2 and SKIPPED! strictly onto the
+      // VICTIM seat AND wipe prior turns' stale tags while preserving LAST CARD!.
+      this.setCrazyEightsTurnTags({
+        [actor.id]:
+          afterActor.hand.length === 1
+            ? 'LAST CARD!'
+            : playedCard.rank === 8
+              ? `WILD 8 → ${getSuitSymbol(this.crazyState.activeSuit)}`
+              : c8CpuSpecialRule === 'JACK_REVERSE'
+                ? 'REVERSE ↺'
+                : `PLAYS ${cpuCardBadge}`,
+        ...(playedCard.rank === 2 && this.crazyState.pendingDrawCount > 0 && nextSeat
+          ? { [nextSeat.id]: `DRAW +${this.crazyState.pendingDrawCount}` }
+          : {}),
+        ...(c8CpuSkippedForTag && c8CpuSkippedForTag.id !== actor.id
+          ? { [c8CpuSkippedForTag.id]: 'SKIPPED!' }
+          : {}),
+      });
       }
       const c8CpuCount = this.crazyState.players.length;
       const c8CpuSkippedSeat =
@@ -19703,6 +19811,34 @@ export class MultiGameController {
           : nextSeatIsOther && nextSeat
             ? nextSeat
             : undefined;
+      if (playedCard?.rank === 2 && this.crazyState.pendingDrawCount > 0) {
+        this.crazyEightsActionClubBeatSeq += 1;
+        this.crazyEightsLastActionClubBeat = {
+          kind: 'draw_two_stack',
+          actorSeatId: actor.id,
+          victimSeatId: nextSeat?.id ?? null,
+          stackTotal: this.crazyState.pendingDrawCount,
+          seq: this.crazyEightsActionClubBeatSeq,
+        };
+      } else if (c8CpuSpecialRule === 'QUEEN_SKIP') {
+        this.crazyEightsActionClubBeatSeq += 1;
+        this.crazyEightsLastActionClubBeat = {
+          kind: 'skip',
+          actorSeatId: actor.id,
+          victimSeatId: c8CpuSkippedSeat?.id ?? null,
+          seq: this.crazyEightsActionClubBeatSeq,
+        };
+      } else if (c8CpuSpecialRule === 'JACK_REVERSE') {
+        this.crazyEightsActionClubBeatSeq += 1;
+        this.crazyEightsLastActionClubBeat = {
+          kind: 'reverse',
+          actorSeatId: actor.id,
+          victimSeatId: nextSeat?.id ?? null,
+          seq: this.crazyEightsActionClubBeatSeq,
+        };
+      } else if (!this.activeCrazyEightsRecycleBeat) {
+        this.crazyEightsLastActionClubBeat = null;
+      }
       const c8CpuStmt = this.setActionStatement(
         buildCrazyEightsActionStatement({
           seq: this.nextActionStatementSeq(),
@@ -19736,18 +19872,27 @@ export class MultiGameController {
         flights: c8CpuFlights.length > 0 ? c8CpuFlights : undefined,
         directorBeats: this.drainDirectorBeats(),
         preStepWakeMs: 260,
-        // Stage 11 [CRITIC-B3]: Calibrated for goldilocksScale = 1.0 (~1.0–1.25s routine play/draw
-        // -> brisk 3.3–4.0s 4P orbit; ~1.35–1.65s on Wild 8, Draw +2 stack, or 1-Card alert!)
+        // Stage 11 R2 [CRITIC-B3 + Action Club Skip/Reverse chain clarity]: Give QUEEN_SKIP / JACK_REVERSE /
+        // DRAW +2 stacks a clear >= 1.38s hard floor (~1.50s base) so even fast-tempo mascots (Gus/Rocco)
+        // never blitz back-to-back Skip/Reverse chains past human reading speed!
         recommendedDwellMs: this.computeHumanizedStepDwellMs(
           playedCard?.rank === 8
             ? 1520
-            : drawnCards.length > 1 || afterActor.hand.length === 1 || Boolean(c8CpuSpecialRule)
-              ? 1340
-              : 1080,
+            : Boolean(c8CpuSpecialRule) || (playedCard?.rank === 2 && this.crazyState.pendingDrawCount > 0)
+              ? 1520
+              : drawnCards.length > 1 || afterActor.hand.length === 1
+                ? 1380
+                : 1080,
           actor.mascotId,
-          playedCard?.rank === 8 ? 0.8 : drawnCards.length > 1 || afterActor.hand.length <= 2 ? 0.6 : 0.25,
-          960,
-          1780,
+          playedCard?.rank === 8 || Boolean(c8CpuSpecialRule)
+            ? 0.8
+            : drawnCards.length > 1 || afterActor.hand.length <= 2
+              ? 0.6
+              : 0.25,
+          playedCard?.rank === 8 || Boolean(c8CpuSpecialRule) || (playedCard?.rank === 2 && this.crazyState.pendingDrawCount > 0)
+            ? 1380
+            : 960,
+          1840,
         ),
       };
     }
@@ -20691,6 +20836,9 @@ export class MultiGameController {
       if (!wasCompletingTrick) {
         this.activeCompletedTrickHold = undefined;
       }
+      if (this.activeSpotlight?.reveal.kickerLabel.startsWith('PASSED FROM')) {
+        this.activeSpotlight = null;
+      }
       if (trickLenBeforeCpu === 0) {
         this.heartsLastActionTagBySeat = {};
       }
@@ -20708,7 +20856,7 @@ export class MultiGameController {
         ...this.heartsLastActionTagBySeat,
         [actor.id]:
           card.id === QUEEN_OF_SPADES_ID
-            ? 'DROPS Q♠ +13'
+            ? 'DROPS Q♠!'
             : justBrokeHearts
               ? `BREAKS ♥ (${cpuHrtBadge})`
               : trickLenBeforeCpu === 0
@@ -20985,6 +21133,8 @@ export class MultiGameController {
                 trickWinnerName: hrtCpuWinner?.isHuman ? 'You' : (hrtCpuWinner?.name ?? actor.name),
                 trickPoints: hold.pointsInTrick,
                 winningCard: hold.winningCard,
+                tookJackOfDiamonds:
+                  hold.hasJackOfDiamonds && this.heartsState.config.mode === 'jack_diamonds',
               })
             : buildHeartsActionStatement({
                 seq: this.nextActionStatementSeq(),
@@ -22150,6 +22300,9 @@ export class MultiGameController {
           const leadSuitBefore = this.heartsState.currentTrick[0]?.card.suit;
           const wasCompletingTrick = trickLenBeforeCpu === 3;
           const completingTrickNum = this.heartsState.trickNumber;
+          if (this.activeSpotlight?.reveal.kickerLabel.startsWith('PASSED FROM')) {
+            this.activeSpotlight = null;
+          }
           if (trickLenBeforeCpu === 0) {
             this.heartsLastActionTagBySeat = {};
           }
@@ -22164,7 +22317,7 @@ export class MultiGameController {
             ...this.heartsLastActionTagBySeat,
             [actor.id]:
               card.id === QUEEN_OF_SPADES_ID
-                ? 'DROPS Q♠ +13'
+                ? 'DROPS Q♠!'
                 : this.heartsJustBrokenThisBeat
                   ? `BREAKS ♥ (${fallbackBadge})`
                   : trickLenBeforeCpu === 0
@@ -25245,6 +25398,17 @@ export class MultiGameController {
       isOneCardDanger: p.hand.length === 1 && st.phase === 'playing',
       lastActionTag: this.crazyEightsLastActionTagBySeat[p.id] ?? null,
     }));
+    const heldSuitCounts: Record<Suit, number> = {
+      spades: 0,
+      hearts: 0,
+      diamonds: 0,
+      clubs: 0,
+    };
+    for (const c of human.hand) {
+      if (c.rank !== 8) {
+        heldSuitCounts[c.suit] += 1;
+      }
+    }
     const crazyEightsHud: CrazyEightsHudTelemetry = {
       rockSteadyStage: st.phase === 'playing' || st.phase === 'choosing_wild_suit',
       phase:
@@ -25289,6 +25453,10 @@ export class MultiGameController {
       lastMoveSeatId: this.crazyEightsLastMoveSeatId,
       lastMoveKind: this.crazyEightsLastMoveKind,
       lastMoveSummary: this.crazyEightsLastMoveSummary,
+      heldSuitCounts,
+      lastActionClubBeat: this.crazyEightsLastActionClubBeat
+        ? { ...this.crazyEightsLastActionClubBeat }
+        : null,
       seatSnapshots: c8SeatSnapshots,
     };
     const crazyEightsShowdownStacks: VisualTableStack[] = [];
@@ -26342,7 +26510,13 @@ export class MultiGameController {
     const seatByPlayerId = new Map(telemetry.seats!.map((s) => [s.playerId, s]));
     const canTram = telemetry.canClaimTram ?? false;
 
-    const newlyPassedSet = new Set(st.newlyReceivedPassCardIds ?? []);
+    // Stage 11 Round 2 [S11R2-H-02]: Keep incoming passed cards lifted ONLY before Trick 1 starts
+    // (`trickNumber === 1 && currentTrick.length === 0`); once 2♣ hits the felt, ONLY legal follow-suit cards lift!
+    const newlyPassedSet = new Set(
+      st.trickNumber === 1 && st.currentTrick.length === 0
+        ? (st.newlyReceivedPassCardIds ?? [])
+        : [],
+    );
     let humanHand: VisualHandCard[];
     if (customOrdered !== null) {
       humanHand = customOrdered.map((c) => ({
@@ -26511,11 +26685,16 @@ export class MultiGameController {
       p.capturedCards.reduce((sum, c) => sum + getRawHeartPenaltyPoints(c), 0),
     );
     const totalCapturedRawPen = seatRawPenalties.reduce((a, b) => a + b, 0);
-    const moonThreatIdx =
-      totalCapturedRawPen >= 10
-        ? seatRawPenalties.findIndex((pts) => pts === totalCapturedRawPen && pts >= 10)
+    // Stage 11 R2 [CRITIC-ALPHA-P0-02]: Unify moonThreat & moonWatch strictly at >= 18 raw penalty pts
+    // with ALL 3 other seats (INCLUDING human — even if J♦ -10 offsets human net score!) at 0 raw pts!
+    const moonWatchIdx =
+      totalCapturedRawPen >= 18
+        ? seatRawPenalties.findIndex((pts) => pts === totalCapturedRawPen && pts >= 18)
         : -1;
-    const moonThreatSeat = moonThreatIdx >= 0 ? st.players[moonThreatIdx] : undefined;
+    const moonThreatIdx = moonWatchIdx;
+    const moonThreatSeat = moonWatchIdx >= 0 ? st.players[moonWatchIdx] : undefined;
+    const moonWatchSeat = moonWatchIdx >= 0 ? st.players[moonWatchIdx] : undefined;
+    const moonWatchPts = moonWatchIdx >= 0 ? seatRawPenalties[moonWatchIdx] : 0;
     const heartsStakesLabel =
       st.config.mode === 'jack_diamonds'
         ? `HEARTS · J♦ -10 · TO ${endLimit}`
@@ -26606,7 +26785,10 @@ export class MultiGameController {
         .filter((c): c is Card => Boolean(c))
         .map(formatCardBadge),
       receivedPassBanner:
-        this.heartsReceivedPassCardIds.length > 0 && this.heartsReceivedPassFromName
+        this.heartsReceivedPassCardIds.length > 0 &&
+        this.heartsReceivedPassFromName &&
+        st.trickNumber === 1 &&
+        st.currentTrick.length === 0
           ? `RECEIVED FROM ${this.heartsReceivedPassFromName.toUpperCase()}: ${this.heartsReceivedPassCardIds
               .map((id) => human.hand.find((c) => c.id === id))
               .filter((c): c is Card => Boolean(c))
@@ -26666,6 +26848,11 @@ export class MultiGameController {
           ? 'You'
           : shortPartnerName(moonThreatSeat.name)
         : null,
+      moonWatchSeatId: moonWatchSeat?.id ?? null,
+      moonWatchPts,
+      qSpadeOnTable:
+        st.currentTrick.some((tp) => tp.card.id === QUEEN_OF_SPADES_ID) ||
+        Boolean(activeHold?.hasQueenOfSpades),
       topStatusLabel: heartsTopStatusLabel,
       stakesLabel: heartsStakesLabel,
       completedTrickSummary,
@@ -27106,19 +27293,32 @@ export class MultiGameController {
         subheadline: st.detail,
         undosUsed: st.undosUsed,
         recentPlays,
-        standings: sorted.map((p) => ({
-          playerId: p.id,
-          name: p.name,
-          score: p.score,
-          deltaText: pluralUnit(p.handsWon, 'hand'),
-          detail: `${pluralUnit(p.hand.length, 'card')} left`,
-          isWinner: isDeadlockTie
-            ? false
-            : handWinnerPlayer
-              ? p.id === handWinnerPlayer.id
-              : p.score === sorted[0].score &&
-                (isHandComplete || sorted[0].score > sorted[sorted.length - 1].score),
-        })),
+        standings: sorted.map((p) => {
+          const trappedPts = p.hand.reduce((sum, c) => sum + getCrazyEightsCardPenalty(c), 0);
+          const handWinPts = lastHandWinEv?.count ?? 0;
+          const isHandWinnerRow = Boolean(!isDeadlockTie && handWinnerPlayer && p.id === handWinnerPlayer.id);
+          return {
+            playerId: p.id,
+            name: p.name,
+            score: p.score,
+            deltaText:
+              isHandComplete && isHandWinnerRow && handWinPts > 0
+                ? `+${handWinPts} pts · ${pluralUnit(p.handsWon, 'hand')}`
+                : `${p.score} pts · ${pluralUnit(p.handsWon, 'hand')}`,
+            detail:
+              isHandComplete && isHandWinnerRow
+                ? `Emptied hand (+${handWinPts} pts)`
+                : isHandComplete && trappedPts > 0
+                  ? `${pluralUnit(p.hand.length, 'card')} left (${trappedPts} pts trapped)`
+                  : `${pluralUnit(p.hand.length, 'card')} left`,
+            isWinner: isDeadlockTie
+              ? false
+              : handWinnerPlayer
+                ? p.id === handWinnerPlayer.id
+                : p.score === sorted[0].score &&
+                  (isHandComplete || sorted[0].score > sorted[sorted.length - 1].score),
+          };
+        }),
         highlights: [
           { label: 'Active Variant', value: st.config.mode === 'countdown_club' ? 'Action Club' : 'Classic' },
           { label: 'Turns Played', value: `${nonDealTurns}` },
@@ -28171,17 +28371,22 @@ export class MultiGameController {
         });
       }
     } else if (this.crazyState) {
+      // Stage 11 Round 2 [S11R2-C8-07]: Include 100% of every losing rival's cards (sorted high-to-low)
+      // so ParlorTableChrome's top-6 + `+N more (+remPts)` chip bar ALWAYS sums to the exact hand payout!
       const winnerSeatId = winnerId ?? 'human';
+      const allLoserCards: Card[] = [];
       for (const p of this.crazyState.players) {
         if (p.id === winnerSeatId) continue;
-        for (const c of p.hand.slice(0, 8)) {
-          const pts = getCrazyEightsCardPenalty(c);
-          perCardPointTicks.push({
-            cardId: c.id,
-            label: formatCardBadge(c),
-            points: pts,
-          });
-        }
+        allLoserCards.push(...p.hand);
+      }
+      allLoserCards.sort((a, b) => getCrazyEightsCardPenalty(b) - getCrazyEightsCardPenalty(a));
+      for (const c of allLoserCards) {
+        const pts = getCrazyEightsCardPenalty(c);
+        perCardPointTicks.push({
+          cardId: c.id,
+          label: formatCardBadge(c),
+          points: pts,
+        });
       }
     } else if (this.goFishSession) {
       const gf = this.goFishSession.getState();
@@ -28673,10 +28878,24 @@ export class MultiGameController {
         this.setSeatTemperament(cpu.id, 'tilted', 3, 'war_loss');
       }
     } else if (this.crazyState) {
+      const c8Target =
+        this.crazyState.config.targetMode === 'quick'
+          ? 50
+          : this.crazyState.config.targetMode === 'grand'
+            ? 200
+            : 100;
+      const handHaulPts = this.crazyState.players
+        .filter((pl) => pl.id !== winnerId)
+        .reduce((tot, pl) => tot + pl.hand.reduce((s, c) => s + getCrazyEightsCardPenalty(c), 0), 0);
       for (const p of this.crazyState.players) {
         if (p.isHuman) continue;
+        if (winnerId === p.id && (handHaulPts >= 30 || p.score >= Math.round(c8Target * 0.5))) {
+          // Stage 11 R2 (Critic P0 #2): Frame runaway/big-haul Crazy Eights leader as `LOCKED IN`!
+          this.setSeatTemperament(p.id, 'ice_cold', 4, 'crazy_big_win');
+          continue;
+        }
         const pen = p.hand.reduce((s, c) => s + getCrazyEightsCardPenalty(c), 0);
-        if (pen >= 25 && winnerId !== p.id) {
+        if (pen >= 45 && winnerId !== p.id) {
           this.setSeatTemperament(p.id, 'tilted', 3, 'heavy_penalty');
         }
       }
@@ -28941,16 +29160,26 @@ export class MultiGameController {
         };
       }
     } else if (this.heartsState) {
+      // Stage 11 Round 2 [S11R2-H-05]: NEVER trigger `reason: 'hearts_moon'` merely because Q♠ was played
+      // onto a trick! Strictly require a real Shoot-the-Moon (`hst.moonShooterId`) OR a verified >= 18-pt
+      // sole penalty-holder with all 3 other seats at 0 raw penalty points!
       const hst = this.heartsState;
       const trick = hst.currentTrick;
-      const queenInTrick = trick.find((t) => t.card.id === QUEEN_OF_SPADES_ID);
-      if (hst.moonShooterId || this.heartsActiveMoonWatcherId || queenInTrick) {
+      const nonZeroMoon = hst.players
+        .map((p) => ({
+          id: p.id,
+          raw: p.capturedCards.reduce((s, c) => s + getRawHeartPenaltyPoints(c), 0),
+        }))
+        .filter((x) => x.raw > 0);
+      const soleMoonSeat =
+        nonZeroMoon.length === 1 && nonZeroMoon[0].raw >= 18 ? nonZeroMoon[0] : null;
+      if (hst.moonShooterId || soleMoonSeat) {
         return {
           active: true,
           level01: hst.moonShooterId ? 0.96 : 0.86,
           reason: 'hearts_moon',
-          decidingCardId: queenInTrick?.card.id ?? trick[trick.length - 1]?.card.id ?? null,
-          potSweepWinnerSeatId: winnerSeat,
+          decidingCardId: trick[trick.length - 1]?.card.id ?? null,
+          potSweepWinnerSeatId: hst.moonShooterId ?? soleMoonSeat?.id ?? winnerSeat,
         };
       }
     } else if (this.warState) {
@@ -29012,12 +29241,28 @@ export class MultiGameController {
           : state.microVictoryBeat && 'card' in state.microVictoryBeat
             ? state.microVictoryBeat.card.id
             : null;
+      const crazyThreatSeatId = this.crazyState
+        ? (() => {
+            const oneCard = this.crazyState.players.find((p) => p.hand.length === 1);
+            if (oneCard) return oneCard.id;
+            const target =
+              this.crazyState.config.targetMode === 'quick'
+                ? 50
+                : this.crazyState.config.targetMode === 'grand'
+                  ? 200
+                  : 100;
+            const nearWin = [...this.crazyState.players]
+              .filter((p) => p.score >= Math.max(25, target - 25))
+              .sort((a, b) => b.score - a.score)[0];
+            return nearWin?.id ?? null;
+          })()
+        : null;
       return {
         active: true,
         level01: handOutcome?.isMatchOver ? 0.92 : 0.8,
         reason: 'match_point',
         decidingCardId: handOutcome?.winningCardIds?.[0] ?? microCardId,
-        potSweepWinnerSeatId: winnerSeat,
+        potSweepWinnerSeatId: winnerSeat ?? crazyThreatSeatId,
       };
     }
 
@@ -29617,7 +29862,16 @@ export class MultiGameController {
     }
 
     // 6. Cross-Game Deadpan ESPN Ticker + Dramatic Dwell Cue
-    const heartsMoonThreatPlayer = this.heartsState?.players.find((p) => p.handPoints >= 16);
+    const heartsMoonThreatPlayer = (() => {
+      if (!this.heartsState) return undefined;
+      const nonZero = this.heartsState.players
+        .map((p) => ({
+          player: p,
+          raw: p.capturedCards.reduce((s, c) => s + getRawHeartPenaltyPoints(c), 0),
+        }))
+        .filter((x) => x.raw > 0);
+      return nonZero.length === 1 && nonZero[0].raw >= 18 ? nonZero[0].player : undefined;
+    })();
     const heartsQueenLive = Boolean(
       this.heartsState &&
         !this.heartsState.players.some((p) => p.capturedCards.some((c) => c.id === QUEEN_OF_SPADES_ID)),
@@ -31980,7 +32234,9 @@ export class MultiGameController {
       const isActionClub = st.config.mode === 'countdown_club';
       const actionClubSuffix = isActionClub
         ? `${st.pendingDrawCount > 0 ? ` • Draw +${st.pendingDrawCount} Live!` : ''}${
-            st.players.length >= 3 ? ` • Turn Order: ${st.direction === 1 ? 'CW' : 'CCW'}` : ''
+            st.players.length >= 3
+              ? ` • Turn Order: ${st.direction === 1 ? 'Clockwise' : 'Counter-Clockwise'}`
+              : ''
           }`
         : '';
       return {

@@ -748,15 +748,20 @@ export function chooseHeartsCpuCard(
       ? view.myPassedCards.recipientId
       : undefined;
 
-  // Master spots Moon threats early (>= 11 raw pts); Club reacts later (>= 15 raw pts) with human reaction chance
+  // Master spots Moon threats early (>= 11 raw pts); Club reacts at >= 15 pts (~65%) AND
+  // ALWAYS reacts 100% on an urgent >= 18-pt Moon Watch so no rival sleeps through a 26-pt runaway!
   const moonDetectThreshold = isMaster ? 11 : 15;
   const rawMoonThreatRival = otherScores.find(
     (p) =>
       p.handRawPoints >= moonDetectThreshold &&
       view.playerScores.every((q) => q.id === p.id || q.handRawPoints === 0),
   );
+  const isUrgentMoonWatch = Boolean(rawMoonThreatRival && rawMoonThreatRival.handRawPoints >= 18);
+  const clubMoonNoticeRoll = !isMaster && rawMoonThreatRival ? rng.next() : 0;
   const moonThreatRival =
-    rawMoonThreatRival && (isMaster || rng.next() < 0.65) ? rawMoonThreatRival : undefined;
+    rawMoonThreatRival && (isMaster || isUrgentMoonWatch || clubMoonNoticeRoll < 0.65)
+      ? rawMoonThreatRival
+      : undefined;
 
   // Bug 4 fix: strict huntingOwnMoon trigger + never self-slough Q♠ or high Hearts when void!
   const myHandRawPts = myScoreRow?.handRawPoints ?? 0;
@@ -841,12 +846,12 @@ export function chooseHeartsCpuCard(
       }
       if (c.suit === 'hearts') score -= isMaster ? 8 : 3;
 
-      // Master Moon-Defense Lead Awareness: when a rival is threatening a 26-pt Moon sweep:
-      // (a) Once Q♠ is ALREADY gone and rival has >= 20 raw pts (brink of 26/26 with zero Q♠ slough risk!),
-      // if we hold the HIGHEST unseen Heart (guaranteed boss winner), lead it immediately to kill the Moon on the spot!
+      // Moon-Defense Lead Awareness (Master always; Club whenever rival hits >= 18 urgent Moon Watch):
+      // (a) Once Q♠ is ALREADY gone and rival has >= 18 raw pts (brink of 26/26 with zero Q♠ slough risk!),
+      // if we hold the HIGHEST unseen Heart (guaranteed boss winner), lead it immediately to snipe 1 Heart & kill the Moon!
       // (b) Otherwise avoid leading into their known void and preserve A♥/K♥/Q♥ stoppers.
-      if (isMaster && moonThreatRival) {
-        if (c.suit === 'hearts' && queenGone && moonThreatRival.handRawPoints >= 20) {
+      if ((isMaster || isUrgentMoonWatch) && moonThreatRival) {
+        if (c.suit === 'hearts' && queenGone && moonThreatRival.handRawPoints >= (isMaster ? 18 : 18)) {
           const playedOrHeldHigherHeart = (r: number) =>
             view.publicPlayedCards.some((p) => p.suit === 'hearts' && p.rank === r) ||
             view.myHand.some((h) => h.suit === 'hearts' && h.rank === r);
@@ -955,27 +960,31 @@ export function chooseHeartsCpuCard(
   // Following lead suit
   if (legal[0].suit === leadSuit) {
     // Championship Moon-stopper defense: stop a Moon run when the Moon Shooter is currently
-    // winning a penalty trick, AND on Master when they still sit behind us on a Hearts/penalty trick
-    // (play HIGHEST non-Q♠ stopper so nobody slips under or lets the Moon Shooter scoop behind us!).
+    // winning a penalty trick, AND on Master / urgent >= 18-pt Moon Watch when they still sit behind us
+    // on a Hearts/penalty trick (snipe 1 cheap Heart cleanly: lowest winner when last-to-act, highest non-Q♠ stopper with seats behind!).
     const moonThreatSeatFollow = moonThreatRival
       ? view.playerScores.findIndex((p) => p.id === moonThreatRival.id)
       : -1;
     const moonShooterWinningOrBehind = Boolean(
       moonThreatRival &&
         (currentWinnerId === moonThreatRival.id ||
-          (isMaster &&
+          ((isMaster || isUrgentMoonWatch) &&
             moonThreatSeatFollow >= 0 &&
             !playedSeats.has(moonThreatSeatFollow) &&
             !recalledVoids[moonThreatRival.id]?.[leadSuit])),
     );
-    if (moonShooterWinningOrBehind && (trickPenalty > 0 || (isMaster && leadSuit === 'hearts'))) {
+    if (
+      moonShooterWinningOrBehind &&
+      (trickPenalty > 0 || ((isMaster || isUrgentMoonWatch) && leadSuit === 'hearts'))
+    ) {
+      const preferHighestStopper = !isLastToAct && (isMaster || isUrgentMoonWatch);
       const nonQStoppers = legal
         .filter((c) => c.rank > highestLeadRank && c.id !== QUEEN_OF_SPADES_ID)
-        .sort((a, b) => (isMaster ? b.rank - a.rank : a.rank - b.rank));
+        .sort((a, b) => (preferHighestStopper ? b.rank - a.rank : a.rank - b.rank));
       if (nonQStoppers.length > 0) return nonQStoppers[0];
       const anyStopper = legal
         .filter((c) => c.rank > highestLeadRank)
-        .sort((a, b) => (isMaster ? b.rank - a.rank : a.rank - b.rank));
+        .sort((a, b) => (preferHighestStopper ? b.rank - a.rank : a.rank - b.rank));
       if (anyStopper.length > 0) return anyStopper[0];
     }
 
@@ -1135,7 +1144,7 @@ export function chooseHeartsCpuCard(
   const moonThreatCanWinTrick = Boolean(
     moonThreatRival &&
       (currentWinnerId === moonThreatRival.id ||
-        (isMaster &&
+        ((isMaster || isUrgentMoonWatch) &&
           moonThreatSeat >= 0 &&
           !playedSeats.has(moonThreatSeat) &&
           !recalledVoids[moonThreatRival.id]?.[leadSuit])),
@@ -1297,6 +1306,12 @@ export function computeHeartsHint(state: HeartsState): {
   }
   if (pick.id === QUEEN_OF_SPADES_ID && state.currentTrick.length > 0) {
     const leadSuit = state.currentTrick[0].card.suit;
+    const highestLeadInTrick = state.currentTrick
+      .filter((t) => t.card.suit === leadSuit)
+      .reduce((best, cur) => (cur.card.rank > best.card.rank ? cur : best));
+    const trickVictimRaw = state.players[highestLeadInTrick.seatIndex]?.name ?? 'a rival';
+    const trickVictimName = trickVictimRaw.split(' ')[0];
+    const leadSuitTitle = leadSuit.charAt(0).toUpperCase() + leadSuit.slice(1);
     const highestSpadeInTrick = state.currentTrick
       .filter((t) => t.card.suit === 'spades')
       .reduce((maxR, t) => Math.max(maxR, t.card.rank), 0);
@@ -1304,14 +1319,14 @@ export function computeHeartsHint(state: HeartsState): {
       return {
         cardIds: [pick.id],
         tactic: 'slough_queen',
-        reason: 'You are out of the led suit — dump Q♠ (+13 penalty pts) onto this trick right now!',
+        reason: `Void in ${leadSuitTitle} — drop Q♠ (+13) onto ${trickVictimName}!`,
       };
     }
     if (highestSpadeInTrick > 12) {
       return {
         cardIds: [pick.id],
         tactic: 'slough_queen',
-        reason: 'Safe dump — K♠ or A♠ is already higher, so drop Q♠ (+13 penalty pts) onto someone else!',
+        reason: `Safe dump — ${trickVictimName} already played higher, so drop Q♠ (+13) onto them!`,
       };
     }
     return {
@@ -1323,6 +1338,23 @@ export function computeHeartsHint(state: HeartsState): {
           : 'Forced to follow Spades with Q♠ — hope a seat behind you holds K♠ or A♠!',
     };
   }
+  const moonWatchRivalForHint = state.players
+    .map((p, ix) => ({
+      id: p.id,
+      name: p.name.split(' ')[0],
+      seatIndex: ix,
+      rawPts: p.capturedCards.reduce((s, c) => s + getRawHeartPenaltyPoints(c), 0),
+    }))
+    .find(
+      (entry) =>
+        entry.seatIndex !== 0 &&
+        entry.rawPts >= 18 &&
+        state.players.every(
+          (q, qIx) =>
+            qIx === entry.seatIndex ||
+            q.capturedCards.reduce((s, c) => s + getRawHeartPenaltyPoints(c), 0) === 0,
+        ),
+    );
   if (state.currentTrick.length > 0) {
     const leadSuit = state.currentTrick[0].card.suit;
     const highestLead = state.currentTrick
@@ -1337,6 +1369,18 @@ export function computeHeartsHint(state: HeartsState): {
       state.config.mode === 'jack_diamonds' &&
       state.currentTrick.some((t) => t.card.id === JACK_OF_DIAMONDS_ID);
 
+    if (
+      moonWatchRivalForHint &&
+      pick.suit === leadSuit &&
+      pick.rank > highestLead.card.rank &&
+      (trickPenalty > 0 || leadSuit === 'hearts')
+    ) {
+      return {
+        cardIds: [pick.id],
+        tactic: 'burn_high',
+        reason: `${moonWatchRivalForHint.name} is at ${moonWatchRivalForHint.rawPts}/26 pts — play ${lbl} to take a Heart and block Shoot the Moon!`,
+      };
+    }
     if (pick.suit === leadSuit && pick.rank < highestLead.card.rank) {
       return {
         cardIds: [pick.id],
@@ -1357,11 +1401,23 @@ export function computeHeartsHint(state: HeartsState): {
         reason: sloughReason,
       };
     }
+    if (
+      state.config.mode === 'jack_diamonds' &&
+      pick.id === JACK_OF_DIAMONDS_ID &&
+      pick.suit === leadSuit &&
+      pick.rank > highestLead.card.rank
+    ) {
+      return {
+        cardIds: [pick.id],
+        tactic: 'capture_jack',
+        reason: `Bank your Jack of Diamonds (J♦) over ${winLbl} to claim the -10 bonus pts!`,
+      };
+    }
     if (hasJackBonus && trickPenalty < 8 && pick.rank > highestLead.card.rank) {
       return {
         cardIds: [pick.id],
         tactic: 'capture_jack',
-        reason: `Beat ${winLbl} with ${lbl} to win the Jack of Diamonds (-10 bonus pts)!`,
+        reason: `Beat ${winLbl} with ${lbl} to capture the Jack of Diamonds (-10 bonus pts)!`,
       };
     }
     if (state.currentTrick.length === 3 && trickPenalty === 0 && pick.rank > highestLead.card.rank) {
@@ -1388,13 +1444,15 @@ export function computeHeartsHint(state: HeartsState): {
         ),
     );
     const leadReason =
-      pick.rank <= 6
-        ? `Lead low ${lbl} so another seat wins the trick and you stay clear of penalty points.`
-        : pick.rank >= 11
-          ? moonThreatActive
-            ? `Lead ${lbl} now to take a trick and stop a rival from Shooting the Moon!`
-            : `Lead ${lbl} to draw out higher cards while keeping safer low cards in hand.`
-          : `Lead ${lbl} safely to stay in control without taking Hearts.`;
+      moonWatchRivalForHint && pick.suit === 'hearts'
+        ? `${moonWatchRivalForHint.name} is at ${moonWatchRivalForHint.rawPts}/26 pts — lead ${lbl} now to take a Heart and block Shoot the Moon!`
+        : pick.rank <= 6
+          ? `Lead low ${lbl} so another seat wins the trick and you stay clear of penalty points.`
+          : pick.rank >= 11
+            ? moonThreatActive
+              ? `Lead ${lbl} now to take a trick and stop a rival from Shooting the Moon!`
+              : `Lead ${lbl} to draw out higher cards while keeping safer low cards in hand.`
+            : `Lead ${lbl} safely to stay in control without taking Hearts.`;
     return {
       cardIds: [pick.id],
       tactic: 'lead',

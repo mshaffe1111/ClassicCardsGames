@@ -4583,8 +4583,8 @@ html body .bc-layer .bc-showdown:not(.is-xray-open) {
   left: calc(10px + var(--bc-safe-left)) !important;
   right: calc(10px + var(--bc-safe-right)) !important;
   bottom: calc(10px + var(--bc-safe-bottom)) !important;
-  width: auto !important;
-  max-width: min(520px, calc(100vw - 20px - var(--bc-safe-left) - var(--bc-safe-right))) !important;
+  width: auto;
+  max-width: min(520px, calc(100vw - 20px - var(--bc-safe-left) - var(--bc-safe-right)));
   margin: 0 auto !important;
   border-image-source: none !important;
   background-size: cover !important;
@@ -7229,10 +7229,10 @@ body:not([data-broadcast-dual-monitors='1']) .bc-layer[data-orientation='portrai
   filter: brightness(0.78) saturate(0.86);
 }
 .bc-layer .bc-dual-monitor.is-folded {
-  opacity: 0.50;
+  opacity: 1;
 }
 .bc-layer .bc-dual-monitor.is-folded .bc-dual-monitor__window {
-  filter: brightness(0.60) grayscale(0.55);
+  filter: brightness(0.55) grayscale(0.58);
 }
 .bc-layer .bc-dual-monitor.is-stare-down:not(.is-folded) .bc-dual-monitor__window {
   border-color: #f87171;
@@ -7965,17 +7965,26 @@ html body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .turn-
   }
   .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='hearts']:not(.is-xray-open) .bc-showdown__standings,
   .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='crazy_eights']:not(.is-xray-open) .bc-showdown__standings {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
-    gap: 4px;
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 5px;
     width: 100%;
+    overflow: hidden;
   }
   .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='hearts']:not(.is-xray-open) .bc-standing-chip,
   .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='crazy_eights']:not(.is-xray-open) .bc-standing-chip {
+    flex: 0 1 auto;
     justify-content: center;
-    padding: 2px 4px;
+    padding: 2px 5px;
     font-size: 12px;
     gap: 3px;
+  }
+  .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='hearts']:not(.is-xray-open) .bc-standing-chip__name,
+  .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='crazy_eights']:not(.is-xray-open) .bc-standing-chip__name {
+    flex-shrink: 0;
+    overflow: visible;
   }
   .bc-layer[data-orientation='landscape'] .bc-showdown:not(.is-xray-open) .bc-blade {
     min-height: 36px;
@@ -8003,10 +8012,12 @@ html body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .turn-
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.58), 0 0 10px rgba(245, 196, 78, 0.4);
 }
 .bc-layer .bc-dual-monitor.is-folded .bc-dual-monitor__panel {
-  background: rgba(10, 13, 20, 0.88);
+  background: rgba(10, 14, 22, 0.94);
+  filter: none;
 }
 .bc-layer .bc-dual-monitor.is-folded .bc-dual-monitor__name {
-  color: #d6deeb;
+  color: #dce5f5;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95);
 }
 .bc-layer .bc-dual-monitor.is-pass-target {
   box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.92), 0 8px 20px rgba(0, 0, 0, 0.62);
@@ -8044,21 +8055,139 @@ html body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .turn-
   border-color: rgba(216, 180, 254, 0.76);
   color: #f3e8ff;
 }
-.bc-layer[data-four-color='1'] .bc-suit-diamond,
-body[data-four-color-suits='1'] .bc-layer .bc-suit-diamond {
+.bc-layer .bc-monitor-action-pill--c8_reverse {
+  background: linear-gradient(180deg, rgba(14, 116, 144, 0.95) 0%, rgba(12, 74, 110, 0.98) 100%);
+  border-color: rgba(125, 211, 252, 0.82);
+  color: #e0f2fe;
+}
+.bc-layer .bc-monitor-action-pill--hearts_broken {
+  background: linear-gradient(180deg, rgba(190, 18, 60, 0.96) 0%, rgba(136, 19, 55, 0.98) 100%);
+  border-color: rgba(253, 164, 175, 0.86);
+  color: #fff1f2;
+  animation: bc-bug-pulse 1.2s ease-in-out infinite;
+}
+.bc-layer .bc-monitor-action-pill--hearts_moon_watch {
+  background: linear-gradient(180deg, rgba(67, 56, 202, 0.96) 0%, rgba(49, 46, 129, 0.98) 100%);
+  border-color: rgba(253, 224, 71, 0.82);
+  color: #fef9c3;
+  animation: bc-bug-pulse 1.3s ease-in-out infinite;
+}
+/* Stage 11 Round 2 [Cross-Pod]: Full #broadcast-root specificity 4-Color Suit Ink parity across statements, chyrons, game bugs & monitor pills (zero added bang-overrides) */
+html body #broadcast-root .bc-layer[data-four-color='1'] .bc-suit-diamond,
+html body #broadcast-root .bc-layer[data-four-color='true'] .bc-suit-diamond,
+html body[data-four-color-suits='1'] #broadcast-root .bc-layer .bc-suit-diamond,
+html body[data-four-color-suits='true'] #broadcast-root .bc-layer .bc-suit-diamond {
   color: #60a5fa;
 }
-.bc-layer[data-four-color='1'] .bc-suit-club,
-body[data-four-color-suits='1'] .bc-layer .bc-suit-club {
-  color: #4ade80;
+html body #broadcast-root .bc-layer[data-four-color='1'] .bc-suit-club,
+html body #broadcast-root .bc-layer[data-four-color='true'] .bc-suit-club,
+html body[data-four-color-suits='1'] #broadcast-root .bc-layer .bc-suit-club,
+html body[data-four-color-suits='true'] #broadcast-root .bc-layer .bc-suit-club {
+  color: #34d399;
 }
-.bc-layer[data-four-color='1'] .bc-inline-card--diamond,
-body[data-four-color-suits='1'] .bc-layer .bc-inline-card--diamond {
-  color: #1557b0;
+html body #broadcast-root .bc-layer[data-four-color='1'] .bc-inline-card--diamond,
+html body #broadcast-root .bc-layer[data-four-color='true'] .bc-inline-card--diamond,
+html body[data-four-color-suits='1'] #broadcast-root .bc-layer .bc-inline-card--diamond,
+html body[data-four-color-suits='true'] #broadcast-root .bc-layer .bc-inline-card--diamond,
+html body #broadcast-root .bc-layer[data-four-color='1'] .bc-action-statement .bc-inline-card--diamond,
+html body #broadcast-root .bc-layer[data-four-color='true'] .bc-action-statement .bc-inline-card--diamond,
+html body[data-four-color-suits='1'] #broadcast-root .bc-layer .bc-action-statement .bc-inline-card--diamond,
+html body[data-four-color-suits='true'] #broadcast-root .bc-layer .bc-action-statement .bc-inline-card--diamond {
+  color: #1d4ed8;
 }
-.bc-layer[data-four-color='1'] .bc-inline-card--club,
-body[data-four-color-suits='1'] .bc-layer .bc-inline-card--club {
-  color: #137a46;
+html body #broadcast-root .bc-layer[data-four-color='1'] .bc-inline-card--club,
+html body #broadcast-root .bc-layer[data-four-color='true'] .bc-inline-card--club,
+html body[data-four-color-suits='1'] #broadcast-root .bc-layer .bc-inline-card--club,
+html body[data-four-color-suits='true'] #broadcast-root .bc-layer .bc-inline-card--club,
+html body #broadcast-root .bc-layer[data-four-color='1'] .bc-action-statement .bc-inline-card--club,
+html body #broadcast-root .bc-layer[data-four-color='true'] .bc-action-statement .bc-inline-card--club,
+html body[data-four-color-suits='1'] #broadcast-root .bc-layer .bc-action-statement .bc-inline-card--club,
+html body[data-four-color-suits='true'] #broadcast-root .bc-layer .bc-action-statement .bc-inline-card--club {
+  color: #15803d;
+}
+/* Stage 11 Round 2 [Critic step_325_shot_3]: Anchor Hearts & Crazy Eights chyrons + Pass-3 arrival banner cleanly in the upper air-pocket (448x998) or open left studio wing (915x412) — 0px overlap on Trick 1 center cards! */
+html body #broadcast-root .bc-layer[data-orientation='portrait'][data-dual-monitors='true'][data-game-vibe='hearts'] .bc-chyron,
+html body #broadcast-root .bc-layer[data-orientation='portrait'][data-dual-monitors='true'][data-game-vibe='crazy_eights'] .bc-chyron {
+  top: calc(var(--bc-monitors-bottom, 334px) + 4px);
+  bottom: auto;
+  padding: 3px 12px;
+  max-width: min(412px, calc(100vw - 24px));
+}
+html body #broadcast-root .bc-layer[data-orientation='portrait'][data-dual-monitors='true'] .bc-action-statement--hearts-pass-arrival {
+  top: calc(var(--bc-monitors-bottom, 334px) + 4px);
+  padding: 4px 12px;
+  max-width: min(412px, calc(100vw - 24px));
+}
+html body #broadcast-root .bc-layer[data-orientation='portrait'][data-dual-monitors='true'] .bc-action-statement--hearts-pass-arrival .bc-action-statement__text,
+html body #broadcast-root .bc-layer[data-orientation='portrait'][data-dual-monitors='true'][data-game-vibe='hearts'] .bc-chyron__badge {
+  font-size: 15px;
+}
+html body #broadcast-root .bc-layer[data-orientation='portrait'][data-dual-monitors='true'][data-game-vibe='hearts'] .bc-chyron__detail {
+  font-size: 13px;
+}
+html body #broadcast-root .bc-layer .bc-chyron .bc-inline-card {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  margin: 0 1px;
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1.08;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #fffdf7 0%, #f3ead4 100%);
+  border: 1px solid #d4ae5c;
+  vertical-align: baseline;
+}
+html body #broadcast-root .bc-layer .bc-chyron .bc-inline-card--red { color: #b91c1c; }
+html body #broadcast-root .bc-layer .bc-chyron .bc-inline-card--black { color: #111827; }
+html body #broadcast-root .bc-layer[data-four-color='1'] .bc-chyron .bc-inline-card--diamond,
+html body #broadcast-root .bc-layer[data-four-color='true'] .bc-chyron .bc-inline-card--diamond,
+html body[data-four-color-suits='1'] #broadcast-root .bc-layer .bc-chyron .bc-inline-card--diamond,
+html body[data-four-color-suits='true'] #broadcast-root .bc-layer .bc-chyron .bc-inline-card--diamond {
+  color: #1d4ed8;
+}
+html body #broadcast-root .bc-layer[data-four-color='1'] .bc-chyron .bc-inline-card--club,
+html body #broadcast-root .bc-layer[data-four-color='true'] .bc-chyron .bc-inline-card--club,
+html body[data-four-color-suits='1'] #broadcast-root .bc-layer .bc-chyron .bc-inline-card--club,
+html body[data-four-color-suits='true'] #broadcast-root .bc-layer .bc-chyron .bc-inline-card--club {
+  color: #15803d;
+}
+@media (max-height: 539px) and (orientation: landscape) {
+  html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'][data-game-vibe='hearts'] .bc-chyron,
+  html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'][data-game-vibe='crazy_eights'] .bc-chyron,
+  html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'][data-game-vibe='hearts'] .bc-action-statement,
+  html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'][data-game-vibe='crazy_eights'] .bc-action-statement {
+    top: calc(var(--bc-monitors-bottom, 121px) + 6px);
+    left: calc(10px + var(--bc-safe-left, 0px));
+    right: auto;
+    margin-inline: 0;
+    transform: none;
+    max-width: min(244px, 27.5vw);
+    padding: 4px 10px;
+  }
+  html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'][data-game-vibe='hearts'] .bc-chyron__row,
+  html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'][data-game-vibe='crazy_eights'] .bc-chyron__row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'][data-game-vibe='hearts'] .bc-chyron__badge,
+  html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'][data-game-vibe='crazy_eights'] .bc-chyron__badge,
+  html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'][data-game-vibe='hearts'] .bc-action-statement__text,
+  html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'][data-game-vibe='crazy_eights'] .bc-action-statement__text {
+    font-size: 13.5px;
+    line-height: 1.15;
+  }
+  html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'][data-game-vibe='hearts'] .bc-chyron__detail,
+  html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'][data-game-vibe='crazy_eights'] .bc-chyron__detail {
+    font-size: 12px;
+  }
+  html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'][data-game-vibe='hearts'] .bc-action-statement .bc-inline-card,
+  html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'][data-game-vibe='crazy_eights'] .bc-action-statement .bc-inline-card {
+    font-size: 13px;
+    padding: 0 4px;
+  }
 }
 /* Stage 11 [S11-C8-09]: In Classic Table View, anchor action statement on open mid-felt rail (never floating above North rival's head when West/East acted!). */
 .bc-layer[data-camera-view-mode='classic_seated'] .bc-action-statement {
@@ -8078,4 +8207,41 @@ body[data-four-color-suits='1'] .bc-layer .bc-inline-card--club {
 }
 .bc-layer[data-game-vibe='gin_rummy'][data-dual-monitors='false'] .bc-matchup-bumper {
   display: none;
+}
+/* Stage 11 R2 `[S11R2-A-02 / H-03]` (Desktop 1280x800 `[Deal Next Hand]` zero-chop via 860px card) & `[S11R2-H-04]` (full names in standings) — zero added bang-overrides */
+html body #broadcast-root .bc-layer[data-viewport-class='desktop'] .bc-showdown:not(.is-xray-open) {
+  width: min(860px, calc(100vw - 48px));
+  max-width: min(860px, calc(100vw - 48px));
+}
+html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-showdown:not(.is-xray-open) .bc-showdown__body {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-showdown:not(.is-xray-open) .bc-showdown__verdict {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+}
+html body #broadcast-root .bc-layer[data-viewport-class='desktop'] .bc-showdown:not(.is-xray-open) .bc-showdown__actions {
+  flex: 0 0 auto;
+  width: auto;
+}
+html body #broadcast-root .bc-layer[data-viewport-class='desktop'] .bc-showdown:not(.is-xray-open) .bc-showdown__standings {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 4px 10px;
+}
+html body #broadcast-root .bc-layer[data-viewport-class='desktop'] .bc-showdown:not(.is-xray-open) .bc-standing-chip__name {
+  flex-shrink: 0;
+  overflow: visible;
+}
+html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-showdown:not(.is-xray-open) .bc-showdown__actions .bc-blade--deal {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }

@@ -1061,12 +1061,15 @@ export type BroadcastMonitorStreetActionKind =
   | 'lose'
   | 'hearts_lead'
   | 'hearts_trick_win'
+  | 'hearts_broken'
   | 'hearts_qspade'
+  | 'hearts_moon_watch'
   | 'hearts_moon'
   | 'c8_one_card'
   | 'c8_wild'
   | 'c8_draw'
-  | 'c8_skip';
+  | 'c8_skip'
+  | 'c8_reverse';
 
 export interface BroadcastGoFishAskArrowState {
   fromSeatId: string;
@@ -3563,6 +3566,14 @@ export class BroadcastDirector {
   private streetActionBySeat: Record<string, { kind: BroadcastMonitorStreetActionKind; label: string }> = {};
   private lastBlackjackHandNumber = 0;
   private lastBlackjackPhase = '';
+  private lastHeartsPhase = '';
+  private lastCrazyEightsPhase = '';
+  private lastActionClubBeatSeq = -1;
+  private lastActionClubSeatRole: { kind: 'c8_draw' | 'c8_skip' | 'c8_reverse'; seatId: string; seq: number } | null = null;
+  private lastMoonWatchKey = '';
+  private lastHeartsHudSeen = false;
+  private lastHeartsMoonWatchSeatId: string | null = null;
+  private lastHeartsMoonWatchPts = 0;
   private lastGinRivalMoveSeq = -1;
   private activeMonitorSpeech: {
     seatId: string;
@@ -3915,6 +3926,14 @@ export class BroadcastDirector {
     this.streetActionBySeat = {};
     this.lastBlackjackHandNumber = 0;
     this.lastBlackjackPhase = '';
+    this.lastHeartsPhase = '';
+    this.lastCrazyEightsPhase = '';
+    this.lastActionClubBeatSeq = -1;
+    this.lastActionClubSeatRole = null;
+    this.lastMoonWatchKey = '';
+    this.lastHeartsHudSeen = false;
+    this.lastHeartsMoonWatchSeatId = null;
+    this.lastHeartsMoonWatchPts = 0;
     this.lastGinRivalMoveSeq = -1;
     this.activeMonitorSpeech = null;
     this.activeMonitorShake = null;
@@ -7114,7 +7133,20 @@ export class BroadcastDirector {
       // hiding center trick cards!), dramatizing Q♠ with monitor shake on victim + gold flash on dropper + crisp chyron!
       if (this.isRockSteadyHearts('hearts')) {
         if (req.victimId && isDistinctNonHumanRivalId(req.victimId)) {
-          this.activeMonitorShake = { seatId: req.victimId.trim().toLowerCase(), expiresAtMs: nowMs + 1450 };
+          const vicKey = req.victimId.trim().toLowerCase();
+          const vicEntry = this.lastSeatTelemetryById[vicKey];
+          const vicSecM = String(vicEntry?.secondaryStatLabel ?? '').match(/(?:round|rnd|♥)\s*[:=]?\s*(\d+)/i);
+          const vicPts = vicSecM ? Number(vicSecM[1]) : null;
+          // Critic #1 [P0]: ONLY stamp `Q♠ +13` on the seat that ACTUALLY captured/absorbed Q♠ (never a 0-pt shedder!).
+          if (vicPts === null || vicPts >= 13) {
+            for (const otherK of Object.keys(this.streetActionBySeat)) {
+              if (this.streetActionBySeat[otherK]?.kind === 'hearts_qspade') {
+                delete this.streetActionBySeat[otherK];
+              }
+            }
+            this.activeMonitorShake = { seatId: vicKey, expiresAtMs: nowMs + 1450 };
+            this.streetActionBySeat[vicKey] = { kind: 'hearts_qspade', label: 'Q♠ +13' };
+          }
         }
         if (req.actorId && isDistinctNonHumanRivalId(req.actorId)) {
           this.activeMonitorGoldFlash = {
@@ -7307,6 +7339,53 @@ export class BroadcastDirector {
         (req.gameId === 'hearts' && this.isRockSteadyHearts('hearts')) ||
         (req.gameId === 'crazy_eights' && this.isRockSteadyMultiCrazyEights('crazy_eights'))
       ) {
+        if (req.gameId === 'hearts') {
+          if (req.reason === 'hearts_broken') {
+            this.heartsBrokenPulseUntilMs = Math.max(this.heartsBrokenPulseUntilMs, nowMs + 1300);
+            this.heartsBrokenPulseSeq += 1;
+            if (req.actorId && isDistinctNonHumanRivalId(req.actorId)) {
+              const bk = req.actorId.trim().toLowerCase();
+              this.activeMonitorGoldFlash = { seatId: bk, banner: '♥ BROKEN!', expiresAtMs: nowMs + 1300 };
+              this.streetActionBySeat[bk] = { kind: 'hearts_broken', label: '♥ BROKEN!' };
+            }
+          } else if (isQSpade) {
+            if (req.victimId && isDistinctNonHumanRivalId(req.victimId)) {
+              const vk = req.victimId.trim().toLowerCase();
+              const vEntry = this.lastSeatTelemetryById[vk];
+              const vSecM = String(vEntry?.secondaryStatLabel ?? '').match(/(?:round|rnd|♥)\s*[:=]?\s*(\d+)/i);
+              const vPts = vSecM ? Number(vSecM[1]) : null;
+              if (vPts === null || vPts >= 13) {
+                for (const otherK of Object.keys(this.streetActionBySeat)) {
+                  if (this.streetActionBySeat[otherK]?.kind === 'hearts_qspade') {
+                    delete this.streetActionBySeat[otherK];
+                  }
+                }
+                this.activeMonitorShake = { seatId: vk, expiresAtMs: nowMs + 1450 };
+                this.streetActionBySeat[vk] = { kind: 'hearts_qspade', label: 'Q♠ +13' };
+              }
+            }
+            if (req.actorId && isDistinctNonHumanRivalId(req.actorId)) {
+              this.activeMonitorGoldFlash = {
+                seatId: req.actorId.trim().toLowerCase(),
+                banner: 'Q♠ DROPPED!',
+                expiresAtMs: nowMs + 1300,
+              };
+            }
+          } else if (req.reason === 'hearts_moon_threat') {
+            if (req.actorId && isDistinctNonHumanRivalId(req.actorId)) {
+              const mk = req.actorId.trim().toLowerCase();
+              const isFullMoon = /\+26|shoot|claim/i.test(`${req.chyronBadge ?? ''} ${req.chyronDetail ?? ''}`);
+              this.activeMonitorGoldFlash = {
+                seatId: mk,
+                banner: isFullMoon ? '+26 MOON!' : 'MOON WATCH!',
+                expiresAtMs: nowMs + 1750,
+              };
+              this.streetActionBySeat[mk] = isFullMoon
+                ? { kind: 'hearts_moon', label: '+26 MOON!' }
+                : { kind: 'hearts_moon_watch', label: 'MOON WATCH' };
+            }
+          }
+        }
         this.activateStudioMonitorsForMatch(
           { gameId: req.gameId, activeSeatId: req.actorId ?? req.focusSeatOrId ?? null, emitLowerThird: false },
           nowMs,
@@ -7432,6 +7511,61 @@ export class BroadcastDirector {
             : isWarRoyal
               ? '3 BURNS · HIGH STAKES FLIP'
               : 'DECISIVE CARD REVEAL');
+      const isHeartsRockSteadyClimax = Boolean(
+        this.isRockSteadyHearts(req.gameId) &&
+          (req.reason === 'hearts_broken' || isQSpade || req.reason === 'hearts_moon_threat'),
+      );
+      if (isHeartsRockSteadyClimax) {
+        if (req.reason === 'hearts_broken') {
+          this.heartsBrokenPulseUntilMs = Math.max(this.heartsBrokenPulseUntilMs, nowMs + 1300);
+          this.heartsBrokenPulseSeq += 1;
+          if (req.actorId && isDistinctNonHumanRivalId(req.actorId)) {
+            const bk = req.actorId.trim().toLowerCase();
+            this.activeMonitorGoldFlash = { seatId: bk, banner: '♥ BROKEN!', expiresAtMs: nowMs + 1300 };
+            this.streetActionBySeat[bk] = { kind: 'hearts_broken', label: '♥ BROKEN!' };
+          }
+        } else if (isQSpade) {
+          if (req.victimId && isDistinctNonHumanRivalId(req.victimId)) {
+            const vk = req.victimId.trim().toLowerCase();
+            const vEntry = this.lastSeatTelemetryById[vk];
+            const vSecM = String(vEntry?.secondaryStatLabel ?? '').match(/(?:round|rnd|♥)\s*[:=]?\s*(\d+)/i);
+            const vPts = vSecM ? Number(vSecM[1]) : null;
+            if (vPts === null || vPts >= 13) {
+              for (const otherK of Object.keys(this.streetActionBySeat)) {
+                if (this.streetActionBySeat[otherK]?.kind === 'hearts_qspade') {
+                  delete this.streetActionBySeat[otherK];
+                }
+              }
+              this.activeMonitorShake = { seatId: vk, expiresAtMs: nowMs + 1450 };
+              this.streetActionBySeat[vk] = { kind: 'hearts_qspade', label: 'Q♠ +13' };
+            }
+          }
+          if (req.actorId && isDistinctNonHumanRivalId(req.actorId)) {
+            this.activeMonitorGoldFlash = {
+              seatId: req.actorId.trim().toLowerCase(),
+              banner: 'Q♠ DROPPED!',
+              expiresAtMs: nowMs + 1300,
+            };
+          }
+        } else if (req.reason === 'hearts_moon_threat') {
+          if (req.actorId && isDistinctNonHumanRivalId(req.actorId)) {
+            const mk = req.actorId.trim().toLowerCase();
+            const isFullMoon = /\+26|shoot|claim/i.test(`${req.chyronBadge ?? ''} ${req.chyronDetail ?? ''}`);
+            this.activeMonitorGoldFlash = {
+              seatId: mk,
+              banner: isFullMoon ? '+26 MOON!' : 'MOON WATCH!',
+              expiresAtMs: nowMs + 1750,
+            };
+            this.streetActionBySeat[mk] = isFullMoon
+              ? { kind: 'hearts_moon', label: '+26 MOON!' }
+              : { kind: 'hearts_moon_watch', label: 'MOON WATCH' };
+          }
+        }
+        this.activateStudioMonitorsForMatch(
+          { gameId: 'hearts', activeSeatId: req.actorId ?? req.focusSeatOrId ?? null, emitLowerThird: false },
+          nowMs,
+        );
+      }
       decision = this.requestMacroCardRevealCam(
         {
           gameId: req.gameId,
@@ -8575,11 +8709,11 @@ export class BroadcastDirector {
   ): BroadcastDualMonitorsState | null {
     const allowShowdownStudioMount = Boolean(
       this.showdown?.active &&
-        !this.showdown.xrayOpen &&
         (req.gameId === 'poker_holdem' ||
           req.gameId === 'blackjack' ||
           req.gameId === 'hearts' ||
-          req.gameId === 'crazy_eights'),
+          req.gameId === 'crazy_eights' ||
+          req.gameId === 'go_fish'),
     );
     if (
       this.prefs.cameraIntensity === 'steady' ||
@@ -8590,6 +8724,17 @@ export class BroadcastDirector {
       return null;
     }
     if (this.dualMonitors?.active && this.dualMonitors.mode === 'interactive_target') {
+      return this.dualMonitors;
+    }
+    // Stage 11 R2 `[S11R2-C8-07]`: Once Round-End Showdown mounts `showdown_reaction` (`WINNER`/`DEFEATED` + standings pts),
+    // subsequent `activateStudioMonitorsForMatch` sync ticks MUST NOT clobber it back into live `studio_strip`!
+    if (
+      this.showdown?.active &&
+      this.dualMonitors?.active &&
+      this.dualMonitors.mode === 'showdown_reaction' &&
+      this.dualMonitors.gameId === req.gameId &&
+      this.dualMonitors.feeds.length >= 2
+    ) {
       return this.dualMonitors;
     }
     const seatedNonElimCount = this.countAvailableStudioMonitorRivals(req.gameId);
@@ -8625,8 +8770,33 @@ export class BroadcastDirector {
       const mKey = String(entry.mascotId).toLowerCase();
       if (seenMascots.has(mKey)) return;
       seenMascots.add(mKey);
+      // Stage 11 Round 2 [Critic step_356_shot_1 + S11R2-C8-07]: Never show stale `[● LIVE]` or danger badges on settled Blackjack/Hearts/Crazy Eights (`hand_over` / `match_over` / `betting`) or Showdown!
+      const isBjSettledPhase =
+        req.gameId === 'blackjack' &&
+        (this.lastBlackjackPhase === 'hand_over' ||
+          this.lastBlackjackPhase === 'betting' ||
+          this.lastBlackjackPhase === 'settled' ||
+          Boolean(this.showdown?.active));
+      const isC8SettledPhase =
+        req.gameId === 'crazy_eights' &&
+        (this.lastCrazyEightsPhase === 'hand_over' ||
+          this.lastCrazyEightsPhase === 'match_over' ||
+          this.lastTelemetryPhase === 'hand_over' ||
+          this.lastTelemetryPhase === 'match_over' ||
+          Boolean(this.showdown?.active));
+      const isHeartsSettledPhase =
+        req.gameId === 'hearts' &&
+        (this.lastHeartsPhase === 'hand_over' ||
+          this.lastHeartsPhase === 'match_over' ||
+          this.lastTelemetryPhase === 'hand_over' ||
+          this.lastTelemetryPhase === 'match_over' ||
+          Boolean(this.showdown?.active));
+      const isRoundSettledPhase = isBjSettledPhase || isC8SettledPhase || isHeartsSettledPhase || Boolean(this.showdown?.active);
       const isActiveSeat = Boolean(
-        !entry.isFolded && activeKey && (k === activeKey || (activeKey === 'dealer' && k === 'north')),
+        !isRoundSettledPhase &&
+          !entry.isFolded &&
+          activeKey &&
+          (k === activeKey || (activeKey === 'dealer' && k === 'north')),
       );
       const fmtUsd = (chips: number): string => `$${Math.max(0, Math.round(chips)).toLocaleString('en-US')}`;
       const actionTagClean = entry.lastActionTag ? String(entry.lastActionTag).trim().toUpperCase() : '';
@@ -8635,7 +8805,7 @@ export class BroadcastDirector {
           ? ` ${fmtUsd(entry.lastActionAmount)}`
           : '';
       const isDanger =
-        (req.gameId === 'crazy_eights' || req.gameId === 'old_maid') && entry.handCount === 1;
+        ((req.gameId === 'crazy_eights' && !isC8SettledPhase) || req.gameId === 'old_maid') && entry.handCount === 1;
       let gameStatLine = '';
       if (req.gameId === 'poker_holdem') {
         const hasStack = typeof entry.stackChips === 'number' && Number.isFinite(entry.stackChips);
@@ -8671,16 +8841,31 @@ export class BroadcastDirector {
         }
       } else if (req.gameId === 'crazy_eights' || req.gameId === 'old_maid') {
         const hasCards = typeof entry.handCount === 'number' && Number.isFinite(entry.handCount);
+        const c8Score =
+          req.gameId === 'crazy_eights' && typeof entry.score === 'number' && Number.isFinite(entry.score)
+            ? Math.max(0, Math.round(entry.score))
+            : 0;
         if (hasCards) {
           const cnt = Math.max(0, Math.round(entry.handCount!));
           if (cnt === 0 && req.gameId === 'old_maid') {
             gameStatLine = 'SAFE OUT';
           } else if (cnt === 0 && req.gameId === 'crazy_eights') {
-            gameStatLine = 'OUT!';
+            gameStatLine = isC8SettledPhase
+              ? c8Score > 0
+                ? `WINNER · ${c8Score} pts`
+                : 'WINNER'
+              : c8Score > 0
+                ? `OUT! · ${c8Score} pts`
+                : 'OUT!';
+          } else if (cnt === 1 && req.gameId === 'crazy_eights') {
+            // Stage 11 R2 `[S11R2-C8-07]` & Critic C8 #3: Show cumulative match score (`1c · 88 pts`) when > 0,
+            // or calm `'1 card'` beside `[1 CARD!]` badge — NEVER duplicate `HANK 1 CARD! [1 CARD!]`!
+            gameStatLine = c8Score > 0 ? `1c · ${c8Score} pts` : '1 card';
           } else if (cnt === 1) {
             gameStatLine = '1 CARD!';
           } else {
-            gameStatLine = `${cnt} cards`;
+            // Critic C8 #3 [P0]: Always surface cumulative match score (`3c · 88 pts`) in Hand 2+ across Portrait & Landscape!
+            gameStatLine = c8Score > 0 ? `${cnt}c · ${c8Score} pts` : `${cnt} cards`;
           }
         }
       } else if (req.gameId === 'go_fish') {
@@ -8753,28 +8938,59 @@ export class BroadcastDirector {
           }
         }
       } else if (req.gameId === 'hearts') {
-        // Stage 11 Phase 1B [S11A-09]: Only ONE rival can hold `[LEAD]` or `[TRICK WIN]` at a time,
-        // and Round-End Showdown clears all transient trick pills!
+        // Stage 11 R2 [S11A-09 + Storytelling]: Single-seat exclusivity for `[LEAD]` / `[TRICK WIN]` / `[♥ BROKEN!]`,
+        // live Moon Watch (`MOON N/26`) & `+26 MOON!` detection, and clean Round-End Showdown wipe!
         const hRaw = `${entry.lastActionShort ?? ''} ${entry.lastActionTag ?? ''}`.trim();
+        const hSecRaw = String(entry.secondaryStatLabel ?? '').trim();
+        const roundPtsM = hSecRaw.match(/(?:round|rnd|♥)\s*[:=]?\s*(\d+)/i);
+        const roundPtsVal = roundPtsM ? Math.max(0, Number(roundPtsM[1])) : 0;
         let hPill: { kind: BroadcastMonitorStreetActionKind; label: string } | null = null;
-        if (!this.showdown?.active) {
-          if (/\bmoon\b/i.test(hRaw)) {
-            hPill = { kind: 'hearts_moon', label: 'MOON!' };
-          } else if (/q♠|queen\s+of\s+spades/i.test(hRaw)) {
-            hPill = { kind: 'hearts_qspade', label: 'Q♠ +13' };
-          } else if (/\b(?:won\s+trick|trick\s+win|takes?\s+trick|sweeps?)\b/i.test(hRaw)) {
-            hPill = { kind: 'hearts_trick_win', label: 'TRICK WIN' };
-          } else if (/\b(?:leads?|2♣|lead)\b/i.test(hRaw)) {
-            hPill = { kind: 'hearts_lead', label: 'LEAD' };
+        if (!isHeartsSettledPhase) {
+          // `[CRITIC-ALPHA-P0-02]`: NEVER guess `MOON N/26` from rival-only `lastSeatTelemetryById` (ignores Human penalty pts!).
+          // Strictly require authoritative `heartsHud.moonWatchSeatId === k` (which verifies ALL 4 seats incl. Human have 0 pts)
+          // or verified `roundPtsVal >= 26` full Shoot-the-Moon!
+          if (roundPtsVal >= 26 || (this.lastHeartsMoonWatchSeatId === k && this.lastHeartsMoonWatchPts >= 26)) {
+            hPill = { kind: 'hearts_moon', label: '+26 MOON!' };
+          } else if (this.lastHeartsMoonWatchSeatId === k && this.lastHeartsMoonWatchPts >= 18) {
+            hPill = { kind: 'hearts_moon_watch', label: `MOON ${Math.round(this.lastHeartsMoonWatchPts)}/26` };
+          } else if (!this.lastHeartsHudSeen && /\bmoon\s*watch\b/i.test(hRaw) && roundPtsVal >= 18) {
+            hPill = { kind: 'hearts_moon_watch', label: `MOON ${roundPtsVal}/26` };
+          }
+          if (!hPill) {
+            // Critic #1 [P0]: ONLY stamp `Q♠ +13` on the seat that ACTUALLY captured/absorbed Q♠ (`roundPtsVal >= 13`),
+            // NEVER on the `0 pt` shedder (`PLAYS Q♠` / `DROPS Q♠!`)!
+            if (
+              roundPtsVal >= 13 &&
+              /q♠|queen\s+of\s+spades/i.test(hRaw) &&
+              !/\b(?:plays?|drops?|sloughs?|sheds?|dumps?)\b/i.test(hRaw)
+            ) {
+              hPill = { kind: 'hearts_qspade', label: 'Q♠ +13' };
+            } else if (/hearts?\s+broken|♥\s*broken/i.test(hRaw)) {
+              hPill = { kind: 'hearts_broken', label: '♥ BROKEN!' };
+            } else if (/\b(?:won\s+trick|trick\s+win|takes?\s+trick|sweeps?)\b/i.test(hRaw)) {
+              hPill = { kind: 'hearts_trick_win', label: 'TRICK WIN' };
+            } else if (/\b(?:leads?|2♣|lead)\b/i.test(hRaw)) {
+              hPill = { kind: 'hearts_lead', label: 'LEAD' };
+            }
           }
         }
         if (hPill) {
-          if (hPill.kind === 'hearts_lead' || hPill.kind === 'hearts_trick_win') {
+          if (
+            hPill.kind === 'hearts_lead' ||
+            hPill.kind === 'hearts_trick_win' ||
+            hPill.kind === 'hearts_broken' ||
+            hPill.kind === 'hearts_qspade'
+          ) {
             for (const otherK of Object.keys(this.streetActionBySeat)) {
               if (
                 otherK !== k &&
-                (this.streetActionBySeat[otherK]?.kind === 'hearts_lead' ||
-                  this.streetActionBySeat[otherK]?.kind === 'hearts_trick_win')
+                (this.streetActionBySeat[otherK]?.kind === hPill.kind ||
+                  ((hPill.kind === 'hearts_lead' ||
+                    hPill.kind === 'hearts_trick_win' ||
+                    hPill.kind === 'hearts_broken') &&
+                    (this.streetActionBySeat[otherK]?.kind === 'hearts_lead' ||
+                      this.streetActionBySeat[otherK]?.kind === 'hearts_trick_win' ||
+                      this.streetActionBySeat[otherK]?.kind === 'hearts_broken')))
               ) {
                 delete this.streetActionBySeat[otherK];
               }
@@ -8782,36 +8998,67 @@ export class BroadcastDirector {
           }
           this.streetActionBySeat[k] = hPill;
         } else if (
-          this.showdown?.active ||
+          isHeartsSettledPhase ||
+          (this.streetActionBySeat[k]?.kind === 'hearts_qspade' && roundPtsVal < 13) ||
+          ((this.streetActionBySeat[k]?.kind === 'hearts_moon_watch' ||
+            this.streetActionBySeat[k]?.kind === 'hearts_moon') &&
+            this.lastHeartsMoonWatchSeatId !== k &&
+            roundPtsVal < 26) ||
           (hRaw &&
             (this.streetActionBySeat[k]?.kind === 'hearts_lead' ||
-              this.streetActionBySeat[k]?.kind === 'hearts_trick_win'))
+              this.streetActionBySeat[k]?.kind === 'hearts_trick_win' ||
+              this.streetActionBySeat[k]?.kind === 'hearts_broken'))
         ) {
           delete this.streetActionBySeat[k];
         }
       } else if (req.gameId === 'crazy_eights') {
-        // Stage 11 Phase 1B [S11A-09]: Parse ONLY explicit action text (NEVER `secondaryStatLabel` `"8 cards"`!)
-        // and require adjacent `8♠` or explicit `wild`/`calls` so `"8 cards · ♠"` never stamps `[WILD 8♠]` onto Rocco!
+        // Stage 11 R2 [S11R2-C8-04/07/08]: Victim-only `⊘ SKIPPED` & `DRAW +2`/`+4 STACK!` attribution (NEVER caster!),
+        // clear stale Action Club badges immediately once turn advances, and wipe all pills on settled Round-End!
         const c8Raw = `${entry.lastActionShort ?? ''} ${entry.lastActionTag ?? ''}`.trim();
         let c8Pill: { kind: BroadcastMonitorStreetActionKind; label: string } | null = null;
-        if (!this.showdown?.active) {
+        const roleMatch = this.lastActionClubSeatRole && this.lastActionClubSeatRole.seatId === k ? this.lastActionClubSeatRole : null;
+        if (!isC8SettledPhase) {
           if (entry.handCount === 1) {
             c8Pill = { kind: 'c8_one_card', label: '1 CARD!' };
+          } else if (roleMatch && this.streetActionBySeat[k]?.kind === roleMatch.kind) {
+            c8Pill = this.streetActionBySeat[k];
           } else if (c8Raw) {
             const wildSuitMatch = c8Raw.match(
               /\bwild\s*8?\s*([♠♥♦♣])|\b8([♠♥♦♣])(?:\b|\s|$)|\b(?:wild|calls?)\s+(hearts?|diamonds?|clubs?|spades?)/i,
             );
-            if (wildSuitMatch) {
+            const isVictimDrawTag =
+              !/\bplays?\b/i.test(c8Raw) &&
+              (/\bdraws?\s*\+?\s*([2468])\b|\bstack\s*\+?\s*([2468])\b|\+([2468])\s*stack\b/i.test(c8Raw));
+            const stackDrawMatch = isVictimDrawTag
+              ? c8Raw.match(/\b(?:draws?|stack)\s*\+?\s*([2468])\b|\+([2468])\s*(?:stack|cards?)?\b/i)
+              : null;
+            const allowUnboundedC8Tag = !activeKey && !this.lastActionClubSeatRole;
+            const otherSeatOwnsActionClubBeat = Boolean(
+              this.lastActionClubSeatRole && this.lastActionClubSeatRole.seatId !== k,
+            );
+            if (wildSuitMatch && !otherSeatOwnsActionClubBeat && (k === activeKey || allowUnboundedC8Tag)) {
               const symMap: Record<string, string> = { heart: '♥', hearts: '♥', diamond: '♦', diamonds: '♦', club: '♣', clubs: '♣', spade: '♠', spades: '♠' };
               const sym = wildSuitMatch[1] || wildSuitMatch[2] || symMap[(wildSuitMatch[3] || '').toLowerCase()] || '';
               c8Pill = { kind: 'c8_wild', label: sym ? `WILD 8 ${sym}` : 'WILD 8' };
-            } else if (/\bdraw\s*\+?\s*([24])\b|\+([24])\b/i.test(c8Raw)) {
-              const dm = c8Raw.match(/\bdraw\s*\+?\s*([24])\b|\+([24])\b/i);
-              c8Pill = { kind: 'c8_draw', label: `DRAW +${dm?.[1] || dm?.[2] || '2'}` };
-            } else if (/\bskip/i.test(c8Raw)) {
-              c8Pill = { kind: 'c8_skip', label: 'SKIP' };
-            } else if (/\breverse/i.test(c8Raw)) {
-              c8Pill = { kind: 'c8_skip', label: 'REVERSE' };
+            } else if (
+              stackDrawMatch &&
+              !otherSeatOwnsActionClubBeat &&
+              (roleMatch?.kind === 'c8_draw' || (!this.lastActionClubSeatRole && k === activeKey) || allowUnboundedC8Tag)
+            ) {
+              const stackNum = Number(stackDrawMatch[1] || stackDrawMatch[2] || '2');
+              const isExplicitStack = /\bstack/i.test(c8Raw) || stackNum >= 4;
+              c8Pill = {
+                kind: 'c8_draw',
+                label: isExplicitStack ? `+${stackNum} STACK!` : `DRAW +${stackNum}`,
+              };
+            } else if (
+              /\bskipped\b|⊘/i.test(c8Raw) &&
+              (roleMatch?.kind === 'c8_skip' ||
+                (this.activeMonitorShake?.seatId === k && (nowMs <= 0 || nowMs < this.activeMonitorShake.expiresAtMs)))
+            ) {
+              c8Pill = { kind: 'c8_skip', label: '⊘ SKIPPED' };
+            } else if (/\breverse|↺/i.test(c8Raw) && !otherSeatOwnsActionClubBeat && (roleMatch?.kind === 'c8_reverse' || k === activeKey || allowUnboundedC8Tag)) {
+              c8Pill = { kind: 'c8_reverse', label: '↺ REVERSED' };
             }
           }
         }
@@ -8819,7 +9066,10 @@ export class BroadcastDirector {
           if (c8Pill.kind !== 'c8_one_card') {
             for (const otherK of Object.keys(this.streetActionBySeat)) {
               const ok = this.streetActionBySeat[otherK]?.kind;
-              if (otherK !== k && (ok === 'c8_wild' || ok === 'c8_draw' || ok === 'c8_skip')) {
+              if (
+                otherK !== k &&
+                (ok === 'c8_wild' || ok === 'c8_draw' || ok === 'c8_skip' || ok === 'c8_reverse')
+              ) {
                 delete this.streetActionBySeat[otherK];
               }
             }
@@ -8828,9 +9078,13 @@ export class BroadcastDirector {
         } else {
           const curC8Kind = this.streetActionBySeat[k]?.kind;
           if (
-            this.showdown?.active ||
+            isC8SettledPhase ||
             (entry.handCount !== 1 && curC8Kind === 'c8_one_card') ||
-            ((curC8Kind === 'c8_wild' || curC8Kind === 'c8_draw' || curC8Kind === 'c8_skip') &&
+            ((curC8Kind === 'c8_wild' ||
+              curC8Kind === 'c8_draw' ||
+              curC8Kind === 'c8_skip' ||
+              curC8Kind === 'c8_reverse') &&
+              roleMatch?.kind !== curC8Kind &&
               (!activeKey || activeKey !== k))
           ) {
             delete this.streetActionBySeat[k];
@@ -8838,7 +9092,7 @@ export class BroadcastDirector {
         }
       }
       const persistedStreetAction =
-        (this.showdown?.active && (req.gameId === 'hearts' || req.gameId === 'crazy_eights'))
+        (isRoundSettledPhase && (req.gameId === 'hearts' || req.gameId === 'crazy_eights'))
           ? null
           : req.gameId === 'poker_holdem' ||
               req.gameId === 'blackjack' ||
@@ -8908,8 +9162,28 @@ export class BroadcastDirector {
               streetActionLabel: persistedStreetAction.label,
             }
           : {}),
-        ...(entry.temperament && entry.temperament !== 'calm' ? { temperament: entry.temperament } : {}),
-        ...(entry.temperamentLabel ? { temperamentLabel: entry.temperamentLabel } : {}),
+        // Critic C8 #4 [P0]: Suppress random false `🔥 TILT` on calm 0-pt Crazy Eights seats holding >= 3 cards!
+        ...(entry.temperament &&
+        entry.temperament !== 'calm' &&
+        !(
+          req.gameId === 'crazy_eights' &&
+          entry.temperament === 'tilted' &&
+          (entry.score ?? 0) === 0 &&
+          (entry.handCount ?? 9) >= 3 &&
+          (entry.heartRateBpm ?? 0) < 96
+        )
+          ? { temperament: entry.temperament }
+          : {}),
+        ...(entry.temperamentLabel &&
+        !(
+          req.gameId === 'crazy_eights' &&
+          entry.temperament === 'tilted' &&
+          (entry.score ?? 0) === 0 &&
+          (entry.handCount ?? 9) >= 3 &&
+          (entry.heartRateBpm ?? 0) < 96
+        )
+          ? { temperamentLabel: entry.temperamentLabel }
+          : {}),
       });
     };
     for (const s of req.preferredSeatIds ?? []) {
@@ -8989,12 +9263,19 @@ export class BroadcastDirector {
       }
       return mountedGf;
     }
+    const liveGoldFlashBanner =
+      this.activeMonitorGoldFlash &&
+      (nowMs <= 0 || nowMs < this.activeMonitorGoldFlash.expiresAtMs) &&
+      this.activeMonitorGoldFlash.banner
+        ? this.activeMonitorGoldFlash.banner
+        : null;
     const mounted = this.setDualMonitorFeeds({
       gameId: req.gameId,
       mode: 'studio_strip',
       promptTitle: '',
       networkLabel: req.gameId === 'old_maid' ? 'OMTV' : req.gameId === 'poker_holdem' ? "HOLD'EM LIVE" : 'CPC TV',
       activeThinkingSeatId: activeKey || null,
+      ...(liveGoldFlashBanner ? { fishedWishBanner: liveGoldFlashBanner } : {}),
       feeds: candidates,
     });
     if (mounted) {
@@ -9028,11 +9309,11 @@ export class BroadcastDirector {
   ): BroadcastDualMonitorsState | null {
     const allowShowdownStudioMount = Boolean(
       this.showdown?.active &&
-        !this.showdown.xrayOpen &&
         (req.gameId === 'poker_holdem' ||
           req.gameId === 'blackjack' ||
           req.gameId === 'hearts' ||
-          req.gameId === 'crazy_eights'),
+          req.gameId === 'crazy_eights' ||
+          req.gameId === 'go_fish'),
     );
     if (
       this.prefs.cameraIntensity === 'steady' ||
@@ -11557,6 +11838,14 @@ export class BroadcastDirector {
     this.streetActionBySeat = {};
     this.lastBlackjackHandNumber = 0;
     this.lastBlackjackPhase = '';
+    this.lastHeartsPhase = '';
+    this.lastCrazyEightsPhase = '';
+    this.lastActionClubBeatSeq = -1;
+    this.lastActionClubSeatRole = null;
+    this.lastMoonWatchKey = '';
+    this.lastHeartsHudSeen = false;
+    this.lastHeartsMoonWatchSeatId = null;
+    this.lastHeartsMoonWatchPts = 0;
     this.lastGinRivalMoveSeq = -1;
     this.activeMonitorSpeech = null;
     this.activeMonitorShake = null;
@@ -11780,13 +12069,20 @@ export class BroadcastDirector {
       return null;
     }
     const priority = opts.priority ?? 'P1';
-    const badge = clampChyronBadge(opts.badge, CHYRON_MAX_BADGE_CHARS);
+    const rawBadgeClean = String(opts.badge ?? '').replace(/^♥\s*HEARTS\s+BROKEN!?$/i, '♥ BROKEN!');
+    const badge = clampChyronBadge(rawBadgeClean, CHYRON_MAX_BADGE_CHARS);
     const detail = clampChyronDetail(opts.detail, CHYRON_MAX_DETAIL_CHARS);
-    const dur = Math.round(
+    const resolvedGameId = opts.gameId ?? this.gameBug?.gameId;
+    const isHeartsBrokenChyron =
+      resolvedGameId === 'hearts' &&
+      /hearts?\s+broken|♥\s*broken|breaks?\s+hearts/i.test(`${opts.badge ?? ''} ${opts.detail ?? ''}`);
+    // Critic #8 [P1]: Cap `HEARTS BROKEN!` chyron strictly <= 1,350ms (bypassing broadcast pace inflation)
+    // so it NEVER lingers into the next trick or crowds the player's turn prompt!
+    const rawScaledDur = Math.round(
       clamp(opts.durationMs ?? (priority === 'P0' ? 2600 : 1900), 900, 4200) *
         PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
     );
-    const resolvedGameId = opts.gameId ?? this.gameBug?.gameId;
+    const dur = isHeartsBrokenChyron ? Math.min(1300, rawScaledDur) : rawScaledDur;
     const resolvedTier = opts.escalationTier ?? this.momentum.escalationTier;
     this.chyron = {
       badge,
@@ -12164,8 +12460,28 @@ export class BroadcastDirector {
         isTargetable: false,
         isSelected: isActor,
         isFolded: Boolean(entry.isFolded),
-        ...(entry.temperament && entry.temperament !== 'calm' ? { temperament: entry.temperament } : {}),
-        ...(entry.temperamentLabel ? { temperamentLabel: entry.temperamentLabel } : {}),
+        // Critic C8 #4 [P0]: Suppress random false `🔥 TILT` on calm 0-pt Crazy Eights seats holding >= 3 cards!
+        ...(entry.temperament &&
+        entry.temperament !== 'calm' &&
+        !(
+          req.gameId === 'crazy_eights' &&
+          entry.temperament === 'tilted' &&
+          (entry.score ?? 0) === 0 &&
+          (entry.handCount ?? 9) >= 3 &&
+          (entry.heartRateBpm ?? 0) < 96
+        )
+          ? { temperament: entry.temperament }
+          : {}),
+        ...(entry.temperamentLabel &&
+        !(
+          req.gameId === 'crazy_eights' &&
+          entry.temperament === 'tilted' &&
+          (entry.score ?? 0) === 0 &&
+          (entry.handCount ?? 9) >= 3 &&
+          (entry.heartRateBpm ?? 0) < 96
+        )
+          ? { temperamentLabel: entry.temperamentLabel }
+          : {}),
       });
     }
     if (feeds.length < 2) return null;
@@ -12195,11 +12511,11 @@ export class BroadcastDirector {
   ): BroadcastDualMonitorsState | null {
     const allowShowdownStudioMount = Boolean(
       this.showdown?.active &&
-        !this.showdown.xrayOpen &&
         (req.gameId === 'poker_holdem' ||
           req.gameId === 'blackjack' ||
           req.gameId === 'hearts' ||
-          req.gameId === 'crazy_eights'),
+          req.gameId === 'crazy_eights' ||
+          req.gameId === 'go_fish'),
     );
     if (
       this.prefs.cameraIntensity === 'steady' ||
@@ -12259,8 +12575,28 @@ export class BroadcastDirector {
         isSelected: isSpot,
         isFolded: Boolean(entry.isFolded && !isSpot),
         isAllIn: Boolean(entry.isAllIn),
-        ...(entry.temperament && entry.temperament !== 'calm' ? { temperament: entry.temperament } : {}),
-        ...(entry.temperamentLabel ? { temperamentLabel: entry.temperamentLabel } : {}),
+        // Critic C8 #4 [P0]: Suppress random false `🔥 TILT` on calm 0-pt Crazy Eights seats holding >= 3 cards!
+        ...(entry.temperament &&
+        entry.temperament !== 'calm' &&
+        !(
+          req.gameId === 'crazy_eights' &&
+          entry.temperament === 'tilted' &&
+          (entry.score ?? 0) === 0 &&
+          (entry.handCount ?? 9) >= 3 &&
+          (entry.heartRateBpm ?? 0) < 96
+        )
+          ? { temperament: entry.temperament }
+          : {}),
+        ...(entry.temperamentLabel &&
+        !(
+          req.gameId === 'crazy_eights' &&
+          entry.temperament === 'tilted' &&
+          (entry.score ?? 0) === 0 &&
+          (entry.handCount ?? 9) >= 3 &&
+          (entry.heartRateBpm ?? 0) < 96
+        )
+          ? { temperamentLabel: entry.temperamentLabel }
+          : {}),
       });
     }
     if (feeds.length < 3) return null;
@@ -12606,10 +12942,15 @@ export class BroadcastDirector {
           if (
             skKind === 'hearts_lead' ||
             skKind === 'hearts_trick_win' ||
+            skKind === 'hearts_broken' ||
+            skKind === 'hearts_qspade' ||
+            skKind === 'hearts_moon_watch' ||
+            skKind === 'hearts_moon' ||
             skKind === 'c8_one_card' ||
             skKind === 'c8_wild' ||
             skKind === 'c8_draw' ||
-            skKind === 'c8_skip'
+            skKind === 'c8_skip' ||
+            skKind === 'c8_reverse'
           ) {
             delete this.streetActionBySeat[sk];
           }
@@ -12640,8 +12981,9 @@ export class BroadcastDirector {
         state.gameId === 'hearts' ||
         state.gameId === 'crazy_eights' ||
         state.gameId === 'go_fish';
+      // Stage 11 R2 `[S11R2-H-07]`: Keep multi-rival Studio Monitors LIVE even when `[⚡ X-RAY]` opens
+      // so Hearts / Crazy Eights / Hold'em / Blackjack never drop into 40% bare carpet!
       if (
-        !state.xrayOpen &&
         this.activeViewMode === 'tv_broadcast' &&
         (!isShortCompactLandscapeShowdown || allowLandscapeShowdownMonitors)
       ) {
@@ -12721,6 +13063,9 @@ export class BroadcastDirector {
                     ? 3
                     : 2
               : 2;
+          const standingWinnersCount = Array.isArray(state.standings)
+            ? state.standings.filter((st) => Boolean(st?.isWinner)).length
+            : 0;
           const rankedCandidates = [...seatPool.values()].map((entry) => {
             const nameLow = entry.name.trim().toLowerCase();
             const mascotNameLow = (resolveMascotDisplayName(entry.mascotId) ?? '').trim().toLowerCase();
@@ -12732,8 +13077,19 @@ export class BroadcastDirector {
             const mascotRegex = mascotNameLow
               ? new RegExp(`\\b${mascotNameLow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
               : null;
+            const standingForCand = Array.isArray(state.standings)
+              ? state.standings.find(
+                  (st) =>
+                    st &&
+                    (String(st.name ?? '').trim().toLowerCase() === nameLow ||
+                      (mascotNameLow && String(st.name ?? '').trim().toLowerCase() === mascotNameLow)),
+                )
+              : undefined;
+            // `[CRITIC-ALPHA-P1-01]`: Honor `standingForCand?.isWinner` so tied `0-pt` co-winners in Hearts
+            // (`★ Glimmer` AND `★ Beau`) BOTH get gold `TIED` / `WINNER` — NEVER `DEFEATED`!
             const isSeatWinner = Boolean(
               rev?.isWinner ||
+                standingForCand?.isWinner ||
                 (winnerKey &&
                   (winnerKey === entry.seatId ||
                     winnerKey === nameLow ||
@@ -12796,17 +13152,28 @@ export class BroadcastDirector {
                       (candMascotLow && String(st.name ?? '').trim().toLowerCase() === candMascotLow)),
                 )
               : undefined;
+            const rawStandingDelta = standingForSeat?.deltaText ? String(standingForSeat.deltaText).trim() : '';
+            const cleanStandingDelta =
+              showdownGameId === 'crazy_eights'
+                ? ''
+                : rawStandingDelta;
+            // Auditor `[S11R2-A-03]`: On Crazy Eights Showdown monitors, print cumulative score ONCE (`54 pts`, `0 pts`)
+            // — NEVER double/triple-print `0 pts · 0 hands · 0` or `+54 pts · 1 hand · 54`!
             const standingBadgeText =
-              standingForSeat && (showdownGameId === 'hearts' || showdownGameId === 'crazy_eights')
-                ? [
-                    standingForSeat.deltaText ? String(standingForSeat.deltaText).trim() : '',
-                    typeof standingForSeat.score === 'number' && Number.isFinite(standingForSeat.score)
-                      ? `${Math.round(standingForSeat.score)} pts`
-                      : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')
-                : '';
+              standingForSeat && showdownGameId === 'crazy_eights'
+                ? typeof standingForSeat.score === 'number' && Number.isFinite(standingForSeat.score)
+                  ? `${Math.round(standingForSeat.score)} pts`
+                  : ''
+                : standingForSeat && showdownGameId === 'hearts'
+                  ? [
+                      cleanStandingDelta,
+                      typeof standingForSeat.score === 'number' && Number.isFinite(standingForSeat.score)
+                        ? `${Math.round(standingForSeat.score)} pts`
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  : '';
             const statusStat = isSeatWinner
               ? standingBadgeText ||
                 (holdingCards
@@ -12828,7 +13195,13 @@ export class BroadcastDirector {
               seatId: entry.seatId,
               mascotId: entry.mascotId,
               name: entry.name,
-              subtitle: isSeatWinner ? 'WINNER' : isSeatFolded ? 'FOLDED' : 'DEFEATED',
+              subtitle: isSeatWinner
+                ? standingWinnersCount > 1
+                  ? 'TIED'
+                  : 'WINNER'
+                : isSeatFolded
+                  ? 'FOLDED'
+                  : 'DEFEATED',
               statLine: fitBroadcastText(statusStat, 22),
               askButtonLabel: entry.name,
               isTargetable: false,
@@ -12992,7 +13365,8 @@ export class BroadcastDirector {
         );
       }
     }
-    const maxIdx = Math.max(0, state.replaySteps.length - 1);
+    const safeReplaySteps = Array.isArray(state.replaySteps) ? state.replaySteps : [];
+    const maxIdx = Math.max(0, safeReplaySteps.length - 1);
     const resolvedResultBeat: BroadcastResultStageBeat =
       state.resultStageBeat ??
       (this.showdownManualSkippedToStrip
@@ -13002,8 +13376,9 @@ export class BroadcastDirector {
           : (this.showdown?.resultStageBeat ?? 'result_strip'));
     this.showdown = {
       ...state,
+      replaySteps: safeReplaySteps,
       resultStageBeat: resolvedResultBeat,
-      selectedReplayIndex: Math.trunc(clamp(state.selectedReplayIndex, 0, maxIdx)),
+      selectedReplayIndex: Math.trunc(clamp(state.selectedReplayIndex ?? 0, 0, maxIdx)),
     };
   }
 
@@ -13311,9 +13686,8 @@ export class BroadcastDirector {
       );
       const allowShowdownDual = Boolean(
         this.showdown?.active &&
-          !this.showdown.xrayOpen &&
           (isHoldemOrBjShowdownMonitors ||
-            (!isShortLandscapeNow && this.dualMonitors?.mode === 'showdown_reaction')),
+            (!this.showdown.xrayOpen && !isShortLandscapeNow && this.dualMonitors?.mode === 'showdown_reaction')),
       );
       const liveCamPreset = this.camera.shotRequest?.preset ?? this.camera.cutawayKind;
       const allowInteractiveGoFishDual = Boolean(
@@ -13706,6 +14080,32 @@ export class BroadcastDirector {
       heroParticipationState?: BroadcastHeroParticipationState;
       isHeroSpectating?: boolean;
       heroFolded?: boolean;
+      heartsMoonWatch?: { seatId?: string | null; pts?: number } | null;
+      heartsQSpadeOnTable?: boolean;
+      heartsHud?: {
+        phase?: string | null;
+        moonWatchSeatId?: string | null;
+        moonWatchPts?: number;
+        qSpadeOnTable?: boolean;
+      } | null;
+      crazyEightsActionClubBeat?: {
+        kind: 'draw_two_stack' | 'skip' | 'reverse' | 'stock_recycle';
+        actorSeatId: string;
+        victimSeatId?: string | null;
+        stackTotal?: number;
+        seq?: number;
+      } | null;
+      crazyEightsHud?: {
+        phase?: string | null;
+        pendingDrawCount?: number;
+        lastActionClubBeat?: {
+          kind: 'draw_two_stack' | 'skip' | 'reverse' | 'stock_recycle';
+          actorSeatId: string;
+          victimSeatId?: string | null;
+          stackTotal?: number;
+          seq?: number;
+        } | null;
+      } | null;
       clutchDrama?: {
         active: boolean;
         level01: number;
@@ -13778,6 +14178,239 @@ export class BroadcastDirector {
         this.clearPreviousHandOutcomeState();
       }
       this.lastBlackjackPhase = nextBjPhase;
+      // Stage 11 R2 [Critic step_356_shot_1]: Immediately strip stale `[● LIVE]` / thinking rings
+      // from every Blackjack 4P Studio Monitor when the hand settles (`hand_over` / `betting` / `settled`)!
+      if (
+        (nextBjPhase === 'hand_over' || nextBjPhase === 'betting' || nextBjPhase === 'settled') &&
+        this.dualMonitors?.active &&
+        this.dualMonitors.gameId === 'blackjack'
+      ) {
+        this.dualMonitors = {
+          ...this.dualMonitors,
+          activeThinkingSeatId: null,
+          feeds: this.dualMonitors.feeds.map((f) =>
+            f.isSelected || f.isThinking ? { ...f, isSelected: false, isThinking: false } : f,
+          ),
+        };
+      }
+    }
+    if (opts?.gameId === 'hearts') {
+      const nextHeartsPhase = String(opts.heartsHud?.phase ?? opts.phase ?? '').trim().toLowerCase();
+      if (nextHeartsPhase) {
+        if ((nextHeartsPhase === 'passing' || nextHeartsPhase === 'passing_cards') && (this.lastHeartsPhase === 'hand_over' || this.lastHeartsPhase === 'match_over')) {
+          this.clearPreviousHandOutcomeState();
+        }
+        this.lastHeartsPhase = nextHeartsPhase;
+      }
+      if (nextHeartsPhase === 'hand_over' || nextHeartsPhase === 'match_over') {
+        for (const sk of Object.keys(this.streetActionBySeat)) {
+          if (this.streetActionBySeat[sk]?.kind.startsWith('hearts_')) {
+            delete this.streetActionBySeat[sk];
+          }
+        }
+        if (this.dualMonitors?.active && this.dualMonitors.gameId === 'hearts') {
+          this.dualMonitors = {
+            ...this.dualMonitors,
+            activeThinkingSeatId: null,
+            feeds: this.dualMonitors.feeds.map((f) => ({
+              ...f,
+              isSelected: this.dualMonitors?.mode === 'showdown_reaction' ? f.isSelected : false,
+              isThinking: false,
+              streetActionKind: null,
+              streetActionLabel: null,
+            })),
+          };
+        }
+      }
+    }
+    const resolvedMoonWatch =
+      opts?.heartsMoonWatch ??
+      (opts?.heartsHud?.moonWatchSeatId
+        ? { seatId: opts.heartsHud.moonWatchSeatId, pts: opts.heartsHud.moonWatchPts }
+        : null);
+    if (opts?.gameId === 'hearts') {
+      if (opts.heartsHud !== undefined) {
+        this.lastHeartsHudSeen = true;
+      }
+      if (resolvedMoonWatch?.seatId && (resolvedMoonWatch.pts ?? 0) >= 18 && !this.showdown?.active) {
+        this.lastHeartsMoonWatchSeatId = resolvedMoonWatch.seatId.trim().toLowerCase();
+        this.lastHeartsMoonWatchPts = Math.round(resolvedMoonWatch.pts ?? 18);
+      } else if (opts.heartsHud !== undefined || opts.heartsMoonWatch === null) {
+        this.lastHeartsMoonWatchSeatId = null;
+        this.lastHeartsMoonWatchPts = 0;
+        for (const sk of Object.keys(this.streetActionBySeat)) {
+          const knd = this.streetActionBySeat[sk]?.kind;
+          if (knd === 'hearts_moon_watch' || knd === 'hearts_moon') {
+            delete this.streetActionBySeat[sk];
+          }
+        }
+      }
+    }
+    if (opts?.gameId === 'hearts' && resolvedMoonWatch?.seatId && (resolvedMoonWatch.pts ?? 0) >= 18 && !this.showdown?.active) {
+      const mwSeat = resolvedMoonWatch.seatId.trim().toLowerCase();
+      const mwPts = Math.round(resolvedMoonWatch.pts ?? 18);
+      const mwKey = `${mwSeat}:${mwPts >= 26 ? 26 : mwPts >= 22 ? 22 : 18}`;
+      if (isDistinctNonHumanRivalId(mwSeat)) {
+        this.streetActionBySeat[mwSeat] =
+          mwPts >= 26
+            ? { kind: 'hearts_moon', label: '+26 MOON!' }
+            : { kind: 'hearts_moon_watch', label: `MOON ${mwPts}/26` };
+      }
+      if (mwKey !== this.lastMoonWatchKey) {
+        this.lastMoonWatchKey = mwKey;
+        const mwName =
+          mwSeat === 'human'
+            ? 'YOU'
+            : (this.lastSeatTelemetryById[mwSeat]?.name ?? mwSeat).toUpperCase();
+        if (isDistinctNonHumanRivalId(mwSeat)) {
+          this.activeMonitorGoldFlash = {
+            seatId: mwSeat,
+            banner: mwPts >= 26 ? '+26 MOON!' : `MOON ${mwPts}/26`,
+            expiresAtMs: nowMs + 1850,
+          };
+        }
+        this.showChyron(
+          {
+            badge: mwPts >= 26 ? '+26 MOON!' : `MOON WATCH · ${mwPts}/26`,
+            detail: mwPts >= 26 ? `${mwName} shot the moon!` : `${mwName} chasing all 26 pts`,
+            tone: mwPts >= 26 ? 'gold' : 'crimson',
+            priority: 'P1',
+            durationMs: 2100,
+            gameId: 'hearts',
+          },
+          nowMs,
+        );
+      }
+    }
+    if (opts?.gameId === 'crazy_eights') {
+      const nextC8Phase = String(opts.crazyEightsHud?.phase ?? opts.phase ?? '').trim().toLowerCase();
+      if (nextC8Phase) {
+        if (nextC8Phase === 'playing' && (this.lastCrazyEightsPhase === 'hand_over' || this.lastCrazyEightsPhase === 'match_over')) {
+          this.clearPreviousHandOutcomeState();
+        }
+        this.lastCrazyEightsPhase = nextC8Phase;
+      }
+      const isC8SettledNow =
+        Boolean(this.showdown?.active) || nextC8Phase === 'hand_over' || nextC8Phase === 'match_over';
+      if (isC8SettledNow) {
+        this.lastActionClubSeatRole = null;
+        for (const sk of Object.keys(this.streetActionBySeat)) {
+          if (this.streetActionBySeat[sk]?.kind.startsWith('c8_')) {
+            delete this.streetActionBySeat[sk];
+          }
+        }
+        if (this.dualMonitors?.active && this.dualMonitors.gameId === 'crazy_eights') {
+          this.dualMonitors = {
+            ...this.dualMonitors,
+            activeThinkingSeatId: null,
+            feeds: this.dualMonitors.feeds.map((f) => ({
+              ...f,
+              isSelected: this.dualMonitors?.mode === 'showdown_reaction' ? f.isSelected : false,
+              isThinking: false,
+              isDanger: false,
+              streetActionKind: null,
+              streetActionLabel: null,
+            })),
+          };
+        }
+      } else {
+        const acb = opts.crazyEightsActionClubBeat ?? opts.crazyEightsHud?.lastActionClubBeat ?? null;
+        const hasExplicitC8HudBeat =
+          opts.crazyEightsActionClubBeat !== undefined || opts.crazyEightsHud !== undefined;
+        if (!acb) {
+          if (hasExplicitC8HudBeat) {
+            if (this.lastActionClubSeatRole && this.activeMonitorShake?.seatId === this.lastActionClubSeatRole.seatId) {
+              this.activeMonitorShake = null;
+            }
+            this.lastActionClubSeatRole = null;
+            const pendingDrawsNow = opts.crazyEightsHud?.pendingDrawCount ?? 0;
+            for (const sk of Object.keys(this.streetActionBySeat)) {
+              const skKind = this.streetActionBySeat[sk]?.kind;
+              if (
+                skKind === 'c8_skip' ||
+                skKind === 'c8_reverse' ||
+                (skKind === 'c8_draw' && pendingDrawsNow <= 0)
+              ) {
+                delete this.streetActionBySeat[sk];
+              }
+            }
+          }
+        } else {
+          const acbSeq = typeof acb.seq === 'number' ? acb.seq : -1;
+          if (acbSeq < 0 || acbSeq > this.lastActionClubBeatSeq) {
+            if (acbSeq >= 0) this.lastActionClubBeatSeq = acbSeq;
+            const actorLow = String(acb.actorSeatId ?? '').trim().toLowerCase();
+            const victimLow = String(acb.victimSeatId ?? '').trim().toLowerCase();
+            // Clear prior turn's Action Club pills before stamping the fresh beat (`[S11R2-C8-04/08]`)
+            for (const sk of Object.keys(this.streetActionBySeat)) {
+              const skKind = this.streetActionBySeat[sk]?.kind;
+              if (skKind === 'c8_draw' || skKind === 'c8_skip' || skKind === 'c8_reverse' || skKind === 'c8_wild') {
+                delete this.streetActionBySeat[sk];
+              }
+            }
+            this.lastActionClubSeatRole = null;
+            if (acb.kind === 'draw_two_stack') {
+              const total = Math.max(2, Math.round(acb.stackTotal ?? 2));
+              const lbl = total >= 4 ? `+${total} STACK!` : `DRAW +${total}`;
+              // STRICTLY attribute to VICTIM only — NEVER fall back onto the caster (`[S11R2-C8-04/08]`)!
+              if (isDistinctNonHumanRivalId(victimLow)) {
+                this.streetActionBySeat[victimLow] = { kind: 'c8_draw', label: lbl };
+                this.lastActionClubSeatRole = { kind: 'c8_draw', seatId: victimLow, seq: acbSeq };
+                this.activeMonitorShake = { seatId: victimLow, expiresAtMs: nowMs + 1350 };
+              }
+              if (total >= 4) {
+                this.showChyron(
+                  {
+                    badge: `+${total} STACK!`,
+                    detail: 'Action Club draw chain escalates',
+                    tone: 'crimson',
+                    priority: 'P1',
+                    durationMs: 1800,
+                    gameId: 'crazy_eights',
+                  },
+                  nowMs,
+                );
+              }
+            } else if (acb.kind === 'skip') {
+              // STRICTLY attribute `⊘ SKIPPED` to VICTIM only — NEVER fall back onto the caster (`[S11R2-C8-04/08]`)!
+              if (isDistinctNonHumanRivalId(victimLow)) {
+                this.streetActionBySeat[victimLow] = { kind: 'c8_skip', label: '⊘ SKIPPED' };
+                this.lastActionClubSeatRole = { kind: 'c8_skip', seatId: victimLow, seq: acbSeq };
+                this.activeMonitorShake = { seatId: victimLow, expiresAtMs: nowMs + 1100 };
+              }
+            } else if (acb.kind === 'reverse') {
+              if (isDistinctNonHumanRivalId(actorLow)) {
+                this.streetActionBySeat[actorLow] = { kind: 'c8_reverse', label: '↺ REVERSED' };
+                this.lastActionClubSeatRole = { kind: 'c8_reverse', seatId: actorLow, seq: acbSeq };
+                this.activeMonitorGoldFlash = { seatId: actorLow, banner: '↺ REVERSED', expiresAtMs: nowMs + 1450 };
+              }
+              this.showChyron(
+                {
+                  badge: '↺ REVERSED',
+                  detail: 'Turn order flipped!',
+                  tone: 'gold',
+                  priority: 'P1',
+                  durationMs: 1650,
+                  gameId: 'crazy_eights',
+                },
+                nowMs,
+              );
+            } else if (acb.kind === 'stock_recycle') {
+              this.showChyron(
+                {
+                  badge: 'RESHUFFLED!',
+                  detail: 'Discard pile recycled into Stock',
+                  tone: 'gold',
+                  priority: 'P1',
+                  durationMs: 1850,
+                  gameId: 'crazy_eights',
+                },
+                nowMs,
+              );
+            }
+          }
+        }
+      }
     }
     if (opts?.gameId === 'blackjack' && Array.isArray(opts.blackjackSeatSnapshots) && opts.blackjackSeatSnapshots.length > 0) {
       for (const snap of opts.blackjackSeatSnapshots) {
@@ -14038,6 +14671,133 @@ export class BroadcastDirector {
               tone: speech.tone,
               expiresAtMs: nowMs + clamp(speechDur, 1650, 3200),
             };
+          }
+        }
+        // Stage 11 R2: Live Hearts & Crazy Eights statement-driven climax reactions (strictly rival-attributed!)
+        if (stmtGame === 'hearts' && !this.showdown?.active && this.lastHeartsPhase !== 'hand_over' && this.lastHeartsPhase !== 'match_over') {
+          const hStmtText = `${incomingStmt.headline ?? ''} ${incomingStmt.text ?? ''}`;
+          const targetLow = String(incomingStmt.targetSeatId ?? '').trim().toLowerCase();
+          // Critic #8 [P1]: Expire any lingering `HEARTS BROKEN!` chyron once a new non-broken play/trick statement lands!
+          if (
+            this.chyron &&
+            this.chyron.gameId === 'hearts' &&
+            /hearts?\s+broken|♥\s*broken/i.test(`${this.chyron.badge} ${this.chyron.detail}`) &&
+            !/hearts?\s+broken|♥\s*broken/i.test(hStmtText) &&
+            nowMs > this.chyron.startedAtMs + 650
+          ) {
+            this.chyron = null;
+          }
+          if (/hearts?\s+broken|♥\s*broken/i.test(hStmtText)) {
+            this.heartsBrokenPulseUntilMs = Math.max(this.heartsBrokenPulseUntilMs, nowMs + 1300);
+            this.heartsBrokenPulseSeq += 1;
+            if (isDistinctNonHumanRivalId(stmtSeatLow)) {
+              this.streetActionBySeat[stmtSeatLow] = { kind: 'hearts_broken', label: '♥ BROKEN!' };
+              this.activeMonitorGoldFlash = { seatId: stmtSeatLow, banner: '♥ BROKEN!', expiresAtMs: nowMs + 1300 };
+            }
+          } else if (/q♠|queen\s+of\s+spades/i.test(hStmtText)) {
+            // Critic #1 [P0]: ONLY stamp red `Q♠ +13` on the seat that ACTUALLY captured/absorbed Q♠ (never the 0-pt shedder!)
+            const isQSpadeCapture = /\b(?:takes?|wins?|eats?|absorbs?|hit\s+with)\b|\+13/i.test(hStmtText);
+            const vicKey = isQSpadeCapture
+              ? isDistinctNonHumanRivalId(targetLow)
+                ? targetLow
+                : isDistinctNonHumanRivalId(stmtSeatLow)
+                  ? stmtSeatLow
+                  : ''
+              : '';
+            if (vicKey) {
+              const vicEntry = this.lastSeatTelemetryById[vicKey];
+              const vicSecM = String(vicEntry?.secondaryStatLabel ?? '').match(/(?:round|rnd|♥)\s*[:=]?\s*(\d+)/i);
+              const vicPts = vicSecM ? Number(vicSecM[1]) : null;
+              if (vicPts === null || vicPts >= 13) {
+                for (const otherK of Object.keys(this.streetActionBySeat)) {
+                  if (this.streetActionBySeat[otherK]?.kind === 'hearts_qspade') {
+                    delete this.streetActionBySeat[otherK];
+                  }
+                }
+                this.streetActionBySeat[vicKey] = { kind: 'hearts_qspade', label: 'Q♠ +13' };
+                this.activeMonitorShake = { seatId: vicKey, expiresAtMs: nowMs + 1450 };
+              }
+            }
+            if (!isQSpadeCapture && isDistinctNonHumanRivalId(stmtSeatLow)) {
+              this.activeMonitorGoldFlash = { seatId: stmtSeatLow, banner: 'Q♠ DROPPED!', expiresAtMs: nowMs + 1300 };
+            }
+          } else if (/\b(?:moon\s*watch|claims?\s+all\s+tricks|\+26\s*moon|shoot(?:s|ing)?\s+the\s+moon)\b/i.test(hStmtText)) {
+            const isFull = /claims?\s+all\s+tricks|\+26\s*moon|shot\s+the\s+moon/i.test(hStmtText);
+            if (isDistinctNonHumanRivalId(stmtSeatLow)) {
+              this.streetActionBySeat[stmtSeatLow] = isFull
+                ? { kind: 'hearts_moon', label: '+26 MOON!' }
+                : { kind: 'hearts_moon_watch', label: 'MOON WATCH' };
+              this.activeMonitorGoldFlash = {
+                seatId: stmtSeatLow,
+                banner: isFull ? '+26 MOON!' : 'MOON WATCH!',
+                expiresAtMs: nowMs + 1750,
+              };
+            }
+          }
+        }
+        if (stmtGame === 'crazy_eights' && !this.showdown?.active && this.lastCrazyEightsPhase !== 'hand_over' && this.lastCrazyEightsPhase !== 'match_over') {
+          const c8StmtText = `${incomingStmt.headline ?? ''} ${incomingStmt.text ?? ''}`;
+          const targetLow = String(incomingStmt.targetSeatId ?? '').trim().toLowerCase();
+          const stackM = c8StmtText.match(/\b(?:draws?|stack)\s*\+?\s*([2468])\b|\+([2468])\s*(?:stack|cards?)?\b/i);
+          if (stackM) {
+            const n = Number(stackM[1] || stackM[2] || '2');
+            const lbl = n >= 4 || /\bstack/i.test(c8StmtText) ? `+${n} STACK!` : `DRAW +${n}`;
+            // `[S11R2-C8-04/08]`: If statement says `<Caster> PLAYS 2♣`, ONLY stamp `targetLow` (victim!). If `<Victim> DRAWS +2`, stamp `stmtSeatLow` (victim!) and clear prior caster/other pills!
+            const isCasterPlay = /\bplays?\b/i.test(c8StmtText);
+            const affectedSeat = isDistinctNonHumanRivalId(targetLow)
+              ? targetLow
+              : !isCasterPlay && isDistinctNonHumanRivalId(stmtSeatLow)
+                ? stmtSeatLow
+                : '';
+            if (affectedSeat) {
+              for (const sk of Object.keys(this.streetActionBySeat)) {
+                if (this.streetActionBySeat[sk]?.kind === 'c8_draw') delete this.streetActionBySeat[sk];
+              }
+              this.streetActionBySeat[affectedSeat] = { kind: 'c8_draw', label: lbl };
+              this.lastActionClubSeatRole = { kind: 'c8_draw', seatId: affectedSeat, seq: this.lastActionClubBeatSeq };
+              this.activeMonitorShake = { seatId: affectedSeat, expiresAtMs: nowMs + 1300 };
+            }
+          } else if (/\bskips?\b|\bskipped\b|⊘/i.test(c8StmtText)) {
+            // `[S11R2-C8-04/08]`: NEVER fall back onto the caster (`stmtSeatLow`) — resolve victim strictly from `targetLow` or `SKIPS <Name>`!
+            let skipSeat = isDistinctNonHumanRivalId(targetLow) ? targetLow : '';
+            if (!skipSeat) {
+              const skipNameM = c8StmtText.match(/\bskips?\s+([a-z]+)/i);
+              if (skipNameM) {
+                const nmLow = skipNameM[1].toLowerCase();
+                for (const [sid, ent] of Object.entries(this.lastSeatTelemetryById)) {
+                  if (isDistinctNonHumanRivalId(sid) && ent.name.trim().toLowerCase() === nmLow) {
+                    skipSeat = sid;
+                    break;
+                  }
+                }
+              }
+            }
+            if (skipSeat) {
+              for (const sk of Object.keys(this.streetActionBySeat)) {
+                if (this.streetActionBySeat[sk]?.kind === 'c8_skip') delete this.streetActionBySeat[sk];
+              }
+              this.streetActionBySeat[skipSeat] = { kind: 'c8_skip', label: '⊘ SKIPPED' };
+              this.lastActionClubSeatRole = { kind: 'c8_skip', seatId: skipSeat, seq: this.lastActionClubBeatSeq };
+              this.activeMonitorShake = { seatId: skipSeat, expiresAtMs: nowMs + 1100 };
+            }
+          } else if (/\breverse[ds]?\b|↺/i.test(c8StmtText)) {
+            if (isDistinctNonHumanRivalId(stmtSeatLow)) {
+              this.streetActionBySeat[stmtSeatLow] = { kind: 'c8_reverse', label: '↺ REVERSED' };
+              this.lastActionClubSeatRole = { kind: 'c8_reverse', seatId: stmtSeatLow, seq: this.lastActionClubBeatSeq };
+              this.activeMonitorGoldFlash = { seatId: stmtSeatLow, banner: '↺ REVERSED', expiresAtMs: nowMs + 1400 };
+            }
+          } else if (/\b(?:reshuffle[ds]?|deck\s+recycled|stock\s+recycled)\b/i.test(c8StmtText)) {
+            this.showChyron(
+              {
+                badge: 'RESHUFFLED!',
+                detail: 'Discard pile recycled into Stock',
+                tone: 'gold',
+                priority: 'P1',
+                durationMs: 1850,
+                gameId: 'crazy_eights',
+              },
+              nowMs,
+            );
           }
         }
       }
@@ -14325,23 +15085,37 @@ export class BroadcastDirector {
       !opts?.manualFocusSeat &&
       this.countAvailableStudioMonitorRivals(rzGameId) >= 3
     ) {
-      const clutchIsMoonTop = Boolean(liveClutchForMosaic?.active && liveClutchForMosaic.reason === 'hearts_moon');
+      // Stage 11 R2 `[S11R2-H-05]`: NEVER trigger false `CAMILLE MOON ALERT!` on a `0 pt` seat when `Q♠` (+13) drops!
+      // Only verify Moon Watch when ONE rival genuinely holds >= 18 round penalty pts (all others 0) and keep 4P Hearts
+      // on its rock-steady 3-Up Studio Strip instead of tearing down into asymmetric RedZone Mosaic!
+      const verifiedMoonShooterId = (() => {
+        if (opts?.heartsMoonWatch?.seatId && (opts.heartsMoonWatch.pts ?? 0) >= 18) {
+          const id = opts.heartsMoonWatch.seatId.trim().toLowerCase();
+          return isDistinctNonHumanRivalId(id) ? id : null;
+        }
+        const rivalRoundPts: Array<{ seatId: string; pts: number }> = [];
+        for (const [sk, entry] of Object.entries(this.lastSeatTelemetryById)) {
+          if (!isDistinctNonHumanRivalId(sk)) continue;
+          const m = String(entry.secondaryStatLabel ?? '').match(/(?:round|rnd|♥)\s*[:=]?\s*(\d+)/i);
+          const pts = m ? Number(m[1]) : 0;
+          if (pts > 0) rivalRoundPts.push({ seatId: sk, pts });
+        }
+        if (rivalRoundPts.length === 1 && rivalRoundPts[0].pts >= 18) {
+          return rivalRoundPts[0].seatId;
+        }
+        return null;
+      })();
+      const clutchIsMoonTop = Boolean(
+        liveClutchForMosaic?.active &&
+          liveClutchForMosaic.reason === 'hearts_moon' &&
+          verifiedMoonShooterId &&
+          !this.isRockSteadyHearts(rzGameId),
+      );
       const hotStreakRivalTop =
         (telemetry as unknown as { rivalHotStreak?: { seatId?: string; count?: number } | null }).rivalHotStreak ?? null;
       const wantsRedZoneNow = Boolean(clutchIsMoonTop);
       if (wantsRedZoneNow) {
-        const stmtActorTop =
-          telemetry.actionStatement && isDistinctNonHumanRivalId(telemetry.actionStatement.actorSeatId)
-            ? telemetry.actionStatement.actorSeatId.trim()
-            : null;
-        const spotSeatTop =
-          hotStreakRivalTop?.seatId ??
-          stmtActorTop ??
-          (isDistinctNonHumanRivalId(telemetry.recommendedCameraBeat?.actorSeatId)
-            ? telemetry.recommendedCameraBeat!.actorSeatId!.trim()
-            : null) ??
-          this.dualMonitors?.feeds.find((f) => f.isSelected)?.seatId ??
-          null;
+        const spotSeatTop = verifiedMoonShooterId ?? hotStreakRivalTop?.seatId ?? null;
         const rzTagTop = clutchIsMoonTop
           ? 'MOON ALERT!'
           : hotStreakRivalTop?.count
